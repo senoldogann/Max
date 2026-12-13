@@ -23,7 +23,7 @@ from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalRequest, ApprovalResolution
+from maxd.approvals.types import ApprovalOpenRefusal, ApprovalRequest, ApprovalResolution
 from maxd.desktop.protected import (
     PROTECTED_APP_BUNDLE_IDS,
     PROTECTED_INPUT_DENIED,
@@ -307,6 +307,11 @@ class ApprovalGate:
                 details=presentation.details,
             )
         )
+        if status not in ("allowed", "denied", "expired"):
+            # No card opened, so the owner was never asked: the line must
+            # not say ``asked`` and the answer must not claim a decision.
+            _ASKED.set(False)
+            return self._refused_without_card(run, categories, primary, summary, status)
         _RESOLUTION.set(status)
         # A Block that landed while waiting (expiring this card) refuses
         # as a Block, not as an owner decision, and never dispatches.
@@ -316,9 +321,6 @@ class ApprovalGate:
             return GateDecision(False, _blocked_reason(blocking))
         if status != "allowed":
             _REASON.set("owner" if status == "denied" else "expired")
-            if status is None:
-                # The store refused to open a card: the run is not running.
-                _REASON.set("ended")
             return GateDecision(
                 False,
                 f"The owner did not approve this: {summary}. "
@@ -328,3 +330,48 @@ class ApprovalGate:
             _REASON.set("ended")
             return GateDecision(False, _ENDED)
         return GateDecision(True, live=live)
+
+    def _refused_without_card(
+        self,
+        run: RunContext,
+        categories: tuple[CategoryId, ...],
+        primary: CategoryId,
+        summary: str,
+        refusal: ApprovalOpenRefusal,
+    ) -> GateDecision:
+        """The truthful refusal when no card opened (task 424)."""
+        match refusal:
+            case "blocked":
+                # A Block landed between the policy read and the card
+                # opening; the store left no pending card to allow.
+                _REASON.set("block")
+                blocking = self._blocking(categories, run.approval_mode)
+                return GateDecision(False, _blocked_reason(blocking or primary))
+            case "not_running":
+                _REASON.set("ended")
+                return GateDecision(False, _ENDED)
+            case "already_pending":
+                _REASON.set("already_asking")
+                return GateDecision(
+                    False,
+                    "Another approval card for this run is already waiting for "
+                    "the owner, so this action was not shown to them and was "
+                    f"not taken: {summary}. Do not retry it until that card "
+                    "is decided.",
+                )
+            case "earlier_denied":
+                _REASON.set("owner")
+                return GateDecision(
+                    False,
+                    "The owner denied an earlier approval in this run, so no "
+                    f"new card was shown for this action: {summary}. "
+                    "Do not retry this or an equivalent action.",
+                )
+            case "earlier_expired":
+                _REASON.set("expired")
+                return GateDecision(
+                    False,
+                    "An earlier approval in this run expired unanswered, so "
+                    f"no new card was shown for this action: {summary}. "
+                    "Do not retry this or an equivalent action.",
+                )
