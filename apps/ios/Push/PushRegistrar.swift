@@ -15,6 +15,9 @@ enum PushDestination {
     case activity
     /// The profile sheet on its Schedules segment.
     case schedules
+    /// The update-needed screen for the side that must update, from a
+    /// tapped notice that a 426 refused the owner's answer.
+    case updateNeeded(UpdateSide)
 }
 
 /// Push registration and notification answers for the iOS app.
@@ -222,13 +225,17 @@ final class PushRegistrar: NSObject {
     }
 
     /// Sends a decision made from a notification's Allow or Deny action.
-    /// A 409 (already decided, run ended) is final; anything else is
-    /// logged, never retried blindly against a possibly decided approval.
-    /// An allow from a device with a proof key asks for Face ID when maxd
-    /// answers 403 `needs_device_proof`; a deny never does. A failed or
-    /// cancelled proof, or a 403 `needs_device_key` (this phone has no key
-    /// while another device has one), leaves the approval pending and opens
-    /// Approvals, where allowing again shows the hint.
+    /// A 409 (already decided, run ended) is final and silent: the run is
+    /// not waiting on this answer. Any other failure posts the local
+    /// notice `approvalDecisionFailureNotice(for:)` decides — a 426 names
+    /// the side to update, the rest say the answer could not be sent —
+    /// never only a log line, and never a blind retry against a possibly
+    /// decided approval (task 390). An allow from a device with a proof
+    /// key asks for Face ID when maxd answers 403 `needs_device_proof`; a
+    /// deny never does. A failed or cancelled proof, or a 403
+    /// `needs_device_key` (this phone has no key while another device has
+    /// one), leaves the approval pending and opens Approvals, where
+    /// allowing again shows the hint.
     private func decide(id: String, allow: Bool) async {
         guard let client else {
             queuedDecisions.append((id: id, allow: allow))
@@ -254,6 +261,35 @@ final class PushRegistrar: NSObject {
         } catch {
             logger.warning(
                 "deciding approval \(id) from a push failed: \(error.localizedDescription)"
+            )
+            if let notice = approvalDecisionFailureNotice(for: error) {
+                await post(notice, approvalID: id)
+            }
+        }
+    }
+
+    /// Posts one failed answer's local notice. The identifier is stable
+    /// per approval, so a repeated failure replaces the notice instead
+    /// of stacking. A posting failure can only be logged: there is no
+    /// second channel left to tell the owner through.
+    private func post(
+        _ notice: ApprovalDecisionFailureNotice, approvalID: String
+    ) async {
+        let content = UNMutableNotificationContent()
+        content.title = notice.title(locale: .current)
+        content.body = notice.body(locale: .current)
+        content.sound = .default
+        content.userInfo = notice.userInfo(approvalID: approvalID)
+        let request = UNNotificationRequest(
+            identifier: notice.requestIdentifier(approvalID: approvalID),
+            content: content,
+            trigger: nil
+        )
+        do {
+            try await UNUserNotificationCenter.current().add(request)
+        } catch {
+            logger.warning(
+                "posting the failed-answer notice for approval \(approvalID) failed: \(error.localizedDescription)"
             )
         }
     }
@@ -310,6 +346,10 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                     self.open(.activity)
                 case .scheduleDisabled:
                     self.open(.schedules)
+                case .approvalDecisionFailed:
+                    self.open(.approvals)
+                case .approvalDecisionUpdateNeeded(_, let side):
+                    self.open(.updateNeeded(side))
                 case nil:
                     break
                 }

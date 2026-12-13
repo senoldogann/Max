@@ -11,7 +11,8 @@ struct IOSPushHooks: ViewModifier {
     /// The paired client once `onStart` has run. Read here, not passed in,
     /// because connecting can change the connection after the body is built.
     let connectedClient: () -> MaxClient?
-    /// Opens the screen the tap asked for: approvals, feed or activity.
+    /// Opens the screen the tap asked for: approvals, feed, activity,
+    /// schedules or the update-needed screen.
     let onDestination: (PushDestination) -> Void
 
     func body(content: Content) -> some View {

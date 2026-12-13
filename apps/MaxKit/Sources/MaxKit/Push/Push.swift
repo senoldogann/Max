@@ -33,6 +33,12 @@ public func hexPushToken(_ token: Data) -> String {
 /// behind the placeholder the app registered for each category.
 /// Decoding lives here alone, so a key change on the engine
 /// side is a one-file change.
+///
+/// Two kinds are the app's own local notifications, never maxd pushes:
+/// an answer tapped on an approval notification that could not be sent
+/// (`approval_decision_failed`), and one a 426 refused because a side is
+/// outdated (`approval_decision_update_needed`, with `update_side` of
+/// `app` or `mac`). Both carry the `approval_id` they answer for.
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
     case runFinished
@@ -41,6 +47,12 @@ public enum PushKind: Equatable, Sendable {
     case runFailed
     /// Ten failures in a row switched the schedule off.
     case scheduleDisabled
+    /// The owner's notification answer could not be sent; tapping opens
+    /// Approvals, where the approval still waits.
+    case approvalDecisionFailed(id: String)
+    /// A 426 refused the owner's notification answer; tapping opens the
+    /// update-needed screen for the side that must update.
+    case approvalDecisionUpdateNeeded(id: String, side: UpdateSide)
 }
 
 /// Decodes a notification's user info into its kind, or nil when the
@@ -61,12 +73,30 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return .scheduleDisabled
     case "approval":
         return approvalKind(userInfo: userInfo)
+    case "approval_decision_failed":
+        guard let id = approvalID(userInfo: userInfo) else { return nil }
+        return .approvalDecisionFailed(id: id)
+    case "approval_decision_update_needed":
+        guard let id = approvalID(userInfo: userInfo) else { return nil }
+        switch userInfo["update_side"] as? String {
+        case "app":
+            return .approvalDecisionUpdateNeeded(id: id, side: .app)
+        case "mac":
+            return .approvalDecisionUpdateNeeded(id: id, side: .mac)
+        default:
+            return nil
+        }
     default:
         return nil
     }
 }
 
-private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
+private nonisolated func approvalID(userInfo: [String: Any]) -> String? {
     guard let id = userInfo["approval_id"] as? String, !id.isEmpty else { return nil }
+    return id
+}
+
+private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
+    guard let id = approvalID(userInfo: userInfo) else { return nil }
     return .approval(id: id, summary: userInfo["summary"] as? String)
 }

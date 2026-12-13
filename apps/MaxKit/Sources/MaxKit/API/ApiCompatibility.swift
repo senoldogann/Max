@@ -73,20 +73,60 @@ public func compatibility(server: VersionOut, client: ClientVersion) -> Compatib
     return .ok
 }
 
+/// The side a 426 answer asks the owner to update, from the engine's API
+/// version in its `detail` object (`api_version` in
+/// `engine/src/maxd/api/auth.py`): a newer engine than this build means
+/// this app updates, an older engine means Max on the Mac updates. A body
+/// without a readable version, or one naming this build's own version,
+/// falls back to this app: the engine refused this build, and its own
+/// sentence defaults the same way when it cannot tell the sides apart
+/// (task 390, found by the task 365 design review).
+public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide {
+    struct Envelope: Decodable {
+        struct Detail: Decodable {
+            let apiVersion: Int
+
+            enum CodingKeys: String, CodingKey {
+                case apiVersion = "api_version"
+            }
+        }
+        let detail: Detail
+    }
+    guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(body.utf8)) else {
+        return .app
+    }
+    if envelope.detail.apiVersion < client.apiVersion {
+        return .mac
+    }
+    return .app
+}
+
 /// The sentence for an update-needed state, naming the side to update:
 /// the same words whether the version gate found the mismatch at connect
 /// or a 426 refused this build mid-session.
 public func updateNeededMessage(side: UpdateSide) -> String {
+    updateNeededMessage(side: side, locale: .current)
+}
+
+/// `updateNeededMessage(side:)` in one locale, so tests can pin the
+/// English and Turkish words each side ships with.
+public func updateNeededMessage(side: UpdateSide, locale: Locale) -> String {
     switch side {
     case .app:
         return String(
-            localized: "Update this app: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
-            bundle: .module
+            localized: LocalizedStringResource(
+                "Update this app: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+                locale: locale,
+                bundle: .module
+            )
         )
     case .mac:
         return String(
-            localized: "Update Max on the Mac: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
-            bundle: .module
+            localized: LocalizedStringResource(
+                "Update Max on the Mac: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+                locale: locale,
+                bundle: .module
+            )
         )
     }
 }
