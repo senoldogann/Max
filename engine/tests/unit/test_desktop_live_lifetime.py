@@ -56,13 +56,14 @@ def test_resync_clears_a_stalled_window_but_keeps_ack_bounds() -> None:
     assert window.acknowledge(10, 1.8) == (False, False)
 
 
-def test_resync_sooner_than_half_a_second_is_ignored(
+def test_resync_sooner_than_half_a_second_applies_once_the_floor_passes(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """Task 412 round 2 (review findings 3 and 4): a resync less than
-    0.5 s after the previous one is ignored, so repeated key requests
-    cannot switch off the window's back-pressure; an applied resync logs
-    desktop_resynced with the outstanding count and whether it stalled."""
+    """A resync less than 0.5 s after the previous one does not reset
+    the window at once, so repeated key requests cannot switch off the
+    window's back-pressure; it is remembered and applies once the floor
+    passes. An applied resync logs desktop_resynced with the
+    outstanding count and whether it stalled."""
     from maxd.live.desktop_window import DesktopWindow
 
     window = DesktopWindow()
@@ -73,9 +74,13 @@ def test_resync_sooner_than_half_a_second_is_ignored(
         assert window.resync(1.6)
         window.sent(11, 1.7)
         assert not window.resync(1.8)
-        # The ignored resync left the frame outstanding: the window stalls.
+        # The remembered resync has not applied yet: the frame is still
+        # outstanding and the window stalls. blocked() only asks.
         assert window.blocked(2.3)
-        assert window.resync(2.3)
+        assert window.apply_due_resync(2.3)
+        assert not window.apply_due_resync(2.3)
+        # Applying starts a new floor, so a resync now is remembered.
+        assert not window.resync(2.3)
     assert not window.blocked(2.3)
     resynced = [r for r in caplog.records if r.getMessage() == "desktop_resynced"]
     assert [(r.__dict__["outstanding"], r.__dict__["stalled"]) for r in resynced] == [
