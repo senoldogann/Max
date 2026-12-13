@@ -7,13 +7,18 @@ final class NoteTypingTests: XCTestCase {
 
     private let note = "E2E report 3A4F9F48"
 
-    /// The whole note, which is also what a field that caught up late
-    /// holds when the late characters have all arrived.
-    func testAFieldThatHoldsTheNoteIsDone() {
-        XCTAssertEqual(NoteTyping.step(note: note, before: nil, now: note), .done)
+    /// The note read twice in a row.
+    func testTheNoteReadTwiceIsDone() {
+        XCTAssertEqual(NoteTyping.step(note: note, before: note, now: note), .done)
+    }
+
+    /// One read of the note is not enough, whether it is the first read
+    /// or the field has just caught up.
+    func testTheNoteOnOneReadWaits() {
+        XCTAssertEqual(NoteTyping.step(note: note, before: nil, now: note), .wait)
         XCTAssertEqual(
-            NoteTyping.step(note: note, before: "E2E ", now: note), .done,
-            "a field that just caught up late is done"
+            NoteTyping.step(note: note, before: "E2E ", now: note), .wait,
+            "a field that just caught up is read once more"
         )
     }
 
@@ -39,17 +44,31 @@ final class NoteTypingTests: XCTestCase {
         )
     }
 
-    /// A stable value that does not start the note: clear it and type the
-    /// whole note again. The second case is the run that failed.
-    func testAValueThatIsNotAPrefixIsTypedAgain() {
+    /// A stable value that does not start the note: clear it. The second
+    /// case is the run that failed.
+    func testAStableValueThatIsNotAPrefixIsCleared() {
         XCTAssertEqual(
             NoteTyping.step(note: note, before: "report 3A", now: "report 3A"),
-            .retype(held: "report 3A")
+            .clear(held: "report 3A")
         )
         let doubled = note + "report 3A4F9F48"
         XCTAssertEqual(
             NoteTyping.step(note: note, before: doubled, now: doubled),
-            .retype(held: doubled)
+            .clear(held: doubled)
+        )
+    }
+
+    /// The reads of a correction that landed on top of late characters:
+    /// the field passes through exactly the note, then holds it followed
+    /// by its own tail. The note seen once is not taken; the doubled value
+    /// seen twice is cleared.
+    func testACorrectionOnTopOfLateCharactersIsNotTakenForTheNote() {
+        let doubled = note + "report 3A4F9F48"
+        XCTAssertEqual(NoteTyping.step(note: note, before: nil, now: note), .wait)
+        XCTAssertEqual(NoteTyping.step(note: note, before: note, now: doubled), .wait)
+        XCTAssertEqual(
+            NoteTyping.step(note: note, before: doubled, now: doubled),
+            .clear(held: doubled)
         )
     }
 }
