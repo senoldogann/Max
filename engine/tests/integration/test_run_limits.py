@@ -94,6 +94,20 @@ class _Provider:
 def _launcher(
     settings: Settings, provider: _Provider, limits: RunLimits, tabs: _Tabs
 ) -> RunLauncher:
+    return _launcher_with(settings, provider, limits, tabs, _broker(settings))
+
+
+def _broker(settings: Settings) -> ApprovalBroker:
+    return ApprovalBroker(ApprovalStore(settings.database_path), 60)
+
+
+def _launcher_with(
+    settings: Settings,
+    provider: _Provider,
+    limits: RunLimits,
+    tabs: _Tabs,
+    broker: ApprovalBroker,
+) -> RunLauncher:
     tokens = RunTokens()
     return RunLauncher(
         settings,
@@ -105,7 +119,7 @@ def _launcher(
             web_search=True,
             policy=PolicyStore(settings.database_path),
         ),
-        ApprovalBroker(ApprovalStore(settings.database_path), 60),
+        broker,
         limits,
         SystemClock().now,
         tabs,
@@ -239,13 +253,15 @@ def test_a_scheduled_run_whose_final_write_fails_counts_and_pushes(
             owner_visible: bool,
             schedule_failures: int | None = None,
         ) -> None:
-            pushes.append((record.id, event.code, schedule_failures))
+            code = event.code if isinstance(event, Error) else "done"
+            pushes.append((record.id, code, schedule_failures))
 
     tabs = _Tabs()
 
     async def scenario() -> str:
-        launcher = _launcher(settings, _Provider(), RUN_LIMITS, tabs)
-        launcher._broker.notify = cast("PushNotifier", Notify())
+        broker = _broker(settings)
+        broker.notify = cast("PushNotifier", Notify())
+        launcher = _launcher_with(settings, _Provider(), RUN_LIMITS, tabs, broker)
         due = _due(settings, "hello")
         launcher.scheduled(due)
         # The tab closes after the done callback counted the failure,

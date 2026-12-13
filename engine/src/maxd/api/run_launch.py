@@ -645,6 +645,11 @@ class RunLauncher:
             )
             if not self._stopper.active() and not self._run_tasks and not self._stop_alls:
                 break
+        # A crashed run's push is a queued delivery, not durable state, and
+        # the notifier method returns before the network is touched, so
+        # shutdown drains it instead of leaving a task pending.
+        if self._push_tasks:
+            await asyncio.gather(*self._push_tasks, return_exceptions=True)
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here
         # so engine shutdown never leaves it held. Their later run_ended
