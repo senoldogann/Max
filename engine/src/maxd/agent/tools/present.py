@@ -16,6 +16,7 @@ from maxd.rich_items import (
     MAX_TITLE,
     MAX_URL,
     Card,
+    CardsItem,
     cards_item,
 )
 
@@ -82,7 +83,7 @@ class PresentItems:
         bad = next((card for card in payload.items if not _https(card.url)), None)
         if bad is not None:
             return ToolResult(f"A card url must be absolute https, not {bad.url[:64]!r}.", True)
-        shown = sum(len(item.cards) for item in run.activity.items())
+        shown = sum(len(item.cards) for item in run.activity.items() if isinstance(item, CardsItem))
         if shown + len(payload.items) > MAX_CARDS:
             return ToolResult("A reply holds at most 20 cards.", True)
         cards = [_card(card) for card in payload.items]
