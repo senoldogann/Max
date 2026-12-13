@@ -37,13 +37,17 @@ from upgrade_json import Json, JsonObject, as_object, integer, objects, text
 
 # The P-256 generator point as an SPKI public key: a throwaway
 # enrollment so the proof-key route answers, never a real device key.
-_PROOF_KEY = base64.urlsafe_b64encode(
-    bytes.fromhex(
-        "3059301306072a8648ce3d020106082a8648ce3d03010703420004"
-        "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
-        "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+_PROOF_KEY = (
+    base64.urlsafe_b64encode(
+        bytes.fromhex(
+            "3059301306072a8648ce3d020106082a8648ce3d03010703420004"
+            "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
+            "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+        )
     )
-).decode().rstrip("=")
+    .decode()
+    .rstrip("=")
+)
 
 
 class Capture:
@@ -58,17 +62,26 @@ class Capture:
         name = route.name
         (self.out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
         self.entries = [e for e in self.entries if e["name"] != name]
-        self.entries.append({
-            "name": name, "file": f"{name}.json",
-            "route": f"{route.method} {route.template}",
-            "swift_type": route.swift_type, "kind": route.kind,
-            "source": "live", "status": status,
-        })
+        self.entries.append(
+            {
+                "name": name,
+                "file": f"{name}.json",
+                "route": f"{route.method} {route.template}",
+                "swift_type": route.swift_type,
+                "kind": route.kind,
+                "source": "live",
+                "status": status,
+            }
+        )
         self.bodies[name] = body
         return body
 
     def call(
-        self, client: Client, name: str, path: str, body: JsonObject | None,
+        self,
+        client: Client,
+        name: str,
+        path: str,
+        body: JsonObject | None,
         headers: dict[str, str],
     ) -> Json:
         route = next(item for item in ROUTES if item.name == name)
@@ -114,22 +127,30 @@ def _events(client: Client, capture: Capture, run_id: str) -> None:
             if '"type": "error"' in line or '"type":"error"' in line:
                 break
     (capture.out / "run-events.txt").write_text("\n".join(lines) + "\n")
-    capture.entries.append({
-        "name": "run-events", "file": "run-events.txt",
-        "route": f"{route.method} {route.template}",
-        "swift_type": route.swift_type, "kind": "sse",
-        "source": "live", "status": 200,
-    })
+    capture.entries.append(
+        {
+            "name": "run-events",
+            "file": "run-events.txt",
+            "route": f"{route.method} {route.template}",
+            "swift_type": route.swift_type,
+            "kind": "sse",
+            "source": "live",
+            "status": 200,
+        }
+    )
     capture.bodies["run-events"] = {}
 
 
 def _pair_throwaway(client: Client, capture: Capture, name: str) -> int:
     code = text(as_object(capture.bodies["pairing-create"]), "code")
-    exchanged = as_object(http_json(
-        "POST", client.base_url + "/v1/pairing/exchange",
-        {"code": code, "device_name": name},
-        {"X-Max-API": str(client.api_version)},
-    ))
+    exchanged = as_object(
+        http_json(
+            "POST",
+            client.base_url + "/v1/pairing/exchange",
+            {"code": code, "device_name": name},
+            {"X-Max-API": str(client.api_version)},
+        )
+    )
     return integer(exchanged, "device_id")
 
 
@@ -143,22 +164,49 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     conversation_id = text(_first(conversations, "conversation"), "id")
     call(client, "conversation", f"/v1/conversations/{conversation_id}", None, {})
     call(client, "messages", f"/v1/conversations/{conversation_id}/messages", None, {})
-    created = as_object(call(client, "conversations-create", "/v1/conversations",
-                             {"title": "Fixture conversation"}, {}))
+    created = as_object(
+        call(
+            client,
+            "conversations-create",
+            "/v1/conversations",
+            {"title": "Fixture conversation"},
+            {},
+        )
+    )
     throwaway = text(created, "id")
-    call(client, "conversation-rename", f"/v1/conversations/{throwaway}",
-         {"title": "Fixture renamed"}, {})
-    call(client, "conversation-approval-mode", f"/v1/conversations/{throwaway}",
-         {"approval_mode": "ask_risky"}, {})
-    sent = as_object(call(client, "message-send",
-                          f"/v1/conversations/{throwaway}/messages",
-                          {"text": "Fixture question."}, {}))
+    call(
+        client,
+        "conversation-rename",
+        f"/v1/conversations/{throwaway}",
+        {"title": "Fixture renamed"},
+        {},
+    )
+    call(
+        client,
+        "conversation-approval-mode",
+        f"/v1/conversations/{throwaway}",
+        {"approval_mode": "ask_risky"},
+        {},
+    )
+    sent = as_object(
+        call(
+            client,
+            "message-send",
+            f"/v1/conversations/{throwaway}/messages",
+            {"text": "Fixture question."},
+            {},
+        )
+    )
     _wait_state(client, throwaway, text(sent, "run_id"), ("done", "error"))
-    queued = as_object(call(
-        client, "message-send-queued",
-        f"/v1/conversations/{throwaway}/messages/{uuid.uuid4()}",
-        {"text": "Fixture queued question."}, {},
-    ))
+    queued = as_object(
+        call(
+            client,
+            "message-send-queued",
+            f"/v1/conversations/{throwaway}/messages/{uuid.uuid4()}",
+            {"text": "Fixture queued question."},
+            {},
+        )
+    )
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
     _events(client, capture, text(sent, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
@@ -167,21 +215,35 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     call(client, "activity", "/v1/activity?limit=200", None, {})
     call(client, "feed", "/v1/feed?limit=200", None, {})
     memory = as_object(call(client, "memory", "/v1/memory/soul", None, {}))
-    call(client, "memory-write", "/v1/memory/soul",
-         {"content": text(memory, "content"), "base_sha256": text(memory, "sha256")}, {})
+    call(
+        client,
+        "memory-write",
+        "/v1/memory/soul",
+        {"content": text(memory, "content"), "base_sha256": text(memory, "sha256")},
+        {},
+    )
     _capture_runs(client, capture, conversation_id)
     policy = as_object(call(client, "policy", "/v1/policy", None, {}))
-    call(client, "policy-category", "/v1/policy/categories/memory",
-         {"choice": "ask"}, {"If-Match": f'"{integer(policy, "revision")}"'})
+    call(
+        client,
+        "policy-category",
+        "/v1/policy/categories/memory",
+        {"choice": "ask"},
+        {"If-Match": f'"{integer(policy, "revision")}"'},
+    )
     call(client, "policy-challenge", "/v1/policy/challenges", {}, {})
     _capture_devices(client, capture)
-    call(client, "push-token", "/v1/devices/me/push-token",
-         {"token": "ab" * 32, "environment": "sandbox"}, {})
+    call(
+        client,
+        "push-token",
+        "/v1/devices/me/push-token",
+        {"token": "ab" * 32, "environment": "sandbox"},
+        {},
+    )
     call(client, "report", f"/v1/reports/{REPORT_ID}", report_body(client.api_version), {})
     # Last: enrolling a proof key makes later loosening calls ask for
     # a proof this capture cannot sign.
-    call(client, "proof-key", "/v1/devices/self/proof-key",
-         {"proof_public_key": _PROOF_KEY}, {})
+    call(client, "proof-key", "/v1/devices/self/proof-key", {"proof_public_key": _PROOF_KEY}, {})
 
 
 def _capture_approvals(client: Client, capture: Capture) -> None:
@@ -189,10 +251,14 @@ def _capture_approvals(client: Client, capture: Capture) -> None:
     call(client, "approvals", "/v1/approvals?status=pending&limit=100", None, {})
     created = as_object(client.post("/v1/conversations", {"title": "Fixture approval"}))
     conversation_id = text(created, "id")
-    client.request("PATCH", f"/v1/conversations/{conversation_id}",
-                   {"approval_mode": "ask_risky"}, {})
-    sent = as_object(client.post(f"/v1/conversations/{conversation_id}/messages",
-                                 {"text": "Fixture approval question."}))
+    client.request(
+        "PATCH", f"/v1/conversations/{conversation_id}", {"approval_mode": "ask_risky"}, {}
+    )
+    sent = as_object(
+        client.post(
+            f"/v1/conversations/{conversation_id}/messages", {"text": "Fixture approval question."}
+        )
+    )
     run_id = text(sent, "run_id")
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
@@ -202,10 +268,16 @@ def _capture_approvals(client: Client, capture: Capture) -> None:
             # The list fixture carries a pending row too.
             capture.record(
                 next(item for item in ROUTES if item.name == "approvals"),
-                200, client.get("/v1/approvals?status=pending&limit=100"),
+                200,
+                client.get("/v1/approvals?status=pending&limit=100"),
             )
-            call(client, "approval-decision",
-                 f"/v1/approvals/{text(mine[0], 'id')}/decision", {"allow": True}, {})
+            call(
+                client,
+                "approval-decision",
+                f"/v1/approvals/{text(mine[0], 'id')}/decision",
+                {"allow": True},
+                {},
+            )
             _wait_state(client, conversation_id, run_id, ("done", "error"))
             return
         time.sleep(0.1)
@@ -215,25 +287,35 @@ def _capture_approvals(client: Client, capture: Capture) -> None:
 def _capture_goals_ideas(client: Client, capture: Capture) -> None:
     call = capture.call
     call(client, "goals", "/v1/goals", None, {})
-    goal = as_object(call(client, "goal-create", "/v1/goals",
-                          {"title": "Fixture goal", "category": "fixture"}, {}))
+    goal = as_object(
+        call(
+            client, "goal-create", "/v1/goals", {"title": "Fixture goal", "category": "fixture"}, {}
+        )
+    )
     goal_id = text(goal, "id")
-    call(client, "goal-update", f"/v1/goals/{goal_id}",
-         {"progress_note": "Fixture progress."}, {})
+    call(client, "goal-update", f"/v1/goals/{goal_id}", {"progress_note": "Fixture progress."}, {})
     call(client, "goal-delete", f"/v1/goals/{goal_id}", None, {})
     ideas = call(client, "ideas", "/v1/ideas", None, {})
     call(client, "ideas-refresh", "/v1/ideas/refresh", {}, {})
     if objects(ideas):
-        call(client, "idea-dismiss", f"/v1/ideas/{text(_first(ideas, 'idea'), 'id')}/dismiss",
-             None, {})
+        call(
+            client,
+            "idea-dismiss",
+            f"/v1/ideas/{text(_first(ideas, 'idea'), 'id')}/dismiss",
+            None,
+            {},
+        )
     else:
         raise ApiError("capture needs one idea to dismiss; the seeded engine listed none")
 
 
 def _capture_runs(client: Client, capture: Capture, conversation_id: str) -> None:
     call = capture.call
-    sent = as_object(client.post(f"/v1/conversations/{conversation_id}/messages",
-                                 {"text": "Fixture stop question."}))
+    sent = as_object(
+        client.post(
+            f"/v1/conversations/{conversation_id}/messages", {"text": "Fixture stop question."}
+        )
+    )
     run_id = text(sent, "run_id")
     _wait_state(client, conversation_id, run_id, ("running", "done", "error"))
     call(client, "runs-active", "/v1/runs/active", None, {})
@@ -247,15 +329,19 @@ def _capture_devices(client: Client, capture: Capture) -> None:
     call(client, "pairing-create", "/v1/pairing", {}, {})
     pending_id = _pair_throwaway(client, capture, "Fixture pending device")
     call(client, "pairing-pending", "/v1/pairing/pending", None, {})
-    call(client, "pairing-decision", f"/v1/pairing/pending/{pending_id}/decision",
-         {"allow": False}, {})
+    call(
+        client,
+        "pairing-decision",
+        f"/v1/pairing/pending/{pending_id}/decision",
+        {"allow": False},
+        {},
+    )
     devices = call(client, "devices", "/v1/devices", None, {})
     paired = [row for row in objects(devices) if row.get("kind") == "paired"]
     if not paired:
         raise ApiError("capture needs a paired device; the seeded engine listed none")
     device_id = integer(paired[0], "id")
-    call(client, "device-rename", f"/v1/devices/{device_id}",
-         {"name": "Fixture device"}, {})
+    call(client, "device-rename", f"/v1/devices/{device_id}", {"name": "Fixture device"}, {})
     call(client, "pairing-create", "/v1/pairing", {}, {})
     revoke_id = _pair_throwaway(client, capture, "Fixture revoke device")
     client.post(f"/v1/pairing/pending/{revoke_id}/decision", {"allow": True})
@@ -266,15 +352,36 @@ def capture_schedules(client: Client, capture: Capture) -> None:
     """The schedule routes, after the restart under the real provider."""
     call = capture.call
     call(client, "schedules", "/v1/schedules", None, {})
-    created = as_object(call(client, "schedule-create", "/v1/schedules", {
-        "prompt": "Fixture schedule.", "kind": "cron", "cron": "0 9 1 1 *",
-        "timezone": "Europe/Helsinki", "enabled": False,
-    }, {}))
+    created = as_object(
+        call(
+            client,
+            "schedule-create",
+            "/v1/schedules",
+            {
+                "prompt": "Fixture schedule.",
+                "kind": "cron",
+                "cron": "0 9 1 1 *",
+                "timezone": "Europe/Helsinki",
+                "enabled": False,
+            },
+            {},
+        )
+    )
     schedule_id = text(created, "id")
-    call(client, "schedule-update", f"/v1/schedules/{schedule_id}",
-         {"prompt": "Fixture schedule edited."}, {})
-    call(client, "schedule-approval-mode", f"/v1/schedules/{schedule_id}",
-         {"approval_mode": "ask_risky"}, {})
+    call(
+        client,
+        "schedule-update",
+        f"/v1/schedules/{schedule_id}",
+        {"prompt": "Fixture schedule edited."},
+        {},
+    )
+    call(
+        client,
+        "schedule-approval-mode",
+        f"/v1/schedules/{schedule_id}",
+        {"approval_mode": "ask_risky"},
+        {},
+    )
     call(client, "schedule-delete", f"/v1/schedules/{schedule_id}", None, {})
 
 
@@ -315,13 +422,13 @@ def _finish(capture_state: Capture, engine_dir: Path, expect_api: int) -> None:
         raise ApiError(f"routes with no fixture: {', '.join(missing)}")
     openapi = json.loads((engine_dir / "openapi.json").read_text())
     types = {route.name: route.swift_type for route in ROUTES}
-    entries, coverage = enum_fixtures(
-        capture_state.bodies, types, openapi, capture_state.out
-    )
+    entries, coverage = enum_fixtures(capture_state.bodies, types, openapi, capture_state.out)
     event_entries, event_coverage = event_fixtures(capture_state.out)
     manifest = {
         "api_version": expect_api,
-        "entries": capture_state.entries + entries + event_entries
+        "entries": capture_state.entries
+        + entries
+        + event_entries
         + error_fixtures(capture_state.out),
         "enum_coverage": coverage | event_coverage,
     }

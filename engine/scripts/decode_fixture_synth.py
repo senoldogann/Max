@@ -234,8 +234,13 @@ def _cover_slot(
         variant = _set_value(base, slot.field, value)
         (out / f"{name}.json").write_text(json.dumps(variant, indent=2) + "\n")
         entries.append(
-            _entry(name, f"enum {slot.fixture} {slot.field}={value}",
-                   types[slot.fixture], "json", "synthesised")
+            _entry(
+                name,
+                f"enum {slot.fixture} {slot.field}={value}",
+                types[slot.fixture],
+                "json",
+                "synthesised",
+            )
         )
         carried[value] = name
     return carried
@@ -246,17 +251,25 @@ def _event_body(slot: EnumSlot, value: str) -> JsonObject:
         bodies: dict[str, JsonObject] = {
             "started": {"type": "started"},
             "text_delta": {"type": "text_delta", "text": "Fixture."},
-            "tool_call": {"type": "tool_call", "id": "call-1", "name": "fixture",
-                          "arguments_json": None},
+            "tool_call": {
+                "type": "tool_call",
+                "id": "call-1",
+                "name": "fixture",
+                "arguments_json": None,
+            },
             "usage": {"type": "usage", "input_tokens": 1, "output_tokens": 1},
             "done": {"type": "done"},
             "error": {"type": "error", "code": "transient", "message": "Fixture."},
             "approval_requested": {
-                "type": "approval_requested", "approval_id": "approval-1",
-                "category": "send", "categories": ["send"], "summary": "Fixture.",
+                "type": "approval_requested",
+                "approval_id": "approval-1",
+                "category": "send",
+                "categories": ["send"],
+                "summary": "Fixture.",
             },
             "approval_resolved": {
-                "type": "approval_resolved", "approval_id": "approval-1",
+                "type": "approval_resolved",
+                "approval_id": "approval-1",
                 "status": "allowed",
             },
         }
@@ -267,17 +280,23 @@ def _event_body(slot: EnumSlot, value: str) -> JsonObject:
             body["code"] = value
         else:
             body["error_detail"] = {
-                "kind": value, "required_provider": "claude-api",
+                "kind": value,
+                "required_provider": "claude-api",
                 "configured_provider": "claude-subscription",
             }
         return body
     if slot.field.startswith("approval_requested."):
         return {
-            "type": "approval_requested", "approval_id": "approval-1",
-            "category": value, "categories": [value], "summary": "Fixture.",
+            "type": "approval_requested",
+            "approval_id": "approval-1",
+            "category": value,
+            "categories": [value],
+            "summary": "Fixture.",
         }
     return {
-        "type": "approval_resolved", "approval_id": "approval-1", "status": value,
+        "type": "approval_resolved",
+        "approval_id": "approval-1",
+        "status": value,
     }
 
 
@@ -291,8 +310,7 @@ def event_fixtures(out: Path) -> tuple[list[Entry], dict[str, dict[str, str]]]:
             body = _event_body(slot, value)
             (out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
             entries.append(
-                _entry(name, f"event {slot.field}={value}", "RunEvent", "event",
-                       "synthesised")
+                _entry(name, f"event {slot.field}={value}", "RunEvent", "event", "synthesised")
             )
             carried[value] = name
         coverage[f"run-events {slot.field}"] = carried
@@ -305,11 +323,11 @@ def error_fixtures(out: Path) -> list[Entry]:
     entries: list[Entry] = []
     for code in RUN_ERROR_CODES:
         name = f"error-{_slug(code)}"
-        body: JsonObject = {"code": code, "message": "Engine fixture text.",
-                            "error_detail": None}
+        body: JsonObject = {"code": code, "message": "Engine fixture text.", "error_detail": None}
         (out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
-        entries.append(_entry(name, f"run error {code}", "MessageFailureOut",
-                              "run_error", "synthesised"))
+        entries.append(
+            _entry(name, f"run error {code}", "MessageFailureOut", "run_error", "synthesised")
+        )
     for code, kind in RUN_ERROR_PAIRS:
         name = f"error-{_slug(code)}-{_slug(kind)}"
         body = {
@@ -322,19 +340,26 @@ def error_fixtures(out: Path) -> list[Entry]:
             },
         }
         (out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
-        entries.append(_entry(name, f"run error {code}/{kind}", "MessageFailureOut",
-                              "run_error", "synthesised"))
+        entries.append(
+            _entry(
+                name, f"run error {code}/{kind}", "MessageFailureOut", "run_error", "synthesised"
+            )
+        )
     for code in POLICY_ERROR_CODES:
         name = f"http-error-{_slug(code)}"
         body = {"detail": {"code": code, "error": "Engine fixture text."}}
         (out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
-        entry = _entry(name, f"policy error {code}", "PolicyFailure",
-                       "http_error", "synthesised")
+        entry = _entry(name, f"policy error {code}", "PolicyFailure", "http_error", "synthesised")
         entry["status"] = 403
         entries.append(entry)
     name = "http-error-update-needed"
-    body = {"detail": {"code": "api_version_mismatch",
-                      "error": "Engine fixture text.", "api_version": 0}}
+    body = {
+        "detail": {
+            "code": "api_version_mismatch",
+            "error": "Engine fixture text.",
+            "api_version": 0,
+        }
+    }
     (out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
     entry = _entry(name, "version refusal", "Void", "update_needed", "synthesised")
     entry["status"] = 426

@@ -163,8 +163,11 @@ def test_every_response_enum_value_has_a_fixture_slot() -> None:
         # A single-object route's field is the list fixture's row field.
         candidates = [field, f"[]{field}"] if field.startswith(".") else [field]
         covered = next(
-            (slots[(fixture, candidate)] for candidate in candidates
-             if (fixture, candidate) in slots),
+            (
+                slots[(fixture, candidate)]
+                for candidate in candidates
+                if (fixture, candidate) in slots
+            ),
             None,
         )
         assert covered is not None, (
@@ -182,15 +185,12 @@ def test_error_fixtures_cover_the_pairs_the_app_words() -> None:
     codes = set(re.findall(r'static let \w+ = Self\(rawValue: "([^"]+)"\)', source))
     codes.discard("cached_caption")
     assert codes == set(RUN_ERROR_CODES), (
-        f"the app words {sorted(codes)} but the error fixtures cover "
-        f"{sorted(RUN_ERROR_CODES)}"
+        f"the app words {sorted(codes)} but the error fixtures cover {sorted(RUN_ERROR_CODES)}"
     )
-    pairs = {
-        (code, kind)
-        for code, kind in re.findall(r'case \(\.(\w+), "([^"]+)"\)', source)
-    }
+    pairs = {(code, kind) for code, kind in re.findall(r'case \(\.(\w+), "([^"]+)"\)', source)}
     wire = {
-        "interrupted": "interrupted", "timedOut": "timed_out",
+        "interrupted": "interrupted",
+        "timedOut": "timed_out",
         "unavailable": "unavailable",
     }
     expected = {(wire[code], kind) for code, kind in pairs}
@@ -210,9 +210,7 @@ def test_policy_error_fixtures_cover_the_named_reasons() -> None:
 
 
 def test_the_swift_decode_test_decodes_every_table_type() -> None:
-    source = (
-        REPO / "apps/MaxKit/Tests/MaxKitTests/DecodeFixturesTests.swift"
-    ).read_text()
+    source = (REPO / "apps/MaxKit/Tests/MaxKitTests/DecodeFixturesTests.swift").read_text()
     for route in ROUTES:
         if route.kind == "json":
             assert f'case "{route.swift_type}"' in source, (

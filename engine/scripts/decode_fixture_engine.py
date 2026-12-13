@@ -16,9 +16,12 @@ SCRIPTS = Path(__file__).resolve().parent
 
 def engine_env(work: Path, port: int, tailnet: int, script: Path | None) -> dict[str, str]:
     env = {
-        **os.environ, "TZ": "UTC",
-        "MAX_DATA_DIR": str(work / "data"), "MAX_LOG_DIR": str(work / "logs"),
-        "MAX_PORT": str(port), "MAX_TAILNET_PORT": str(tailnet),
+        **os.environ,
+        "TZ": "UTC",
+        "MAX_DATA_DIR": str(work / "data"),
+        "MAX_LOG_DIR": str(work / "logs"),
+        "MAX_PORT": str(port),
+        "MAX_TAILNET_PORT": str(tailnet),
         "MAX_TEST_MODE": "1",
     }
     if script is not None:
@@ -30,12 +33,15 @@ def engine_env(work: Path, port: int, tailnet: int, script: Path | None) -> dict
     return env
 
 
-def start_engine(engine_dir: Path, work: Path, port: int, tailnet: int,
-           script: Path | None) -> subprocess.Popen[bytes]:
+def start_engine(
+    engine_dir: Path, work: Path, port: int, tailnet: int, script: Path | None
+) -> subprocess.Popen[bytes]:
     log = (work / "daemon.log").open("ab")
     return subprocess.Popen(
         ["uv", "run", "--project", str(engine_dir), "maxd"],
-        env=engine_env(work, port, tailnet, script), stdout=log, stderr=log,
+        env=engine_env(work, port, tailnet, script),
+        stdout=log,
+        stderr=log,
     )
 
 
@@ -54,15 +60,25 @@ def wait_health(port: int, process: subprocess.Popen[bytes]) -> None:
 
 def seed_engine(work: Path, port: int, expect_api: int, command: str) -> None:
     args = [
-        sys.executable, str(SCRIPTS / "seed_upgrade_data.py"), command,
-        "--base-url", f"http://127.0.0.1:{port}",
-        "--token-file", str(work / "data" / "local-device-token"),
-        "--manifest", str(work / "manifest.json"),
-        "--expect-api", str(expect_api),
+        sys.executable,
+        str(SCRIPTS / "seed_upgrade_data.py"),
+        command,
+        "--base-url",
+        f"http://127.0.0.1:{port}",
+        "--token-file",
+        str(work / "data" / "local-device-token"),
+        "--manifest",
+        str(work / "manifest.json"),
+        "--expect-api",
+        str(expect_api),
     ]
     if command == "seed":
-        args += ["--paired-token-file", str(work / "paired-token"),
-                 "--data-dir", str(work / "data")]
+        args += [
+            "--paired-token-file",
+            str(work / "paired-token"),
+            "--data-dir",
+            str(work / "data"),
+        ]
     subprocess.run(args, check=True)
 
 
@@ -75,11 +91,18 @@ def capture_provider_script(work: Path) -> Path:
     turns += [
         [{"type": "text", "text": "Fixture reply."}],
         [{"type": "text", "text": "Fixture queued reply."}],
-        [{"type": "approval", "label": "Send reply",
-          "allowed_text": "Fixture approval allowed.",
-          "denied_text": "Fixture approval denied."}],
-        [{"type": "text", "text": "Fixture reply before the stop."},
-         {"type": "wait", "milliseconds": 30000}],
+        [
+            {
+                "type": "approval",
+                "label": "Send reply",
+                "allowed_text": "Fixture approval allowed.",
+                "denied_text": "Fixture approval denied.",
+            }
+        ],
+        [
+            {"type": "text", "text": "Fixture reply before the stop."},
+            {"type": "wait", "milliseconds": 30000},
+        ],
     ]
     path = work / "script.json"
     path.write_text(json.dumps(script))
