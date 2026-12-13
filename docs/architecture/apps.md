@@ -60,6 +60,10 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
   no longer accepts asks the app to reconnect with a fresh one instead. The phone over the tailnet behaves the same
   way.
+- **Latest chat wins:** every chat selection (an open, the cold start, a new chat, the reopen after a delete) starts
+  a new generation in the chat session. A load that ends after a newer selection, including the reload after a
+  reconnect, is logged and dropped: it never replaces the open chat on screen or in the disk cache, never shows its
+  error there and never marks it lost, and the spinner stays until the latest selection's load ends.
 - **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
   device token in the Keychain.
 - **Tailnet exposure:** maxd binds two loopback sockets: the Mac app uses 8770; only `MAX_TAILNET_PORT`
