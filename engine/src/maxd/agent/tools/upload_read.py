@@ -107,6 +107,14 @@ def _over_total(cap: int) -> str:
     return f"Those files together are larger than {format_size(cap)}; Max cannot upload them."
 
 
+def _link_refusal(path: Path) -> str:
+    return (
+        f"Max uploads only files with exactly one hard link: {path}. "
+        "If Max's other upload rules allow this file, ask the owner to make a separate "
+        "copy of the file, then upload the copy."
+    )
+
+
 def read_upload(file: NamedFile, allowance: int, cap: int) -> bytes | str:
     """The file's bytes, read once from its own inode; or why it cannot go.
 
@@ -117,7 +125,8 @@ def read_upload(file: NamedFile, allowance: int, cap: int) -> bytes | str:
     file swapped in after the re-plan is refused instead of sent (task
     327 round 4); the size is checked on the open file, and the read
     never takes more than ``allowance`` bytes of the call's ``cap``
-    total. A file rewritten in place (same inode, same size) after the
+    total. The open file must still have exactly one hard link (task 395).
+    A file rewritten in place (same inode, same size) after the
     plan is sent with its new bytes, by design: the plan checks the
     file's identity and size, not a hash of its contents.
     """
@@ -143,6 +152,9 @@ def read_upload(file: NamedFile, allowance: int, cap: int) -> bytes | str:
     if (opened.st_dev, opened.st_ino) != (file.device, file.inode):
         os.close(fd)
         return f"The file at {path} changed while Max was checking it; call browser_upload again."
+    if opened.st_nlink != 1:
+        os.close(fd)
+        return _link_refusal(file.named)
     if opened.st_size > allowance:
         os.close(fd)
         return _over_total(cap)
@@ -196,6 +208,8 @@ def _resolved(named: tuple[Path, ...]) -> list[NamedFile] | str:
             return f"Max cannot read the file at {path}."
         if not stat.S_ISREG(info.st_mode):
             return f"There is no file at {path}."
+        if info.st_nlink != 1:
+            return _link_refusal(path)
         try:
             spelled = on_disk_path(real)
         except OSError:
