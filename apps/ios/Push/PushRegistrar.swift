@@ -298,12 +298,15 @@ extension PushRegistrar: @preconcurrency UNUserNotificationCenterDelegate {
         completionHandler([.banner, .list, .sound])
     }
 
-    /// iOS waits for the completion handler: a Deny from the lock screen
-    /// is sent, and its failure notice posted, before iOS may suspend the
-    /// app. The handler is called on the main actor, where iOS delivered
-    /// the response: UIKit takes its snapshot inside it and aborts off
-    /// the main thread. That rules out the `async` form of this method,
-    /// whose bridge calls the handler from the cooperative pool.
+    /// iOS waits for the completion handler: with a connection up, a Deny
+    /// from the lock screen is sent, and its failure notice posted, before
+    /// iOS may suspend the app. With no connection yet, as on a launch by
+    /// the action itself, the answer is queued for `start` and the handler
+    /// is called at once. The handler is called on the main actor, where
+    /// iOS delivered the response: UIKit takes its snapshot inside it and
+    /// aborts off the main thread. That rules out the `async` form of
+    /// this method, whose bridge calls the handler from the cooperative
+    /// pool.
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse,
