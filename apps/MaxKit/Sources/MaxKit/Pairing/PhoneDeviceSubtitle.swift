@@ -23,7 +23,7 @@ public func phoneDeviceSubtitle(
         base = String(
             localized: LocalizedStringResource("This iPhone", locale: locale, bundle: .module)
         )
-    case .paired:
+    case .paired, .unknown:
         guard let lastSeenAt = device.lastSeenAt, let date = try? isoDate(lastSeenAt) else {
             base = String(
                 localized: LocalizedStringResource("Never seen", locale: locale, bundle: .module)

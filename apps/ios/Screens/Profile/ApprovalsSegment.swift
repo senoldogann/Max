@@ -3,8 +3,8 @@ import MaxKit
 
 /// The profile sheet's Approvals segment: the open chat's ask-first switch
 /// (when a chat is open), the approvals waiting for the owner, and the
-/// decided history under them. It reloads each time the segment appears
-/// and after every decision.
+/// decided history under them. It reloads each time the segment appears,
+/// after every decision, and once for the session a reconnect builds.
 struct ApprovalsSegment: View {
 
     @Bindable var session: ApprovalsSession
@@ -26,7 +26,7 @@ struct ApprovalsSegment: View {
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .task { await session.load() }
+        .task(id: ObjectIdentifier(session)) { await session.load() }
     }
 
     @ViewBuilder

@@ -1,0 +1,115 @@
+{
+  "name": "desktop_act",
+  "description": "Act on Mac refs from desktop_look. Batch up to 25 steps. Send a risky step or app focus on its own.",
+  "input_schema": {
+    "$defs": {
+      "Step": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "click",
+              "type",
+              "press",
+              "scroll",
+              "focus"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "pattern": "^a[1-9][0-9]{0,15}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ref"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "delta": {
+            "anyOf": [
+              {
+                "maximum": 1200,
+                "minimum": -1200,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Delta"
+          },
+          "app": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "App"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "Step",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "steps": {
+        "items": {
+          "$ref": "#/$defs/Step"
+        },
+        "maxItems": 25,
+        "minItems": 1,
+        "title": "Steps",
+        "type": "array"
+      }
+    },
+    "required": [
+      "steps"
+    ],
+    "title": "_Act",
+    "type": "object"
+  }
+}

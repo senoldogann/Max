@@ -20,6 +20,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.device_proof import encode_base64url
 from maxd.store.local_token import ensure_local_token
+from support.waits import HANG_GUARD_SECONDS
 
 _PAIR = "/v1/pairing"
 
@@ -54,7 +55,8 @@ def test_exchange_is_one_time_and_needs_local_confirmation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "maxd.api.permissions.read_permissions", lambda: permission_report(True, False)
+        "maxd.api.permissions.read_permissions",
+        lambda: permission_report(True, False, "not_asked", "granted"),
     )
     local, auth = _local(tmp_path)
     tail = cast(FastAPI, local.state.tailnet_app)
@@ -198,7 +200,7 @@ def test_silence_reaps_a_pending_device_without_a_request(tmp_path: Path) -> Non
             _, token = await pairing.exchange(code, "Phone", None, None)
             changed = pairing.changed
             if store.lookup(token) is not None:
-                await asyncio.wait_for(changed.wait(), 2)
+                await asyncio.wait_for(changed.wait(), HANG_GUARD_SECONDS)
             assert store.lookup(token) is None
         finally:
             pairing.close()
@@ -250,7 +252,8 @@ def test_short_pairing_timeouts_flow_through_settings(
     """The test-mode overrides reach the live routes: a code and a pending
     device both expire on the configured seconds."""
     monkeypatch.setattr(
-        "maxd.api.permissions.read_permissions", lambda: permission_report(True, False)
+        "maxd.api.permissions.read_permissions",
+        lambda: permission_report(True, False, "not_asked", "granted"),
     )
     settings = Settings(
         data_dir=tmp_path,

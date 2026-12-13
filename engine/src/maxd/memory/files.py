@@ -54,6 +54,15 @@ def default_memory_text(file: MemoryFile) -> str:
         return ""
 
 
+#: How many hex digits of a file's SHA-256 name the revision a run read.
+REVISION_LENGTH = 16
+
+
+def revision_of(data: bytes) -> str:
+    """The short revision of a memory file's bytes, as runs see it in the prompt."""
+    return sha256(data).hexdigest()[:REVISION_LENGTH]
+
+
 def normalize_trailing_newline(content: str) -> str:
     """Return ``content`` ending in exactly one newline; empty stays empty."""
     stripped = content.rstrip("\r\n")
@@ -78,12 +87,19 @@ def append_bullet_line(existing: str, text: str) -> str:
     return f"{existing}{separator}{bullet}"
 
 
+def _keep_nothing(_replaced: bytes) -> None:
+    """A replace that keeps no copy of what it replaced."""
+
+
 @dataclass(frozen=True, slots=True)
 class MemoryContents:
-    """The current text of the owner's SOUL.md and MEMORY.md."""
+    """The current text of the owner's SOUL.md and MEMORY.md, with the
+    revision of each, so a later agent write can prove what it read."""
 
     soul: str
     memory: str
+    soul_revision: str
+    memory_revision: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +110,10 @@ class MemorySnapshot:
     @property
     def sha256(self) -> str:
         return sha256(self.data).hexdigest()
+
+    @property
+    def revision(self) -> str:
+        return revision_of(self.data)
 
 
 class MemoryChangedError(Exception):
@@ -132,7 +152,7 @@ class MemoryFiles:
 
     def read(self) -> MemoryContents:
         """Read both files from disk, warning when MEMORY.md is over budget."""
-        soul = (self._data_dir / "SOUL.md").read_text(encoding="utf-8")
+        soul_bytes = (self._data_dir / "SOUL.md").read_bytes()
         memory_path = self._data_dir / "MEMORY.md"
         memory_bytes = memory_path.read_bytes()
         if len(memory_bytes) > MEMORY_BUDGET_BYTES:
@@ -144,7 +164,12 @@ class MemoryFiles:
                     "budget_bytes": MEMORY_BUDGET_BYTES,
                 },
             )
-        return MemoryContents(soul=soul, memory=memory_bytes.decode("utf-8"))
+        return MemoryContents(
+            soul=soul_bytes.decode("utf-8"),
+            memory=memory_bytes.decode("utf-8"),
+            soul_revision=revision_of(soul_bytes),
+            memory_revision=revision_of(memory_bytes),
+        )
 
     def snapshot(self, file: MemoryFile) -> MemorySnapshot:
         """Read content and modification time from one open file."""
@@ -155,16 +180,32 @@ class MemoryFiles:
 
     def write_if_current(self, file: MemoryFile, content: str, base_sha256: str) -> MemorySnapshot:
         """Replace only the reviewed revision; check again immediately before replace."""
+        return self.replace_if_current(file, content, base_sha256, _keep_nothing)
+
+    def replace_if_current(
+        self,
+        file: MemoryFile,
+        content: str,
+        base_sha256: str,
+        keep: Callable[[bytes], None],
+    ) -> MemorySnapshot:
+        """Like :meth:`write_if_current`, and hand the replaced bytes to ``keep``
+        after the last check passed, right before the replace: a write whose
+        check fails never reaches ``keep``."""
         path = self._data_dir / _FILE_NAME_BY_KEY[file]
 
-        def check_revision() -> None:
-            current = self.snapshot(file).sha256
-            if current != base_sha256:
-                raise MemoryChangedError(current)
+        def check_revision() -> bytes:
+            current = self.snapshot(file)
+            if current.sha256 != base_sha256:
+                raise MemoryChangedError(current.sha256)
+            return current.data
+
+        def check_and_keep() -> None:
+            keep(check_revision())
 
         with _WRITES:
-            check_revision()
-            _ = self._write_atomically(path, normalize_trailing_newline(content), check_revision)
+            _ = check_revision()
+            _ = self._write_atomically(path, normalize_trailing_newline(content), check_and_keep)
             return self.snapshot(file)
 
     def write(self, file: MemoryFile, content: str) -> int:
@@ -173,12 +214,14 @@ class MemoryFiles:
         with _WRITES:
             return self._write_atomically(path, normalize_trailing_newline(content), None)
 
-    def append_memory(self, text: str) -> int:
-        """Append a bullet to MEMORY.md atomically; return its size in bytes."""
+    def append_memory(self, text: str) -> MemorySnapshot:
+        """Append a bullet to MEMORY.md atomically; return the file as written,
+        read under the same lock, so its revision is this append's own."""
         path = self._data_dir / _FILE_NAME_BY_KEY["memory"]
         with _WRITES:
             existing = path.read_text(encoding="utf-8") if path.exists() else ""
-            return self._write_atomically(path, append_bullet_line(existing, text), None)
+            _ = self._write_atomically(path, append_bullet_line(existing, text), None)
+            return self.snapshot("memory")
 
     def _write_atomically(
         self, path: Path, content: str, before_replace: Callable[[], None] | None

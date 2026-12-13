@@ -4,16 +4,18 @@ import asyncio
 import logging
 import os
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from maxd.engine_closing import EngineClosing
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
     MemoryChangedError,
+    MemoryFile,
     MemoryFiles,
     normalize_trailing_newline,
 )
@@ -38,11 +40,24 @@ SYSTEM_PROMPT = (
     "Do not quote it in your response."
 )
 COOLDOWN = timedelta(minutes=10)
+#: Private copies kept per file in ``BACKUP_DIR_NAME`` under the data dir.
 BACKUP_LIMIT = 10
+BACKUP_DIR_NAME = "memory-backups"
+_BACKUP_STEM: dict[MemoryFile, str] = {"soul": "SOUL", "memory": "MEMORY"}
 
 _LOG = logging.getLogger(__name__)
 
 type Launch = Callable[[str], asyncio.Task[None]]
+
+
+@dataclass(frozen=True)
+class _Starter:
+    """How a tidy starts once ``start_with`` has run: launch it, and
+    refuse first while shutting down. One value, so a started tidy
+    without its refusal cannot be written."""
+
+    launch: Launch
+    refuse: Callable[[], None]
 
 
 def should_consolidate(
@@ -74,20 +89,37 @@ def tidy_event(event: StreamEvent) -> StreamEvent | None:
     return event
 
 
-def back_up(directory: Path, snapshot: bytes, now: datetime) -> None:
+def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -> None:
+    """Keep a private copy of one file's ``snapshot``; only the latest
+    ``BACKUP_LIMIT`` copies of that file stay.
+
+    A snapshot equal to the newest copy is not copied again, so repeated
+    writes cannot rotate distinct older copies out with duplicates. Two
+    copies in the same microsecond take the next free name, so a quick second
+    write is never refused for its backup's name.
+    """
     directory.mkdir(mode=0o700, exist_ok=True)
-    stamp = now.astimezone(UTC).strftime("%Y%m%dT%H%M%S.%fZ")
-    destination = directory / f"MEMORY-{stamp}.md"
-    descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    stem = _BACKUP_STEM[file]
+    existing = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
+    if existing and existing[-1].read_bytes() == snapshot:
+        return
+    stamp = now.astimezone(UTC)
+    while True:
+        destination = directory / f"{stem}-{stamp.strftime('%Y%m%dT%H%M%S.%fZ')}.md"
+        try:
+            descriptor = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            break
+        except FileExistsError:
+            stamp += timedelta(microseconds=1)
     try:
-        with os.fdopen(descriptor, "wb") as file:
-            _ = file.write(snapshot)
-            file.flush()
-            os.fsync(file.fileno())
+        with os.fdopen(descriptor, "wb") as handle:
+            _ = handle.write(snapshot)
+            handle.flush()
+            os.fsync(handle.fileno())
     except BaseException:
         destination.unlink(missing_ok=True)
         raise
-    backups = sorted(directory.glob("MEMORY-????????T??????.??????Z.md"))
+    backups = sorted(directory.glob(f"{stem}-????????T??????.??????Z.md"))
     for old in backups[:-BACKUP_LIMIT]:
         old.unlink()
 
@@ -108,14 +140,19 @@ class MemoryConsolidation:
         self._cooldown = cooldown
         self._snapshot: bytes | None = None
         self._active: asyncio.Task[None] | None = None
-        self._launch: Launch | None = None
+        self._starter: _Starter | None = None
         self._last_finished: datetime | None = None
         self._wrote = False
         self._recheck: asyncio.TimerHandle | None = None
 
-    def start_with(self, launch: Launch, last_finished: datetime | None) -> None:
+    def start_with(
+        self,
+        launch: Launch,
+        last_finished: datetime | None,
+        refuse: Callable[[], None],
+    ) -> None:
         self._last_finished = last_finished
-        self._launch = launch
+        self._starter = _Starter(launch=launch, refuse=refuse)
 
     def _arm_recheck(self, delay: float) -> None:
         """Re-evaluate once after ``delay``; one timer at a time, earliest wins."""
@@ -138,8 +175,8 @@ class MemoryConsolidation:
 
     def changed(self, size: int) -> None:
         now = datetime.now(UTC)
-        launch = self._launch
-        if launch is None or size <= MEMORY_BUDGET_BYTES:
+        starter = self._starter
+        if starter is None or size <= MEMORY_BUDGET_BYTES:
             return
         if self._active is not None:
             # _finished re-evaluates; no timer needed while one is in flight.
@@ -160,15 +197,23 @@ class MemoryConsolidation:
             self._arm_recheck(remaining)
             return
         try:
+            # The launcher's refusal comes before the backup, so a tidy
+            # refused during shutdown leaves no copy behind (and rotates
+            # no older copy out for one).
+            starter.refuse()
             snapshot = self._files.snapshot("memory").data
             if len(snapshot) <= MEMORY_BUDGET_BYTES:
                 return
-            back_up(self._data_dir / "memory-backups", snapshot, now)
+            back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
             self._snapshot = snapshot
             self._wrote = False
-            task = launch(snapshot.decode("utf-8"))
+            task = starter.launch(snapshot.decode("utf-8"))
             self._active = task
             task.add_done_callback(self._finished)
+        except EngineClosing:
+            # Shutdown has begun: nothing started, and nothing to recheck.
+            self._snapshot = None
+            _LOG.info("memory_consolidation_skipped_closing")
         except Exception:
             self._snapshot = None
             # The launch may already have committed a run that was then
@@ -188,6 +233,10 @@ class MemoryConsolidation:
         except PolicyCorruptError:
             return True
         return effective_result("memory", policy.choice_for("memory"), "full_auto") == "block"
+
+    def snapshot_text(self) -> str | None:
+        """The MEMORY.md text the tidy run in flight rewrites, or None when none is."""
+        return self._snapshot.decode("utf-8") if self._snapshot is not None else None
 
     def rewrite(self, content: str) -> str | None:
         """Replace MEMORY.md once per tidy run; return why not, or None when written."""

@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The Schedules screen: the schedules from maxd, pause, resume, how risky
-/// actions run and delete in each row's menu, and "Create a schedule". See
-/// `docs/design.md`, "Screens and components → Profile sheet" for the glyphs.
+/// The Schedules screen: the schedules from maxd, each with an on/off switch
+/// and a menu for how risky actions run and delete; a tap opens it in the
+/// editor, and "Create a schedule" opens the same editor empty. With no
+/// schedules it says what schedules are for and offers Create. See
+/// `docs/design.md`, "Screens and components → Profile sheet".
 public struct SchedulesScreen: View {
     /// Whether the screen names itself. A host that already names it
     /// (the iOS profile segment bar) embeds it without the title.
@@ -13,7 +15,7 @@ public struct SchedulesScreen: View {
 
     @Bindable private var session: SchedulesSession
     private let title: Title
-    @State private var showCreate = false
+    @State private var editor: ScheduleEditorTarget?
     @State private var deletingSchedule: Schedule?
 
     public init(session: SchedulesSession) {
@@ -52,9 +54,12 @@ public struct SchedulesScreen: View {
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .refreshable { await session.load() }
-        .task { await session.loadIfStale(now: .now) }
-        .sheet(isPresented: $showCreate, onDismiss: session.clearSheetFailure) {
-            CreateScheduleSheet(session: session)
+        // Keyed on the session, so a reconnect's fresh session loads its
+        // rows instead of leaving the empty state until a pull to refresh
+        // (task 304). An unchanged session still loads once.
+        .task(id: ObjectIdentifier(session)) { await session.loadIfStale(now: .now) }
+        .sheet(item: $editor, onDismiss: session.clearSheetFailure) { target in
+            ScheduleEditorSheet(session: session, schedule: target.schedule)
         }
         .confirmationDialog(
             Text(localized("Delete this schedule?")),
@@ -97,13 +102,7 @@ public struct SchedulesScreen: View {
                 action: retry
             )
         } else if session.schedules.isEmpty {
-            MaxStateView(
-                icon: .clockThree, title: localized("No schedules yet"),
-                message: localized("Set up work you want Max to do on a timetable."),
-                action: MaxStateAction(title: localized("Create a schedule"), isRunning: false) {
-                    showCreate = true
-                }
-            )
+            SchedulesEmptyState { editor = .new }
         } else {
             rows
             createRow
@@ -115,10 +114,8 @@ public struct SchedulesScreen: View {
             ForEach(session.schedules) { schedule in
                 ScheduleRow(
                     schedule: schedule,
-                    subtitle: scheduleSubtitle(
-                        schedule, goals: session.goals, calendar: Calendar.current,
-                        locale: .current
-                    ),
+                    now: .now,
+                    onEdit: { editor = .edit(schedule) },
                     onEnabled: { enabled in
                         Task { await session.setEnabled(schedule, enabled: enabled) }
                     },
@@ -141,7 +138,7 @@ public struct SchedulesScreen: View {
     /// icon column as the schedule glyphs above it.
     private var createRow: some View {
         Button {
-            showCreate = true
+            editor = .new
         } label: {
             HStack(spacing: 12) {
                 MaxIcon.plus.image
@@ -162,5 +159,58 @@ public struct SchedulesScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(localized("Create a schedule")))
+    }
+}
+
+/// What the editor sheet opens on: a new schedule or a stored one.
+private enum ScheduleEditorTarget: Identifiable {
+    case new
+    case edit(Schedule)
+
+    var id: String {
+        switch self {
+        case .new: return "new"
+        case .edit(let schedule): return schedule.id
+        }
+    }
+
+    var schedule: Schedule? {
+        switch self {
+        case .new: return nil
+        case .edit(let schedule): return schedule
+        }
+    }
+}
+
+/// The screen with no schedules: the clock in a muted circle, one sentence
+/// on what schedules are for, and Create as the one main action.
+private struct SchedulesEmptyState: View {
+    let create: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            MaxIcon.clockThree.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: 64, height: 64)
+                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
+                .accessibilityHidden(true)
+            MaxTheme.text(localized("Max can do things for you on a schedule."), style: .rowTitle)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 16)
+            Button(action: create) {
+                Text(localized("Create a schedule"))
+            }
+            .buttonStyle(MaxPrimaryCapsuleStyle())
+            .padding(.top, 20)
+        }
+        .frame(maxWidth: 300)
+        .frame(maxWidth: .infinity)
+        .padding(.top, MaxTheme.Spacing.sectionGap)
+        .accessibilityElement(children: .contain)
     }
 }

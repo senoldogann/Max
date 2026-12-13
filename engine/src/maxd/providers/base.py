@@ -40,6 +40,7 @@ ErrorCode = Literal[
     "unavailable",
     "interrupted",
     "timed_out",
+    "too_late",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -52,6 +53,7 @@ ERROR_CODES: tuple[str, ...] = (
     "unavailable",
     "interrupted",
     "timed_out",
+    "too_late",
 )
 
 

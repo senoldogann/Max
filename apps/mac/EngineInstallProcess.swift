@@ -5,14 +5,15 @@ import Foundation
 actor EngineInstallProcess {
     func run(
         _ executable: URL, _ arguments: [String], directory: URL, environment: [String: String],
-        log: FileHandle, timeout: Duration
+        log: FileHandle, timeout: Duration, output: Pipe? = nil
     ) async throws -> Int32 {
         let process = Process()
         process.executableURL = executable
         process.arguments = arguments
         process.currentDirectoryURL = directory
         process.environment = environment
-        process.standardOutput = log
+        // Only short replies are captured (`maxd --schema-version`); they fit the pipe buffer.
+        process.standardOutput = output ?? log
         process.standardError = log
         process.standardInput = FileHandle.nullDevice
         try process.run()
@@ -42,4 +43,8 @@ enum EngineInstallFailure: Error, Sendable {
     case rolledBack(URL?)
     case firstInstallFailed(URL?)
     case rollbackFailed(URL?)
+    /// The bundled engine knows fewer migrations than the database has; nothing was replaced.
+    case olderThanDatabase
+    /// The database's schema could not be read, so the guard could not clear the install.
+    case databaseUnreadable
 }

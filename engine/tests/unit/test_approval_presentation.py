@@ -5,11 +5,13 @@ import pytest
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.presentation import (
     approval_presentation,
+    change_fits_card,
     presentation_from_stored,
     presentation_json,
 )
 from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
+from maxd.memory.diff import LineChange, LineCounts, line_change
 
 
 def _rows(tool: str, category: ApprovalCategory, target: ToolTarget) -> dict[str, str]:
@@ -85,6 +87,59 @@ def test_desktop_and_memory_rows_name_the_app_and_file() -> None:
     assert rows["File"] == "SOUL.md"
 
 
+def test_a_memory_append_card_shows_the_text_bounded() -> None:
+    target = ToolTarget("", "memory_append", name="memory", text="Likes\n  green tea.")
+    rows = _rows("memory_append", "memory", target)
+    assert rows["Text"] == "Likes green tea."
+    long = _rows("memory_append", "memory", ToolTarget("", "memory_append", text="tea " * 200))
+    assert len(long["Text"]) == 280 and long["Text"].endswith("…")
+
+
+def test_a_whole_file_write_card_shows_a_short_diff() -> None:
+    target = ToolTarget(
+        "",
+        "memory_write",
+        name="soul",
+        text="# Soul\nBe terse.\nAnswer in Turkish.\n",
+        change=line_change(
+            "# Soul\nBe chatty.\n\nAnswer in Turkish.\n", "# Soul\nBe terse.\nAnswer in Turkish.\n"
+        ),
+    )
+    card = approval_presentation("memory_write", "system_settings", target)
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["Change"] == "+1 line, -1 line"
+    assert rows["Adds"] == "Be terse."
+    assert rows["Removes"] == "Be chatty."
+    assert all(not detail.sensitive for detail in card.details)
+    # The rows survive the store's round trip unchanged.
+    assert (
+        presentation_from_stored(
+            "memory_write", "system_settings", {"presentation": presentation_json(card)}
+        )
+        == card
+    )
+    unchanged = ToolTarget(
+        "", "memory_write", name="memory", text="a\n", change=line_change("a\n", "a\n")
+    )
+    assert _rows("memory_write", "memory", unchanged)["Change"] == "No text changes"
+    assert "Adds" not in _rows("memory_write", "memory", unchanged)
+
+
+def test_a_rewrite_too_large_to_compare_shows_only_counts() -> None:
+    target = ToolTarget("", "memory_write", name="memory", text="x", change=LineCounts(900, 2))
+    rows = _rows("memory_write", "memory", target)
+    assert rows["Change"] == "900 lines replaced by 2 lines, too large to compare"
+    assert "Adds" not in rows and "Removes" not in rows
+
+
+def test_a_change_fits_the_card_only_when_every_line_shows_uncut() -> None:
+    assert change_fits_card(LineChange(("- Be terse.",), ("- Be chatty.",)))
+    assert change_fits_card(LineChange(("x" * 280,), ()))
+    assert not change_fits_card(LineChange(("x" * 281,), ()))
+    assert not change_fits_card(LineChange((), tuple(f"- line {i}" for i in range(40))))
+    assert not change_fits_card(LineCounts(10, 10))
+
+
 def test_stored_rows_derive_a_card_and_saved_cards_round_trip() -> None:
     legacy: JsonObject = {
         "host": "shop.example",
@@ -118,3 +173,30 @@ def test_stored_rows_derive_a_card_and_saved_cards_round_trip() -> None:
     derived = presentation_from_stored("browser_act", "payment", titled)
     assert derived.title_key == "browser_submit_form"
     assert "Allow Max" not in str(derived)
+
+
+def test_an_upload_card_shows_the_origin_not_the_bare_host() -> None:
+    """The bug (task 327 review): the Site row was the bare host, so
+    http://site:8080 and https://site read as the same site on the card
+    the owner approves a send on."""
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("http://site.example:8080", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "http://site.example:8080"
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("https://site.example", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "https://site.example"
+    # A default port is not spelled; other cards keep the bare host.
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("https://site.example:443", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "https://site.example"
+    rows = _rows("browser_act", "send", ToolTarget("http://site.example:8080/x", "click"))
+    assert rows["Site"] == "site.example"

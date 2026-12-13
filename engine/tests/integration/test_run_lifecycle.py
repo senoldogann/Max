@@ -29,6 +29,7 @@ from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RunLimits, timed_out_message
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.input import Step
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -43,6 +44,7 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
 _DUE = datetime(2026, 12, 10, 9, 5, tzinfo=UTC)
@@ -61,7 +63,7 @@ def _terminal_events(settings: Settings, run_id: str) -> list[dict[str, object]]
 
 async def _wait_finished(settings: Settings, run_id: str) -> Run:
     store = RunStore(settings.database_path)
-    async with asyncio.timeout(5):
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
         while True:
             run = store.get_run(run_id)
             if run is not None and run.status in ("done", "error"):
@@ -146,7 +148,8 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             assert result.is_error
             assert "This run has ended" in result.text
             assert "Steps completed: 1" in result.text
-            assert driver.applied == ["click"]
+            # Focus goes back even though the run stopped mid-batch.
+            assert driver.applied == ["click", "restore_focus"]
             # A fresh check for the stopped run is refused outright.
             decision = await gate.check(
                 run, "desktop_act", ToolTarget("", "click", "AXButton", "Save")
@@ -228,6 +231,7 @@ def test_a_failing_history_build_marks_the_scheduled_run_error(
             _limits(60, 60),
             SystemClock().now,
             None,
+            disabled_keep_awake(),
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
@@ -261,6 +265,7 @@ class _SlowProvider:
         self.delay = delay
         self.token: str | None = None
         self.cancelled = False
+        self.started = asyncio.Event()
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
@@ -268,6 +273,7 @@ class _SlowProvider:
         self.token = mcp.token if mcp is not None else None
         yield TextDelta("working")
         try:
+            self.started.set()
             await asyncio.sleep(self.delay)
         except asyncio.CancelledError:
             self.cancelled = True
@@ -282,6 +288,7 @@ def _limits(chat: float, scheduled: float) -> RunLimits:
         tidy_seconds=60,
         text_job_seconds=60,
         scheduled_concurrency=2,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 
@@ -293,12 +300,37 @@ def _launcher(
         settings,
         provider,
         _desktop_ready,
-        RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+        RunToolAccess(
+            "http://127.0.0.1:1/mcp",
+            tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        ),
         broker,
         limits,
         SystemClock().now,
         None,
+        disabled_keep_awake(),
     )
+
+
+#: Room for a slow machine to reach the provider before the limit fires: a
+#: scheduled run stores its prompt version first and needs 3 to 30 ms for
+#: that on a developer Mac. With 0.05 s a slow first run would be timed out
+#: before the provider had started, and the test would then find a provider
+#: that was never cancelled.
+_SCHEDULED_LIMIT_SECONDS = 1.0
+
+
+async def _wait_started(provider: _SlowProvider, settings: Settings, run_id: str) -> None:
+    """Return once the provider works; fail if the run ended before it got there."""
+    runs = RunStore(settings.database_path)
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not provider.started.is_set():
+            run = runs.get_run(run_id)
+            if run is not None and run.status in ("done", "error"):
+                pytest.fail("the run ended before the provider started working")
+            await asyncio.sleep(0.01)
 
 
 def test_a_scheduled_run_past_the_limit_times_out_like_a_stop(tmp_path: Path) -> None:
@@ -308,12 +340,13 @@ def test_a_scheduled_run_past_the_limit_times_out_like_a_stop(tmp_path: Path) ->
         RunStore(settings.database_path).initialize()
         tokens = RunTokens()
         provider = _SlowProvider(tokens, 60)
-        launcher = _launcher(settings, provider, tokens, _limits(60, 0.05))
+        launcher = _launcher(settings, provider, tokens, _limits(60, _SCHEDULED_LIMIT_SECONDS))
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
         )
         launcher.scheduled(DueSlot(schedule, _DUE))
         run_id = _only_run_id(settings)
+        await _wait_started(provider, settings, run_id)
         finished = await _wait_finished(settings, run_id)
         assert finished.status == "error"
         assert _terminal_events(settings, run_id) == [
@@ -343,6 +376,28 @@ def test_a_chat_run_keeps_its_own_limit_not_the_scheduled_one(tmp_path: Path) ->
         await launcher.close()
 
     asyncio.run(scenario())
+
+
+#: Room for a slow machine to reach the gate before the limit fires: the run
+#: needs 30 to 100 ms for that on a developer Mac. With 0.2 s a loaded runner
+#: timed the run out before it had asked, and the test then found no approval
+#: at all.
+_APPROVAL_WAIT_LIMIT_SECONDS = 2.0
+
+
+async def _wait_asked(approvals: ApprovalStore, settings: Settings, run_id: str) -> None:
+    """Return once the run has asked for its approval; fail if it ended without asking.
+
+    An approval that already expired counts as asked: the limit can fire
+    between two looks at the store.
+    """
+    runs = RunStore(settings.database_path)
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not approvals.list(["pending", "expired"], 10):
+            run = runs.get_run(run_id)
+            if run is not None and run.status in ("done", "error"):
+                pytest.fail("the run ended before it asked for approval")
+            await asyncio.sleep(0.01)
 
 
 class _AskingProvider:
@@ -379,11 +434,17 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             settings,
             provider,
             _desktop_ready,
-            RunToolAccess("http://127.0.0.1:1/mcp", tokens, web_search=True),
+            RunToolAccess(
+                "http://127.0.0.1:1/mcp",
+                tokens,
+                web_search=True,
+                policy=PolicyStore(settings.database_path),
+            ),
             broker,
-            _limits(60, 0.2),
+            _limits(60, _APPROVAL_WAIT_LIMIT_SECONDS),
             SystemClock().now,
             None,
+            disabled_keep_awake(),
         )
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(
@@ -393,6 +454,8 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
         )
         launcher.scheduled(DueSlot(schedule, _DUE))
         run_id = _only_run_id(settings)
+        # The limit has to fire while the run waits on the owner.
+        await _wait_asked(approvals, settings, run_id)
         finished = await _wait_finished(settings, run_id)
         assert finished.status == "error"
         assert _terminal_events(settings, run_id) == [

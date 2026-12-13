@@ -82,10 +82,36 @@ public struct PendingDevice: Decodable, Equatable, Sendable, Identifiable {
 }
 
 /// How a device got its token: created on this Mac, or paired from elsewhere.
-/// An unknown kind throws while decoding instead of falling back.
-public enum DeviceKind: String, Codable, Equatable, Sendable {
+///
+/// An unknown kind from a newer engine decodes as `.unknown` instead of
+/// failing the whole devices list, so the row still shows.
+public enum DeviceKind: OpenEnum {
     case local
     case paired
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "local": self = .local
+        case "paired": self = .paired
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown kind round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .local: return "local"
+        case .paired: return "paired"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a kind this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 }
 
 /// One device that can use Max, from `GET /v1/devices`.
@@ -286,6 +312,19 @@ public func deviceRowPresentation(
             icon: .smartphone,
             canRevoke: true,
             canApprove: device.proofKey
+        )
+    case .unknown:
+        return DeviceRowPresentation(
+            nameText: device.name,
+            kindText: String(
+                localized: LocalizedStringResource(
+                    "Paired device", locale: locale, bundle: .module
+                )
+            ),
+            lastSeenText: lastSeenText,
+            isCurrent: device.current,
+            icon: .smartphone,
+            canRevoke: true
         )
     }
 }

@@ -72,5 +72,5 @@ def test_run_sees_soul_edited_between_runs(tmp_path: Path) -> None:
     prompts = asyncio.run(_two_runs(tmp_path))
     assert len(prompts) == 2
     assert "Edited soul" not in prompts[0]
-    assert "<soul>\nEdited soul: answer in verse.\n</soul>" in prompts[1]
-    assert "<memory>" in prompts[1]
+    assert "\nEdited soul: answer in verse.\n</soul revision=" in prompts[1]
+    assert "<memory revision=" in prompts[1]

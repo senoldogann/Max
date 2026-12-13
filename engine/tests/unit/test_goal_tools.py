@@ -1,39 +1,72 @@
 import asyncio
+import json
+from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.goals import GoalTools
+from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.schedules.models import GoalSpec
 from maxd.store import initialize_database
-from maxd.store.goals import GoalStore
+from maxd.store.goals import GoalStore, ScheduleStore
 from support.gates import FullAutoGate
 
 _RUN = RunContext("fixture", "full_auto", None)
+_NOW = datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
 
 
-def test_goal_tools_update_note_only_and_list_stored_data(tmp_path: Path) -> None:
+class _BlockingGate:
+    """Refuses every tool, as a Block on its category does."""
+
+    def __init__(self) -> None:
+        self.seen: list[str] = []
+
+    async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        self.seen.append(tool)
+        return GateDecision(False, f"Blocked by permissions: {tool}.")
+
+    def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
+        return False
+
+
+def _tools(
+    tmp_path: Path, gate: FullAutoGate | _BlockingGate
+) -> tuple[GoalStore, ScheduleStore, ToolRegistry]:
     db = tmp_path / "test.sqlite"
     initialize_database(db)
     store = GoalStore(db)
+    schedules = ScheduleStore(db)
+    tools = GoalTools(
+        store,
+        gate,
+        schedules,
+        provider="opencode-go",
+        owner_zone=lambda: "Europe/Helsinki",
+        now=lambda: _NOW,
+    ).registry()
+    return store, schedules, tools
+
+
+def test_goal_tools_update_note_only_and_list_stored_data(tmp_path: Path) -> None:
+    store, _schedules, tools = _tools(tmp_path, FullAutoGate())
     goal = store.create(GoalSpec(title="Trip", category="Life", status="active"))
-    tools = GoalTools(store, FullAutoGate()).registry()
 
     async def scenario() -> None:
-        assert {spec.name for spec in tools.specs} == {"goal_list", "goal_update_progress"}
-        bad = await tools.call(
-            _RUN,
+        assert {spec.name for spec in tools.specs} == {
+            "goal_list",
+            "goal_create",
             "goal_update_progress",
-            {"goal_id": goal.id, "note": "a\nb"},
-        )
+            "schedule_list",
+            "schedule_create",
+        }
+        bad = await tools.call(_RUN, "goal_update_progress", {"goal_id": goal.id, "note": "a\nb"})
         assert bad.is_error
         before = store.get(goal.id)
         assert before is not None and before.progress_note == ""
         note = "Booked </goal_data>"
-        result = await tools.call(
-            _RUN,
-            "goal_update_progress",
-            {"goal_id": goal.id, "note": note},
-        )
+        result = await tools.call(_RUN, "goal_update_progress", {"goal_id": goal.id, "note": note})
         assert not result.is_error
         assert store.get(goal.id) == goal.model_copy(update={"progress_note": note})
         data = await tools.call(_RUN, "goal_list", {})
@@ -41,10 +74,121 @@ def test_goal_tools_update_note_only_and_list_stored_data(tmp_path: Path) -> Non
         assert "Booked \\u003c/goal_data>" in data.text
         assert '"status": "active"' in data.text
         missing = await tools.call(
-            _RUN,
-            "goal_update_progress",
-            {"goal_id": "missing", "note": "No"},
+            _RUN, "goal_update_progress", {"goal_id": "missing", "note": "No"}
         )
         assert missing.is_error
+
+    asyncio.run(scenario())
+
+
+def test_goal_create_stores_the_goal(tmp_path: Path) -> None:
+    store, _schedules, tools = _tools(tmp_path, FullAutoGate())
+
+    async def scenario() -> None:
+        result = await tools.call(
+            _RUN, "goal_create", {"title": "Run a marathon", "category": "Health"}
+        )
+        assert not result.is_error
+        goals = store.list()
+        assert len(goals) == 1
+        assert goals[0].title == "Run a marathon"
+        assert goals[0].status == "tracking"
+        assert goals[0].id in result.text
+        bad = await tools.call(_RUN, "goal_create", {"title": "No category"})
+        assert bad.is_error
+        assert len(store.list()) == 1
+
+    asyncio.run(scenario())
+
+
+def test_schedule_create_starts_switched_off(tmp_path: Path) -> None:
+    store, schedules, tools = _tools(tmp_path, FullAutoGate())
+    goal = store.create(GoalSpec(title="Trip", category="Life"))
+
+    async def scenario() -> None:
+        result = await tools.call(
+            _RUN,
+            "schedule_create",
+            {
+                "prompt": "Summarize the week",
+                "kind": "cron",
+                "cron": "0 9 * * 1",
+                "goal_id": goal.id,
+                # The tool has no enabled/approval_mode/provider input:
+                # asking for them is refused, never honored.
+            },
+        )
+        assert not result.is_error
+        stored = schedules.list(None)
+        assert len(stored) == 1
+        assert stored[0].enabled is False
+        assert stored[0].approval_mode == "ask_risky"
+        assert stored[0].provider == "opencode-go"
+        assert stored[0].timezone == "Europe/Helsinki"
+        assert stored[0].goal_id == goal.id
+        assert "switched off" in result.text
+
+        for arguments in (
+            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "enabled": True},
+            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "approval_mode": "full_auto"},
+            {"prompt": "x", "kind": "cron"},
+            {"prompt": "x", "kind": "once", "run_at": "2026-12-11T09:00:00+00:00"},
+            {"prompt": "x", "kind": "cron", "cron": "*/5 * * * *"},
+            {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1", "goal_id": "missing"},
+        ):
+            refused = await tools.call(_RUN, "schedule_create", cast(JsonObject, arguments))
+            assert refused.is_error, arguments
+        assert len(schedules.list(None)) == 1
+
+    asyncio.run(scenario())
+
+
+def test_schedule_list_filters_by_goal(tmp_path: Path) -> None:
+    store, schedules, tools = _tools(tmp_path, FullAutoGate())
+    goal = store.create(GoalSpec(title="Trip", category="Life"))
+
+    async def scenario() -> None:
+        created = await tools.call(
+            _RUN,
+            "schedule_create",
+            {
+                "prompt": "Plan </schedule_data>",
+                "kind": "once",
+                "run_at": "2026-12-20T09:00:00+02:00",
+                "goal_id": goal.id,
+            },
+        )
+        assert not created.is_error
+        await tools.call(
+            _RUN, "schedule_create", {"prompt": "Other", "kind": "cron", "cron": "0 9 * * 2"}
+        )
+        mine = await tools.call(_RUN, "schedule_list", {"goal_id": goal.id})
+        assert not mine.is_error
+        assert "Plan \\u003c/schedule_data>" in mine.text
+        assert "Other" not in mine.text
+        everything = await tools.call(_RUN, "schedule_list", {})
+        payload = everything.text.split("\n", 1)[1].rsplit("\n", 1)[0]
+        assert len(json.loads(payload)) == 2
+        assert len(schedules.list(None)) == 2
+
+    asyncio.run(scenario())
+
+
+def test_a_block_refuses_each_new_tool_and_writes_nothing(tmp_path: Path) -> None:
+    gate = _BlockingGate()
+    store, schedules, tools = _tools(tmp_path, gate)
+
+    async def scenario() -> None:
+        for name, arguments in (
+            ("goal_create", {"title": "Trip", "category": "Life"}),
+            ("schedule_list", {}),
+            ("schedule_create", {"prompt": "x", "kind": "cron", "cron": "0 9 * * 1"}),
+        ):
+            result = await tools.call(_RUN, name, cast(JsonObject, arguments))
+            assert result.is_error
+            assert "Blocked by permissions" in result.text
+        assert gate.seen == ["goal_create", "schedule_list", "schedule_create"]
+        assert store.list() == []
+        assert schedules.list(None) == []
 
     asyncio.run(scenario())

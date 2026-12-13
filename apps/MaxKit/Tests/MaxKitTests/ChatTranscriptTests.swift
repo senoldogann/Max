@@ -76,9 +76,36 @@ final class ChatTranscriptTests: XCTestCase {
         XCTAssertEqual(message.id.uuidString, "4E1E9D99-F1FE-4F4B-B488-5F195CBCCF36")
         XCTAssertEqual(try isoDate("2026-12-10T02:34:33+00:00").timeIntervalSince1970, 1_796_870_073)
 
+        // An unknown role came from the engine, not the owner, so it
+        // shows on the assistant side with its text, keeping the raw role.
         var unknown = stored
         unknown.role = "system"
-        XCTAssertThrowsError(try chatMessage(from: unknown))
+        let system = try chatMessage(from: unknown)
+        XCTAssertEqual(system.role, .assistant)
+        XCTAssertFalse(system.role.isOwner)
+        XCTAssertEqual(system.rawRole, "system")
+        XCTAssertEqual(system.text, "Merhaba")
+        XCTAssertNil(try chatMessage(from: stored).rawRole)
+    }
+
+    func testAListWithAnUnknownRoleStillShowsEveryMessage() throws {
+        let stored = try JSONDecoder().decode(
+            [MessageOut].self,
+            from: Data("""
+                [{"id":"4e1e9d99f1fe4f4bb4885f195cbccf36","conversation_id":"c1",
+                  "role":"user","text":"Hi","created_at":"2026-12-10T00:00:00Z"},
+                 {"id":"4e1e9d99f1fe4f4bb4885f195cbccf37","conversation_id":"c1",
+                  "role":"system","text":"The run was paused","created_at":"2026-12-10T00:01:00Z"},
+                 {"id":"4e1e9d99f1fe4f4bb4885f195cbccf38","conversation_id":"c1",
+                  "role":"assistant","text":"Hello","created_at":"2026-12-10T00:02:00Z"}]
+                """.utf8)
+        )
+        let messages = try stored.map(chatMessage(from:))
+        XCTAssertEqual(messages.map(\.text), ["Hi", "The run was paused", "Hello"])
+        XCTAssertEqual(messages.map(\.role), [.owner, .assistant, .assistant])
+        XCTAssertEqual(messages[1].rawRole, "system")
+        XCTAssertNil(messages[0].rawRole)
+        XCTAssertNil(messages[2].rawRole)
     }
 
     func testAReplyThatNeverArrivedLeavesACaptionOnItsMessage() throws {

@@ -67,6 +67,10 @@ class Message:
     run_id: str | None = None
     run_status: str | None = None
     run_started: bool = False
+    #: The typed items stored with the reply, as JSON, and the envelope
+    #: version they were written with. Both null on every plain text message.
+    items_json: str | None = None
+    items_schema: int | None = None
 
 
 type _ConversationRow = tuple[
@@ -78,11 +82,13 @@ def _row_to_conversation(row: _ConversationRow) -> Conversation:
     return Conversation(*row)
 
 
-type _MessageRow = tuple[str, str, str, str, str, str | None, str | None, int, int]
+type _MessageRow = tuple[
+    str, str, str, str, str, str | None, str | None, int, int, str | None, int | None
+]
 
 
 def _row_to_message(row: _MessageRow) -> Message:
-    return Message(*row[:6], row[6], bool(row[7]))
+    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10])
 
 
 # Per-conversation correlated lookups over the
@@ -338,8 +344,20 @@ class ConversationStore:
             )
         return None if row is None else _row_to_conversation(row)
 
-    def add_message(self, conversation_id: str, role: str, text: str) -> Message:
-        """Append a message to a conversation and return it."""
+    def add_message(
+        self,
+        conversation_id: str,
+        role: str,
+        text: str,
+        *,
+        items_json: str | None = None,
+        items_schema: int | None = None,
+    ) -> Message:
+        """Append a message to a conversation and return it.
+
+        ``items_json`` carries the typed items of an assistant reply; both
+        item fields stay null for every other message.
+        """
         self.initialize()
         message = Message(
             id=_new_id(),
@@ -347,12 +365,15 @@ class ConversationStore:
             role=role,
             text=text,
             created_at=_utc_now(),
+            items_json=items_json,
+            items_schema=items_schema,
         )
         with closing(connect(self.database_path)) as connection, connection:
             folded, turkish = search_keys(text)
             connection.execute(
                 "INSERT INTO messages (id, conversation_id, role, text, created_at,"
-                " search_text, search_text_tr) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                " search_text, search_text_tr, items_json, items_schema)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     message.id,
                     message.conversation_id,
@@ -361,6 +382,8 @@ class ConversationStore:
                     message.created_at,
                     folded,
                     turkish,
+                    items_json,
+                    items_schema,
                 ),
             )
         return message
@@ -380,7 +403,8 @@ class ConversationStore:
                 "list[_MessageRow]",
                 db.execute(
                     "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
-                    " r.status, coalesce(r.chat_started, 0), m.rowid FROM messages m"
+                    " r.status, coalesce(r.chat_started, 0), m.rowid, m.items_json,"
+                    " m.items_schema FROM messages m"
                     " LEFT JOIN runs r ON r.id = m.run_id"
                     " WHERE m.conversation_id = ? ORDER BY m.created_at, m.id",
                     (conversation_id,),

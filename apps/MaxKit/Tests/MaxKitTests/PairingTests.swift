@@ -85,7 +85,7 @@ final class PairingTests: XCTestCase {
         }
     }
 
-    func testDeviceDecodesAndUnknownKindThrows() throws {
+    func testDeviceDecodesAndAnUnknownKindStaysUnknown() throws {
         let devices = try JSONDecoder().decode(
             [Device].self,
             from: Data(
@@ -108,18 +108,17 @@ final class PairingTests: XCTestCase {
         XCTAssertFalse(devices[0].proofKey)
         XCTAssertFalse(devices[1].proofKey)
 
-        XCTAssertThrowsError(
-            try JSONDecoder().decode(
-                Device.self,
-                from: Data(
-                    #"""
-                    {"id":9,"name":"Watch","kind":"watch",
-                     "created_at":"2026-12-10T10:29:00+00:00",
-                     "last_seen_at":null,"current":false}
-                    """#.utf8
-                )
+        let watch = try JSONDecoder().decode(
+            Device.self,
+            from: Data(
+                #"""
+                {"id":9,"name":"Watch","kind":"watch",
+                 "created_at":"2026-12-10T10:29:00+00:00",
+                 "last_seen_at":null,"current":false}
+                """#.utf8
             )
         )
+        XCTAssertEqual(watch.kind, .unknown("watch"))
     }
 
     // MARK: - QR payload

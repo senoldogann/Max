@@ -37,6 +37,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `groupedSurface` | `#FFFFFF` | `#2C2C2E` | grouped settings cards, lighter than their page in dark mode too |
 | `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
 | `destructiveText` | `#C8333A` | `#FF6369` | destructive words the owner reads, such as "Unpair this iPhone" (4.5:1 on grouped cards) |
+| `scrim` | black at 16% | black at 50% | the dim over the live screen while the drawer is open (`Shadow.scrimOpacityLight` / `Dark`) |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
@@ -67,9 +68,9 @@ is a lighter shade than its dark bubble and carries a dark glyph.
 | `amber` | `#B45309` / `#B45309` | `#FFFFFF` | `#B45309` / `#FCD34D` | `#FFFFFF` / `#111111` |
 
 The header avatar's size is small 56, medium 80 (default), large 96 or extra large 112 pt. Its
-background is System (the mascot fills the circle, as before) or one swatch: a disc in that swatch's
-bubble color with the mascot inset, so the color shows as a ring — the master frame and clips are
-opaque, so a disc directly behind them would be invisible. Links inside the owner's bubble take the
+background is System (the transparent mascot alone, nothing behind it) or one swatch: a disc in that
+swatch's bubble color behind the transparent mascot, which sits smaller inside it. The clips and the
+still are transparent, so the disc shows behind and around the elf. Links inside the owner's bubble take the
 bubble's text color; assistant links take the accent.
 
 ## Type scale
@@ -96,20 +97,27 @@ same text styles, which resolve to the smaller Mac sizes.
 Line height: system default; chat bubbles use 1.3x (SF Pro's own leading plus 1 pt). Markdown blocks in a bubble
 or a document are 10 pt apart, list items 4 pt, and a heading 6 pt above what it introduces. In a bubble every
 heading level is `rowTitle`; fenced code is `code` on a `background` rounded rectangle (radius 10, hairline
-`separator` border, scrolling sideways); a `---` line is a 1 pt `separator` rule.
+`separator` border, scrolling sideways); a `---` line is a 1 pt `separator` rule. A table sits on the same
+`background` rounded rectangle with a hairline `separator` grid, the header row semibold on `surfaceMuted`, and
+12 × 8 pt cell padding; a column is as wide as its widest cell up to 240 pt, past which its cells wrap, and a
+table wider than the bubble scrolls sideways inside it. A quote is its blocks beside a 3 pt `controlStroke` bar,
+10 pt from the text; a task item's box is the goal checkbox at 16 pt (radius 4).
 
 ## Spacing, radius, size
 
 - Screen side margin 16; list row vertical padding 14; gap between sections 32.
 - Radius: chat bubble 22, grouped card 24, sheet 32, image card 24, capsule controls fully rounded.
-- Circular corner buttons and the avatar sit in a tight top safe-area bar (`safeAreaBar`, which is what makes the
+- Circular corner buttons and the avatar sit over a tight top safe-area bar (`safeAreaBar`, which is what makes the
   scroll view draw its soft edge under them; a plain inset does not), not in `ToolbarItem` placements: the
   system toolbar clips the 80 pt avatar to its bar height and draws its glass capsule behind the circles, which
-  shows a second ring. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
+  shows a second ring. The bar holds only clear space of the chrome's height and the chrome is an overlay at the
+  same place, because the bar's container clips what draws above it, and the avatar's jumps and rings do. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
   the reference draws them all at one size. Chrome and sheet circles are one `surface` fill with a hairline
   `separator` border and a soft shadow (opacity 0.08, radius 8, y 2). The drawer casts a soft shadow to its right,
   on its background only (opacity 0.12, radius 16, x 6). Never use glass for bubbles or cards.
-- Avatar: 80 pt circle at the top center of every main screen; name pill overlaps its bottom edge by 12 pt.
+- Avatar: the transparent elf, 80 pt square at the top center of every main screen. The elf is never clipped: a
+  jump, a ring or a sparkle draws past the square (framing in `docs/avatar-motion.md`). The name pill tucks 4 pt
+  under the square, below the elf's feet, so it never covers the elf.
 - Bottom tab bar: the system `TabView` (iOS 26 already draws it as a floating glass capsule) with the icon-only tabs
   (4 while Library is hidden) and `.tabBarMinimizeBehavior(.never)`. No custom tab bar, and the live screen is never
   clipped at its own bounds, so the capsule keeps its full height above the home indicator. The tab view's tint is
@@ -127,7 +135,8 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
 ## Icons
 
 - Lucide outline icons (ISC license), shipped as template SVG assets in the asset catalog, rendered at 24 pt with
-  stroke 1.75. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
+  stroke 1.75. Icons are decorative to VoiceOver (`MaxIcon.image`), never read by asset name; a
+  control whose only content is an icon carries a spoken label. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
   the only filled glyphs are status badges (the profile's connected bolt, `zap-filled`) and the heart and
   speech glyphs on the Soul and Memory cards (white at 50% opacity, the Lucide paths filled in code assets
   `heart-filled` and `message-circle-filled`).
@@ -161,7 +170,7 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   row, "Create space", the settings rows other than Devices, Permissions and Appearance, the profile's share circle
   and edit badge, and the composer's `plus`. Each comes back with its working screen.
 - **Main chrome:** top-left menu button, top-center avatar + name pill, top-right context button (more, filters, or
-  an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill overlaps its bottom edge, and
+  an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill sits under the elf's feet, and
   the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
   edge with the platform soft scroll-edge effect, so rows fade instead of cutting off under it. The two circles are
   44 pt, and every touch target is at least 44 pt. The name pill is one `surface` shape with a hairline `separator`
@@ -184,7 +193,8 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   the transcript and 10 pt above the tab bar in a bottom safe-area bar with no background of its own, so the
   transcript scrolls under it and softens at the bottom edge the same way it does under the top chrome. While the
   chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
-  was saved, and offers "Tekrar dene" as a state capsule. Action cards inside the chat (a
+  was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
+  language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
@@ -201,17 +211,26 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   space" with a `textSecondary` paragraph; CHANNELS, which shows nothing until a channel exists; SIDE CHATS, which
   lists the conversations other than the open one, newest activity first: a 20 pt `textSecondary` `message-circle`,
   then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
-  its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, and a long press asks for
-  a new title (1 to 120 characters) and saves it with `PATCH`. The caption "Chats you start will show up here."
-  stays when there are none; while the Mac cannot be reached the caption says the chats come back with the
-  connection, and search and compose are dimmed and disabled. The upper part scrolls when the list grows, so the
-  footer stays. Footer: settings circle, search capsule, compose circle, one family: the capsule has the circles'
-  `surface` fill, hairline and shadow. The capsule is a real field: it filters the list through
+  its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, a swipe left reveals
+  Delete, and a long press offers Rename (a new title, 1 to 120 characters, saved with `PATCH`) and Delete chat.
+  Delete is a `destructive` capsule at the row's trailing end: the row keeps its leading edge and gives up to 88 pt
+  to the action, so its one-line text is cut at the trailing end and never clipped at the left, and the capsule's
+  label shows once the swipe settles.
+  The swipe locks to the first movement's direction, so a vertical drag stays the drawer's scroll, and its
+  touch-up never opens the chat; VoiceOver offers Delete chat as a row action. Deleting asks first in an alert
+  ("Delete this chat?" naming the chat, Cancel, then a destructive Delete) and then sends `DELETE`; a chat still working is refused and the failure line says to stop it first.
+  The caption "Chats you start will show up here." stays when there are none; while the Mac cannot be reached
+  the caption says the chats come back with the connection, and search and compose are dimmed and disabled.
+  The upper part scrolls when the list grows, so the footer stays. Footer: settings circle, search capsule,
+  compose circle, one family: the capsule has the circles' `surface` fill, hairline and shadow. The capsule is a real field: it filters the list through
   the engine's `query` 250 ms after a keystroke, and an empty field restores the whole list. The compose circle starts
   a new conversation, shows it in Chat and closes the drawer. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
   The drawer covers 84% of the screen and the live screen slides right by that width, keeps a 24 pt corner radius,
-  and only takes a light scrim (black at 16%) — never a grey blur.
+  and takes a black scrim (`scrim`: 16% in light mode, 50% in dark mode, where a light dim is lost on the black
+  chat) — never a grey blur. While the drawer is open the live screen's floating chrome (the top circles, the
+  avatar and its pill, the composer) fades out, so only the dimmed content strip shows; tapping it closes the
+  drawer, and VoiceOver reads it as the "Close the menu" button.
 - **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot), titles in `textPrimary`;
   rows = square checkbox (24 pt, radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis-vertical`
   (20 pt, `textSecondary`); the checkbox and the menu each answer to a 44 pt square without moving off the margins.
@@ -221,8 +240,10 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   field and a muted card with the category menu and the tracking switch, then Cancel and Save as equal capsules.
 - **Ideas / Feed:** `screenTitle`; rows = 56 pt illustration + `rowTitle` (two lines max) + `rowSubtitle`
   (four lines max), separated by full-width dividers; section titles at 28 semibold. Idea rows carry no inline
-  buttons: on iOS a row opens the idea's medium sheet (tile, the title in `profileName`, the whole why, and two
-  equal capsules, "Hide" and "Start" or "Add schedule"), and a long press offers the same two actions. "New ideas"
+  buttons: the whole row is one target that switches to the chat with the idea (its title, then its why on a new
+  line) in the composer, focused and not sent; a typed draft is kept, with the idea on a new line under it. A long
+  press on iOS, or a right click on the Mac, offers "Hide". VoiceOver reads the title and the why, with the hint
+  "Opens the chat with this idea". "New ideas"
   is a 36 pt muted capsule in a 44 pt target beside the title; while Max works on a batch, a placeholder row with a
   spinner tops the list.
 - **Library:** segmented capsule "Files | Media"; file rows with a document glyph tile and a type caption.
@@ -242,8 +263,19 @@ heading level is `rowTitle`; fenced code is `code` on a `background` rounded rec
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
   at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
-  pause, resume, the risky-action mode and delete live in the row's 44 pt ellipsis menu; creating one asks
-  how often in words — once, every day, weekdays, weekly, every hour — never for a cron or a time zone),
+  a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
+  schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
+  and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
+  with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
+  edits it. With none, a muted clock circle, one
+  sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
+  Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
+  truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
+  focused on a new schedule, and when: every day, weekdays, weekly with day chips (chosen: `userBubble`
+  with `background` text; unchosen: `groupedBackground`, since `surfaceMuted` is the card's own color in
+  dark mode), monthly with a day, or once with a
+  date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
+  read-only as Custom until another choice replaces it),
   Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
   speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly).
 - **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,
@@ -297,7 +329,9 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   32 pt tall with an 18 pt `textPrimary` glyph, ⌘1 to ⌘6; a "Search chats" field (28 pt, `surfaceMuted`,
   radius 8, clear button); every chat newest first, the open one included. Selection is one quiet `surfaceMuted`
   rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
-  starts at the same inset.
+  starts at the same inset. A chat row's context menu renames it or deletes it ("Delete chat…"), and ⌫ asks the
+  same only while that row has keyboard focus, never while typing in search or the composer; deleting the open
+  chat opens the newest remaining chat, or a new one.
 - **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
   approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its

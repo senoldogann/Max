@@ -3,6 +3,7 @@
 import asyncio
 
 from maxd.notify.notifier import drain
+from support.waits import HANG_GUARD_SECONDS
 
 
 async def _push() -> None:
@@ -17,7 +18,7 @@ def test_drain_returns_for_a_finished_task_still_in_the_set() -> None:
         task.add_done_callback(tasks.discard)
         assert task.done()
         assert task in tasks
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await drain(tasks)
 
     asyncio.run(scenario())
@@ -35,7 +36,7 @@ def test_drain_waits_for_a_running_task() -> None:
         task = asyncio.create_task(slow())
         tasks.add(task)
         task.add_done_callback(tasks.discard)
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
             await drain(tasks)
         assert finished.is_set()
 

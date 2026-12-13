@@ -8,7 +8,7 @@ import pytest
 
 from maxd.providers.base import ChatMessage, Done, Error, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import build_command, build_prompt, parse_stream_line
-from maxd.providers.claude_cli.parse import ReplyStream
+from maxd.providers.claude_cli.parse import ReplyStream, format_cli_version, parse_cli_version
 
 _SESSION = "3e871695-6bdc-47d1-853c-58d95d3dffd3"
 
@@ -265,3 +265,59 @@ def test_a_recorded_web_search_run_is_a_web_search_step_then_the_reply() -> None
     assert text.startswith("I couldn't find a reliable forecast for Ankara")
     assert "[timeanddate.com Ankara](https://www.timeanddate.com/weather/turkey/ankara)" in text
     assert events[-2:] == [Usage(input_tokens=5005, output_tokens=300), Done()]
+
+
+def _fixture_events(name: str) -> list[object]:
+    """Every event a fixture recording yields through one ``ReplyStream``."""
+    recording = Path(__file__).parent / "fixtures" / name
+    stream = ReplyStream()
+    lines = recording.read_text(encoding="utf-8").splitlines()
+    return [event for line in lines for event in stream.parse(line)]
+
+
+def _reply_text(events: list[object]) -> str:
+    return "".join(event.text for event in events if isinstance(event, TextDelta))
+
+
+@pytest.mark.parametrize(
+    ("name", "usage"),
+    [
+        ("claude_broken_stream_retry.jsonl", Usage(input_tokens=8, output_tokens=5)),
+        ("claude_broken_stream_repeat.jsonl", Usage(input_tokens=9, output_tokens=6)),
+        ("claude_broken_stream_no_deltas.jsonl", Usage(input_tokens=10, output_tokens=7)),
+    ],
+)
+def test_a_broken_stream_yields_exactly_one_complete_reply(name: str, usage: Usage) -> None:
+    """The three broken-stream cases, as synthetic fixtures (no ``claude`` on this VM to
+    record a real retry from; each file says so in its init line).
+
+    - retry: the stream breaks mid-word, the CLI retries, the fragment and the full
+      answer would otherwise become two replies.
+    - repeat: the whole answer streams twice, which would otherwise double the reply.
+    - no-deltas: one whole message arrives with no streamed deltas, which would
+      otherwise leave an empty reply.
+    """
+    events = _fixture_events(name)
+    assert _reply_text(events) == "The weekly notes are ready."
+    assert not any(event.starts_turn for event in events if isinstance(event, TextDelta))
+    assert events[-2:] == [usage, Done()]
+
+
+@pytest.mark.parametrize(
+    ("output", "version", "formatted"),
+    [
+        ("2.1.337 (Claude Code)", (2, 1, 337), "2.1.337"),
+        ("1.0.48", (1, 0, 48), "1.0.48"),
+        ("Claude Code 2.1.337\n", (2, 1, 337), "2.1.337"),
+    ],
+)
+def test_cli_version_parsing_reads_the_first_dotted_triple(
+    output: str, version: tuple[int, int, int], formatted: str
+) -> None:
+    assert parse_cli_version(output) == version
+    assert format_cli_version(version) == formatted
+
+
+def test_cli_version_parsing_rejects_output_without_a_triple() -> None:
+    assert parse_cli_version("not a version") is None
+    assert parse_cli_version("") is None

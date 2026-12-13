@@ -1,0 +1,215 @@
+"""What a run's tabs did on their own: dialogs, new tabs, and where a page came from.
+
+An adapter over Playwright page events (task 203). Dialogs are answered at
+once, because an open dialog blocks the page: dismissed, unless the run's
+current step is a commit the gate passed, which may accept a ``confirm()``.
+Every dialog, and every tab a page opened, becomes a notice the model reads
+in its next view. The address each tab's document was served from is kept,
+so a public name that resolved to a local address is still seen as local.
+
+Playwright reports a new tab only once it has committed its first page,
+which can be after the step that opened it has settled. Chrome's
+``Page.windowOpen`` fires before the click returns, so a window opened
+during a run's act is expected: the act waits for it and adopts it.
+"""
+
+import asyncio
+import logging
+from collections.abc import Awaitable, Callable
+from typing import cast
+
+from playwright.async_api import Dialog, Page, Response
+from playwright.async_api import Error as PlaywrightError
+
+from maxd.browser.driver.types import BrowserDriverError
+from maxd.json_types import JsonObject
+
+_LOG = logging.getLogger(__name__)
+
+#: A page's own text in a notice is cut to this many characters.
+_NOTICE_TEXT_CHARS = 300
+#: Notices kept per run until its next view; older ones are dropped first.
+_MAX_NOTICES = 8
+#: How often an act checks whether the tab it opened has arrived.
+_ARRIVAL_POLL_S = 0.01
+
+
+def _clip(text: str) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= _NOTICE_TEXT_CHARS else flat[: _NOTICE_TEXT_CHARS - 1] + "…"
+
+
+def dialog_notice(kind: str, message: str, accepted: bool) -> str:
+    """The line the model reads about a dialog Max answered."""
+    said = f': "{_clip(message)}"' if message.strip() else ""
+    answer = "accepted it" if accepted else "dismissed it"
+    return f"The page showed a {kind} dialog{said}. Max {answer}."
+
+
+def adopted_notice(url: str) -> str:
+    return f"A new tab opened: {url}. Max now works in that tab."
+
+
+def background_notice(url: str) -> str:
+    return (
+        f"The page opened another tab by itself: {url}. Max stayed on this tab; "
+        "use browser_navigate to open that address if you need it."
+    )
+
+
+def fell_back_notice(url: str) -> str:
+    return f"The tab Max was working in closed. Max is back on the previous tab: {url}."
+
+
+async def _server_ip(response: Response) -> str | None:
+    address = await response.server_addr()
+    return address["ipAddress"] if address is not None else None
+
+
+def _report_failure[T](task: "asyncio.Task[T]") -> None:
+    """Retrieve a background lookup that failed (its page went away), so it is logged once."""
+    if task.cancelled():
+        return
+    error = task.exception()
+    if error is not None:
+        _LOG.warning("browser_page_event_failed", extra={"error": str(error)})
+
+
+class PageEvents:
+    """Per-run dialog answers, notices, and served addresses."""
+
+    def __init__(self, on_popup: Callable[[str, Page, Page], None]) -> None:
+        self._on_popup = on_popup
+        self._notices: dict[str, list[str]] = {}
+        self._adopted: dict[str, list[Page]] = {}
+        self._loading: dict[str, list[Page]] = {}
+        self._confirming: set[str] = set()
+        self._served: dict[Page, asyncio.Task[str | None]] = {}
+        # Runs inside an act, and the windows their act opened that have not arrived.
+        self._acting: set[str] = set()
+        self._expected: dict[str, int] = {}
+
+    def watch(self, run_id: str, page: Page) -> None:
+        """Answer dialogs, report new tabs and note served addresses on ``page``."""
+        page.on("dialog", lambda dialog: self._answer(run_id, dialog))
+        page.on("popup", lambda popup: self._on_popup(run_id, page, popup))
+        page.on("response", lambda response: self._note_response(page, response))
+
+    async def track_opens(self, run_id: str, page: Page) -> None:
+        """Hear a tab ask for a new window, before the new tab exists."""
+        cdp = await page.context.new_cdp_session(page)
+        # Playwright types CDP params and results as unknown; Page.enable takes none.
+        send = cast(Callable[[str], Awaitable[JsonObject]], cdp.send)
+        await send("Page.enable")
+
+        def opening(_event: JsonObject) -> None:
+            self._window_opening(run_id)
+
+        cdp.on("Page.windowOpen", opening)
+
+    def track_opens_later(self, run_id: str, page: Page) -> None:
+        """``track_opens`` from a synchronous event handler."""
+        task = asyncio.ensure_future(self.track_opens(run_id, page))
+        task.add_done_callback(_report_failure)
+
+    def begin_act(self, run_id: str) -> None:
+        self._acting.add(run_id)
+        self._expected.pop(run_id, None)
+
+    def end_act(self, run_id: str) -> None:
+        self._acting.discard(run_id)
+
+    def claim_expected(self, run_id: str) -> bool:
+        """Whether a new tab is one the run's act opened; each opening is claimed once."""
+        count = self._expected.get(run_id, 0)
+        if count == 0:
+            return False
+        if count == 1:
+            del self._expected[run_id]
+        else:
+            self._expected[run_id] = count - 1
+        return True
+
+    async def wait_expected(self, run_id: str, timeout_s: float) -> None:
+        """Wait, at most ``timeout_s``, for the tabs the run's act opened to arrive."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout_s
+        while self._expected.get(run_id, 0) > 0 and loop.time() < deadline:
+            await asyncio.sleep(_ARRIVAL_POLL_S)
+
+    def allow_confirm(self, run_id: str, allowed: bool) -> None:
+        """Whether a ``confirm()`` raised now belongs to a commit the gate passed."""
+        if allowed:
+            self._confirming.add(run_id)
+        else:
+            self._confirming.discard(run_id)
+
+    def note(self, run_id: str, text: str) -> None:
+        notices = self._notices.setdefault(run_id, [])
+        notices.append(text)
+        del notices[:-_MAX_NOTICES]
+
+    def adopted(self, run_id: str, page: Page) -> None:
+        """A tab the run's action opened: wait for it once, announce it once."""
+        self._adopted.setdefault(run_id, []).append(page)
+        self._loading.setdefault(run_id, []).append(page)
+
+    def loading(self, run_id: str) -> tuple[Page, ...]:
+        """Adopted tabs not yet waited on, for the caller to wait on once."""
+        return tuple(self._loading.pop(run_id, ()))
+
+    def take(self, run_id: str) -> tuple[str, ...]:
+        """The run's notices since its last view, oldest first, then forget them."""
+        adopted = [adopted_notice(page.url) for page in self._adopted.pop(run_id, [])]
+        notices = self._notices.pop(run_id, [])
+        return (*adopted, *notices)[-_MAX_NOTICES:]
+
+    async def served_from(self, page: Page) -> str | None:
+        """The IP address the page's current document was served from, if known."""
+        lookup = self._served.get(page)
+        if lookup is None:
+            return None
+        try:
+            return await lookup
+        except PlaywrightError as error:
+            # Unknown is not public: the page is not read without it.
+            raise BrowserDriverError(f"where the page came from is unknown: {error}") from error
+
+    def forget(self, run_id: str, pages: tuple[Page, ...]) -> None:
+        self._notices.pop(run_id, None)
+        self._adopted.pop(run_id, None)
+        self._loading.pop(run_id, None)
+        self._confirming.discard(run_id)
+        self._acting.discard(run_id)
+        self._expected.pop(run_id, None)
+        for page in pages:
+            self._served.pop(page, None)
+
+    async def _answer(self, run_id: str, dialog: Dialog) -> None:
+        accept = dialog.type == "confirm" and run_id in self._confirming
+        self.note(run_id, dialog_notice(dialog.type, dialog.message, accept))
+        try:
+            if accept:
+                await dialog.accept()
+            else:
+                await dialog.dismiss()
+        except PlaywrightError as error:
+            # The page closed under the dialog; nothing is left to answer.
+            _LOG.warning(
+                "browser_dialog_unanswered", extra={"type": dialog.type, "error": str(error)}
+            )
+
+    def _window_opening(self, run_id: str) -> None:
+        if run_id in self._acting:
+            self._expected[run_id] = self._expected.get(run_id, 0) + 1
+
+    def _note_response(self, page: Page, response: Response) -> None:
+        request = response.request
+        # A service worker's fetch has no frame; only the top document counts.
+        if request.service_worker is not None or not request.is_navigation_request():
+            return
+        if request.frame.parent_frame is not None:
+            return
+        lookup = asyncio.ensure_future(_server_ip(response))
+        lookup.add_done_callback(_report_failure)
+        self._served[page] = lookup

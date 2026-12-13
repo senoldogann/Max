@@ -50,8 +50,9 @@ def valid_cron(expression: str) -> bool:
 def next_slot(schedule: SlotSpec, after: datetime) -> datetime | None:
     """Return the next UTC instant strictly after an aware datetime.
 
-    Calendar matches are computed in local wall time. Nonexistent minutes are
-    skipped and repeated minutes use their earlier occurrence only.
+    Calendar matches are computed in local wall time. A minute DST skips
+    runs at the next valid minute instead of not at all, and repeated
+    minutes use their earlier occurrence only.
     """
     if after.utcoffset() is None:
         raise ValueError("The reference time must have a UTC offset.")
@@ -69,16 +70,39 @@ def next_slot(schedule: SlotSpec, after: datetime) -> datetime | None:
     try:
         while True:
             local = matches.get_next(datetime)
-            candidate = _first_utc(local, zone)
-            if candidate is not None and candidate > after:
+            candidate = _slot_utc(local, zone)
+            if candidate > after:
                 return candidate
     except _cron.CroniterBadDateError:
         return None
 
 
-def _first_utc(local: datetime, zone: ZoneInfo) -> datetime | None:
+def _slot_utc(local: datetime, zone: ZoneInfo) -> datetime:
+    """One wall-clock match as a UTC instant.
+
+    A repeated minute uses its earlier occurrence. A minute DST skips
+    (spring forward) runs at the next valid minute: the transition
+    instant itself, so every skipped minute of that hour collapses
+    to the one run at the first minute that exists.
+    """
     candidate = local.replace(tzinfo=zone, fold=0).astimezone(UTC)
-    return candidate if candidate.astimezone(zone).replace(tzinfo=None) == local else None
+    if candidate.astimezone(zone).replace(tzinfo=None) == local:
+        return candidate
+    # Nonexistent: fold=0 reads the offset before the jump, fold=1
+    # the one after, so the transition lies between the two readings.
+    before = local.replace(tzinfo=zone, fold=0).utcoffset()
+    after = local.replace(tzinfo=zone, fold=1).utcoffset()
+    assert before is not None and after is not None and after > before
+    low = int((local - after).replace(tzinfo=UTC).timestamp())
+    high = int((local - before).replace(tzinfo=UTC).timestamp())
+    while low + 1 < high:
+        middle = (low + high) // 2
+        offset = datetime.fromtimestamp(middle, UTC).astimezone(zone).utcoffset()
+        if offset == after:
+            high = middle
+        else:
+            low = middle
+    return datetime.fromtimestamp(high, UTC)
 
 
 def latest_slot(schedule: SlotSpec, now: datetime) -> datetime | None:
@@ -106,8 +130,8 @@ def latest_slot(schedule: SlotSpec, now: datetime) -> datetime | None:
     )
     try:
         while True:
-            candidate = _first_utc(matches.get_prev(datetime), zone)
-            if candidate is not None and candidate <= now:
+            candidate = _slot_utc(matches.get_prev(datetime), zone)
+            if candidate <= now:
                 return candidate
     except _cron.CroniterBadDateError:
         return None

@@ -1,6 +1,7 @@
 """Task 183: migration 15, folded search, summaries and the SSE wake-up."""
 
 import asyncio
+import logging
 import sqlite3
 import threading
 from pathlib import Path
@@ -10,10 +11,15 @@ import pytest
 from maxd.api.run_execute import persist_event
 from maxd.approvals.types import ApprovalRequest
 from maxd.providers.base import Error, RunEvent, TextDelta
-from maxd.store import ConversationStore, RunStore, db, search_backfill
+from maxd.store import ConversationStore, RunStore, db, migrations, search_backfill
 from maxd.store.approvals import ApprovalStore
 from maxd.store.run_queue import MessageRun, enqueue
 from maxd.store.run_wake import RunChangeWaiter, notify_run_changed
+from support.waits import HANG_GUARD_SECONDS
+
+#: A fallback poll past the hang guard: a wait that returns before the guard
+#: fires was woken, however long a loaded machine took to deliver the wake.
+_FALLBACK_PAST_GUARD = 10 * HANG_GUARD_SECONDS
 
 
 def _version(path: Path) -> int:
@@ -25,8 +31,8 @@ def test_migration_15_backfills_folded_search_and_indexes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
-    shipped = db.MIGRATIONS
-    monkeypatch.setattr(db, "MIGRATIONS", shipped[:14])
+    shipped = migrations.MIGRATIONS
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:14])
     # One row per batch, so the backfill crosses batch boundaries.
     monkeypatch.setattr(search_backfill, "_BATCH", 1)
     db.initialize_database(path)
@@ -43,10 +49,10 @@ def test_migration_15_backfills_folded_search_and_indexes(
             "INSERT INTO messages (id, conversation_id, role, text, created_at)"
             " VALUES ('m2', 'chat', 'assistant', 'Zebra', '2026-12-11')"
         )
-    monkeypatch.setattr(db, "MIGRATIONS", shipped)
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
 
-    assert _version(path) == 15
+    assert _version(path) == 20
     with sqlite3.connect(path) as connection:
         indexes = {
             row[0]
@@ -145,8 +151,8 @@ def test_append_event_wakes_a_registered_reader(tmp_path: Path) -> None:
         with RunChangeWaiter(path, run.id) as waiter:
             writer = threading.Thread(target=lambda: runs.append_event(run.id, TextDelta("delta")))
             writer.start()
-            # The fallback is far away; only the wake can return this fast.
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            # Only the wake can end this before the guard.
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
             writer.join()
         # A waiter for another run is not woken by this run's change.
         with RunChangeWaiter(path, "other") as waiter:
@@ -170,11 +176,11 @@ def test_approval_cards_wake_the_runs_readers(tmp_path: Path) -> None:
                 ApprovalRequest(run.id, "browser_act", "send", "Send", {}, categories=("send",))
             )
             assert opened is not None
-            # The fallback poll is far away; only the wake returns this fast.
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            # Only the wake can end this before the guard.
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
         with RunChangeWaiter(path, run.id) as waiter:
             approvals.expire(opened.id)
-            await asyncio.wait_for(waiter.wait(30), timeout=5)
+            await asyncio.wait_for(waiter.wait(_FALLBACK_PAST_GUARD), HANG_GUARD_SECONDS)
 
     asyncio.run(scenario())
 
@@ -213,3 +219,23 @@ def test_a_cancelled_run_waits_for_its_delta_commit(
 
     asyncio.run(scenario())
     assert [event.type for event in runs.list_events(run.id, 0)] == ["text_delta", "error"]
+
+
+def test_a_dropped_event_log_names_its_type_not_its_content(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 349 review: a dropped tool_result must be diagnosable by type."""
+    path = tmp_path / "maxd.sqlite3"
+    db.initialize_database(path)
+    chat = ConversationStore(path).create_conversation(None)
+    runs = RunStore(path)
+    run = runs.create_run(chat.id)
+    assert runs.try_end_run(run.id, Error("interrupted", "Stopped."))
+
+    with caplog.at_level(logging.WARNING, logger="maxd.api.run_execute"):
+        asyncio.run(persist_event(runs, run.id, TextDelta("secret words")))
+
+    records = [r for r in caplog.records if r.getMessage() == "run_event_dropped_after_terminal"]
+    assert len(records) == 1
+    assert records[0].__dict__["event_type"] == "text_delta"
+    assert "secret words" not in caplog.text

@@ -30,6 +30,15 @@ class _State(BaseModel):
     dismissed: list[str] = Field(default_factory=list, max_length=_MAX_DISMISSED)
 
 
+@dataclass(frozen=True, slots=True)
+class Reservation:
+    """The answer to one ``reserve``: whether the day was taken, and the
+    attempt recorded before it, read in the same locked step."""
+
+    taken: bool
+    before: date | None
+
+
 def idea_key(spec: IdeaSpec) -> str:
     """One idea's identity: its kind, prompt and cron, ignoring case and spacing.
 
@@ -52,6 +61,14 @@ def fresh_ideas(
             seen.add(key)
             fresh.append(spec)
     return fresh
+
+
+def known_idea(
+    variants: tuple[IdeaSpec, ...], ideas: list[StoredIdea], dismissed: list[str]
+) -> bool:
+    """Whether any wording in ``variants`` of one idea is open or was dismissed."""
+    seen = {idea_key(idea.spec) for idea in ideas} | set(dismissed)
+    return any(idea_key(variant) in seen for variant in variants)
 
 
 def remember(dismissed: list[str], key: str) -> list[str]:
@@ -100,7 +117,7 @@ class IdeaStore:
         # A replace is atomic, so a read needs no lock.
         return self._read().ideas
 
-    def reserve(self, day: date, manual: bool) -> bool:
+    def reserve(self, day: date, manual: bool) -> Reservation:
         """Reserve one local day before provider access so a restart cannot repeat it."""
         with self._lock:
             current = self._read()
@@ -108,10 +125,24 @@ class IdeaStore:
                 (current.last_attempt is not None and current.last_attempt >= day)
                 or len(current.ideas) >= _MAX_OPEN
             ):
-                return False
+                return Reservation(False, current.last_attempt)
             last = max(current.last_attempt or day, day)
             self._write(_State(last_attempt=last, ideas=current.ideas, dismissed=current.dismissed))
-            return True
+            return Reservation(True, current.last_attempt)
+
+    def release(self, day: date, before: date | None) -> None:
+        """Give back the attempt reserved for ``day`` when its job never started.
+
+        ``before`` is what that reserve answered. A later attempt recorded
+        since is left alone.
+        """
+        with self._lock:
+            current = self._read()
+            if current.last_attempt != day:
+                return
+            self._write(
+                _State(last_attempt=before, ideas=current.ideas, dismissed=current.dismissed)
+            )
 
     def add(self, batch: list[IdeaSpec], now: datetime, zone: str) -> None:
         """Publish the new ideas of ``batch``; their crons are in ``zone``."""
@@ -126,17 +157,49 @@ class IdeaStore:
                 _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed)
             )
 
-    def take(self, idea_id: str) -> StoredIdea | None:
-        """Consume once before dispatch so repeated requests cannot run the idea twice."""
+    def offer(
+        self, spec: IdeaSpec, variants: tuple[IdeaSpec, ...], now: datetime, zone: str
+    ) -> bool:
+        """Publish one built-in idea unless any of its ``variants`` (the same idea
+        in each language it ships in) is open or dismissed, or the list is full.
+
+        Returns whether it was published; nothing is written when it was not.
+        """
+        with self._lock:
+            current = self._read()
+            if known_idea(variants, current.ideas, current.dismissed):
+                return False
+            if len(current.ideas) >= _MAX_OPEN:
+                return False
+            idea = StoredIdea.new(uuid4().hex, now, spec, zone)
+            self._write(
+                _State(
+                    last_attempt=current.last_attempt,
+                    ideas=[idea, *current.ideas],
+                    dismissed=current.dismissed,
+                )
+            )
+            return True
+
+    def take(self, idea_id: str, retired: tuple[IdeaSpec, ...]) -> StoredIdea | None:
+        """Consume once before dispatch so repeated requests cannot run the idea twice.
+
+        A taken idea that is one of ``retired`` (a built-in idea, in each wording
+        it ships in) is remembered like a dismissed one in the same write, so it
+        is never offered again, even after the owner deletes what it created.
+        """
         with self._lock:
             current = self._read()
             idea = _find(current.ideas, idea_id)
             if idea is not None:
                 ideas = _without(current.ideas, idea_id)
+                dismissed = (
+                    remember(current.dismissed, idea_key(idea.spec))
+                    if known_idea(retired, [idea], [])
+                    else current.dismissed
+                )
                 self._write(
-                    _State(
-                        last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed
-                    )
+                    _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=dismissed)
                 )
             return idea
 

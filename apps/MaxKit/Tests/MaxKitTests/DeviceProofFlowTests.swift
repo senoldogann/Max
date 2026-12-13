@@ -108,6 +108,155 @@ final class DeviceProofFlowTests: XCTestCase {
         XCTAssertTrue(sends.isEmpty)
     }
 
+    // MARK: - Approval decisions (task 215)
+
+    func testDecidingWithoutA403NeverPrompts() async throws {
+        let stub = FlowStub()
+        let sent = try await stub.flow.deciding(
+            approvalID: "a1", allow: true, reason: "test"
+        ) { proof in
+            try await stub.decideSend(proof)
+            return proof
+        }
+        XCTAssertNil(sent)
+        let challenges = await stub.challengeCount
+        let sends = await stub.decisionSends
+        XCTAssertEqual(challenges, 0)
+        XCTAssertEqual(sends, [nil])
+    }
+
+    func testDecidingSignsAndResendsWhenProofIsAsked() async throws {
+        let stub = FlowStub()
+        await stub.refuseFirstSend()
+        let sent = try await stub.flow.deciding(
+            approvalID: "a1", allow: true, reason: "test"
+        ) { proof in
+            try await stub.decideSend(proof)
+            return proof
+        }
+        XCTAssertEqual(sent?.challengeID, "challenge-1")
+        let signed = await stub.signedBytes
+        XCTAssertEqual(
+            signed.map { String(decoding: $0, as: UTF8.self) },
+            [
+                "device-proof/v1\n7\napproval:a1\npending\nallowed\nnone\n"
+                    + "approval_decision\nnonce-1\n"
+            ]
+        )
+        let sends = await stub.decisionSends
+        XCTAssertEqual(sends.count, 2)
+        XCTAssertNil(sends[0])
+        XCTAssertEqual(sends[1]?.challengeID, "challenge-1")
+    }
+
+    /// Denying tightens and never needs proof: one send, no challenge,
+    /// no prompt, even though this device could sign.
+    func testDenyingNeverSigns() async throws {
+        let stub = FlowStub()
+        let sent = try await stub.flow.deciding(
+            approvalID: "a1", allow: false, reason: "test"
+        ) { proof in
+            try await stub.decideSend(proof)
+            return proof
+        }
+        XCTAssertNil(sent)
+        let challenges = await stub.challengeCount
+        let sends = await stub.decisionSends
+        XCTAssertEqual(challenges, 0)
+        XCTAssertEqual(sends, [nil])
+    }
+
+    /// The vector the engine pins in test_device_proof.py (task 215):
+    /// sorted-key JSON of prompt, cron, timezone and approval_mode,
+    /// trimmed and whitespace-collapsed, hashed into the target.
+    func testScheduleCreateCanonicalSpecMatchesTheSharedVector() {
+        XCTAssertEqual(
+            scheduleCreateCanonicalSpec(
+                prompt: "  Plan \"x\" ä  ", cron: "0  9 * * 1-5",
+                timezone: "Europe/Helsinki", approvalMode: "full_auto"
+            ),
+            "{\"approval_mode\":\"full_auto\",\"cron\":\"0 9 * * 1-5\","
+                + "\"prompt\":\"Plan \\\"x\\\" ä\",\"timezone\":\"Europe/Helsinki\"}"
+        )
+        XCTAssertEqual(
+            scheduleCreateProofTarget(
+                prompt: "Plan \"x\" ä", cron: "0 9 * * 1-5",
+                timezone: "Europe/Helsinki", approvalMode: "full_auto"
+            ),
+            "schedule:new:3184f0e95a50a1aece9fa8a3f7ab7324581eeae39e65ae973ff59464fe015c80"
+        )
+        XCTAssertEqual(
+            scheduleCreateCanonicalSpec(
+                prompt: "Plan", cron: nil, timezone: "Europe/Helsinki",
+                approvalMode: "full_auto"
+            ),
+            "{\"approval_mode\":\"full_auto\",\"cron\":null,"
+                + "\"prompt\":\"Plan\",\"timezone\":\"Europe/Helsinki\"}"
+        )
+    }
+
+    /// The second shared vector (test_device_proof.py): Unicode
+    /// White_Space is trimmed, U+001F is not, controls escape as
+    /// lowercase `\u00xx`, and slash, non-ASCII and astral scalars
+    /// stay raw UTF-8.
+    func testScheduleCreateCanonicalSpecEscapesLikeTheEngine() {
+        let prompt = "\u{3000}\u{1F}Tab\tq\"\\/é😀\u{01}\n"
+        XCTAssertEqual(
+            scheduleCreateCanonicalSpec(
+                prompt: prompt, cron: nil, timezone: "Europe/Istanbul", approvalMode: "full_auto"
+            ),
+            #"{"approval_mode":"full_auto","cron":null,"prompt":"\u001fTab\tq\"\\/é😀\u0001","#
+                + #""timezone":"Europe/Istanbul"}"#
+        )
+        XCTAssertEqual(
+            scheduleCreateProofTarget(
+                prompt: prompt, cron: nil, timezone: "Europe/Istanbul", approvalMode: "full_auto"
+            ),
+            "schedule:new:684fbd7ad0ad1f0cdb71aef06b92a4c0aae92cbc30264a1bf98b7cd3e815472f"
+        )
+        // The cron collapses like Python's `str.split()`, U+001F included.
+        XCTAssertEqual(
+            scheduleCreateCanonicalSpec(
+                prompt: "Plan", cron: "\u{1F}0\u{A0} 9\t*\n* *\u{3000}", timezone: "Etc/UTC",
+                approvalMode: "full_auto"
+            ),
+            #"{"approval_mode":"full_auto","cron":"0 9 * * *","prompt":"Plan","timezone":"Etc/UTC"}"#
+        )
+    }
+
+    /// The edit vector the engine pins in test_device_proof.py
+    /// (task 278): like the create spec, plus kind and run_at as
+    /// whole epoch seconds, hashed into `schedule:{id}:<sha256>`.
+    func testScheduleEditCanonicalSpecMatchesTheSharedVector() {
+        XCTAssertEqual(
+            scheduleEditCanonicalSpec(
+                prompt: "  Plan \"x\" ä  ", kind: "cron", cron: "0  9 * * 1-5",
+                runAt: nil, timezone: "Europe/Helsinki", approvalMode: "full_auto"
+            ),
+            "{\"approval_mode\":\"full_auto\",\"cron\":\"0 9 * * 1-5\",\"kind\":\"cron\","
+                + "\"prompt\":\"Plan \\\"x\\\" ä\",\"run_at\":null,"
+                + "\"timezone\":\"Europe/Helsinki\"}"
+        )
+        XCTAssertEqual(
+            scheduleEditProofTarget(
+                id: "9", prompt: "Plan \"x\" ä", kind: "cron", cron: "0 9 * * 1-5",
+                runAt: nil, timezone: "Europe/Helsinki", approvalMode: "full_auto"
+            ),
+            "schedule:9:6e279949f89cfdbfc423499778fc2c32484748dec93377a88e890a7f2181361b"
+        )
+        // The same instant at another offset signs the same seconds.
+        XCTAssertEqual(
+            scheduleEditCanonicalSpec(
+                prompt: "Plan", kind: "once", cron: nil,
+                runAt: "2027-01-01T11:00:00+02:00", timezone: "Europe/Helsinki",
+                approvalMode: "full_auto"
+            ),
+            "{\"approval_mode\":\"full_auto\",\"cron\":null,\"kind\":\"once\","
+                + "\"prompt\":\"Plan\",\"run_at\":1798794000,"
+                + "\"timezone\":\"Europe/Helsinki\"}"
+        )
+    }
+
     // MARK: - Request shapes
 
     func testChatPatchCarriesTheProofOnlyWhenGiven() async throws {
@@ -144,6 +293,50 @@ final class DeviceProofFlowTests: XCTestCase {
         let body = try XCTUnwrap(ProofEngine.lastBodyJSON)
         XCTAssertEqual(Set(body.keys), ["approval_mode", "proof"])
         XCTAssertEqual(body["approval_mode"] as? String, "full_auto")
+    }
+
+    func testDecisionCarriesTheProofOnlyWhenGiven() async throws {
+        ProofEngine.reset()
+        let decided = try await makeClient().decideApproval(
+            id: "a1", allow: true,
+            proof: DeviceProof(challengeID: "challenge-1", signature: "c2ln")
+        )
+        XCTAssertEqual(ProofEngine.lastMethod, "POST")
+        XCTAssertEqual(ProofEngine.lastPath, "/v1/approvals/a1/decision")
+        var body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertEqual(body["allow"] as? Bool, true)
+        let proof = try XCTUnwrap(body["proof"] as? [String: Any])
+        XCTAssertEqual(proof["challenge_id"] as? String, "challenge-1")
+        XCTAssertEqual(decided.decidedCredentialKind, "device_proof")
+
+        ProofEngine.reset()
+        _ = try await makeClient().decideApproval(id: "a1", allow: false, proof: nil)
+        body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertEqual(body["allow"] as? Bool, false)
+        XCTAssertNil(body["proof"])
+    }
+
+    func testCreateScheduleCarriesTheProofBesideTheSpec() async throws {
+        ProofEngine.reset()
+        let spec = ScheduleSpec(
+            goalID: nil, prompt: "Plan", kind: .cron, cron: "0 9 * * *", runAt: nil,
+            timezone: "Europe/Helsinki", needsDesktop: false, approvalMode: .fullAuto,
+            provider: nil, enabled: true
+        )
+        _ = try await makeClient().createSchedule(
+            spec, proof: DeviceProof(challengeID: "challenge-1", signature: "c2ln")
+        )
+        XCTAssertEqual(ProofEngine.lastMethod, "POST")
+        XCTAssertEqual(ProofEngine.lastPath, "/v1/schedules")
+        var body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertEqual(body["approval_mode"] as? String, "full_auto")
+        let proof = try XCTUnwrap(body["proof"] as? [String: Any])
+        XCTAssertEqual(proof["signature"] as? String, "c2ln")
+
+        ProofEngine.reset()
+        _ = try await makeClient().createSchedule(spec, proof: nil)
+        body = try XCTUnwrap(ProofEngine.lastBodyJSON)
+        XCTAssertNil(body["proof"])
     }
 
     func testEnrollProofKeyRequestShape() async throws {
@@ -237,6 +430,7 @@ private actor FlowStub {
     private(set) var challengeCount = 0
     private(set) var signedBytes: [Data] = []
     private(set) var sentProofs: [DeviceProof] = []
+    private(set) var decisionSends: [DeviceProof?] = []
     private var refusalsLeft = 0
     private var signingCancels = false
 
@@ -268,6 +462,17 @@ private actor FlowStub {
         }
         signedBytes.append(bytes)
         return "c2ln"
+    }
+
+    func decideSend(_ proof: DeviceProof?) throws {
+        decisionSends.append(proof)
+        if refusalsLeft > 0 {
+            refusalsLeft -= 1
+            throw MaxClientError.http(
+                statusCode: 403,
+                body: #"{"detail":{"code":"needs_device_proof","error":"proof"}}"#
+            )
+        }
     }
 
     func send(_ proof: DeviceProof) throws {
@@ -354,7 +559,17 @@ private final class ProofEngine: URLProtocol {
                     + #""approval_mode":"full_auto","origin":"chat","title_kind":"literal"}"#
             )
         }
-        if path.hasPrefix("/v1/schedules/") {
+        if path.hasPrefix("/v1/approvals/") {
+            return (
+                200,
+                #"{"id":"a1","run_id":"r1","tool":"browser_act","#
+                    + #""category":"send","categories":["send"],"summary":"Send","#
+                    + #""status":"allowed","created_at":"2026-12-11T05:00:00Z","#
+                    + #""decided_at":"2026-12-11T05:01:00Z","decided_by_device":7,"#
+                    + #""decided_credential_kind":"device_proof"}"#
+            )
+        }
+        if path == "/v1/schedules" || path.hasPrefix("/v1/schedules/") {
             return (
                 200,
                 #"{"id":"9","goal_id":null,"prompt":"p","kind":"cron","cron":"0 9 * * *","#

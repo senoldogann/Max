@@ -32,10 +32,28 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testTheShippedVersionsMatchTheEngine() {
-        // Pinned to API_VERSION in engine/src/maxd/api/app.py.
+        // Pinned to API_VERSION in engine/src/maxd/api/auth.py.
         XCTAssertEqual(ClientVersion.current.apiVersion, 3)
         XCTAssertEqual(ClientVersion.apiHeaderField, "X-Max-API")
         XCTAssertEqual(ClientVersion.current.apiHeaderValue, "3")
+    }
+
+    /// Task 365: the generated schema carries the API version, so an
+    /// apps-only change that bumps one side without the other fails
+    /// here even when the engine job does not run.
+    func testClientVersionMatchesTheGeneratedSchema() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("engine/openapi.json"))
+        let schema = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let info = try XCTUnwrap(schema["info"] as? [String: Any])
+        XCTAssertEqual(info["x-max-api-version"] as? Int, ClientVersion.current.apiVersion)
     }
 
     func testAnEngineManyVersionsAheadStillAsksForAnAppUpdate() {

@@ -31,6 +31,7 @@ from maxd.live.browser import BrowserIdle
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from support.gates import FullAutoGate
+from support.waits import HANG_GUARD_SECONDS
 
 #: One run id for every page these tests drive (task 138).
 RUN = "fixture"
@@ -113,7 +114,7 @@ async def running_server(app: FastAPI) -> AsyncGenerator[int]:
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     server_task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + HANG_GUARD_SECONDS
         while not server.started:
             if time.monotonic() > deadline:
                 raise AssertionError("server did not start")
@@ -121,35 +122,33 @@ async def running_server(app: FastAPI) -> AsyncGenerator[int]:
         yield port
     finally:
         server.should_exit = True
-        await asyncio.wait_for(server_task, timeout=5)
+        await asyncio.wait_for(server_task, HANG_GUARD_SECONDS)
 
 
-async def collect_sequences(websocket: ClientConnection, count: int, seconds: float) -> list[int]:
-    """Receive ``count`` frames within ``seconds``, checking each header."""
-    started = time.monotonic()
+async def collect_sequences(websocket: ClientConnection, count: int) -> list[int]:
+    """Receive ``count`` frames, checking each header.
+
+    The frame rate is not asserted here: on a loaded machine Chromium's
+    screencast slows down with everything else, so a rate is a speed budget
+    to measure, not something a test can hold on any machine."""
     sequences: list[int] = []
-    while len(sequences) < count:
-        remaining = started + seconds - time.monotonic()
-        if remaining <= 0:
-            break
-        message = await asyncio.wait_for(websocket.recv(), timeout=remaining)
-        assert isinstance(message, bytes)
-        frame = decode_frame(message)
-        assert frame.stream is StreamKind.BROWSER
-        assert frame.frame_type is FrameType.JPEG
-        assert frame.payload.startswith(b"\xff\xd8")
-        assert 0 < frame.width <= 640
-        assert 0 < frame.height <= 400
-        assert frame.capture_timestamp_ms > 0
-        sequences.append(frame.sequence)
-    elapsed = time.monotonic() - started
-    assert len(sequences) >= count, f"only {len(sequences)} frames in {elapsed:.2f} s"
-    assert elapsed <= seconds
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while len(sequences) < count:
+            message = await websocket.recv()
+            assert isinstance(message, bytes)
+            frame = decode_frame(message)
+            assert frame.stream is StreamKind.BROWSER
+            assert frame.frame_type is FrameType.JPEG
+            assert frame.payload.startswith(b"\xff\xd8")
+            assert 0 < frame.width <= 640
+            assert 0 < frame.height <= 400
+            assert frame.capture_timestamp_ms > 0
+            sequences.append(frame.sequence)
     return sequences
 
 
 async def wait_capture_stopped(hub: BrowserLiveHub) -> None:
-    deadline = time.monotonic() + 2
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
     while hub.is_capturing and time.monotonic() < deadline:
         await asyncio.sleep(0.02)
     assert not hub.is_capturing
@@ -159,7 +158,12 @@ async def wait_capture_stopped(hub: BrowserLiveHub) -> None:
 def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        ),
         None,
         HANDOFF_KEEP_SECONDS,
     )
@@ -180,7 +184,7 @@ def test_browser_screencast_frames_and_stop_on_disconnect(tmp_path: Path) -> Non
                     await websocket.send(
                         json.dumps({"watch": "browser", "max_width": 640, "max_height": 400})
                     )
-                    sequences = await collect_sequences(websocket, 20, 2)
+                    sequences = await collect_sequences(websocket, 20)
                     assert sequences == sorted(sequences)
                     assert len(set(sequences)) == len(sequences)
                     assert hub.is_capturing
@@ -219,7 +223,12 @@ def test_lifespan_closes_hub_before_browser(
 ) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        ),
         None,
         HANDOFF_KEEP_SECONDS,
     )
@@ -242,7 +251,9 @@ def test_lifespan_closes_hub_before_browser(
 
 def _test_browser(tmp_path: Path) -> BrowserService:
     return BrowserService(
-        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
+        None,
+        HANDOFF_KEEP_SECONDS,
     )
 
 
@@ -262,7 +273,9 @@ def test_live_recovers_after_its_page_closes(
             assert not (await tools.navigate(run_context, {"url": url})).is_error
             first = await hub.subscribe(640, 400, None)
             assert (
-                decode_frame(_frame_bytes(await asyncio.wait_for(first.get(), 4))).stream
+                decode_frame(
+                    _frame_bytes(await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS))
+                ).stream
                 is StreamKind.BROWSER
             )
             session = await browser.session()
@@ -277,7 +290,7 @@ def test_live_recovers_after_its_page_closes(
             # The original CDP handle cannot produce a frame for the new page.
             # The replacement page is blank, so the watcher is told the browser
             # is idle; frames resume once a run navigates it.
-            async with asyncio.timeout(6):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 while session.page_of(RUN) is page:
                     await asyncio.sleep(0.01)
                 while (await watcher.get()) != BrowserIdle(True):
@@ -289,7 +302,7 @@ def test_live_recovers_after_its_page_closes(
                 # The URL probe is off here, and it is what ends the idle state.
                 return
             assert not (await tools.navigate(run_context, {"url": url})).is_error
-            async with asyncio.timeout(6):
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
                 item = await watcher.get()
                 while isinstance(item, BrowserIdle):
                     item = await watcher.get()
@@ -327,7 +340,7 @@ def test_browser_look_relaunches_after_browser_process_dies(tmp_path: Path) -> N
             disconnected = asyncio.Event()
             browser.once("disconnected", lambda _: disconnected.set())
             os.kill(pid, signal.SIGKILL)
-            await asyncio.wait_for(disconnected.wait(), 5)
+            await asyncio.wait_for(disconnected.wait(), HANG_GUARD_SECONDS)
             look = await tools.look(run_context, {})
             assert not look.is_error, look.text
             assert 'url="about:blank"' in look.text

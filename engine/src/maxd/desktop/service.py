@@ -26,10 +26,13 @@ class DesktopError(RuntimeError):
 
 
 #: Max's own bundle ids, named once: desktop_act against either is
-#: hard-denied at the gate and again right before native input, whatever
-#: the policy or an approval says (docs/permissions.md). The agent id is
+#: hard-denied at the gate and again, by bundle id and pid, right before
+#: native input, whatever the policy or an approval says
+#: (docs/permissions.md). Max merely being in front is not refused: the
+#: target comes forward for the input (task 208). The agent id is
 #: MaxAgent's, the launcher that starts maxd (apps/agent/).
 MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
+#: Only for a target that is Max itself, so "do not retry" stays true.
 SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
 
 

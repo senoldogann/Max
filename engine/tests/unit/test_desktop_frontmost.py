@@ -4,6 +4,8 @@ NSWorkspace.frontmostApplication() freezes in maxd, so the driver reads
 the first on-screen layer-0 window's owner through FrontmostApp instead.
 """
 
+from pathlib import Path
+
 import pytest
 
 from maxd.desktop.input import Step
@@ -134,18 +136,34 @@ class _Frontmost:
         return self.front
 
 
+class _NoWindowAX:
+    """Fake AX: the target has no focused window (task 226)."""
+
+    def AXUIElementCopyAttributeValue(
+        self, element: object, name: str, options: object
+    ) -> tuple[int, None]:
+        return -25212, None  # kAXErrorNoValue
+
+
 def _driver(
-    monkeypatch: pytest.MonkeyPatch, workspace: _WorkspaceClass, frontmost: _Frontmost
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    workspace: _WorkspaceClass,
+    frontmost: _Frontmost,
 ) -> MacDriver:
-    driver = MacDriver()
-    monkeypatch.setattr(driver, "_interfaces", lambda: (None, None, None, workspace, frontmost))
+    driver = MacDriver(tmp_path)
+    monkeypatch.setattr(
+        driver, "_interfaces", lambda: (_NoWindowAX(), None, None, workspace, frontmost)
+    )
     return driver
 
 
-def test_identify_and_focus_use_the_live_front_app(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_identify_and_focus_use_the_live_front_app(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     workspace = _WorkspaceClass()
     frontmost = _Frontmost(_App("test.editor"))
-    driver = _driver(monkeypatch, workspace, frontmost)
+    driver = _driver(monkeypatch, tmp_path, workspace, frontmost)
     assert driver.identify(None) == "test.editor"
 
     # Focusing by bundle id re-reads the running list on every call, so
@@ -160,10 +178,10 @@ def test_identify_and_focus_use_the_live_front_app(monkeypatch: pytest.MonkeyPat
     assert workspace.reads == 2
 
 
-def test_no_front_app_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_no_front_app_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     workspace = _WorkspaceClass()
     workspace.apps = [_App("test.editor")]
-    driver = _driver(monkeypatch, workspace, _Frontmost(None))
+    driver = _driver(monkeypatch, tmp_path, workspace, _Frontmost(None))
     with pytest.raises(DesktopError, match="no front Mac app"):
         driver.identify(None)
     with pytest.raises(DesktopError, match="no front Mac app"):
@@ -173,12 +191,14 @@ def test_no_front_app_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:
         driver.prepare(snapshot, 42, Step(action="click", ref="a1"))
 
 
-def test_prepare_rejects_a_target_app_that_moved_on(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_prepare_rejects_a_target_app_that_moved_on(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     # Snapshot was TextEdit and TextEdit is gone; the target moved. A target
     # that merely sits behind another app is fine (task 138).
     frontmost = _Frontmost(_App("test.other", pid=9))
     workspace = _WorkspaceClass()
-    driver = _driver(monkeypatch, workspace, frontmost)
+    driver = _driver(monkeypatch, tmp_path, workspace, frontmost)
     monkeypatch.setattr(driver, "_pid", 7)
     snapshot = Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False)
     with pytest.raises(DesktopError, match="changed while waiting"):

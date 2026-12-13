@@ -73,6 +73,10 @@ final class EngineInstallSession {
             withBackup(String(localized: "The update did not start. Max restored the previous engine."), backup)
         case .firstInstallFailed(let backup):
             withBackup(String(localized: "The new engine did not start. Open the logs before trying again."), backup)
+        case .olderThanDatabase:
+            String(localized: "This copy of Max is older than your data, so Max kept the engine that was running. Install the latest Max to update.")
+        case .databaseUnreadable:
+            String(localized: "Max could not read its database, so it kept the engine that was running. Open the logs before trying again.")
         case .rollbackFailed(let backup):
             withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
         case nil:

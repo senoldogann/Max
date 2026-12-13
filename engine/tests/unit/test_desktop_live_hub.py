@@ -10,6 +10,7 @@ from maxd.live.desktop import DesktopLiveHub, DesktopSubscription
 from maxd.live.desktop_capture import DesktopLiveError
 from maxd.live.desktop_frames import DesktopPicture
 from maxd.live.frames import FrameType, decode_frame
+from support.waits import HANG_GUARD_SECONDS
 
 
 class _Capture:
@@ -55,7 +56,9 @@ def test_desktop_only_captures_while_a_viewer_watches() -> None:
         assert deliver is not None
         deliver(DesktopPicture(640, 400, 42, False, b"", b"delta", 3.0))
         deliver(DesktopPicture(640, 400, 43, True, b"config", b"key", 4.0))
-        frame1, frame2 = await asyncio.wait_for(asyncio.gather(one.get(), two.get()), 1)
+        frame1, frame2 = await asyncio.wait_for(
+            asyncio.gather(one.get(), two.get()), HANG_GUARD_SECONDS
+        )
         assert frame1 == frame2
         assert decode_frame(frame1).frame_type is FrameType.H264_KEY
         assert list(hub.encode_samples_ms) == [3.0, 4.0]
@@ -78,7 +81,46 @@ def test_overflow_discards_the_delta_chain_and_waits_for_a_key() -> None:
         assert viewer.offer(b"overflow delta", False)
         assert not viewer.offer(b"another delta", False)
         assert not viewer.offer(b"next key", True)
-        assert await asyncio.wait_for(viewer.get(), 1) == b"next key"
+        assert await asyncio.wait_for(viewer.get(), HANG_GUARD_SECONDS) == b"next key"
+
+    asyncio.run(verify())
+
+
+def test_key_request_after_dropped_deltas_resumes_with_a_key() -> None:
+    """Task 412 (M53): a client key-frame request is a declared
+    discontinuity: the host stops waiting for ACKs of the frames the
+    client dropped, so the key frame it asked for reaches it."""
+
+    async def verify() -> None:
+        native = _Factory()
+        hub = DesktopLiveHub(native.start)
+        viewer = await hub.subscribe(640, 400)
+        deliver = native.deliver
+        assert deliver is not None
+        # One key, then deltas; all sent and none acknowledged.
+        deliver(DesktopPicture(640, 400, 1, True, b"config", b"key", 1.0))
+        packet = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+        assert viewer.prepare_send(packet)
+        for index in range(2, 6):
+            deliver(DesktopPicture(640, 400, index, False, b"", b"delta", 1.0))
+            packet = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+            assert viewer.prepare_send(packet)
+        # The window is full: the next frame is dropped and the viewer is
+        # in a gap, so no key offered now would reach it.
+        deliver(DesktopPicture(640, 400, 6, False, b"", b"delta", 1.0))
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(viewer.get_packet(), timeout=0.1)
+        # The client dropped its in-flight deltas and asks for a key frame.
+        viewer.resync()
+        hub.request_key(viewer)
+        deliver(DesktopPicture(640, 400, 7, True, b"config", b"key", 1.0))
+        packet = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+        assert viewer.prepare_send(packet)
+        assert decode_frame(packet.wire).frame_type is FrameType.H264_KEY
+        # A stale ACK for a dropped frame is still inside the window's bounds.
+        assert viewer.acknowledge(5) == (True, False)
+        await hub.unsubscribe(viewer)
+        await hub.close()
 
     asyncio.run(verify())
 
@@ -101,7 +143,7 @@ def test_cancellation_retires_a_native_start_that_completes_late() -> None:
 
         hub = DesktopLiveHub(start)
         task = asyncio.create_task(hub.subscribe(480, 320))
-        await asyncio.wait_for(opening.wait(), 2)
+        await asyncio.wait_for(opening.wait(), HANG_GUARD_SECONDS)
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
