@@ -212,6 +212,11 @@ public enum MaxTheme {
         /// mode needs more, or the dim is lost on the black chat (`DrawerLayout.scrimOpacity`).
         public static let scrimOpacityLight: Double = 0.16
         public static let scrimOpacityDark: Double = 0.5
+        /// The black circle behind a control on a live picture (the expand and close controls),
+        /// the same in both appearances because the picture, not the page, sits behind it.
+        public static let pictureControlOpacity: Double = 0.45
+        /// The black dim under the full-screen viewer's top and bottom bars, in both appearances.
+        public static let pictureBarScrimOpacity: Double = 0.6
     }
 
     public enum Radius {

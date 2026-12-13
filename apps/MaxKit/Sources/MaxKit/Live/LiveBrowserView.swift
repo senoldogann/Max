@@ -174,9 +174,12 @@ public final class LiveViewModel: Identifiable {
     }
 }
 
-/// Shows the newest live browser frame, or why there is none.
+/// Shows the newest live browser frame, or why there is none. A tap on the
+/// frame, or the expand control on it, opens the full-screen viewer on the
+/// same stream.
 public struct LiveBrowserView: View {
     @Bindable private var model: LiveViewModel
+    @State private var isViewerOpen = false
 
     public init(model: LiveViewModel) {
         self.model = model
@@ -188,10 +191,18 @@ public struct LiveBrowserView: View {
                 model.browserState.display == .live
             {
                 VStack(alignment: .leading, spacing: 8) {
-                    Image(image, scale: 1, label: Text("Browser", bundle: .module))
-                        .resizable()
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
+                    ZStack(alignment: .topTrailing) {
+                        Image(image, scale: 1, label: Text("Browser", bundle: .module))
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
+                            .contentShape(Rectangle())
+                            .onTapGesture { isViewerOpen = true }
+                        if !isViewerOpen {
+                            LiveExpandButton { isViewerOpen = true }
+                                .padding(8)
+                        }
+                    }
                     caption(frame: frame)
                 }
             } else if let error = model.errorMessage {
@@ -208,6 +219,16 @@ public struct LiveBrowserView: View {
             LiveViewVisibility.shared.viewDisappeared()
             Task { await model.stop() }
         }
+        #if os(iOS)
+            .fullScreenCover(isPresented: $isViewerOpen) {
+                LiveBrowserViewer(model: model)
+            }
+        #else
+            .sheet(isPresented: $isViewerOpen) {
+                LiveBrowserViewer(model: model)
+                    .frame(minWidth: 900, minHeight: 560)
+            }
+        #endif
     }
 
     private var retry: MaxStateAction {

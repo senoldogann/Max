@@ -39,6 +39,15 @@
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
   A delta payload is one AVCC access unit. NAL lengths are four-byte big-endian. After a drop, the viewer
   waits for a new key frame. The first viewer's dimensions set the shared capture, capped at 1280 × 800.
+  **Full-screen viewer:** on both apps a tap on a live picture, or the expand control in its corner, shows that
+  one stream full screen: pinch zooms, drag pans, a double tap switches between fit and 100%, and the close
+  control goes back to the card. The viewer is one more viewer of the same connection rather than a stream of its
+  own: `DesktopLiveViewModel` counts its viewers the way `LiveViewModel` already did, so leaving the viewer leaves
+  the card's stream running, and closing the card still ends capture on the Mac. The zoom and pan rule is a pure
+  function of the gesture and the view's size (`LiveViewerZoom`). 100% cannot show more than the stream holds:
+  the host caps the desktop at 1280 × 800 and the browser at 1024 × 640, the client watches at the desktop cap
+  already, and a second watch does not enlarge a capture another viewer started. A 5K desktop therefore arrives
+  at a quarter of its width, so its text is still soft at full zoom on the phone.
   The desktop path checks the active display, lock state and Screen Recording without prompting; desktop
   errors send a JSON `code` and `error` before closing with 4501. Missing grants use `screen_recording_required`.
   Five seconds with no complete or explicit idle sample ends a frozen capture with `desktop_unavailable`.
