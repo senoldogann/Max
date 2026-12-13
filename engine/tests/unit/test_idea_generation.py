@@ -31,6 +31,9 @@ class _Launcher:
         self.provider = object()
         self.jobs: list[TextJob] = []
 
+    def refuse_when_closing(self) -> None:
+        """This engine is not restarting."""
+
     def text_job(self, job: TextJob) -> str:
         self.jobs.append(job)
         return "run-ideas"

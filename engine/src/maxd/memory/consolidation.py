@@ -4,13 +4,14 @@ import asyncio
 import logging
 import os
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from html import escape
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from maxd.engine_closing import EngineClosing
 from maxd.hidden_text import strip_hidden_characters
 from maxd.memory.files import (
     MEMORY_BUDGET_BYTES,
@@ -48,6 +49,16 @@ _BACKUP_STEM: dict[MemoryFile, str] = {"soul": "SOUL", "memory": "MEMORY"}
 _LOG = logging.getLogger(__name__)
 
 type Launch = Callable[[str], asyncio.Task[None]]
+
+
+@dataclass(frozen=True)
+class _Starter:
+    """How a tidy starts once ``start_with`` has run: launch it, and
+    refuse first while shutting down. One value, so a started tidy
+    without its refusal cannot be written."""
+
+    launch: Launch
+    refuse: Callable[[], None]
 
 
 def should_consolidate(
@@ -134,14 +145,19 @@ class MemoryConsolidation:
         self._cooldown = cooldown
         self._snapshot: bytes | None = None
         self._active: asyncio.Task[None] | None = None
-        self._launch: Launch | None = None
+        self._starter: _Starter | None = None
         self._last_finished: datetime | None = None
         self._wrote = False
         self._recheck: asyncio.TimerHandle | None = None
 
-    def start_with(self, launch: Launch, last_finished: datetime | None) -> None:
+    def start_with(
+        self,
+        launch: Launch,
+        last_finished: datetime | None,
+        refuse: Callable[[], None],
+    ) -> None:
         self._last_finished = last_finished
-        self._launch = launch
+        self._starter = _Starter(launch=launch, refuse=refuse)
 
     def _arm_recheck(self, delay: float) -> None:
         """Re-evaluate once after ``delay``; one timer at a time, earliest wins."""
@@ -164,8 +180,8 @@ class MemoryConsolidation:
 
     def changed(self, size: int) -> None:
         now = datetime.now(UTC)
-        launch = self._launch
-        if launch is None or size <= MEMORY_BUDGET_BYTES:
+        starter = self._starter
+        if starter is None or size <= MEMORY_BUDGET_BYTES:
             return
         if self._active is not None:
             # _finished re-evaluates; no timer needed while one is in flight.
@@ -186,15 +202,23 @@ class MemoryConsolidation:
             self._arm_recheck(remaining)
             return
         try:
+            # The launcher's refusal comes before the backup, so a tidy
+            # refused during shutdown leaves no copy behind (and rotates
+            # no older copy out for one).
+            starter.refuse()
             snapshot = self._files.snapshot("memory").data
             if len(snapshot) <= MEMORY_BUDGET_BYTES:
                 return
             back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
             self._snapshot = snapshot
             self._wrote = False
-            task = launch(snapshot.decode("utf-8"))
+            task = starter.launch(snapshot.decode("utf-8"))
             self._active = task
             task.add_done_callback(self._finished)
+        except EngineClosing:
+            # Shutdown has begun: nothing started, and nothing to recheck.
+            self._snapshot = None
+            _LOG.info("memory_consolidation_skipped_closing")
         except Exception:
             self._snapshot = None
             # The launch may already have committed a run that was then

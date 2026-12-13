@@ -5,14 +5,17 @@ the applicable categories are the tool's own category plus the resolved
 risk category, and Block beats Ask, which beats Allow, across them. An
 explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
 saved mode deciding. A SOUL.md write always asks unless blocked, and so
-does a memory, goal or schedule write in a tainted conversation, which
-then carries the Memory category for that check (task 319). An
+does giving a page a file the run did not download itself, and so does
+a memory, goal or schedule write in a tainted conversation, which then
+carries the Memory category for that check (task 319). An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
 multi-step act.
 """
 
+import asyncio
 from collections.abc import Callable
+from contextvars import ContextVar
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
@@ -23,9 +26,12 @@ from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalRequest
+from maxd.approvals.types import ApprovalRequest, ApprovalResolution
 from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.diagnostics.current import write_line
+from maxd.diagnostics.lines import GateDecision as GateDecisionLine
+from maxd.diagnostics.lines import GateReason
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
     CATEGORIES,
@@ -36,6 +42,16 @@ from maxd.store.policy import (
     effective_result,
     gate_result,
 )
+
+#: Set while a check is showing the owner a card, so the sink's line can say
+#: ``asked`` rather than a plain ``allowed`` or ``refused``.
+_ASKED: ContextVar[bool] = ContextVar("max_gate_asked", default=False)
+#: The broker's answer when a card was shown: allow, deny or expired. A support
+#: reader needs it to tell "I said no" from "it timed out".
+_RESOLUTION: ContextVar[ApprovalResolution | None] = ContextVar("max_gate_resolution", default=None)
+#: Why this check refused, so a refusal reads as a Block, an unreadable policy,
+#: a run that ended, a hard denial or the owner's own decision.
+_REASON: ContextVar[GateReason | None] = ContextVar("max_gate_reason", default=None)
 
 _RISK: dict[RiskCategory, CategoryId] = {
     RiskCategory.PAYMENT: "payment",
@@ -52,6 +68,18 @@ _ENDED = "This run has ended. The action was not taken."
 #: goal or a schedule is something Max keeps beyond this chat and the
 #: danger is outside text saving itself (lead decision, task 319).
 _TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "schedule_create"})
+
+
+def _line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | None:
+    """The category the sink's gate line names: the primary one, else the first.
+
+    A goal tool has no category at all, so its line carries none rather than
+    failing the check it reports on.
+    """
+    categories, primary = _applicable(tool, target, tainted)
+    if primary is not None:
+        return primary
+    return categories[0] if categories else None
 
 
 def _tool_category(tool: str, tainted: bool) -> CategoryId | None:
@@ -101,8 +129,14 @@ def _never_asks(tool: str) -> bool:
 def _always_asks(tool: str, target: ToolTarget) -> bool:
     """A SOUL.md write asks in every mode, Full Auto included (owner
     decision 2026-12-11). A Block still refuses it; an Allow or the mode
-    cannot relax it below Ask."""
-    return tool == "memory_write" and target.name == "soul"
+    cannot relax it below Ask. So does giving a page a file the run did
+    not download itself (task 327): the upload happens after the run read
+    a web page, so the instruction may have come from the page, and a file
+    that leaves the Mac cannot be taken back. A file the run downloaded
+    itself reaches the gate as ``upload_run_file``, never ``upload``."""
+    if tool == "memory_write" and target.name == "soul":
+        return True
+    return tool == "browser_upload" and target.action == "upload"
 
 
 def _blocked_reason(category: CategoryId) -> str:
@@ -158,6 +192,47 @@ class ApprovalGate:
         return results.get(risk) == "ask" and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        """The gate's answer, and one sink line for it.
+
+        A check cancelled while it waits (a stop, the watchdog or shutdown
+        ends the run; the broker expires the open card) still writes its
+        line: resolution ``expired`` when a card was open, reason ``ended``.
+        """
+        tainted = run.taint.is_set()
+        tokens = (_ASKED.set(False), _RESOLUTION.set(None), _REASON.set(None))
+        try:
+            decision = await self._decide(run, tool, target)
+        except asyncio.CancelledError:
+            if _ASKED.get():
+                _RESOLUTION.set("expired")
+            _REASON.set("ended")
+            self._write_line(run, tool, target, tainted, False)
+            raise
+        else:
+            self._write_line(run, tool, target, tainted, decision.allowed)
+        finally:
+            _ASKED.reset(tokens[0])
+            _RESOLUTION.reset(tokens[1])
+            _REASON.reset(tokens[2])
+        return decision
+
+    def _write_line(
+        self, run: RunContext, tool: str, target: ToolTarget, tainted: bool, allowed: bool
+    ) -> None:
+        """The sink's gate line, from what this check recorded in its context."""
+        write_line(
+            GateDecisionLine(
+                run.run_id,
+                self.broker.take_decision_request(run.run_id),
+                tool,
+                "asked" if _ASKED.get() else ("allowed" if allowed else "refused"),
+                _line_category(tool, target, tainted),
+                _RESOLUTION.get(),
+                _REASON.get(),
+            )
+        )
+
+    async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         tainted = run.taint.is_set()
         categories: tuple[CategoryId, ...]
         primary: CategoryId | None
@@ -173,12 +248,15 @@ class ApprovalGate:
             return self._blocking(categories, mode) is None
 
         if not self.tokens.is_live(run):
+            _REASON.set("ended")
             return GateDecision(False, _ENDED)
         if tool == "desktop_act" and target.app_bundle_id in MAX_BUNDLE_IDS:
             # Hard deny: no policy choice or approval overrides it.
+            _REASON.set("hard_deny")
             return GateDecision(False, SELF_CONTROL_DENIED)
         if tool == "desktop_act" and target.app_bundle_id in PROTECTED_APP_BUNDLE_IDS:
             # Hard deny: native input into a protected app, always (task 226).
+            _REASON.set("hard_deny")
             return GateDecision(False, PROTECTED_INPUT_DENIED)
         forced = _always_asks(tool, target) or asks_when_tainted(tool, tainted)
         if primary is None and not forced:
@@ -192,6 +270,7 @@ class ApprovalGate:
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
+            _REASON.set("policy_unreadable")
             return GateDecision(
                 False,
                 "The permission policy is unreadable, so this is blocked "
@@ -203,6 +282,7 @@ class ApprovalGate:
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
+            _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
         if not forced and ("ask" not in results.values() or _never_asks(tool)):
             if not live():
@@ -219,6 +299,7 @@ class ApprovalGate:
         primary: CategoryId,
         live: Callable[[], bool],
     ) -> GateDecision:
+        _ASKED.set(True)
         details = target_details(target)
         summary = approval_summary(primary, details)
         presentation = approval_presentation(tool, primary, target)
@@ -237,17 +318,24 @@ class ApprovalGate:
                 details=presentation.details,
             )
         )
+        _RESOLUTION.set(status)
         # A Block that landed while waiting (expiring this card) refuses
         # as a Block, not as an owner decision, and never dispatches.
         blocking = self._blocking(categories, run.approval_mode)
         if blocking is not None:
+            _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
         if status != "allowed":
+            _REASON.set("owner" if status == "denied" else "expired")
+            if status is None:
+                # The store refused to open a card: the run is not running.
+                _REASON.set("ended")
             return GateDecision(
                 False,
                 f"The owner did not approve this: {summary}. "
                 "Do not retry this or an equivalent action.",
             )
         if not live():
+            _REASON.set("ended")
             return GateDecision(False, _ENDED)
         return GateDecision(True, live=live)

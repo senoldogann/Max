@@ -172,6 +172,7 @@ struct ApprovalsInspector: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("approval-row-summary")
             if approvalListRowShowsDetails(approval.titleKey) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(
@@ -197,10 +198,12 @@ struct ApprovalsInspector: View {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
                 }
                 .buttonStyle(MacSecondaryButtonStyle())
+                .accessibilityIdentifier("approval-row-deny")
             }
             .disabled(session.decidingIDs.contains(approval.id))
         }

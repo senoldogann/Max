@@ -30,6 +30,9 @@ A conversation is **tainted** once untrusted text has entered it.
   - every shell command outside the allowlist asks, even in full_auto (**planned**, with the shell);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration (**planned**);
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
+  - uploading a file the run did not download itself always asks, even in full_auto: the upload
+    happens after the run read a web page, so the instruction may have come from the page, and a
+    file that leaves the Mac cannot be taken back (task 327).
 
 **Built.** `conversations.tainted` (migration 21, 0 or 1) is the stored flag; it never clears. The migration
 taints existing conversations whose stored tool calls name a source. Every registered tool is classified
