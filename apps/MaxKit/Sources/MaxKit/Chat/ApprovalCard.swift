@@ -85,11 +85,11 @@ public struct ApprovalCard: View {
         )
     }
 
-    /// Whether any covered category is one this build does not know:
-    /// then the card is neutral and only Deny is enabled, however
-    /// specific the primary category is.
-    private var hasUnknownCategory: Bool {
-        approval.categories.contains(where: \.isUnknown)
+    /// Whether the approval offers Allow (`approvalOffersAllow`): when a
+    /// covered category is one this build does not know, the card is
+    /// neutral and only Deny is enabled.
+    private var offersAllow: Bool {
+        approvalOffersAllow(approval)
     }
 
     private var details: some View {
@@ -118,7 +118,7 @@ public struct ApprovalCard: View {
         switch approval.status {
         case .pending:
             VStack(alignment: .leading, spacing: 8) {
-                if hasUnknownCategory {
+                if !offersAllow {
                     MaxTheme.text(
                         localized("Max asks about an action this app does not know yet; update this app to allow it."),
                         style: .caption, color: .textSecondary
@@ -126,7 +126,7 @@ public struct ApprovalCard: View {
                 }
                 VStack(spacing: 4) {
                     ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
-                        .disabled(approval.isDeciding || hasUnknownCategory)
+                        .disabled(approval.isDeciding || !offersAllow)
                         .accessibilityIdentifier("approval-card-allow")
                     Button {
                         onDecide(false)

@@ -53,6 +53,9 @@ final class PushRegistrar: NSObject {
     private static let categoryID = "APPROVAL"
     private static let allowActionID = "APPROVAL_ALLOW"
     private static let denyActionID = "APPROVAL_DENY"
+    /// The category for an approval push that offers Deny only, for maxd to
+    /// choose when the approval covers a category this build may not know.
+    private static let denyOnlyCategoryID = "APPROVAL_DENY_ONLY"
     /// The categories maxd puts in `aps.category` for a finished and a
     /// blocked run. Neither has actions: their placeholder hides the
     /// reply and the usage message on the lock screen.
@@ -86,6 +89,12 @@ final class PushRegistrar: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        let denyOnlyCategory = UNNotificationCategory(
+            identifier: Self.denyOnlyCategoryID,
+            actions: [deny],
+            intentIdentifiers: [],
+            options: []
+        )
         let finishedCategory = UNNotificationCategory(
             identifier: Self.finishedCategoryID,
             actions: [],
@@ -104,7 +113,9 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        center.setNotificationCategories([category, finishedCategory, blockedCategory])
+        center.setNotificationCategories([
+            category, denyOnlyCategory, finishedCategory, blockedCategory,
+        ])
     }
 
     /// The connection to decide approvals and store the token through.
@@ -228,11 +239,15 @@ final class PushRegistrar: NSObject {
     /// answers 403 `needs_device_proof`; a deny never does. A failed or
     /// cancelled proof, or a 403 `needs_device_key` (this phone has no key
     /// while another device has one), leaves the approval pending and opens
-    /// Approvals, where allowing again shows the hint.
+    /// Approvals, where allowing again shows the hint. An allow is sent
+    /// only when the approval offers it (`notificationAllowDecision`).
     private func decide(id: String, allow: Bool) async {
         guard let client else {
             queuedDecisions.append((id: id, allow: allow))
             return
+        }
+        if allow {
+            guard await allowIsOffered(id: id, client: client) else { return }
         }
         let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
@@ -255,6 +270,34 @@ final class PushRegistrar: NSObject {
             logger.warning(
                 "deciding approval \(id) from a push failed: \(error.localizedDescription)"
             )
+        }
+    }
+
+    /// Reads the pending approvals and decides whether a push's Allow may go
+    /// out. A refusal sends nothing and opens Approvals, where the card
+    /// offers Deny only. A failed read sends nothing and is logged; it never
+    /// counts as offering Allow.
+    private func allowIsOffered(id: String, client: MaxClient) async -> Bool {
+        let pending: [Approval]
+        do {
+            pending = try await client.listApprovals(
+                status: .pending, limit: notificationAllowLookupLimit
+            )
+        } catch {
+            logger.warning(
+                "allowing approval \(id) from a push not sent, reading the pending approvals failed: \(error.localizedDescription)"
+            )
+            return false
+        }
+        switch notificationAllowDecision(approvalID: id, pending: pending) {
+        case .send:
+            return true
+        case .refuse(let unknownCategories):
+            logger.warning(
+                "allowing approval \(id) from a push refused, unknown categories: \(unknownCategories.joined(separator: ","))"
+            )
+            open(.approvals)
+            return false
         }
     }
 

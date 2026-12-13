@@ -27,7 +27,9 @@ public func hexPushToken(_ token: Data) -> String {
 /// (`approval`, `run_finished`, `run_blocked`, `run_failed` or
 /// `schedule_disabled`) at the top level, next to
 /// `aps`; an approval also carries a string `approval_id` and `summary`,
-/// and its `aps.category` is `APPROVAL`; the run kinds carry a string
+/// and its `aps.category` is `APPROVAL` (Allow and Deny) or
+/// `APPROVAL_DENY_ONLY` (Deny only, for an approval whose categories the
+/// app may not know: see `approvalOffersAllow`); the run kinds carry a string
 /// `run_id`, and a finished run's `aps.category` is `RUN_FINISHED` while
 /// a blocked run's is `RUN_BLOCKED`, so the lock screen hides their text
 /// behind the placeholder the app registered for each category.

@@ -49,6 +49,10 @@ final class ApprovalNotifier: NSObject {
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ApprovalNotifier")
 
     private nonisolated static let categoryID = "approval-waiting"
+    /// The category of an approval that does not offer Allow
+    /// (`approvalOffersAllow`): it covers a category this build does not
+    /// know, so its notification carries Deny only.
+    private nonisolated static let denyOnlyCategoryID = "approval-waiting-deny-only"
     private static let allowActionID = "approval-allow"
     private static let denyActionID = "approval-deny"
     private nonisolated static let approvalIDKey = "approval_id"
@@ -73,7 +77,13 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let denyOnlyCategory = UNNotificationCategory(
+            identifier: Self.denyOnlyCategoryID,
+            actions: [deny],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, denyOnlyCategory])
     }
 
     /// Starts polling, once. Later calls are no-ops, so opening the main
@@ -160,7 +170,8 @@ final class ApprovalNotifier: NSObject {
         content.title = String(localized: "Max is waiting for you")
         content.body = approval.summary
         content.sound = .default
-        content.categoryIdentifier = Self.categoryID
+        content.categoryIdentifier =
+            approvalOffersAllow(approval) ? Self.categoryID : Self.denyOnlyCategoryID
         content.userInfo = [Self.approvalIDKey: approval.id]
         let request = UNNotificationRequest(
             identifier: "approval-\(approval.id)", content: content, trigger: nil
@@ -228,8 +239,13 @@ final class ApprovalNotifier: NSObject {
     /// starting, as when a notification's Allow relaunched Max) is queued
     /// again and sent after the next successful poll. Any other failure,
     /// such as a 409 for an approval decided elsewhere, is final.
+    /// An allow is sent only when the approval offers it
+    /// (`notificationAllowDecision`), checked before any proof starts.
     private func send(_ decision: (id: String, allow: Bool), with client: MaxClient) async {
         notifiedIDs.remove(decision.id)
+        if decision.allow {
+            guard await allowIsOffered(decision, with: client) else { return }
+        }
         let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
             _ = try await flow.deciding(
@@ -262,6 +278,43 @@ final class ApprovalNotifier: NSObject {
             )
         }
         decisionCount += 1
+    }
+
+    /// Reads the pending approvals and decides whether a notification's
+    /// Allow may go out. A refusal sends nothing and opens the Approvals
+    /// panel, where the row offers Deny only. A read that cannot reach maxd
+    /// queues the allow again, to be checked on the next successful poll;
+    /// any other failed read sends nothing. Neither counts as offering Allow.
+    private func allowIsOffered(
+        _ decision: (id: String, allow: Bool), with client: MaxClient
+    ) async -> Bool {
+        let pending: [Approval]
+        do {
+            pending = try await client.listApprovals(
+                status: .pending, limit: notificationAllowLookupLimit
+            )
+        } catch where isConnectionError(error) {
+            logger.warning(
+                "approval allow queued, maxd unreachable for its lookup: \(error.localizedDescription, privacy: .public)"
+            )
+            queuedDecisions.append(decision)
+            return false
+        } catch {
+            logger.warning(
+                "approval allow not sent, reading the pending approvals failed: \(error.localizedDescription, privacy: .public)"
+            )
+            return false
+        }
+        switch notificationAllowDecision(approvalID: decision.id, pending: pending) {
+        case .send:
+            return true
+        case .refuse(let unknownCategories):
+            logger.warning(
+                "approval allow refused, unknown categories: \(unknownCategories.joined(separator: ","), privacy: .public)"
+            )
+            openApprovals()
+            return false
+        }
     }
 
     /// A click on the notification itself: focus the main window and ask the
@@ -305,7 +358,7 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
     ) {
         let actionID = response.actionIdentifier
         let content = response.notification.request.content
-        guard content.categoryIdentifier == Self.categoryID else {
+        guard [Self.categoryID, Self.denyOnlyCategoryID].contains(content.categoryIdentifier) else {
             // Another notifier's banner, such as a device asking to pair:
             // bring Max forward, where that notifier's own UI waits.
             Task { @MainActor in NSApp.activate() }

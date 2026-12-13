@@ -170,11 +170,19 @@ struct ApprovalsInspector: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("approval-row-summary")
+            if !approvalOffersAllow(approval) {
+                MaxTheme.text(
+                    localized("Max asks about an action this app does not know yet; update this app to allow it."),
+                    style: .caption, color: .textSecondary
+                )
+                .fixedSize(horizontal: false, vertical: true)
+            }
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .disabled(!approvalOffersAllow(approval))
                 .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
