@@ -9,7 +9,13 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from maxd.diagnostics.export import BundleRequest, build_bundle, temporary_file
+from maxd.diagnostics.export import (
+    BundleRequest,
+    build_bundle,
+    open_temporary,
+    temporary_name,
+    write_bundle,
+)
 from maxd.diagnostics.install_log import cleaned, home_spellings, install_tail
 from maxd.problem_reports import ReportBody
 from maxd.settings import Settings
@@ -253,6 +259,7 @@ def test_an_existing_destination_is_refused(tmp_path: Path) -> None:
     with pytest.raises(FileExistsError):
         build_bundle(_settings(tmp_path), request, None)
     assert destination.read_bytes() == b"not a zip"
+    assert sorted(tmp_path.glob(".*.tmp")) == []
 
 
 def test_a_symlink_at_the_destination_is_refused(tmp_path: Path) -> None:
@@ -269,8 +276,9 @@ def test_a_symlink_at_the_destination_is_refused(tmp_path: Path) -> None:
 
 def test_the_temporary_file_is_private_before_any_byte(tmp_path: Path) -> None:
     destination = tmp_path / "bundle.zip"
+    temporary = temporary_name(destination)
 
-    descriptor, temporary = temporary_file(destination)
+    descriptor = open_temporary(temporary)
 
     try:
         assert os.fstat(descriptor).st_mode & 0o777 == 0o600
@@ -280,3 +288,58 @@ def test_the_temporary_file_is_private_before_any_byte(tmp_path: Path) -> None:
     finally:
         os.close(descriptor)
         temporary.unlink(missing_ok=True)
+
+
+def test_two_exports_never_share_a_temporary_name(tmp_path: Path) -> None:
+    destination = tmp_path / "bundle.zip"
+
+    names = {temporary_name(destination) for _ in range(50)}
+
+    assert len(names) == 50
+    assert all(name.parent == destination.parent for name in names)
+
+
+def test_a_dangling_link_at_the_name_is_refused(tmp_path: Path) -> None:
+    target = tmp_path / "missing.bin"
+    temporary = tmp_path / ".bundle.zip.0123456789abcdef.tmp"
+    temporary.symlink_to(target)
+
+    with pytest.raises(FileExistsError):
+        open_temporary(temporary)
+    assert not target.exists()
+    assert temporary.is_symlink()
+
+
+def test_a_link_to_a_file_at_the_name_is_refused(tmp_path: Path) -> None:
+    victim = tmp_path / "victim.bin"
+    victim.write_bytes(b"keep")
+    temporary = tmp_path / ".bundle.zip.fedcba9876543210.tmp"
+    temporary.symlink_to(victim)
+
+    with pytest.raises(FileExistsError):
+        open_temporary(temporary)
+    assert victim.read_bytes() == b"keep"
+
+
+def test_a_file_at_the_name_is_refused(tmp_path: Path) -> None:
+    temporary = tmp_path / ".bundle.zip.aaaabbbbccccdddd.tmp"
+    temporary.write_bytes(b"keep")
+
+    with pytest.raises(FileExistsError):
+        open_temporary(temporary)
+    assert temporary.read_bytes() == b"keep"
+
+
+def test_a_failed_write_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    destination = tmp_path / "bundle.zip"
+
+    def broken(*_args: object, **_kwargs: object) -> object:
+        raise OSError("no space left")
+
+    monkeypatch.setattr("maxd.diagnostics.export.zipfile.ZipFile", broken)
+    with pytest.raises(OSError, match="no space"):
+        write_bundle(destination, [("manifest.json", b"{}")])
+    assert not destination.exists()
+    assert sorted(tmp_path.glob(".*.tmp")) == []

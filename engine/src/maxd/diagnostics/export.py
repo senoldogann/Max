@@ -297,17 +297,26 @@ def _members(
     return members
 
 
-def temporary_file(destination: Path) -> tuple[int, Path]:
-    """Create the temporary file: a fresh random name, this mode, never a link."""
-    path = destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, FILE_MODE)
+def temporary_name(destination: Path) -> Path:
+    """A fresh random name beside ``destination``, so two exports never collide."""
+    return destination.with_name(f".{destination.name}.{secrets.token_hex(8)}.tmp")
+
+
+def open_temporary(path: Path) -> int:
+    """Create ``path`` for writing, mode 0600 before any byte.
+
+    ``O_EXCL`` is what makes a link safe: POSIX refuses the open with
+    ``EEXIST`` when the name is a symbolic link, so no separate ``O_NOFOLLOW``
+    is needed and a link that is planted first cannot be written through.
+    """
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_MODE)
     try:
         os.fchmod(descriptor, FILE_MODE)
     except BaseException:
         os.close(descriptor)
         path.unlink(missing_ok=True)
         raise
-    return descriptor, path
+    return descriptor
 
 
 def write_bundle(destination: Path, members: list[tuple[str, bytes]]) -> None:
@@ -315,7 +324,8 @@ def write_bundle(destination: Path, members: list[tuple[str, bytes]]) -> None:
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(f"{destination} exists")
     destination.parent.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = temporary_file(destination)
+    temporary = temporary_name(destination)
+    descriptor = open_temporary(temporary)
     try:
         handle = os.fdopen(descriptor, "wb")
     except BaseException:

@@ -266,7 +266,8 @@ those requests were admitted as). An existing `--out` is refused, never replaced
 (the last 50 codes of those same lines, inside the same window, `"<other>"` for a code the engine no longer
 knows); `install.log.tail` only with `--with-install-log` (the last 50 lines of `engine-install.log`, at most
 8 KB, cleaned as described below); `screenshot.jpg` only with `--with-screenshot`. The file is mode 0600, its
-temporary name is random and created exclusively, and it is never written through a link.
+temporary name is random and created exclusively, so a file or a link already at that name is refused, and it
+is never written through a link.
 
 **`report.json`.** The report body plus the row fields `status`, `received_at`, `closed_at`,
 `has_screenshot` and `body_sha256`. The screenshot's absolute path is never copied. Every string of the body
