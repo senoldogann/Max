@@ -33,10 +33,14 @@
   against roughly 225 characters of deferred tool names and the CLI's own `ToolSearch` definition,
   whose size Max does not control. The surface ceiling still counts every definition, because an
   unsupported model or `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` falls back to loading them all
-  upfront. Evidence: the Claude Code MCP documentation ("Scale with MCP tool search", updated
-  2026-12-11) states the default deferral, the `--tools` exception, `ENABLE_TOOL_SEARCH` and the
-  per-tool `anthropic/alwaysLoad` key; that the owner's CLI (2.1.337) actually defers in a Max run
-  was not verified live, and neither was the live eval suite (it spends the owner's subscription).
+  upfront. Max's minimum CLI version is 2.1.7 for this reason: that release first enabled MCP tool
+  search by default, so an older CLI would either load every definition upfront or refuse
+  `ToolSearch` in `--tools`, and a refused run is worse than an actionable "update Claude Code" line.
+  Evidence: the Claude Code MCP documentation ("Scale with MCP tool search", updated 2026-12-11)
+  states the default deferral, the `--tools` exception, `ENABLE_TOOL_SEARCH` and the per-tool
+  `anthropic/alwaysLoad` key, and the 2.1.7 changelog entry enables MCP tool search auto mode by
+  default; that the owner's CLI (2.1.337) actually defers in a Max run was not verified live, and
+  neither was the live eval suite (it spends the owner's subscription).
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:

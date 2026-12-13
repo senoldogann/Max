@@ -57,10 +57,12 @@ WEB_SEARCH_TOOL = "WebSearch"
 #: parser drops its calls instead of emitting them as run events.
 TOOL_SEARCH_TOOL = "ToolSearch"
 
-#: The oldest CLI Max trusts: the 2.x stream-json output is what the parser is built and
-#: tested against (the owner's installed CLI is 2.1.337). An older major is refused
-#: rather than silently mis-parsed; see ``parse_cli_version``.
-MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 0, 0)
+#: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
+#: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
+#: of them upfront or reject ``ToolSearch`` in ``--tools``, so it is refused instead of
+#: running on a slower prompt. The 2.x stream-json output is what the parser is built and
+#: tested against (the owner's installed CLI is 2.1.337); see ``parse_cli_version``.
+MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 1, 7)
 
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
