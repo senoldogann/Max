@@ -85,7 +85,7 @@ def test_daily_runs_at_nine_in_the_owner_zone(tmp_path: Path) -> None:
         key = await generation.start(nine_in_istanbul, False)
         assert key is not None
         await asyncio.gather(*generation.launcher.tasks)
-        assert generation.checked_day == datetime(2026, 12, 10).date()
+        assert generation.store.allowance().last_attempt == datetime(2026, 12, 10).date()
         # 23:30 UTC is already 11 December, 02:30, in Istanbul: before nine.
         assert await generation.start(datetime(2026, 12, 10, 23, 30, tzinfo=UTC), False) is None
         assert await generation.start(datetime(2026, 12, 11, 6, tzinfo=UTC), False) is not None

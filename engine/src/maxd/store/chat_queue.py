@@ -62,6 +62,38 @@ def accept_chat_message(
     return run_id
 
 
+def accept_new_chat(path: Path, title: str, text: str, provider: str) -> tuple[str, str]:
+    """Open a chat and queue its first message in one commit.
+
+    The conversation (Ask Risky, titled with owner text), the user message
+    and the queued run land together or not at all, so a failed accept
+    leaves no empty chat and a committed one is dispatched even if the
+    claim that follows fails. Returns (conversation_id, run_id).
+    """
+    conversation_id, run_id = uuid4().hex, uuid4().hex
+    stamp = datetime.now(UTC).isoformat()
+    title_folded, title_turkish = search_keys(title)
+    folded, turkish = search_keys(text)
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "INSERT INTO conversations (id, title, created_at, approval_mode, title_kind,"
+            " title_search, title_search_tr) VALUES (?, ?, ?, 'ask_risky', 'literal', ?, ?)",
+            (conversation_id, title, stamp, title_folded, title_turkish),
+        )
+        db.execute(
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
+            " VALUES (?, ?, 'queued', ?, 'ask_risky', ?)",
+            (run_id, conversation_id, stamp, provider),
+        )
+        db.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
+            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
+            (uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
+        )
+    return conversation_id, run_id
+
+
 def existing_message_run(
     path: Path, conversation_id: str, text: str, message_id: str | None
 ) -> str | None:

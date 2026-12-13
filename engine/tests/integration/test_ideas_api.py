@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -11,14 +13,17 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
-from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
+from maxd.api.run_launch import RunLauncher
+from maxd.engine_closing import EngineClosing
+from maxd.ideas.models import ChatIdea
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.json_types import JsonObject
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
-from maxd.store.goals import GoalStore
+from maxd.store.goals import GoalStore, ScheduleStore
 from support.waits import HANG_GUARD_SECONDS
 
 _BATCH = [
@@ -288,3 +293,65 @@ def test_idea_routes_write_the_idea_file_off_the_event_loop(
 
     assert {name for name, _ in seen} == {"reserve", "take", "restore", "list_open"}
     assert [entry for entry in seen if entry[1]] == []
+
+
+def _client(tmp_path: Path) -> tuple[Settings, httpx.Client]:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, FakeIdeas())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(
+            app,
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            raise_server_exceptions=False,
+        ),
+    )
+    return settings, client
+
+
+def test_a_failed_builtin_accept_restores_it_not_dismissed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 518 (M62): take retired the morning starter's key and a failed
+    accept restored it open and dismissed at once."""
+    _settings, client = _client(tmp_path)
+    store = IdeaStore(tmp_path / "ideas.json")
+    store.add([morning_summary_idea("en-US")], datetime(2026, 12, 13, 9, tzinfo=UTC), "Etc/UTC")
+    idea = store.list_open()[0]
+
+    def refuse(*args: object) -> None:
+        raise RuntimeError("fixture: schedule store unavailable")
+
+    monkeypatch.setattr(ScheduleStore, "create", refuse)
+    with client:
+        assert client.post(f"/v1/ideas/{idea.id}/accept").status_code == 500
+    assert [open_idea.id for open_idea in store.list_open()] == [idea.id]
+    stored = json.loads((tmp_path / "ideas.json").read_text(encoding="utf-8"))
+    assert stored["dismissed"] == []
+
+
+def test_a_failed_chat_accept_leaves_no_empty_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 518 (M62): the chat was created before the run was refused,
+    leaving an empty conversation titled with the idea."""
+    settings, client = _client(tmp_path)
+    store = IdeaStore(tmp_path / "ideas.json")
+    store.add(
+        [ChatIdea(kind="chat", title="Plan tea", why="You host tea.", prompt="List it")],
+        datetime(2026, 12, 13, 9, tzinfo=UTC),
+        "Etc/UTC",
+    )
+    idea = store.list_open()[0]
+
+    def closing(self: RunLauncher) -> None:
+        raise EngineClosing
+
+    monkeypatch.setattr(RunLauncher, "refuse_when_closing", closing)
+    with client:
+        assert client.post(f"/v1/ideas/{idea.id}/accept").status_code == 503
+    assert idea.id in [open_idea.id for open_idea in store.list_open()]
+    with sqlite3.connect(settings.database_path) as db:
+        titles = [row[0] for row in db.execute("SELECT title FROM conversations")]
+    assert "Plan tea" not in titles

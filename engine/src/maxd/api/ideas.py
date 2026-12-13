@@ -16,7 +16,6 @@ from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName as EngineProviderName
-from maxd.store import ConversationStore
 from maxd.store.goals import ScheduleStore
 
 
@@ -113,14 +112,10 @@ def _accept(
 
     if launcher.provider is None:
         raise HTTPException(503, detail="No provider is available.")
-    conversations = ConversationStore(launcher.settings.database_path)
-    chat = conversations.create_conversation(spec.title)
-    if conversations.update_conversation(chat.id, None, "ask_risky") is None:
-        raise HTTPException(409, detail="The new conversation is unavailable.")
-    run_id = launcher.interactive(chat.id, spec.prompt, None)
-    if run_id is None:
-        raise HTTPException(409, detail="The new conversation is unavailable.")
-    return AcceptedChatIdea(kind="chat", conversation_id=chat.id, run_id=run_id)
+    # One transaction opens the chat and queues the prompt; once it commits
+    # the idea is dispatched, so _accept never half-creates a chat.
+    conversation_id, run_id = launcher.new_chat(spec.title, spec.prompt)
+    return AcceptedChatIdea(kind="chat", conversation_id=conversation_id, run_id=run_id)
 
 
 def register_ideas(
@@ -162,8 +157,8 @@ def register_ideas(
         try:
             return _accept(ideas, idea, schedules, changed)
         except EngineClosing:
-            await _off_loop(lambda: ideas.store.restore(idea))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
             raise HTTPException(503, detail="engine is stopping") from None
         except Exception:
-            await _off_loop(lambda: ideas.store.restore(idea))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
             raise
