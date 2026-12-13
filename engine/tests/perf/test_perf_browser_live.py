@@ -107,7 +107,12 @@ async def _time_frames(websocket: ClientConnection, count: int) -> float:
 def test_browser_live_view_sends_twenty_frames_within_budget(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
-        BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True),
+        BrowserConfig(
+            profile_dir=tmp_path / "profile",
+            runs_dir=tmp_path / "runs",
+            channel=None,
+            headless=True,
+        ),
         None,
         HANDOFF_KEEP_SECONDS,
     )
