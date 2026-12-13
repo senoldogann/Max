@@ -9,23 +9,39 @@ public enum ComposerSendRule {
     }
 }
 
-/// The message composer: a capsule with the field, `mic` or send, and stop
-/// while Max replies.
+/// The message composer: one raised surface with the field, `mic` or send, and stop
+/// while Max replies. It is a capsule while the draft is one line, and grows into a
+/// rounded rectangle with the same corners up to five lines.
 ///
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
 /// through the binding, and the closures say what the controls do. While recording, the
 /// field shows the partial transcript and stays uneditable, and the mic control stays put
-/// instead of switching to send, so tapping it again stops dictation. While a reply runs
+/// instead of switching to send, so tapping it again stops dictation. While dictation starts,
+/// downloads or finishes, the mic control takes no tap. While a reply runs
 /// and the field is empty, a filled stop circle follows the mic; typed text still sends,
 /// and the engine queues it behind the reply.
 ///
-/// The round controls draw at 36 pt inside a 44 pt touch target, so the capsule is 48 pt
+/// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
 /// so its edge shows on the light background too.
 public struct Composer: View {
 
     /// The diameter of the round controls on the right.
     private static let controlSize: CGFloat = 36
+
+    /// The composer's height while the draft is one line: a touch target with 2 pt above
+    /// and below it.
+    private static let oneLineHeight: CGFloat = MaxTheme.Spacing.minTouchTarget + 4
+
+    /// The surface's corners: half the one-line height, so one line draws as a capsule.
+    /// They stay this size as the draft grows. A capsule's corners grow with its height,
+    /// and at four lines they cut the first and the last line off the surface.
+    private static let cornerRadius: CGFloat = oneLineHeight / 2
+
+    /// The room above and below the draft's text. With one line of body text the field
+    /// is as tall as a touch target, so the first line keeps its place as lines are added
+    /// and a long draft never touches the surface's top or bottom edge.
+    private static let fieldVerticalPadding: CGFloat = 11
 
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
@@ -36,7 +52,7 @@ public struct Composer: View {
     private let onSend: () -> Void
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
-    private let isRecording: Bool
+    private let dictation: DictationState
     private let focusRequested: Bool
     private let onFocused: () -> Void
     @FocusState private var isFocused: Bool
@@ -47,7 +63,9 @@ public struct Composer: View {
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
     ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
-    ///   - isRecording: Dictation is recording; the mic control stops it instead of starting it.
+    ///   - dictation: Where dictation stands. While it records, the mic control stops it;
+    ///     while it starts, downloads or finishes, the mic takes no tap. The field is
+    ///     uneditable while it records or finishes.
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
     public init(
@@ -56,7 +74,7 @@ public struct Composer: View {
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
         onStop: (() -> Void)?,
-        isRecording: Bool,
+        dictation: DictationState,
         focusRequested: Bool = false,
         onFocused: @escaping () -> Void = {}
     ) {
@@ -65,7 +83,7 @@ public struct Composer: View {
         self.onSend = onSend
         self.onMic = onMic
         self.onStop = onStop
-        self.isRecording = isRecording
+        self.dictation = dictation
         self.focusRequested = focusRequested
         self.onFocused = onFocused
     }
@@ -84,13 +102,18 @@ public struct Composer: View {
                 .disabled(isRecording)
                 .focused($isFocused)
                 .accessibilityLabel(Text(localized("Message")))
+                .accessibilityIdentifier("chat-composer-field")
+                .padding(.vertical, Self.fieldVerticalPadding)
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
         .padding(.trailing, 2)
         .padding(.vertical, 2)
-        .frame(minHeight: MaxTheme.Spacing.minTouchTarget + 4)
-        .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
+        .frame(minHeight: Self.oneLineHeight)
+        .maxRaisedSurface(
+            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous),
+            fill: .surface, border: .separator
+        )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
     }
@@ -103,6 +126,16 @@ public struct Composer: View {
             isFocused = true
             onFocused()
         }
+    }
+
+    /// Dictation holds the field: recording, or finalizing the last words.
+    private var isRecording: Bool {
+        dictation == .recording || dictation == .finishing
+    }
+
+    /// The mic control takes a tap only when it starts or stops dictation now.
+    private var acceptsMicTap: Bool {
+        dictation == .idle || dictation == .recording
     }
 
     /// Sends only when the draft has content.
@@ -118,6 +151,7 @@ public struct Composer: View {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
+            .disabled(!acceptsMicTap)
             .accessibilityLabel(Text(localized("Stop dictation")))
         } else if ComposerSendRule.canSend(text) {
             Button { send() } label: {
@@ -129,13 +163,16 @@ public struct Composer: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))
+            .accessibilityIdentifier("chat-composer-send")
         } else {
             HStack(spacing: 0) {
                 Button(action: onMic) {
                     target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
                 }
                 .buttonStyle(.plain)
+                .disabled(!acceptsMicTap)
                 .accessibilityLabel(Text(localized("Record a voice message")))
+                .accessibilityIdentifier("chat-composer-record")
                 if let onStop {
                     stopButton(onStop)
                 }

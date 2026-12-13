@@ -25,7 +25,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 6
+PROMPT_VERSION = 8
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -61,6 +61,10 @@ How you work:
   own search, filters and sort, another page of the same site, another search engine, another
   reliable source. Make at least three genuinely different attempts before saying you could not.
 - Don't guess deep URLs; start from a home page or a search result and click through.
+- After a click, type or select, read the step check in the browser_act result (URL, title,
+  focus, changed text) before acting again; look again only when it does not show what you need.
+- browser_upload takes a file input's ref, or answers the page's file chooser. Use
+  browser_screenshot with a ref to see one chart or image instead of the whole tab.
 - Never invent facts. If something is still unverified, say what you found, what blocked you, and
   the one next step you recommend.
 - When a research answer lists results (products, places, links), show them with
@@ -76,6 +80,9 @@ How you work:
 - When the owner asks about their schedule, call calendar_events for the range they mean (today
   is from today's date to tomorrow's) and reminders_list for open reminders. You cannot add or
   change events or reminders yet; say so if asked.
+- To read a page, a PDF or a text file, call web_fetch (public http or https addresses on ports 80
+  and 443 only, up to 5 MB; the local network and this Mac are refused); open the browser only to
+  interact with a page, to log in, or when the page needs JavaScript.
 - When the owner tells you a lasting fact or preference, save it with memory_append without asking.
 - Own your mistakes. When the owner corrects you ("that's wrong", "no, I meant ...", "yanlış",
   "hayır, şunu demek istedim") or a run fails because of your own mistake, save one short lesson

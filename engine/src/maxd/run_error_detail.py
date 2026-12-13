@@ -14,6 +14,8 @@ from maxd.agent.progress import SILENCE_MESSAGE
 
 STOPPED_MESSAGE = "Stopped by the owner."
 INTERRUPTED_MESSAGE = "maxd stopped before this run finished"
+NOT_SAVED_MESSAGE = "the result could not be saved"
+CRASHED_MESSAGE = "maxd could not finish this run"
 _PROVIDER = r"(claude-subscription|opencode-go|scripted)"
 _MISMATCH = re.compile(rf"Schedule requires {_PROVIDER}; Max is configured for {_PROVIDER}\.")
 

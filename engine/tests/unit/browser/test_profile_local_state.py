@@ -109,3 +109,8 @@ def test_browser_config_from_settings(tmp_path: Path) -> None:
     assert config.profile_dir == settings.chrome_profile_dir
     assert config.channel == "chrome"
     assert config.headless is False
+
+
+def test_browser_config_is_headless_in_test_mode(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path, test_mode=True)
+    assert BrowserConfig.from_settings(settings).headless is True

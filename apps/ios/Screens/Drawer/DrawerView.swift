@@ -167,6 +167,7 @@ struct DrawerView: View {
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(tab.id == selectedID ? [.isSelected] : [])
+        .accessibilityIdentifier("drawer-tab-\(tab.id)")
     }
 
     /// A row's outline icon, left-aligned in the drawer's 32 pt column so
@@ -253,6 +254,7 @@ struct DrawerView: View {
                 diameter: drawerButtonSize,
                 action: onSettings
             )
+            .accessibilityIdentifier("drawer-open-settings")
             searchField
                 .disabled(chatsAvailability == .unreachable)
                 .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
@@ -262,6 +264,7 @@ struct DrawerView: View {
                 diameter: drawerButtonSize,
                 action: onNewChat
             )
+            .accessibilityIdentifier("drawer-new-chat")
             .disabled(chatsAvailability == .unreachable)
             .opacity(chatsAvailability == .unreachable ? 0.5 : 1)
         }

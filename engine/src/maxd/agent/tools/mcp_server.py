@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from time import perf_counter
 from typing import cast
 
 from mcp import types
@@ -18,6 +19,8 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.progress_watch import observed_result, stop_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.browser.service import BrowserService
+from maxd.diagnostics.current import write_line
+from maxd.diagnostics.lines import ToolStep
 
 MCP_PATH = "/mcp"
 MEMORY_MCP_PATH = "/mcp/memory-tidy"
@@ -25,6 +28,22 @@ _RUN_STATE = "max_run_context"
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "ask_owner"})
+
+
+def _sink_step(
+    run_id: str, registry: ToolRegistry, name: str, result: ToolResult, started: float
+) -> None:
+    """One ``tool_step`` line per call; a name the registry does not know is ``external``."""
+    tool = name if name in {spec.name for spec in registry.specs} else "external"
+    write_line(
+        ToolStep(
+            run_id,
+            tool,
+            "error" if result.is_error else "ok",
+            round((perf_counter() - started) * 1000, 3),
+            None,
+        )
+    )
 
 
 class LocalMcp:
@@ -55,14 +74,17 @@ class LocalMcp:
                 )
             # A run the progress watchdog stopped runs no more tools; the
             # refusal repeats the reason until the stream ends the run.
+            started = perf_counter()
             refusal = stop_refusal(run)
             if refusal is not None:
                 result = refusal
+                _sink_step(run.run_id, registry, name, result, started)
             else:
                 # Count this call so an item tool can tell whether another
                 # tool is still running in the same model step (the
                 # drawn-too-early rule).
                 alongside = run.activity.begin()
+                result = ToolResult("", True)
                 try:
                     result = (
                         ToolResult("draw it from the results", True)
@@ -71,6 +93,7 @@ class LocalMcp:
                     )
                 finally:
                     run.activity.end()
+                    _sink_step(run.run_id, registry, name, result, started)
                 result = observed_result(run, name, cast(JsonObject, arguments), result)
             content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
             content.extend(
