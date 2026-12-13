@@ -33,7 +33,7 @@ from decode_fixture_synth import Entry, enum_fixtures, error_fixtures, event_fix
 from decode_fixture_table import ROUTES, Route
 from upgrade_client import ApiError, Client, connect, http_json, http_status_json
 from upgrade_data import REPORT_ID, report_body
-from upgrade_json import Json, JsonObject, as_object, integer, objects, text
+from upgrade_json import Json, JsonObject, as_object, integer, objects, parse, text
 
 # The P-256 generator point as an SPKI public key: a throwaway
 # enrollment so the proof-key route answers, never a real device key.
@@ -420,22 +420,21 @@ def _finish(capture_state: Capture, engine_dir: Path, expect_api: int) -> None:
     missing = [route.name for route in ROUTES if route.name not in capture_state.bodies]
     if missing:
         raise ApiError(f"routes with no fixture: {', '.join(missing)}")
-    openapi = json.loads((engine_dir / "openapi.json").read_text())
+    openapi = as_object(parse((engine_dir / "openapi.json").read_text()))
     types = {route.name: route.swift_type for route in ROUTES}
     entries, coverage = enum_fixtures(capture_state.bodies, types, openapi, capture_state.out)
     event_entries, event_coverage = event_fixtures(capture_state.out)
+    errors = error_fixtures(capture_state.out)
+    all_entries = capture_state.entries + entries + event_entries + errors
     manifest = {
         "api_version": expect_api,
-        "entries": capture_state.entries
-        + entries
-        + event_entries
-        + error_fixtures(capture_state.out),
+        "entries": all_entries,
         "enum_coverage": coverage | event_coverage,
     }
     (capture_state.out / "manifest.json").write_text(
         json.dumps(manifest, indent=2, sort_keys=True) + "\n"
     )
-    print(f"captured {len(manifest['entries'])} fixtures in {capture_state.out}")
+    print(f"captured {len(all_entries)} fixtures in {capture_state.out}")
 
 
 def main(argv: list[str]) -> int:

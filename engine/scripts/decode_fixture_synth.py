@@ -19,6 +19,7 @@ from decode_fixture_table import (
     ENUM_SLOTS,
     EVENT_SLOTS,
     POLICY_ERROR_CODES,
+    ROUTES,
     RUN_ERROR_CODES,
     RUN_ERROR_PAIRS,
     EnumSlot,
@@ -34,7 +35,7 @@ def _slug(text: str) -> str:
 
 def field_values(body: Json, field: str) -> list[str]:
     """Every string the field holds in a fixture body."""
-    parts = [part for part in re.split(r"\.|\[\]", field) if part]
+    parts = _field_parts(field)
     rows: list[Json] = [body]
     for part in parts:
         found: list[Json] = []
@@ -53,54 +54,76 @@ def field_values(body: Json, field: str) -> list[str]:
     return values
 
 
-def _parent(body: JsonObject, field: str) -> tuple[JsonObject, str, bool]:
+class FixtureShapeError(ValueError):
+    """A fixture body does not have the shape a synthesised value needs."""
+
+
+# The nested objects a synthesised value may need, with the required
+# siblings each one carries when the base fixture has none.
+_SIBLINGS: dict[str, JsonObject] = {
+    "failure": {"code": "transient", "message": "Synthesised failure.", "error_detail": None},
+    "error_detail": {"required_provider": None, "configured_provider": None},
+    "blocked": {"kind": "provider_mismatch", "configured_provider": "claude-subscription"},
+    "automation": {"bundle_id": "fixture.app"},
+}
+
+
+def _field_parts(field: str) -> list[str]:
+    return [part for part in re.split(r"\.|\[\]", field) if part]
+
+
+def as_fixture_object(value: Json, fixture: str, path: str) -> JsonObject:
+    """The value as a JSON object, or an error naming the fixture and path."""
+    if isinstance(value, dict):
+        return value
+    raise FixtureShapeError(f"{fixture}: {path} is not an object: {json.dumps(value)[:200]}")
+
+
+def _child_object(row: JsonObject, part: str, fixture: str, path: str) -> JsonObject:
+    """The object at ``row[part]``: the object itself, a list's first
+    row, or a new object where the field is missing or null."""
+    child = row.get(part)
+    if isinstance(child, list):
+        first = child[0] if child else None
+        if isinstance(first, dict):
+            return first
+        created: JsonObject = {}
+        row[part] = [created]
+        return created
+    if child is None:
+        created = {}
+        row[part] = created
+        return created
+    return as_fixture_object(child, fixture, path)
+
+
+def _parent(body: JsonObject, field: str, fixture: str) -> tuple[JsonObject, str, bool]:
     """The object holding the field's last component, creating the
     nested objects a synthesised value needs (a failure, an error
     detail, a blocked schedule) with their required siblings."""
-    parts = [part for part in re.split(r"\.|\[\]", field) if part]
+    parts = _field_parts(field)
     row = body
+    path = ""
     if field.startswith("[]."):
         rows = body.get("__rows__")
-        assert isinstance(rows, list) and rows and isinstance(rows[0], dict)
-        row = rows[0]
+        first = rows[0] if isinstance(rows, list) and rows else None
+        row = as_fixture_object(first, fixture, "[0]")
+        path = "[]"
     for part in parts[:-1]:
-        child = row.get(part)
-        if isinstance(child, list):
-            if not child or not isinstance(child[0], dict):
-                child = [{}]
-                row[part] = child
-            row = child[0]
-        elif isinstance(child, dict):
-            row = child
-        else:
-            child = {}
-            row[part] = child
-            row = child
-        if part == "failure":
-            row.setdefault("code", "transient")
-            row.setdefault("message", "Synthesised failure.")
-            row.setdefault("error_detail", None)
-        if part == "error_detail":
-            row.setdefault("required_provider", None)
-            row.setdefault("configured_provider", None)
-        if part == "blocked":
-            row.setdefault("kind", "provider_mismatch")
-            row.setdefault("configured_provider", "claude-subscription")
-        if part == "automation":
-            row.setdefault("bundle_id", "fixture.app")
+        path = f"{path}.{part}"
+        row = _child_object(row, part, fixture, path)
+        for key, value in _SIBLINGS.get(part, {}).items():
+            row.setdefault(key, value)
     return row, parts[-1], field.endswith("[]")
 
 
-def _set_value(body: Json, field: str, value: str) -> Json:
+def _set_value(body: Json, field: str, value: str, fixture: str) -> Json:
     clone = copy.deepcopy(body)
     if isinstance(clone, list):
         wrapped: JsonObject = {"__rows__": clone}
-        holder, key, is_list = _parent(wrapped, field)
-        holder[key] = [value] if is_list else value
-        _waiting_summary(holder, key, value)
-        return clone
-    assert isinstance(clone, dict)
-    holder, key, is_list = _parent(clone, field)
+        holder, key, is_list = _parent(wrapped, field, fixture)
+    else:
+        holder, key, is_list = _parent(as_fixture_object(clone, fixture, ""), field, fixture)
     holder[key] = [value] if is_list else value
     _waiting_summary(holder, key, value)
     return clone
@@ -140,9 +163,9 @@ def _minimal(schema: Json, components: JsonObject, name: str) -> Json:
         required = schema.get("required")
         row: JsonObject = {}
         if isinstance(properties, dict) and isinstance(required, list):
-            for name in required:
-                if isinstance(name, str) and name in properties:
-                    row[name] = _minimal(properties[name], components, name)
+            for prop in required:
+                if isinstance(prop, str) and prop in properties:
+                    row[prop] = _minimal(properties[prop], components, prop)
         return row
     if kind == "integer" or kind == "number":
         return 0
@@ -157,31 +180,24 @@ def _minimal(schema: Json, components: JsonObject, name: str) -> Json:
 def _schema_row(openapi: JsonObject, fixture: str) -> Json:
     """A minimal row for a fixture whose live body has none, from the
     response schema of the route the fixture is named after."""
-    paths = openapi.get("paths")
-    components = openapi.get("components")
-    assert isinstance(paths, dict) and isinstance(components, dict)
-    schemas = components.get("schemas")
-    assert isinstance(schemas, dict)
-    from decode_fixture_table import ROUTES
-
+    paths = as_fixture_object(openapi.get("paths"), fixture, "openapi paths")
+    components = as_fixture_object(openapi.get("components"), fixture, "openapi components")
+    schemas = as_fixture_object(components.get("schemas"), fixture, "openapi schemas")
     route = next(item for item in ROUTES if item.name == fixture)
-    operations = paths[route.template]
-    assert isinstance(operations, dict)
-    operation = operations[route.method.lower()]
-    assert isinstance(operation, dict)
-    responses = operation["responses"]
-    assert isinstance(responses, dict)
+    where = f"openapi {route.method} {route.template}"
+    operations = as_fixture_object(paths.get(route.template), fixture, where)
+    operation = as_fixture_object(operations.get(route.method.lower()), fixture, where)
+    responses = as_fixture_object(operation.get("responses"), fixture, f"{where} responses")
     for code in sorted(responses):
         if not code.startswith("2"):
             continue
-        response = responses[code]
-        assert isinstance(response, dict)
+        response = as_fixture_object(responses[code], fixture, f"{where} {code}")
         content = response.get("content")
         if isinstance(content, dict):
             media = content.get("application/json")
             if isinstance(media, dict) and "schema" in media:
                 return _minimal(media["schema"], schemas, "")
-    raise AssertionError(f"{fixture}: no JSON response schema to synthesise from")
+    raise FixtureShapeError(f"{fixture}: no JSON response schema to synthesise from")
 
 
 def _entry(name: str, route: str, swift_type: str, kind: str, source: str) -> Entry:
@@ -229,9 +245,10 @@ def _cover_slot(
         if isinstance(base, list) and not base:
             base = _schema_row(openapi, slot.fixture)
         if isinstance(base, dict) and slot.field.startswith("[]."):
-            base = [base]
+            rows: list[Json] = [base]
+            base = rows
         name = f"synth-{slot.fixture}-{_slug(slot.field)}-{_slug(value)}"
-        variant = _set_value(base, slot.field, value)
+        variant = _set_value(base, slot.field, value, slot.fixture)
         (out / f"{name}.json").write_text(json.dumps(variant, indent=2) + "\n")
         entries.append(
             _entry(

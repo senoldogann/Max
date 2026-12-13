@@ -7,7 +7,6 @@ from the MaxClient call sites and the enum values from the
 committed schema, never restated by hand.
 """
 
-import json
 import re
 import sys
 from pathlib import Path
@@ -22,6 +21,7 @@ from decode_fixture_table import (  # noqa: E402
     RUN_ERROR_CODES,
     RUN_ERROR_PAIRS,
 )
+from upgrade_json import Json, as_object, parse  # noqa: E402
 
 CLIENT_SOURCES = (
     "apps/MaxKit/Sources/MaxKit/API/MaxClient.swift",
@@ -51,7 +51,7 @@ def _called_routes() -> set[tuple[str, str]]:
 
 
 def _template(path: str) -> str:
-    parts = []
+    parts: list[str] = []
     for part in path.split("/"):
         if part.startswith("\\("):
             parts.append("{id}")
@@ -73,11 +73,20 @@ def test_every_route_maxkit_calls_has_a_fixture_row() -> None:
     )
 
 
+def _schema_paths() -> dict[str, Json]:
+    schema = as_object(parse((REPO / "engine" / "openapi.json").read_text()))
+    return as_object(schema["paths"])
+
+
+def _schema_components() -> dict[str, Json]:
+    schema = as_object(parse((REPO / "engine" / "openapi.json").read_text()))
+    return as_object(as_object(schema["components"])["schemas"])
+
+
 def test_every_schema_route_is_called_or_named_not_called() -> None:
-    schema = json.loads((REPO / "engine" / "openapi.json").read_text())
     rows = {(route.method, route.template) for route in ROUTES}
-    for template, operations in schema["paths"].items():
-        for method in operations:
+    for template, operations in _schema_paths().items():
+        for method in as_object(operations):
             key = (method.upper(), template)
             assert key in rows or key in NOT_CALLED, (
                 f"{key} is in the schema but neither captured nor named "
@@ -89,12 +98,11 @@ def test_every_schema_route_is_called_or_named_not_called() -> None:
 
 def _response_enum_fields() -> dict[tuple[str, str], set[str]]:
     """(route name, field) -> values, for every 2xx response enum."""
-    schema = json.loads((REPO / "engine" / "openapi.json").read_text())
-    components = schema["components"]["schemas"]
+    components = _schema_components()
     by_route = {(route.method, route.template): route.name for route in ROUTES}
     fields: dict[tuple[str, str], set[str]] = {}
 
-    def walk(node: object, route: str, field: str) -> None:
+    def walk(node: Json, route: str, field: str) -> None:
         if not isinstance(node, dict):
             return
         ref = node.get("$ref")
@@ -121,16 +129,17 @@ def _response_enum_fields() -> dict[tuple[str, str], set[str]]:
             for name, child in properties.items():
                 walk(child, route, f"{field}.{name}" if field else f".{name}")
 
-    for template, operations in schema["paths"].items():
-        for method, operation in operations.items():
+    for template, operations in _schema_paths().items():
+        for method, operation in as_object(operations).items():
             route = by_route.get((method.upper(), template))
             if route is None:
                 continue
-            for code, response in operation["responses"].items():
+            for code, response in as_object(as_object(operation)["responses"]).items():
                 if not code.startswith("2"):
                     continue
-                media = response.get("content", {}).get("application/json", {})
-                if "schema" in media:
+                content = as_object(response).get("content")
+                media = as_object(content).get("application/json") if content else None
+                if isinstance(media, dict) and "schema" in media:
                     walk(media["schema"], route, "")
     return fields
 
