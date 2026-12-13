@@ -26,7 +26,14 @@ final class MenuBarSession {
     /// maxd has not started yet, and the status says Max is not running.
     func connect() {
         if client != nil { return }
-        client = try? MacConnection.localClient()
+        do {
+            client = try MacConnection.localClient()
+        } catch {
+            // No readable device token: maxd has not started. `refresh()`
+            // records `.notRunning` for a missing client, and that is
+            // where the owner sees it.
+            client = nil
+        }
     }
 
     /// Reads the runs in flight. A failure keeps the menu usable; a result
