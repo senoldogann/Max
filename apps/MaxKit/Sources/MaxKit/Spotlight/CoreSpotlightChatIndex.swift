@@ -1,4 +1,4 @@
-import CoreSpotlight
+@preconcurrency import CoreSpotlight
 import Foundation
 import OSLog
 import UniformTypeIdentifiers
