@@ -86,6 +86,45 @@ def test_overflow_discards_the_delta_chain_and_waits_for_a_key() -> None:
     asyncio.run(verify())
 
 
+def test_key_request_after_dropped_deltas_resumes_with_a_key() -> None:
+    """Task 412 (M53): a client key-frame request is a declared
+    discontinuity: the host stops waiting for ACKs of the frames the
+    client dropped, so the key frame it asked for reaches it."""
+
+    async def verify() -> None:
+        native = _Factory()
+        hub = DesktopLiveHub(native.start)
+        viewer = await hub.subscribe(640, 400)
+        deliver = native.deliver
+        assert deliver is not None
+        # One key, then deltas; all sent and none acknowledged.
+        deliver(DesktopPicture(640, 400, 1, True, b"config", b"key", 1.0))
+        packet = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+        assert viewer.prepare_send(packet)
+        for index in range(2, 6):
+            deliver(DesktopPicture(640, 400, index, False, b"", b"delta", 1.0))
+            packet = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+            assert viewer.prepare_send(packet)
+        # The window is full: the next frame is dropped and the viewer is
+        # in a gap, so no key offered now would reach it.
+        deliver(DesktopPicture(640, 400, 6, False, b"", b"delta", 1.0))
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(viewer.get_packet(), timeout=0.1)
+        # The client dropped its in-flight deltas and asks for a key frame.
+        viewer.resync()
+        hub.request_key(viewer)
+        deliver(DesktopPicture(640, 400, 7, True, b"config", b"key", 1.0))
+        packet = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+        assert viewer.prepare_send(packet)
+        assert decode_frame(packet.wire).frame_type is FrameType.H264_KEY
+        # A stale ACK for a dropped frame is still inside the window's bounds.
+        assert viewer.acknowledge(5) == (True, False)
+        await hub.unsubscribe(viewer)
+        await hub.close()
+
+    asyncio.run(verify())
+
+
 def test_cancellation_retires_a_native_start_that_completes_late() -> None:
     async def verify() -> None:
         opening = asyncio.Event()

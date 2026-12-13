@@ -14,7 +14,7 @@ card shows that text, or a short diff for a rewrite, bounded.
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.summary import clean_label, punycode_host
+from maxd.approvals.summary import clean_label, punycode_host, site_origin
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -103,16 +103,23 @@ def _browser(
 
 
 def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """Giving a page's file chooser files: the card names every file in full."""
+    """Giving a page's file chooser files: the card names every file in full.
+
+    The name carries each file's resolved path and its size; paths are
+    capped at 280 characters before they reach the gate, so 300 keeps the
+    whole row, size included, where the stored rows are cut.
+    """
     host = punycode_host(target.url)
     return ApprovalPresentation(
         "browser_use_control",
         ApprovalTitleArgs(site=host),
         _site_icon(host),
         _rows(
-            _row("Site", host),
+            # The origin, not the bare host: scheme and a non-default port
+            # are part of which site receives the file (task 327).
+            _row("Site", site_origin(target.url)),
             _row("Action", "upload"),
-            _row("Files", _excerpt(target.name or "")),
+            _row("Files", clean_label(target.name, 300)),
             _category(category),
         ),
     )
