@@ -3,12 +3,15 @@
 Design: docs/architecture/hands.md. A command runs in ``/bin/zsh -c``
 under ``sandbox-exec``, started by Max's spawn helper so it never inherits
 MaxAgent's privacy grants. Without the helper the shell is unavailable.
-A simple allowlisted command runs without asking; anything else goes to
-the gate as ``run_commands``, with ``delete`` or ``send`` on top. The
-sandbox closes the network in a tainted conversation, and a tainted card
-must show the command whole. ``live()`` is re-checked right before the
-spawn. A synchronous run lasts at most 100 s; longer work is a background
-job. Output that came over the network taints the conversation.
+A simple allowlisted command whose folder and operands all lie in the Max
+workspace runs without asking; anything else goes to the gate as
+``run_commands``, with ``delete`` or ``send`` on top. The sandbox closes
+the network in a tainted conversation. The card shows the whole command
+(at most 4,000 characters); a tainted card holds it to one line of at most
+280. ``live()`` is re-checked right before the spawn. A synchronous run
+lasts at most 100 s; longer work is a background job. Every result taints
+the conversation, except an auto-run ``pwd``, ``date``, ``whoami``,
+``uname`` or ``ls``: the mark lands before the command starts.
 """
 
 import asyncio
@@ -26,13 +29,19 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.taint import WITHHELD, mark_tainted
-from maxd.approvals.card_fit import text_misfit
+from maxd.approvals.card_fit import COMMAND_LIMIT, command_misfit, text_misfit
 from maxd.hands.env_filter import child_env, held_back_values
 from maxd.hands.jobs import JobLimitError, JobView, ShellJobs
 from maxd.hands.output import exit_header, shell_result
 from maxd.hands.runner import ShellStartError, finish, read_login_env, start
 from maxd.hands.sandbox import SandboxPaths, confinement, sandbox_profile
-from maxd.hands.shell_class import SUDO_REFUSAL, ShellClass, classify_command
+from maxd.hands.shell_class import (
+    SUDO_REFUSAL,
+    ShellClass,
+    classify_command,
+    operands_inside,
+    untainting,
+)
 from maxd.store.conversation_taint import ConversationTaintStore, RunMissingError
 from maxd.store.policy import CategoryId
 
@@ -53,6 +62,14 @@ TAINTED_CARD = (
     "This conversation has read outside content, so the owner must see the whole command "
     "on the approval card. Nothing ran. Write it as one line of at most 280 characters, "
     "single spaces between words, with no hidden or control characters."
+)
+TOO_LONG = (
+    f"The command is longer than {COMMAND_LIMIT} characters, more than the approval card "
+    "shows whole. Nothing ran. Split it into shorter commands."
+)
+HIDDEN = (
+    "The command holds a hidden or control character the approval card cannot show. "
+    "Nothing ran. Write it with plain characters only."
 )
 
 
@@ -76,12 +93,35 @@ def shell_categories(found: ShellClass) -> tuple[CategoryId, ...]:
     return ("run_commands", *found.risks)
 
 
-def _resolve_cwd(cwd: str | None, home: Path) -> Path | None:
-    """The folder a command runs in; ``None`` when it is not an existing folder."""
-    folder = Path(cwd).expanduser() if cwd else home
+def _resolve_cwd(cwd: str | None, workspace: Path) -> Path | None:
+    """The folder a command runs in; ``None`` when it is not an existing folder.
+
+    The default is the Max workspace, created on first use. Blocking.
+    """
+    if not cwd:
+        workspace.mkdir(parents=True, exist_ok=True)
+    folder = Path(cwd).expanduser() if cwd else workspace
     if not folder.is_absolute() or not folder.is_dir():
         return None
     return folder.resolve()
+
+
+def gated_class(found: ShellClass, cwd: Path, workspace: Path) -> ShellClass:
+    """``found``, with a safe line that reaches outside the workspace made a command."""
+    if found.kind != "safe" or operands_inside(found.words, cwd, workspace, os.path.realpath):
+        return found
+    return ShellClass("command", (), ())
+
+
+def card_refusal(command: str, needs_card: bool, tainted: bool) -> str | None:
+    """Why the card could not show ``command`` whole, or None (task 321)."""
+    if len(command) > COMMAND_LIMIT:
+        return TOO_LONG
+    if not needs_card:
+        return None
+    if tainted:
+        return TAINTED_CARD if text_misfit(command) is not None else None
+    return HIDDEN if command_misfit(command) is not None else None
 
 
 def job_text(job: JobView, secrets: frozenset[str]) -> str:
@@ -103,13 +143,13 @@ class ShellTools:
         helper: Path | None,
         paths: Callable[[], SandboxPaths],
         taint_store: ConversationTaintStore,
-        home: Path,
+        workspace: Path,
     ) -> None:
         self._gate = gate
         self._helper = helper
         self._paths = paths
         self._taint_store = taint_store
-        self._home = home
+        self._workspace = workspace
         self._jobs = ShellJobs()
         self._login_env: Mapping[str, str] | None = None
         self._lock = asyncio.Lock()
@@ -164,15 +204,16 @@ class ShellTools:
         helper = self._helper
         if helper is None:
             return ToolResult(UNAVAILABLE, True)
-        found = classify_command(args.command)
-        if found.kind == "refused":
+        classified = classify_command(args.command)
+        if classified.kind == "refused":
             return ToolResult(SUDO_REFUSAL, True)
-        cwd = await asyncio.to_thread(_resolve_cwd, args.cwd, self._home)
+        cwd = await asyncio.to_thread(_resolve_cwd, args.cwd, self._workspace)
         if cwd is None:
             return ToolResult("cwd must be an absolute path to an existing folder.", True)
+        found = await asyncio.to_thread(gated_class, classified, cwd, self._workspace)
         categories = shell_categories(found)
-        if categories and run.taint.is_set() and text_misfit(args.command) is not None:
-            return ToolResult(TAINTED_CARD, True)
+        if refused := card_refusal(args.command, bool(categories), run.taint.is_set()):
+            return ToolResult(refused, True)
         target = ToolTarget(
             "",
             "osascript" if found.kind == "osascript" else "run",
@@ -193,7 +234,7 @@ class ShellTools:
         refusal: Callable[[str], str | None],
         helper: Path,
     ) -> ToolResult:
-        sends = "send" in found.risks
+        taints = not untainting(found)
         try:
             paths = await asyncio.to_thread(self._paths)
             env = child_env(await self._environment(helper, paths))
@@ -206,16 +247,17 @@ class ShellTools:
                 return ToolResult(
                     "Too many background jobs are running. Poll or kill one first.", True
                 )
+            # The profile above was built first, so this command keeps the
+            # network the conversation had; its output then taints.
+            if taints and not await self._mark(run):
+                return ToolResult(WITHHELD, True)
             running = await start(words, args.command, cwd, env)
         except ShellStartError as error:
             return ToolResult(f"The command could not start: {error}", True)
-        if sends and not await self._mark(run):
-            await finish(running, 0.0)
-            return ToolResult(WITHHELD, True)
         if args.background:
             job_id = token_hex(8)
             try:
-                self._jobs.add(job_id, args.command, sends, running, float(args.timeout_s))
+                self._jobs.add(job_id, args.command, taints, running, float(args.timeout_s))
             except JobLimitError as error:
                 return ToolResult(f"{error}. Poll or kill one first.", True)
             return ToolResult(
@@ -242,7 +284,7 @@ class ShellTools:
             job = self._jobs.poll(args.job_id)
         if job is None:
             return ToolResult("No job has that id. It may have ended long ago.", True)
-        if job.sends and not await self._mark(run):
+        if job.taints and not await self._mark(run):
             return ToolResult(WITHHELD, True)
         return ToolResult(job_text(job, self._secrets()), False)
 
@@ -257,9 +299,9 @@ def _run_spec() -> ToolSpec:
     return ToolSpec(
         "shell_run",
         "Run one command line in zsh on the owner's Mac (non-interactive, no stdin, stderr "
-        "merged). cwd defaults to the home folder. A simple read-only command (ls, cat, "
-        "grep, find without -exec…) runs at once; anything else may ask the owner first, "
-        "osascript always asks and sudo is refused. A run waits at most 100 s "
+        "merged). cwd defaults to Max's workspace folder. A simple read-only command (ls, "
+        "cat, grep, head…) on files in the workspace runs at once; anything else may ask "
+        "the owner first, osascript always asks and sudo is refused. A run waits at most 100 s "
         "(timeout_s); for longer work set background true and follow the job with "
         "shell_poll. Max's own files, the Keychains, browser profiles, Mail, Messages and "
         "the ssh private keys are out of reach, nothing opens apps or uses the clipboard, "

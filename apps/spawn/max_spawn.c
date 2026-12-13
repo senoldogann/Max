@@ -12,19 +12,26 @@
  * as its own responsible process, with no grants unless the owner gives them
  * to it by name.
  *
- * The helper keeps stdin, stdout and stderr and the process group maxd gave
- * it (maxd starts it in a new session and kills the whole group on a timeout
- * or a cancel). Signals it receives are handed on, and it ends as the program
- * ended. When maxd itself goes away (a crash, a restart), the helper kills its
- * process group, so no command outlives the engine that started it.
+ * The helper keeps stdin, stdout and stderr. It leads its own session (maxd
+ * starts it in one, and it calls setsid itself when it does not), so the
+ * program and everything it starts share that session and process group.
+ * Signals the helper receives are handed on, and it ends as the program
+ * ended. When the program has ended, and when maxd itself goes away (a crash,
+ * a restart), the helper clears its session: SIGTERM to every other process
+ * in it, up to a second's grace, then SIGKILL. A child the program left in
+ * the background (`cmd &`, nohup, a changed process group) therefore never
+ * outlives the run or the engine. A child that calls setsid itself leaves the
+ * session and is out of reach; only a command the owner approved can.
  *
  * Exit codes of its own: 64 (EX_USAGE) without a program, 71 (EX_OSERR) when
  * the spawn or the wait fails.
  */
 #include <errno.h>
+#include <libproc.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/event.h>
 #include <sys/types.h>
@@ -62,13 +69,55 @@ static int watch_exits(pid_t program, pid_t parent) {
   return queue;
 }
 
-/* Waits until the program exits; kills the group first if maxd exits. */
+/* Sends signal_number to every process in this helper's session but the
+ * helper; returns how many it found, or -1 when the list cannot be read. */
+static int signal_session(int signal_number) {
+  pid_t self = getpid();
+  pid_t session = getsid(0);
+  int bytes = proc_listpids(PROC_ALL_PIDS, 0, NULL, 0);
+  if (bytes <= 0) {
+    return -1;
+  }
+  size_t capacity = (size_t)bytes + 256 * sizeof(pid_t);
+  pid_t *pids = malloc(capacity);
+  if (pids == NULL) {
+    return -1;
+  }
+  bytes = proc_listpids(PROC_ALL_PIDS, 0, pids, (int)capacity);
+  int found = 0;
+  for (int index = 0; index < bytes / (int)sizeof(pid_t); index++) {
+    pid_t pid = pids[index];
+    if (pid > 0 && pid != self && getsid(pid) == session) {
+      kill(pid, signal_number);
+      found++;
+    }
+  }
+  free(pids);
+  return found;
+}
+
+/* SIGTERM to the rest of the session, up to a second's grace, then SIGKILL. */
+static void clear_session(void) {
+  if (signal_session(SIGTERM) != 0) {
+    for (int tick = 0; tick < 20 && signal_session(0) != 0; tick++) {
+      usleep(50000);
+    }
+  }
+  signal_session(SIGKILL);
+}
+
+/* Waits until the program exits; clears the session first if maxd exits. */
 static void wait_for_exit(pid_t program, pid_t parent) {
   if (getppid() != parent) {
-    killpg(0, SIGKILL);
+    clear_session();
+    return;
   }
   int queue = watch_exits(program, parent);
   if (queue < 0) {
+    /* maxd may have gone between the check above and the registration. */
+    if (getppid() != parent) {
+      clear_session();
+    }
     return;
   }
   for (;;) {
@@ -78,7 +127,7 @@ static void wait_for_exit(pid_t program, pid_t parent) {
       continue;
     }
     if (count == 1 && (pid_t)event.ident == parent) {
-      killpg(0, SIGKILL);
+      clear_session();
     }
     break;
   }
@@ -91,6 +140,8 @@ int main(int argc, char *argv[]) {
     return 64;
   }
   pid_t parent = getppid();
+  /* Fails with EPERM when maxd already made the helper a session leader. */
+  setsid();
   sigset_t handed;
   sigset_t before;
   sigemptyset(&handed);
@@ -131,6 +182,7 @@ int main(int argc, char *argv[]) {
       return 71;
     }
   }
+  clear_session();
   if (WIFSIGNALED(status)) {
     signal(WTERMSIG(status), SIG_DFL);
     raise(WTERMSIG(status));

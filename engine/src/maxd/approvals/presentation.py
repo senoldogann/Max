@@ -17,7 +17,7 @@ before the gate (``maxd.approvals.card_fit``, task 319).
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
+from maxd.approvals.card_fit import EXCERPT_LIMIT, full_text_row, joined_lines
 from maxd.approvals.summary import clean_label, punycode_host
 from maxd.approvals.types import (
     ApprovalCategory,
@@ -203,18 +203,24 @@ def _goal(
     )
 
 
-def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """A command line: the card shows the command and its folder (task 321).
+#: Rows a card shows whole and verbatim, never cut at the excerpt limit:
+#: the owner approves exactly this text (task 321).
+FULL_TEXT_ROWS = frozenset({"Command", "Folder"})
 
-    The apps have no title kind for it yet, so it reads as the generic
-    title for its category; their wording is a follow-up.
+
+def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A command line: the card shows the whole command and its folder (task 321).
+
+    The shell refuses a line the card cannot show whole before the gate
+    (``card_fit.command_misfit``). The apps have no title kind for it yet,
+    so it reads as the generic title for its category.
     """
     return ApprovalPresentation(
         "generic",
         ApprovalTitleArgs(),
         "generic",
         _rows(
-            *(_row(label, _excerpt(value)) for label, value in target.stored),
+            *(_row(label, full_text_row(value)) for label, value in target.stored),
             _category(category),
         ),
     )
@@ -342,11 +348,8 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
         label, value = detail.get("label"), detail.get("value")
         if not isinstance(label, str) or not isinstance(value, str):
             return None
-        rows.append(
-            ApprovalDetail(
-                clean_label(label, 40), clean_label(value, 300), detail.get("sensitive") is True
-            )
-        )
+        shown = full_text_row(value) if label in FULL_TEXT_ROWS else clean_label(value, 300)
+        rows.append(ApprovalDetail(clean_label(label, 40), shown, detail.get("sensitive") is True))
     return ApprovalPresentation(
         title_key_of(raw.get("title_key")),
         title_args_from_json(raw.get("title_args")),

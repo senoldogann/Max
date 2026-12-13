@@ -3,7 +3,10 @@
 Every command runs as ``helper sandbox-exec -p <profile> /bin/zsh -c <line>``
 in a new session, with stdin on /dev/null and stderr merged into stdout. The
 helper disclaims responsibility, so the command never inherits MaxAgent's
-privacy grants. On a timeout or a cancel the whole process group is killed.
+privacy grants. On a timeout, a cancel or a kill the whole process group
+gets SIGTERM, then SIGKILL after a grace; when the command ends on its own,
+the helper clears its session the same way, and the group gets a last
+SIGKILL here.
 """
 
 import asyncio
@@ -18,6 +21,8 @@ from maxd.hands.output import OutputWindow
 
 #: How long the reader may drain what a command printed after it ended.
 _DRAIN_GRACE_SECONDS = 0.4
+#: How long a process group has between SIGTERM and SIGKILL.
+STOP_GRACE_SECONDS = 1.0
 _CHUNK = 65536
 
 
@@ -44,15 +49,40 @@ class Running:
     started: float
 
 
-def kill_group(pid: int) -> None:
-    """SIGKILL the process group ``pid`` leads.
+def signal_group(pid: int, signal_number: signal.Signals) -> None:
+    """Send ``signal_number`` to the process group ``pid`` leads.
 
     A group with nothing left alive answers ESRCH, or EPERM on macOS while
     its exited members are not reaped; neither may replace a cancellation
     that arrives just as the command ends.
     """
     with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, signal.SIGKILL)
+        os.killpg(pid, signal_number)
+
+
+def kill_group(pid: int) -> None:
+    """SIGKILL the process group ``pid`` leads."""
+    signal_group(pid, signal.SIGKILL)
+
+
+def terminate_group(pid: int) -> None:
+    """SIGTERM the group now and SIGKILL it after the grace, without waiting.
+
+    Safe in a ``finally`` that a cancellation is unwinding: nothing here
+    awaits. The helper hands the SIGTERM on and clears its session once
+    the command has ended.
+    """
+    signal_group(pid, signal.SIGTERM)
+    asyncio.get_running_loop().call_later(STOP_GRACE_SECONDS, kill_group, pid)
+
+
+async def stop_group(process: asyncio.subprocess.Process) -> None:
+    """SIGTERM the group, wait up to the grace for it to end, then SIGKILL it."""
+    signal_group(process.pid, signal.SIGTERM)
+    with contextlib.suppress(TimeoutError):
+        await asyncio.wait_for(process.wait(), timeout=STOP_GRACE_SECONDS)
+    kill_group(process.pid)
+    await process.wait()
 
 
 async def _pump(stream: asyncio.StreamReader, window: OutputWindow) -> None:
@@ -87,9 +117,11 @@ async def start(words: tuple[str, ...], command: str, cwd: Path, env: dict[str, 
 
 
 async def finish(running: Running, timeout_seconds: float) -> Ended:
-    """Wait for ``running`` at most ``timeout_seconds``, then kill its group.
+    """Wait for ``running`` at most ``timeout_seconds``, then stop its group.
 
-    A cancel kills the group too, so a stopped run leaves nothing behind.
+    A cancel stops the group too, and a command that ended on its own still
+    has its group killed: a child it left in the background (``cmd &``)
+    never outlives the run.
     """
     process = running.process
     timed_out = False
@@ -98,12 +130,13 @@ async def finish(running: Running, timeout_seconds: float) -> Ended:
             await asyncio.wait_for(process.wait(), timeout=timeout_seconds)
         except TimeoutError:
             timed_out = True
-            kill_group(process.pid)
-            await process.wait()
+            await stop_group(process)
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.shield(running.reader), timeout=_DRAIN_GRACE_SECONDS)
     finally:
         if process.returncode is None:
+            terminate_group(process.pid)
+        else:
             kill_group(process.pid)
         running.reader.cancel()
         with contextlib.suppress(asyncio.CancelledError):

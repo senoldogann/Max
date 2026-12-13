@@ -117,3 +117,13 @@ def test_exit_headers() -> None:
     assert exit_header(0, 1.25, False, 60) == "[exit 0 in 1.2s]"
     assert exit_header(None, 60, True, 60) == "[timed out after 60s; the process group was killed]"
     assert exit_header(-9, 2.0, False, 60) == "[killed after 2.0s]"
+
+
+def test_every_profile_keeps_other_processes_out_of_reach() -> None:
+    """Review finding 7: no signal to, or process info of, maxd or the CLI."""
+    for tainted in (False, True):
+        profile = sandbox_profile(_PATHS, tainted)
+        assert "(deny signal (target others))" in profile
+        assert "(deny process-info* (target others))" in profile
+    assert '"com.apple.nsurlsessiond"' in sandbox_profile(_PATHS, True)
+    assert '"com.apple.nsurlsessiond"' not in sandbox_profile(_PATHS, False)

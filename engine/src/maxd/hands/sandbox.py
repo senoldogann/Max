@@ -17,7 +17,16 @@ The profile allows everything but:
 - having another program act outside it: Launch Services (``lsopen`` and
   its mach services), the pasteboard, launchd jobs, Shortcuts;
 - running ``/usr/bin/security``, the Keychain's command line;
-- in a tainted conversation, any network, DNS included.
+- signalling or reading process information of any process outside the
+  command's own sandbox (``(target others)``): its own children stay
+  reachable, maxd, the CLI and the owner's apps do not. ``ps`` cannot
+  run inside the sandbox at all (it is set-uid). Measured on macOS 26:
+  no rule here stops ``sysctl(KERN_PROCARGS2)``, so a program the command
+  runs can still read another same-user process's arguments and
+  environment; nothing secret may live in the environment of a process
+  that outlives a command (docs/architecture/hands.md);
+- in a tainted conversation, any network, DNS and background URL
+  sessions included.
 
 Apple Events are not covered (``appleevent-send`` rules hold nothing on
 macOS 26, measured in Dot): ``osascript`` always asks instead, and the
@@ -48,8 +57,13 @@ DENIED_SERVICES: tuple[str, ...] = (
     "com.apple.pasteboard.1",
     "com.apple.siri.VoiceShortcuts.xpc",
 )
-#: The DNS resolver's services, closed with the network when tainted.
-DNS_SERVICES: tuple[str, ...] = ("com.apple.dnssd.service", "com.apple.mDNSResponder")
+#: The DNS resolver's services and the background URL session daemon,
+#: closed with the network when tainted.
+DNS_SERVICES: tuple[str, ...] = (
+    "com.apple.dnssd.service",
+    "com.apple.mDNSResponder",
+    "com.apple.nsurlsessiond",
+)
 
 #: Folders under home whose contents no command reads or writes.
 HOME_SEALED: tuple[str, ...] = (
@@ -126,6 +140,8 @@ def sandbox_profile(paths: SandboxPaths, tainted: bool) -> str:
     rules.append(f"(deny mach-lookup {_filters('global-name', DENIED_SERVICES)})")
     rules.append("(deny job-creation)")
     rules.append(f"(deny process-exec {_filters('literal', DENIED_PROGRAMS)})")
+    rules.append("(deny signal (target others))")
+    rules.append("(deny process-info* (target others))")
     if tainted:
         rules.append("(deny network*)")
         rules.append(f"(deny mach-lookup {_filters('global-name', DNS_SERVICES)})")

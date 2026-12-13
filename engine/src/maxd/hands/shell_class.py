@@ -1,91 +1,105 @@
 """What a shell command line is, for the approval gate (task 321).
 
-The boundary is taint plus the sandbox; this only labels the approval card
-and decides which permission categories apply (docs/architecture/hands.md).
-Dot's 5,230-line parser is not ported. A line runs without asking only when
-it is one simple command: no ``$ \\ ; | & < >``, backtick, parenthesis or
-newline, its first word on a trimmed allowlist (from Dot's
-``policy/shell.py``) and none of that command's denied flags present.
-Anything else is ``run_commands``; delete patterns add ``delete`` and
-network senders add ``send``. ``osascript`` always asks, and ``sudo`` is
-refused outright: the owner runs it.
+The boundary is taint plus the sandbox; this labels the approval card,
+decides which permission categories apply and which lines run without a
+card (docs/architecture/hands.md). Dot's 5,230-line parser is not ported.
+
+A line runs without a card (``safe``) only when it is one simple command:
+
+- no character zsh treats specially outside quotes (``$ \\ ; | & < >``,
+  backtick, parentheses, braces, glob characters, ``~ # ! ^``, a newline),
+  no ``$``, backtick, backslash or ``!`` inside double quotes, no control
+  character, and no word that starts with ``=``;
+- its first word written bare (no quotes, no path) and on ``SAFE_COMMANDS``;
+- every word that starts with ``-`` equal to one of that command's allowed
+  flags, exactly: no prefix or abbreviation matching, and ``--x=y`` is split
+  so ``--x`` must be allowed. A flag the list does not name asks.
+
+The shell tool adds one more rule: every operand resolves inside the Max
+workspace (:func:`operands_inside`). Anything else is ``run_commands``;
+delete patterns add ``delete`` and network senders add ``send``.
+
+``sudo`` is refused in every form, and ``osascript`` always asks. Both are
+recognised after removing quotes and backslashes and taking the last path
+component (``s''udo``, ``\\sudo``, ``/usr/bin/sudo``), and a glob word that
+could expand to either name counts as it. This is best effort: a variable
+or an interpreter can still reach ``osascript``; the spawn helper's
+disclaim is what keeps MaxAgent's grants away from it.
 """
 
+import fnmatch
+import os
 import re
 import shlex
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 
 type ShellKind = Literal["safe", "command", "osascript", "refused"]
 type ShellRisk = Literal["delete", "send"]
 
-#: A character that makes a line more than one simple command.
-_COMPOUND = re.compile(r"[$\\;|&<>`()\n\r]")
-#: A shell word boundary: what separates command words in a compound line.
-_WORD_SPLIT = re.compile(r"[\s;|&<>()`'\"{}]+")
+#: Characters zsh acts on outside quotes; any of them makes a line not simple.
+_UNQUOTED_SPECIAL = frozenset("$\\;|&<>`(){}[]*?~#!^\n\r")
+#: Characters zsh still acts on inside double quotes.
+_DOUBLE_QUOTED_SPECIAL = frozenset("$`\\!\n\r")
+#: A shell word boundary, for the name scan of any line, compound or not.
+_WORD_SPLIT = re.compile(r"[\s;|&<>()`{}]+")
+_QUOTING = re.compile(r"""['"\\]""")
+_GLOB = frozenset("*?[")
 
-#: The allowlist, each command with the flags that make it write, run
-#: another program or never end. A short flag here also matches inside a
-#: cluster (``tail -fn5``). ``awk``, ``less``, ``more`` and ``printenv``
-#: are left out on purpose (hands.md).
+#: The commands that may run without a card, each with the only flags it
+#: may carry, matched exactly. A command whose flags could not be made
+#: safe (``sort``, ``base64``, ``rg``, ``find``, ``fd``, ``tree``) is not
+#: here at all; ``awk``, ``less``, ``more`` and ``printenv`` neither.
 SAFE_COMMANDS: dict[str, frozenset[str]] = {
-    "ls": frozenset(),
-    "cat": frozenset(),
-    "head": frozenset(),
-    "tail": frozenset({"-f", "-F", "--follow", "--retry"}),
-    "wc": frozenset(),
-    "sort": frozenset({"-o", "--output", "--compress-program"}),
-    "cut": frozenset(),
-    "tr": frozenset(),
-    "grep": frozenset(),
-    "egrep": frozenset(),
-    "fgrep": frozenset(),
-    "rg": frozenset({"--pre", "--pre-glob", "--search-zip", "-z"}),
-    "fd": frozenset({"-x", "--exec", "-X", "--exec-batch"}),
-    "find": frozenset(
-        {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"}
+    "ls": frozenset(
+        {"-l", "-a", "-A", "-h", "-R", "-1", "-t", "-S", "-r", "-d", "-F"}
+        | {"-la", "-al", "-lh", "-lah", "-alh", "-lt", "-ltr", "-lS", "-lA"}
+    ),
+    "cat": frozenset({"-n", "-b"}),
+    "head": frozenset({"-n", "-c"}),
+    "tail": frozenset({"-n", "-c", "-r"}),
+    "wc": frozenset({"-l", "-w", "-c", "-m"}),
+    "cut": frozenset({"-d", "-f", "-c"}),
+    "grep": frozenset(
+        {"-r", "-R", "-n", "-i", "-l", "-L", "-c", "-v", "-w", "-x", "-E", "-F", "-o", "-h"}
+        | {"-H", "-e", "-rn", "-ri", "-rl", "-rni", "-rin", "-in", "-ni", "-il", "-li"}
     ),
     "pwd": frozenset(),
-    "echo": frozenset(),
-    "printf": frozenset({"-v"}),
-    "date": frozenset({"-s", "--set", "-f"}),
-    "which": frozenset(),
+    "echo": frozenset({"-n"}),
+    "date": frozenset({"-u"}),
     "whoami": frozenset(),
-    "id": frozenset(),
-    "uname": frozenset(),
-    "sw_vers": frozenset(),
-    "df": frozenset(),
-    "du": frozenset(),
-    "pgrep": frozenset(),
-    "stat": frozenset(),
-    "file": frozenset({"-C", "--compile"}),
-    "diff": frozenset({"--to-file", "--from-file"}),
-    "cmp": frozenset(),
+    "id": frozenset({"-u", "-g", "-un", "-gn"}),
+    "uname": frozenset({"-a", "-m", "-r", "-s", "-n", "-v", "-p"}),
+    "sw_vers": frozenset({"--productName", "--productVersion", "--buildVersion"}),
+    "which": frozenset({"-a"}),
+    "df": frozenset({"-h", "-k"}),
+    "du": frozenset({"-h", "-s", "-sh", "-hs", "-k"}),
+    "stat": frozenset({"-x"}),
+    "file": frozenset({"-b", "-I"}),
+    "diff": frozenset({"-u", "-q", "-r"}),
+    "cmp": frozenset({"-s", "-l"}),
     "basename": frozenset(),
     "dirname": frozenset(),
     "realpath": frozenset(),
-    "readlink": frozenset(),
+    "readlink": frozenset({"-f"}),
     "true": frozenset(),
     "false": frozenset(),
     "sleep": frozenset(),
-    "seq": frozenset(),
-    "jq": frozenset(),
-    "column": frozenset(),
-    "nl": frozenset(),
-    "rev": frozenset(),
-    "md5": frozenset(),
-    "shasum": frozenset(),
+    "seq": frozenset({"-w"}),
+    "jq": frozenset({"-r", "-c", "-S", "-e"}),
+    "md5": frozenset({"-q", "-r"}),
+    "shasum": frozenset({"-a"}),
     "uptime": frozenset(),
-    "vm_stat": frozenset(),
-    "mdfind": frozenset(),
-    "mdls": frozenset(),
-    "hexdump": frozenset(),
-    "strings": frozenset(),
-    "od": frozenset(),
-    "base64": frozenset({"-o", "--output"}),
-    "tree": frozenset({"-o"}),
-    "lsof": frozenset(),
+    "hexdump": frozenset({"-C", "-n"}),
+    "strings": frozenset({"-a", "-n"}),
+    "od": frozenset({"-c", "-x"}),
 }
+
+#: Auto-run commands whose output carries no outside content, so their
+#: result does not taint the conversation. Every other shell result does.
+UNTAINTING_COMMANDS = frozenset({"pwd", "date", "whoami", "uname", "ls"})
 
 #: Commands that delete: their presence anywhere labels the line ``delete``.
 _DELETERS = frozenset({"rm", "rmdir", "unlink", "srm", "shred", "trash"})
@@ -119,75 +133,136 @@ _GIT_SENDS = frozenset({"push", "send-email", "request-pull"})
 
 @dataclass(frozen=True, slots=True)
 class ShellClass:
-    """The gate's reading of one command line."""
+    """The gate's reading of one command line.
+
+    ``words`` holds a ``safe`` line's words (quotes removed), for the
+    workspace check; it is empty for every other kind.
+    """
 
     kind: ShellKind
     risks: tuple[ShellRisk, ...]
+    words: tuple[str, ...]
 
 
-def _base(word: str) -> str:
-    """A word as a command name: ``/bin/rm`` and ``rm`` are both ``rm``."""
-    return word.rsplit("/", 1)[-1]
+def _name(word: str) -> str:
+    """A word as a command name: quotes and backslashes removed, last path part."""
+    return _QUOTING.sub("", word).rsplit("/", 1)[-1]
 
 
-def _words(command: str) -> tuple[str, ...]:
-    """Every word of a line, compound or not, for the label scan."""
-    return tuple(word for word in _WORD_SPLIT.split(command) if word)
+def _names(command: str) -> frozenset[str]:
+    """Every word of a line as a command name, compound or not."""
+    return frozenset(_name(word) for word in _WORD_SPLIT.split(command) if word)
 
 
-def _has_denied_flag(words: tuple[str, ...], denied: frozenset[str]) -> bool:
-    """Whether any of ``words`` is, starts with ``flag=`` or clusters a denied flag."""
-    shorts = {flag[1] for flag in denied if len(flag) == 2 and flag[0] == "-"}
-    for word in words:
-        if word in denied or any(word.startswith(f"{flag}=") for flag in denied):
-            return True
-        if word.startswith("-") and not word.startswith("--") and shorts & set(word[1:]):
-            return True
-    return False
+def _could_be(names: frozenset[str], target: str) -> bool:
+    """Whether a name is ``target`` or a glob that could expand to it."""
+    return any(
+        name == target or (not _GLOB.isdisjoint(name) and fnmatch.fnmatchcase(target, name))
+        for name in names
+    )
 
 
-def _simple_words(command: str) -> tuple[str, ...] | None:
-    """The words of a single simple command, or ``None`` when it is more than that."""
-    if _COMPOUND.search(command):
+def _is_simple(command: str) -> bool:
+    """Whether zsh reads ``command`` as one plain command, by a quote-aware scan."""
+    quote = ""
+    word_start = True
+    for char in command:
+        if ord(char) < 0x20 or ord(char) == 0x7F:
+            return False
+        if quote == "'":
+            quote = "" if char == "'" else quote
+        elif quote == '"':
+            if char in _DOUBLE_QUOTED_SPECIAL:
+                return False
+            quote = "" if char == '"' else quote
+        elif char in "'\"":
+            quote = char
+        elif char in _UNQUOTED_SPECIAL or (word_start and char == "="):
+            return False
+        word_start = quote == "" and char.isspace()
+    return quote == ""
+
+
+def _flags_allowed(words: tuple[str, ...], allowed: frozenset[str]) -> bool:
+    """Whether every flag word is exactly an allowed flag (``--x=y`` split)."""
+    return all(
+        word.split("=", 1)[0] in allowed if word.startswith("--") else word in allowed
+        for word in words
+        if word.startswith("-")
+    )
+
+
+def _safe_words(command: str) -> tuple[str, ...] | None:
+    """The words of a line that may run without a card, or ``None``."""
+    if not _is_simple(command):
         return None
     try:
         words = tuple(shlex.split(command, posix=True))
     except ValueError:
         return None
-    return words or None
+    if not words or command.split(maxsplit=1)[0] != words[0]:
+        return None
+    allowed = SAFE_COMMANDS.get(words[0])
+    if allowed is None or not _flags_allowed(words[1:], allowed):
+        return None
+    return words
 
 
-def _is_safe(command: str) -> bool:
-    words = _simple_words(command)
-    if words is None:
-        return False
-    denied = SAFE_COMMANDS.get(words[0])
-    return denied is not None and not _has_denied_flag(words[1:], denied)
-
-
-def _risks(words: tuple[str, ...]) -> tuple[ShellRisk, ...]:
-    names = {_base(word) for word in words}
+def _risks(command: str, names: frozenset[str]) -> tuple[ShellRisk, ...]:
+    words = frozenset(_WORD_SPLIT.split(command))
     found: list[ShellRisk] = []
-    deletes_by_git = "git" in names and "clean" in words
+    deletes_by_git = "git" in names and "clean" in names
     if names & _DELETERS or "-delete" in words or deletes_by_git:
         found.append("delete")
-    if names & _SENDERS or ("git" in names and not _GIT_SENDS.isdisjoint(words)):
+    if names & _SENDERS or ("git" in names and not _GIT_SENDS.isdisjoint(names)):
         found.append("send")
     return tuple(found)
 
 
 def classify_command(command: str) -> ShellClass:
     """The gate's reading of ``command`` (see the module docstring)."""
-    words = _words(command)
-    names = {_base(word) for word in words}
+    names = _names(command)
     if "sudo" in names:
-        return ShellClass("refused", ())
-    risks = _risks(words)
-    if "osascript" in names:
-        return ShellClass("osascript", risks)
-    if not risks and _is_safe(command):
-        return ShellClass("safe", ())
-    return ShellClass("command", risks)
+        return ShellClass("refused", (), ())
+    risks = _risks(command, names)
+    if _could_be(names, "osascript") or _could_be(names, "sudo") or "$'" in command:
+        return ShellClass("osascript", risks, ())
+    words = _safe_words(command)
+    if words is not None and not risks:
+        return ShellClass("safe", (), words)
+    return ShellClass("command", risks, ())
+
+
+def operands(words: tuple[str, ...]) -> tuple[str, ...]:
+    """A safe line's operands: every non-flag word after the command, and
+    the value of each ``--x=y`` flag."""
+    found: list[str] = []
+    for word in words[1:]:
+        if not word.startswith("-"):
+            found.append(word)
+        elif word.startswith("--") and "=" in word:
+            found.append(word.split("=", 1)[1])
+    return tuple(found)
+
+
+def operands_inside(
+    words: tuple[str, ...], cwd: Path, workspace: Path, resolve: Callable[[str], str]
+) -> bool:
+    """Whether ``cwd`` and every operand resolve inside ``workspace``.
+
+    Every operand counts as a path, a pattern or a number included: one
+    that resolves outside makes the line ask. ``resolve`` is the realpath
+    adapter, so a link inside the workspace to a file outside counts as
+    outside.
+    """
+    root = Path(resolve(str(workspace)))
+    paths = (str(cwd), *(os.path.join(cwd, operand) for operand in operands(words)))
+    return all(Path(resolve(path)).is_relative_to(root) for path in paths)
+
+
+def untainting(found: ShellClass) -> bool:
+    """Whether an auto-run line's output carries no outside content."""
+    return found.kind == "safe" and found.words[0] in UNTAINTING_COMMANDS
 
 
 #: What the model reads when a line holds ``sudo``.

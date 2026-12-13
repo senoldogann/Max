@@ -134,6 +134,9 @@ async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None
 
 #: Where the Mac app is installed; the shell's sandbox seals it.
 APP_BUNDLE = Path("/Applications/Max.app")
+#: The Max workspace under home: the shell's default folder, and the only
+#: place a command runs in without a card (task 321).
+WORKSPACE_NAME = "Max"
 
 
 def shell_tools(settings: Settings, gate: Gate) -> ShellTools:
@@ -146,7 +149,7 @@ def shell_tools(settings: Settings, gate: Gate) -> ShellTools:
         return sandbox_paths(home, settings.data_dir, APP_BUNDLE, code)
 
     taint = ConversationTaintStore(settings.database_path)
-    return ShellTools(gate, settings.spawn_helper, paths, taint, home)
+    return ShellTools(gate, settings.spawn_helper, paths, taint, home / WORKSPACE_NAME)
 
 
 def tool_registry(

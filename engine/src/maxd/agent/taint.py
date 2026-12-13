@@ -55,9 +55,10 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_append": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
-    # A command's output is the owner's Mac, unless the line reached the
-    # network (curl, ssh, git push…): then it may carry other people's
-    # words, and the call marks before its result returns (task 321).
+    # A command's output can carry anything it read: a cloned README, a
+    # download, a DNS answer. Every result marks, before the command
+    # starts, except an auto-run pwd, date, whoami, uname or ls in the
+    # workspace, which read no outside content (task 321).
     "shell_run": "conditional",
     "shell_poll": "conditional",
     # A kill returns the job's last output, like a poll.
@@ -73,16 +74,16 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
         "test_recall_from_a_tainted_chat_taints_this_one",
     ),
     "shell_run": (
-        "marks when the command line reaches the network",
-        "test_a_network_command_taints_the_conversation",
+        "marks unless the line is an auto-run pwd, date, whoami, uname or ls",
+        "test_every_command_but_the_untainting_few_taints",
     ),
     "shell_poll": (
-        "marks when the job's command line reaches the network",
-        "test_polling_a_network_job_taints_the_conversation",
+        "marks unless the job's line is an auto-run pwd, date, whoami, uname or ls",
+        "test_polling_a_job_taints_the_conversation",
     ),
     "shell_kill": (
-        "marks when the job's command line reaches the network",
-        "test_killing_a_network_job_taints_the_conversation",
+        "marks unless the job's line is an auto-run pwd, date, whoami, uname or ls",
+        "test_killing_a_job_taints_the_conversation",
     ),
 }
 

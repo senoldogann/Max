@@ -27,6 +27,13 @@ from maxd.memory.diff import LineChange, LineCounts
 #: Stored rows are read back cut to 300 characters, so a card row stays under it.
 EXCERPT_LIMIT = 280
 
+#: The longest command line a shell card shows whole (task 321); a longer
+#: one is refused before the gate.
+COMMAND_LIMIT = 4000
+
+#: The whitespace a full-text row keeps as it is: newlines and tabs.
+_KEPT_WHITESPACE = frozenset("\n\t")
+
 #: Why a text or change does not fit the card.
 CardMisfit = Literal["size", "whitespace", "hidden"]
 
@@ -72,6 +79,25 @@ def text_misfit(text: str) -> CardMisfit | None:
         # to the card's own rendering if the two ever drift apart.
         return "hidden"
     return None if _fits_length(text) else "size"
+
+
+def command_misfit(text: str) -> CardMisfit | None:
+    """Why the card cannot show a command line whole, as written, or None.
+
+    The card shows the line verbatim, newlines and tabs included, up to
+    ``COMMAND_LIMIT`` characters: only a hidden or control character (other
+    than a newline or a tab) or a longer line does not fit.
+    """
+    if any(_is_hidden_or_control(c) for c in text if c not in _KEPT_WHITESPACE):
+        return "hidden"
+    return None if len(text) <= COMMAND_LIMIT else "size"
+
+
+def full_text_row(text: str) -> str:
+    """A stored full-text row read back: control characters other than a
+    newline or a tab dropped, cut at ``COMMAND_LIMIT``. Never collapsed."""
+    kept = (c for c in text if c in _KEPT_WHITESPACE or not _is_hidden_or_control(c))
+    return "".join(kept)[:COMMAND_LIMIT]
 
 
 def stored_text_fits_card(text: str) -> bool:

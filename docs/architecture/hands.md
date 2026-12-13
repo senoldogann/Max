@@ -24,12 +24,14 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` text, and the same view `desktop_act` returns after its steps;
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - a `memory_recall` excerpt from a conversation that is itself tainted;
+  - every `shell_run`, `shell_poll` and `shell_kill` result, except an auto-run `pwd`, `date`, `whoami`, `uname` or
+    `ls` (task 321);
   - `file_read` outside the Max workspace (**planned**, with the file tools);
   - memory written while the conversation is tainted (**planned**).
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
-  - every shell command outside the allowlist asks, even in full_auto (**planned**, with the shell);
-  - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration (**planned**);
+  - every shell command outside the auto-run rule asks, even in full_auto;
+  - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
 
 **Built.** `conversations.tainted` (migration 21, 0 or 1) is the stored flag; it never clears. The migration
@@ -116,7 +118,10 @@ approval card.
 
 **Process.**
 - stdin is /dev/null and stderr is merged into stdout.
-- Each command gets a new session, and the whole process group is killed on timeout or cancel.
+- Each command runs in the helper's own session and process group. A timeout, `shell_kill`, a stopped run and
+  maxd's shutdown send the group SIGTERM, then SIGKILL after a second. When the command ends on its own, and when
+  maxd exits, the helper clears its session the same way, so `cmd >/dev/null 2>&1 &`, `nohup` or a changed process
+  group dies with the run. A child that calls `setsid` itself leaves the session; only a carded command can do that.
 - A synchronous run lasts at most about 100 s, which fits inside the 720 s MCP tool timeout after a late approval.
   Longer work is a background job, followed with `shell_poll` and stopped with `shell_kill`.
 - `live()` is re-checked just before the spawn.
@@ -134,14 +139,29 @@ data and masked against known secrets.
 - the private key files in `~/.ssh` (the agent socket stays open);
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
-- exec of `/usr/bin/security`.
+- exec of `/usr/bin/security`;
+- signals to, and process information of, any process outside the command's sandbox (`(target others)`). `ps` does
+  not run inside the sandbox at all. **Gap (measured on macOS 26):** no rule stops `sysctl(KERN_PROCARGS2)`, so a
+  program the command runs can read another same-user process's environment, the CLI's `MAX_LOCAL_MCP_TOKEN`
+  included. A strict xfail test pins it; the fix is to stop passing the token in the CLI's environment.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >` or newline, from a trimmed allowlist with per-command flag
-  denylists, runs without asking. `awk`, `less`, `more` and `printenv` are not on the list.
-- Everything else is `run_commands`.
+- A line runs without a card only when all of these hold (`maxd.hands.shell_class`):
+  - it is one simple command: outside quotes no `$ \ ; | & < >`, backtick, parentheses, braces, glob characters,
+    `~ # ! ^` or newline; inside double quotes no `$`, backtick, `\` or `!`; no control character; no word that
+    starts with `=`. So no pipes, redirections, heredocs, subshells, background jobs or environment assignments;
+  - its first word is a bare name on the allowlist, written without quotes or a path;
+  - every word that starts with `-` is exactly one of that command's allowed flags. There is no prefix or
+    abbreviation matching (`getopt_long` accepts `--outp` for `--output`), and `--x=y` is split so `--x` must be
+    allowed. Commands whose flags cannot be made safe (`sort`, `base64`, `rg`, `find`, `fd`, `tree`) are not on it;
+  - the folder and every operand resolve (realpath) inside the Max workspace, `~/Max`, which is also the default
+    `cwd`.
+- Everything else is `run_commands`. `&`, `nohup`, `setsid` and `disown` never run without a card.
 - Delete patterns map to `delete`, and network senders map to `send`.
-- `osascript` always asks. `sudo` is refused; the owner runs it.
+- `osascript` always asks. `sudo` is refused; the owner runs it. Both names are recognised after removing quotes and
+  backslashes and taking the last path part (`o''sascript`, `\sudo`, `/usr/bin/sudo`), and a glob word that could
+  expand to either counts as it. This is best effort: a variable or an interpreter still reaches `osascript`, which
+  is why the helper's disclaim matters.
 
 Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, and the classification only labels
 the approval card.
@@ -151,15 +171,18 @@ the approval card.
 Building the helper into Max.app and having MaxAgent set the variable is a follow-up. The helper also kills its
 process group when maxd exits, so no command outlives the engine. Details the design left open:
 
-- The approval card shows the command and its folder. While tainted, a command that needs a card must fit it whole
-  (the stored-text rule of task 319: one line, single spaces, at most 280 characters, nothing hidden), or it is
-  refused before the gate.
-- A line that reaches the network (`send`) taints the conversation, and so does polling or killing such a job:
-  its output can carry other people's words. Other output does not taint.
+- The approval card shows the whole command, newlines kept, and its folder; a command over 4,000 characters, or one
+  with a hidden or control character, is refused before the gate. While tainted, a command that needs a card must
+  also meet the stored-text rule of task 319 (one line, single spaces, at most 280 characters, nothing hidden).
+- Every result taints the conversation, polls and kills included, except an auto-run `pwd`, `date`, `whoami`,
+  `uname` or `ls`. This is conservative by design: a `cat` of a cloned README, a `git clone`, a `dig TXT` or a
+  `python3 -c` fetch all bring in other people's words, and only these few read nothing from outside. The cost is
+  that later commands in the chat ask. The mark lands before the command starts; the command keeps the network the
+  conversation had when its profile was built.
 - The output is masked against the values of the variables the environment filter held back, from maxd's own
   environment and the login one.
 - At most four background jobs run at once, each for at most 30 minutes.
-- `cwd` defaults to the home folder. Every shell tool is "Used your Mac" in Activity until the apps get a kind of
+- `cwd` defaults to the Max workspace, `~/Max`, created on first use. Every shell tool is "Used your Mac" in Activity until the apps get a kind of
   their own.
 
 ## File tools (task 322)

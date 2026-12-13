@@ -8,10 +8,19 @@ killed at its own limit, by ``shell_kill``, or when the engine stops.
 
 import asyncio
 import contextlib
+import signal
 from dataclasses import dataclass
 
 from maxd.hands.output import OutputWindow
-from maxd.hands.runner import Ended, Running, finish, kill_group
+from maxd.hands.runner import (
+    STOP_GRACE_SECONDS,
+    Ended,
+    Running,
+    finish,
+    kill_group,
+    signal_group,
+    terminate_group,
+)
 
 #: Jobs running at once.
 MAX_RUNNING_JOBS = 4
@@ -29,8 +38,8 @@ class ShellJob:
 
     job_id: str
     command: str
-    #: Whether the command was labelled as reaching the network.
-    sends: bool
+    #: Whether the job's output taints the conversation that reads it.
+    taints: bool
     window: OutputWindow
     limit_seconds: float
     running: Running
@@ -42,7 +51,7 @@ class JobView:
     """What a poll sees: the output so far and, once ended, how."""
 
     job_id: str
-    sends: bool
+    taints: bool
     output: str
     ended: Ended | None
     limit_seconds: float
@@ -50,7 +59,7 @@ class JobView:
 
 def view(job: ShellJob) -> JobView:
     ended = job.watcher.result() if job.watcher.done() and not job.watcher.cancelled() else None
-    return JobView(job.job_id, job.sends, job.window.render(), ended, job.limit_seconds)
+    return JobView(job.job_id, job.taints, job.window.render(), ended, job.limit_seconds)
 
 
 class ShellJobs:
@@ -71,14 +80,14 @@ class ShellJobs:
         return self._running() < MAX_RUNNING_JOBS
 
     def add(
-        self, job_id: str, command: str, sends: bool, running: Running, limit_seconds: float
+        self, job_id: str, command: str, taints: bool, running: Running, limit_seconds: float
     ) -> None:
         if not self.has_room():
-            kill_group(running.process.pid)
+            terminate_group(running.process.pid)
             raise JobLimitError(f"{MAX_RUNNING_JOBS} background jobs are already running")
         watcher = asyncio.create_task(finish(running, limit_seconds))
         self._jobs[job_id] = ShellJob(
-            job_id, command, sends, running.window, limit_seconds, running, watcher
+            job_id, command, taints, running.window, limit_seconds, running, watcher
         )
         self._trim()
 
@@ -91,17 +100,22 @@ class ShellJobs:
         if job is None:
             return None
         if not job.watcher.done():
-            kill_group(job.running.process.pid)
+            terminate_group(job.running.process.pid)
             with contextlib.suppress(asyncio.CancelledError):
                 await job.watcher
         return view(job)
 
     async def close(self) -> None:
-        """Kill every running job, for the engine's shutdown."""
-        for job in self._jobs.values():
-            if not job.watcher.done():
-                kill_group(job.running.process.pid)
-                job.watcher.cancel()
+        """Stop every running job, for the engine's shutdown: SIGTERM, the
+        grace, then SIGKILL, awaited here because the loop may stop next."""
+        running = [job for job in self._jobs.values() if not job.watcher.done()]
+        for job in running:
+            signal_group(job.running.process.pid, signal.SIGTERM)
+        if running:
+            await asyncio.sleep(STOP_GRACE_SECONDS)
+        for job in running:
+            kill_group(job.running.process.pid)
+            job.watcher.cancel()
         for job in self._jobs.values():
             with contextlib.suppress(asyncio.CancelledError):
                 await job.watcher
