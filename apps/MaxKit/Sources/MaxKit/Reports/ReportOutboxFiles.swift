@@ -65,8 +65,8 @@ extension ReportOutbox {
     /// decode stays as an `unreadable` entry; a state file that does
     /// not decode is logged and the entry waits again, which is safe
     /// because resubmitting the same report is idempotent. A JPEG or
-    /// state file without its report JSON is the remains of a send
-    /// that crashed before queueing and is left where it is.
+    /// state file without its report JSON belongs to no entry and is
+    /// swept at the start of a flush pass.
     func loadEntries() -> [LoadedEntry] {
         let files: [URL]
         do {
@@ -146,18 +146,69 @@ extension ReportOutbox {
         }
     }
 
+    /// Removes one delivered entry: the state file first, then the
+    /// report JSON, then the screenshot. The report JSON is the commit
+    /// point of the three, so a removal that fails stops the delete
+    /// where it is: before the JSON the entry is whole again and the
+    /// next pass replays it to a 200, after it the pass sweeps what is
+    /// left.
     func delete(_ id: UUID) {
-        for url in [reportURL(id), screenshotURL(id), metaURL(id)] {
+        for url in [metaURL(id), reportURL(id), screenshotURL(id)] {
             do {
-                try FileManager.default.removeItem(at: url)
-            } catch let error as CocoaError where error.code == .fileNoSuchFile {
-                continue
+                try remover.remove(url)
             } catch {
                 outboxLogger.warning(
-                    "Delivered report entry \(id.uuidString, privacy: .public) could not be deleted and will be resent: \(error.localizedDescription, privacy: .public)"
+                    "Delivered report entry \(id.uuidString, privacy: .public) could not remove \(url.lastPathComponent, privacy: .public) and stays whole for the next pass: \(error.localizedDescription, privacy: .public)"
+                )
+                return
+            }
+        }
+    }
+
+    /// Removes the file of an entry that no longer exists: a screenshot
+    /// or a state file whose report JSON is missing, left by a delete
+    /// that stopped after the commit point or by a write that stopped
+    /// before it. A flush pass runs it once, before it lists the
+    /// entries, on the same actor as `write`, so no write is in
+    /// progress here and such a file is always a leftover.
+    func sweepLeftovers() {
+        let files: [URL]
+        do {
+            files = try FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil
+            )
+        } catch {
+            return
+        }
+        for file in files {
+            guard let id = Self.leftoverOwner(of: file) else { continue }
+            guard !FileManager.default.fileExists(atPath: reportURL(id).path)
+            else { continue }
+            do {
+                try remover.remove(file)
+            } catch {
+                outboxLogger.warning(
+                    "Leftover \(file.lastPathComponent, privacy: .public) of report entry \(id.uuidString, privacy: .public) could not be removed: \(error.localizedDescription, privacy: .public)"
                 )
             }
         }
+    }
+
+    /// The report a screenshot or a state file belongs to. Nil for the
+    /// report file itself, which is the entry, and for anything else in
+    /// the directory.
+    static func leftoverOwner(of file: URL) -> UUID? {
+        let stem = file.deletingPathExtension().lastPathComponent
+        let owner: String
+        switch file.pathExtension {
+        case "jpg":
+            owner = stem
+        case "json" where stem.hasSuffix(".outbox"):
+            owner = String(stem.dropLast(".outbox".count))
+        default:
+            return nil
+        }
+        return UUID(uuidString: owner)
     }
 
     private func writeProtected(_ data: Data, to url: URL) throws {
