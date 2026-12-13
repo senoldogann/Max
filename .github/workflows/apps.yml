@@ -220,15 +220,17 @@ jobs:
           cp apps/MaxKit/Tests/MaxKitTests/DecodeFixturesTests.swift \
             "$RUNNER_TEMP/baseline/apps/MaxKit/Tests/MaxKitTests/"
           cd "$RUNNER_TEMP/baseline/apps/MaxKit"
-          swift test --filter DecodeFixturesTests
+          swift test --build-system swiftbuild --filter DecodeFixturesTests
 
       - name: Capture the baseline engine's fixtures
         if: steps.pairing.outputs.same_api == 'true'
         run: |
+          # The capture and the seed scripts it runs come from this
+          # checkout: a baseline tag may predate them.
           cp engine/scripts/capture_decode_fixtures.py \
-            engine/scripts/decode_fixture_table.py \
-            engine/scripts/decode_fixture_synth.py \
-            engine/scripts/decode_fixture_engine.py \
+            engine/scripts/decode_fixture_*.py \
+            engine/scripts/seed_upgrade_data.py \
+            engine/scripts/upgrade_*.py \
             "$RUNNER_TEMP/baseline/engine/scripts/"
           uv run --project "$RUNNER_TEMP/baseline/engine" python \
             "$RUNNER_TEMP/baseline/engine/scripts/capture_decode_fixtures.py" \
