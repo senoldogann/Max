@@ -19,7 +19,7 @@ extension MacRootView {
         case (.chat, .ready(let session, let live, let desktop, _, let client)):
             liveChat(session: session, live: live, desktop: desktop, client: client)
         case (.goals, .ready(_, _, _, let goals, _)):
-            GoalsScreen(session: goals)
+            GoalsScreen(session: goals, onCompose: composeInChat)
         case (.schedules, .ready(_, _, _, _, _)):
             schedulesColumn
         case (.chat, .offline(let session)):

@@ -4,7 +4,13 @@
   note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
   the desktop. Missed runs while the Mac slept run once on wake, within a late limit: a cron slot more than 12 hours late is dropped and the next slot runs instead, and a one-off more than 7 days late is skipped, with the skip recorded as a `too_late` Activity row. Each run is an ordinary run with the schedule's
   approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
-  records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
+  records. Setting a goal to `done` records its actual previous status, even across a restart. Reopening uses
+  that status; a goal already completed before history was recorded (or created done) reopens as `active`.
+  Patching the title or note on a completed goal does not change that history. Goal hierarchy is optional:
+  `parent_id` can link to an existing goal, and an explicit null detaches it. A goal cannot parent itself or
+  an ancestor, and invalid changes write nothing. Remove or detach subgoals and unlink or remove schedules
+  before deleting the parent. Completing, reopening or detaching a goal does not modify any other goal
+  or any schedule. One-off times are stored in UTC. Cron uses five
   numeric fields in the schedule's IANA timezone: a local minute DST skips runs at the next valid minute
   (every skipped minute of that hour collapses to that one run), and repeated minutes
   run once at their earlier occurrence. A new schedule whose body names no timezone gets the Mac's own

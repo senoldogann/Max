@@ -113,6 +113,7 @@ class VersionOut(BaseModel):
     engine_version: str
     engine_build: str | None
     chat_queue: bool
+    goal_hierarchy: bool = True
 
 
 class HealthOut(BaseModel):

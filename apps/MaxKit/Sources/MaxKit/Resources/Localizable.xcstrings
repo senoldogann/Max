@@ -33,6 +33,22 @@
         }
       }
     },
+      "Add subgoal" : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Add subgoal"
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Alt hedef ekle"
+            }
+          }
+        }
+      },
     "Allow Accessibility for Max in System Settings." : {
       "localizations" : {
         "en" : {
@@ -257,6 +273,54 @@
         }
       }
     },
+      "Discuss in chat" : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Discuss in chat"
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Sohbette konuş"
+            }
+          }
+        }
+      },
+      "Detach or remove any subgoals and unlink any schedules before deleting this goal." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detach or remove any subgoals and unlink any schedules before deleting this goal."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu hedefi silmeden önce alt hedefleri ayır veya kaldır ve zamanlamaların bağlantısını kes."
+          }
+        }
+      }
+    },
+    "Detach subgoal" : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Detach subgoal"
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Alt hedefi ayır"
+            }
+          }
+        }
+      },
     "File" : {
       "localizations" : {
         "en" : {
@@ -369,6 +433,22 @@
         }
       }
     },
+      "Let’s discuss my goal: %@" : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Let’s discuss my goal: %@"
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Şu hedefimi konuşalım: %@"
+            }
+          }
+        }
+      },
     "Mac control" : {
       "localizations" : {
         "en" : {
@@ -385,6 +465,22 @@
         }
       }
     },
+      "Mark done" : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Mark done"
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Tamamlandı olarak işaretle"
+            }
+          }
+        }
+      },
     "Max asks about an action this app does not know yet; update this app to allow it." : {
       "localizations" : {
         "en" : {
@@ -417,6 +513,22 @@
         }
       }
     },
+      "Max on the Mac does not support subgoals." : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Max on the Mac does not support subgoals."
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Mac’teki Max alt hedefleri desteklemiyor."
+            }
+          }
+        }
+      },
     "Max restarted before this finished." : {
       "localizations" : {
         "en" : {
@@ -465,6 +577,22 @@
         }
       }
     },
+      "Progress: %@" : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Progress: %@"
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "İlerleme: %@"
+            }
+          }
+        }
+      },
     "Row %lld" : {
       "localizations" : {
         "en" : {
@@ -815,6 +943,22 @@
         }
       }
     },
+      "Undo completion" : {
+        "localizations" : {
+          "en" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Undo completion"
+            }
+          },
+          "tr" : {
+            "stringUnit" : {
+              "state" : "translated",
+              "value" : "Tamamlamayı geri al"
+            }
+          }
+        }
+      },
     "Unlock the Mac before using desktop controls." : {
       "localizations" : {
         "en" : {

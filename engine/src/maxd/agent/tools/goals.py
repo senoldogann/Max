@@ -23,7 +23,7 @@ from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.schedules.models import (
     Cron,
-    GoalSpec,
+    GoalFields,
     Line,
     Progress,
     Prompt,
@@ -106,7 +106,7 @@ class GoalTools:
                         "goal_create",
                         "Create a goal for the owner. Give a one-line title and "
                         "category; status defaults to tracking.",
-                        GoalSpec,
+                        GoalFields,
                     ),
                     self.create_goal,
                 ),
@@ -160,7 +160,7 @@ class GoalTools:
 
     async def create_goal(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
-            args = GoalSpec.model_validate(arguments)
+            args = GoalFields.model_validate(arguments)
         except ValidationError:
             return ToolResult(
                 "Give a one-line title and category, an optional status "

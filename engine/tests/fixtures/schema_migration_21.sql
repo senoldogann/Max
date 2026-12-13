@@ -7,6 +7,9 @@ CREATE INDEX approvals_run_status ON approvals(run_id, status);
 -- index approvals_status_created on approvals
 CREATE INDEX approvals_status_created ON approvals(status, created_at);
 
+-- index goals_parent_id on goals
+CREATE INDEX goals_parent_id ON goals(parent_id);
+
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
         ON messages(conversation_id, created_at, id);
@@ -131,7 +134,9 @@ CREATE TABLE goals (
         status TEXT NOT NULL CHECK (status IN ('tracking', 'active', 'done')),
         progress_note TEXT NOT NULL,
         created_at TEXT NOT NULL
-    );
+    , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
+        CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
+        CHECK (previous_status IN ('tracking', 'active')));
 
 -- table messages on messages
 CREATE TABLE messages (

@@ -261,7 +261,7 @@ struct IOSRootView: View {
             }
         case .goals:
             if let goalsSession {
-                MaxKit.GoalsScreen(session: goalsSession)
+                MaxKit.GoalsScreen(session: goalsSession, onCompose: composeInChat)
             } else {
                 unavailableView
             }

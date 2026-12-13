@@ -350,4 +350,12 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    # Migration 21 (task 244): nullable links and completion history.
+    """
+    ALTER TABLE goals ADD COLUMN parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
+        CHECK (parent_id IS NULL OR parent_id <> id);
+    ALTER TABLE goals ADD COLUMN previous_status TEXT
+        CHECK (previous_status IN ('tracking', 'active'));
+    CREATE INDEX goals_parent_id ON goals(parent_id);
+    """,
 )

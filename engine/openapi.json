@@ -3351,6 +3351,30 @@
             "title": "Progress Note",
             "default": ""
           },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "previous_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReopenGoalStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -3423,6 +3447,20 @@
               }
             ],
             "title": "Progress Note"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           }
         },
         "additionalProperties": false,
@@ -3455,6 +3493,20 @@
             "pattern": "^[^\\r\\n]*$",
             "title": "Progress Note",
             "default": ""
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           }
         },
         "additionalProperties": false,
@@ -4081,6 +4133,13 @@
           "name"
         ],
         "title": "RenameDeviceBody"
+      },
+      "ReopenGoalStatus": {
+        "type": "string",
+        "enum": [
+          "tracking",
+          "active"
+        ]
       },
       "RunErrorDetail": {
         "properties": {
@@ -4929,6 +4988,11 @@
           "chat_queue": {
             "type": "boolean",
             "title": "Chat Queue"
+          },
+          "goal_hierarchy": {
+            "type": "boolean",
+            "title": "Goal Hierarchy",
+            "default": true
           }
         },
         "type": "object",
