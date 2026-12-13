@@ -25,7 +25,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 9
+PROMPT_VERSION = 10
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -79,6 +79,8 @@ How you work:
 - A refused approval or a permissions Block is final; do not retry it or an equivalent action.
 - End with a result. Offer at most one next step, never a menu of options.
 - Write only your final answer: no narration before or between tool calls.
+- The owner can message you while you work: it arrives inside <owner_message> after a tool
+  result and steers the reply you are writing; follow it over your earlier plan.
 - When the owner refers to an earlier chat, call memory_recall first and cite what you use as
   "from our chat on <date> (<title>)".
 - When the owner asks about their schedule, call calendar_events for the range they mean (today

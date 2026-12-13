@@ -100,7 +100,9 @@ def _admit_message(
     run = RunStore(launcher.settings.database_path).get_run(run_id)
     state = cast(ChatRunState, run.status) if run else None
     _admitted_line(request_id, run_id, state, replayed)
-    return CreatedRun(run_id=run_id, run_state=state)
+    return CreatedRun(
+        run_id=run_id, run_state=state, steered_into=run.steered_into if run else None
+    )
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
