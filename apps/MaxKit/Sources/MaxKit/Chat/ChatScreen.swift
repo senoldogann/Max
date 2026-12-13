@@ -54,7 +54,7 @@ public struct ChatScreen: View {
 
     /// The composer and the status lines under it, in the bottom safe-area bar so the
     /// transcript scrolls under them. The bar has no background of its own; only the
-    /// composer capsule and the offline row keep their opaque `surface` fills.
+    /// composer's surface and the offline row keep their opaque `surface` fills.
     private var composerArea: some View {
         VStack(spacing: 8) {
             Composer(
