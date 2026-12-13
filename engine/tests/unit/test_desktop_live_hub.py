@@ -281,6 +281,17 @@ def test_asking_after_every_frame_forces_one_key_per_floor() -> None:
         deliver(DesktopPicture(640, 400, 11, False, b"", b"delta", 1.0))
         await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
         assert capture.keys == baseline + 2
+        # The applied resync is not remembered any more: with no new
+        # ask, a delta after a later floor is sent, not dropped for
+        # another forced key.
+        for moment, sequence in ((201.0, 12), (201.6, 14)):
+            now[0] = moment
+            deliver(DesktopPicture(640, 400, sequence, False, b"", b"delta", 1.0))
+            deliver(DesktopPicture(640, 400, sequence + 1, True, b"config", b"key", 1.0))
+            packet = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+            assert decode_frame(packet.wire).frame_type is not FrameType.H264_KEY
+            await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+            assert capture.keys == baseline + 2
         await hub.unsubscribe(viewer)
         await hub.close()
 
@@ -318,6 +329,7 @@ def test_remembered_resync_applied_by_acknowledge_asks_for_a_key() -> None:
         # it asks for the key, and no second ask follows.
         now[0] = 300.6
         assert viewer.acknowledge(6) == (True, True)
+        viewer.reset()  # The caller asks the hub for a key.
         assert not viewer.needs_fresh_key()
         await send(8, True)
         assert viewer.acknowledge(8) == (True, False)

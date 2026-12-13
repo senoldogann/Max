@@ -133,9 +133,11 @@ class DesktopSubscription:
         valid, resumed = self._window.acknowledge(value, now)
         if applied:
             # The remembered resync applies here, so this ACK asks
-            # for the key; queued frames are pre-resync.
+            # for the key. The caller's key request resets the queue
+            # of a viewer that is still watched; nothing is emptied
+            # here, so a closed viewer keeps the end it queued for
+            # its sender.
             self._gap = False
-            self.reset()
             return valid, valid and not self._closed
         # A stall can be detected by the ACK before another frame arrived.
         if resumed:
