@@ -56,20 +56,29 @@
   fill's two steps are bounded separately and the refusal is read again between them; after that last
   check a file can still land within one bounded step (the action timeout, 5 s by default). A take-over
   during that step puts its note on the result. A Stop cancels the call (the file may still land). A
-  policy change to Block in that window is not reported. Before the fill, a one-shot capture listener
-  for `input` is installed on the input itself, recording into an object only Max holds whether the
+  policy change to Block in that window is not reported. Before the fill, a capture listener for
+  `input` is installed on the input itself, recording into an object only Max holds whether the
   event's composed path reached the window; the record is read once, bounded, after a successful fill
-  or chooser answer. It means the input was in the page at the moment the files were given: a page
-  that takes the files and then removes or replaces the input (the ordinary upload widget) is a
-  success, an input already out of the page at that moment is its own result telling the agent to look
-  and to upload again only if the page does not show the files, and no record or a failed read is the
-  unconfirmed result. What the record cannot tell: a page that stops the `input` event before the
-  record's listener (a capture listener on an ancestor, or an earlier capture listener on the input
-  itself) leaves no record, so that upload reads as unconfirmed even though the page may have the
-  files; an input out of the page reads as its own result even when the page still holds it and
-  listens on it, which is why that result says to look first; and a page that dispatches its own
-  `input` event on the input between the install and the fill, or that rewrites the DOM's own
-  functions (the listener runs in the page's main world), can forge the record. A file rewritten in
+  or chooser answer. The record belongs to the fill's own event and no other: the listener keeps
+  listening past `input` events the page dispatches itself and records only an event at which the
+  input holds exactly the files being given (the expected names and sizes, in order, passed in at
+  the install) as file objects other than the ones already on the input at the install, so a page
+  that dispatches its own `input` between the install and the fill -- even on the same file
+  objects it already holds -- and then replaces the input reads as replaced or
+  unconfirmed, never as a success. It means the input was in the page at the moment the files were
+  given: a page that takes the files and then removes or replaces the input (the ordinary upload
+  widget) is a success, an input already out of the page at that moment is its own result telling
+  the agent to look and to upload again only if the page does not show the files, and no record or a
+  failed read is the unconfirmed result. What the record still cannot tell: a page that stops the
+  fill's `input` event before the record's listener (a capture listener on an ancestor, or an
+  earlier capture listener on the input itself), or that clears the files before the record's
+  listener runs, leaves no record, so that upload reads as unconfirmed even though the page may have
+  the files; an input out of the page reads as its own result even when the page still holds it and
+  listens on it, which is why that result says to look first; and a page that sets files with the
+  expected names and sizes on the input itself and dispatches `input` -- including copies of files
+  the input already holds, since only the same file objects are rejected and swapping one held
+  file for a copy of itself passes that check -- or that rewrites the DOM's own functions (the
+  listener runs in the page's main world), can still forge the record. A file rewritten in
   place (same inode, same size) after the plan is sent with its new bytes, by design. Hidden files and
   files in hidden folders, anything in Max's data folder other than the run's own downloads, and a path
   the card cannot show exactly as spelled (a double space, a tab, a control character, or run-download
