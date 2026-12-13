@@ -156,3 +156,80 @@ def test_a_diverging_turn_after_a_tool_call_never_repeats_the_previous_turn() ->
     ]
     assert diverging.parse(_tool_use("tool-1", "example")) == [ToolCall("tool-1", "example")]
     assert diverging.parse(_delta("Different.")) == [TextDelta("\n\nDifferent.", starts_turn=True)]
+
+
+def _block_delta(index: int, text: str) -> str:
+    return _line(
+        {
+            "type": "stream_event",
+            "event": {
+                "type": "content_block_delta",
+                "index": index,
+                "delta": {"type": "text_delta", "text": text},
+            },
+            "parent_tool_use_id": None,
+        }
+    )
+
+
+def _assistant_blocks(message_id: str, blocks: Sequence[Mapping[str, object]]) -> str:
+    return _line({"type": "assistant", "message": {"id": message_id, "content": list(blocks)}})
+
+
+def _text_block(text: str) -> Mapping[str, object]:
+    return {"type": "text", "text": text}
+
+
+def test_a_message_with_two_text_blocks_is_one_answer_not_a_retry() -> None:
+    """The deltas of both blocks join into one text; so do the blocks, one line or one per block."""
+    one_line = [_assistant_blocks("m1", [_text_block("A. "), _text_block("B.")])]
+    per_block = [
+        _assistant_blocks("m1", [_text_block("A. ")]),
+        _assistant_blocks("m1", [_text_block("B.")]),
+    ]
+    for assistant_lines in (one_line, per_block):
+        stream = ReplyStream()
+        events: list[StreamEvent] = stream.parse(_message_start("m1"))
+        events += stream.parse(_block_delta(0, "A. "))
+        events += stream.parse(_block_delta(1, "B."))
+        for assistant_line in assistant_lines:
+            events += stream.parse(assistant_line)
+        events += stream.parse(_result("A. B."))
+        assert _reply_text(events) == "A. B."
+        assert not any(event.starts_turn for event in events if isinstance(event, TextDelta))
+
+
+def test_text_tool_call_text_on_one_line_marks_only_the_later_text() -> None:
+    """No message starts: the tool call inside the line is the boundary, and the turn break
+    belongs to the text after it, never to the reply's first text."""
+    stream = ReplyStream()
+    line = _assistant_blocks(
+        "m1",
+        [
+            _text_block("Look."),
+            {"type": "tool_use", "id": "tool-1", "name": "example"},
+            _text_block("Done."),
+        ],
+    )
+    assert stream.parse(line) == [
+        TextDelta("Look."),
+        ToolCall("tool-1", "example"),
+        TextDelta("\n\nDone.", starts_turn=True),
+    ]
+    assert stream.parse(_result("Done.")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+
+
+def test_a_result_differing_only_in_leading_whitespace_adds_nothing() -> None:
+    stream = ReplyStream()
+    assert stream.parse(_message_start("m1")) == []
+    assert stream.parse(_delta("\n\nHello")) == [TextDelta("\n\nHello")]
+    assert stream.parse(_result("Hello")) == [Usage(input_tokens=2, output_tokens=3), Done()]
+
+    extending = ReplyStream()
+    assert extending.parse(_message_start("m1")) == []
+    assert extending.parse(_delta("\n\nHel")) == [TextDelta("\n\nHel")]
+    assert extending.parse(_result("Hello")) == [
+        TextDelta("lo"),
+        Usage(input_tokens=2, output_tokens=3),
+        Done(),
+    ]
