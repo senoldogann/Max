@@ -223,6 +223,16 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   sentence names the side to update: a higher header value says Max on the Mac is older than the
   app, a lower, missing or unparseable one keeps "This app is too old for your Mac. Update Max and
   try again." The apps show their own localized text.
+  The four app and engine pairings also run for real in the `probe-pairs` job in
+  `.github/workflows/apps.yml`: a headless probe (`apps/MaxProbe`, its own Swift package over
+  MaxKit's public API, built against the baseline tag's MaxKit and against HEAD's) runs one
+  scripted session against each engine (version check, list, open, send, stream a reply, answer
+  an approval, read the policy) and prints one JSON verdict line. While both sides speak the
+  same API version every pairing must pass the session; once they differ, the probe must report
+  update-needed naming the side the versions say to update, and the engine's 426 must carry
+  `api_version_mismatch`, its own `api_version` and a sentence naming that same side
+  (`engine/scripts/run_probe_pairs.py` derives the expected side from the versions, so a wrong
+  side in either message turns the job red).
   Exempt from the header: `GET /v1/version` (still device-authenticated, so an older app
   can discover the version and ask for an update), the public `GET /v1/health`, pairing
   exchange, the Mac listener's local pairing and settings routes, and the run-token MCP
