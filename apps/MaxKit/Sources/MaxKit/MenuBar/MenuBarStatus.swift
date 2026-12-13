@@ -2,8 +2,8 @@ import SwiftUI
 
 /// What the menu bar item says about Max right now.
 ///
-/// The app maps its own connection state to `isConnected` and passes the runs
-/// from `GET /v1/runs/active`, so this stays a pure value with no client.
+/// It is derived from the last `MenuBarPoll` of `GET /v1/runs/active`, so it
+/// stays a pure value with no client.
 public enum MenuBarStatus: Equatable, Sendable {
     /// No poll has finished yet, so the app does not know whether maxd answers.
     /// This is not "not running": that needs a failed poll.
@@ -58,17 +58,16 @@ public enum MenuBarStatus: Equatable, Sendable {
     }
 }
 
-/// The status for one connection state and one list of active runs.
+/// The status for the last poll.
 ///
-/// `hasPolled` keeps the first moments honest: before any poll the app shows a
+/// `.unknown` keeps the first moments honest: before any poll the app shows a
 /// neutral "Max" instead of claiming maxd is not running.
-public func menuBarStatus(
-    hasPolled: Bool, isConnected: Bool, activeRuns: [ActiveRun]
-) -> MenuBarStatus {
-    guard hasPolled else { return .unknown }
-    guard isConnected else { return .notRunning }
-    guard !activeRuns.isEmpty else { return .idle }
-    return .working(count: activeRuns.count)
+public func menuBarStatus(poll: MenuBarPoll) -> MenuBarStatus {
+    switch poll {
+    case .unknown: return .unknown
+    case .notRunning: return .notRunning
+    case .reachable(let runs): return runs.isEmpty ? .idle : .working(count: runs.count)
+    }
 }
 
 /// The question the inline confirmation asks before it stops every run.
