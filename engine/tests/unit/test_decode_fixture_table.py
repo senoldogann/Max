@@ -23,23 +23,17 @@ from decode_fixture_table import (  # noqa: E402
 )
 from upgrade_json import Json, as_object, parse  # noqa: E402
 
-CLIENT_SOURCES = (
-    "apps/MaxKit/Sources/MaxKit/API/MaxClient.swift",
-    "apps/MaxKit/Sources/MaxKit/API/MaxClient+Events.swift",
-    "apps/MaxKit/Sources/MaxKit/API/MaxClient+Policy.swift",
-    "apps/MaxKit/Sources/MaxKit/API/MaxClient+PolicyProof.swift",
-    "apps/MaxKit/Sources/MaxKit/Pairing/MaxClient+Pairing.swift",
-    "apps/MaxKit/Sources/MaxKit/Push/MaxClient+Push.swift",
-    "apps/MaxKit/Sources/MaxKit/Reports/MaxClient+Reports.swift",
-)
+# Every MaxKit source is scanned, so a call site in a new file is
+# found without listing the file here.
+CLIENT_SOURCES = sorted((REPO / "apps/MaxKit/Sources").rglob("*.swift"))
 _METHODS = {"get": "GET", "post": "POST", "put": "PUT", "patch": "PATCH", "delete": "DELETE"}
 
 
 def _called_routes() -> set[tuple[str, str]]:
     """(method, template) for every MaxClient call site."""
     called: set[tuple[str, str]] = set()
-    for relative in CLIENT_SOURCES:
-        source = (REPO / relative).read_text()
+    for path in CLIENT_SOURCES:
+        source = path.read_text()
         pattern = r'(?:method:\s*)?\.(get|post|put|patch|delete),\s*path:\s*"([^"]+)"'
         for match in re.finditer(pattern, source):
             called.add((_METHODS[match.group(1)], _template(match.group(2))))
