@@ -24,7 +24,12 @@ card waited is target-changed (rounds 8 and 9). Every wait in the
 fill and the chooser answer is bounded, the live refusal is read
 again between the fill's two bounded steps, and a failure after the
 bytes may have left says the page may already have the files, never
-that nothing was uploaded (rounds 7 and 8). After the last refusal
+that nothing was uploaded (rounds 7 and 8). Before the fill a
+record is installed on the input itself and read once after it:
+it says whether the input was in the page when the files were
+given, so a page that took the files and then removed or replaced
+the input is a success, an input already out of the page is its
+own result, and no record is unconfirmed. After the last refusal
 check a file can still land within one bounded step. A take-over
 during that step puts its note on the result. A Stop cancels the call
 (the file may still land). A policy change to Block in that window
@@ -61,6 +66,7 @@ from maxd.browser.driver import (
     BrowserDriverError,
     ElementRef,
     UploadRefusedError,
+    UploadReplacedError,
     UploadUnconfirmedError,
 )
 from maxd.browser.driver.files_logic import format_size
@@ -287,7 +293,12 @@ class BrowserFileTools:
                     await view.upload(start.chooser, payloads, refusal)
             except ApprovalTargetChangedError:
                 return changed()
-            except (UploadUnconfirmedError, UploadRefusedError, BrowserClosedError) as error:
+            except (
+                UploadUnconfirmedError,
+                UploadRefusedError,
+                UploadReplacedError,
+                BrowserClosedError,
+            ) as error:
                 return ToolResult(str(error), True)
             except BrowserDriverError as error:
                 return ToolResult(f"The browser could not give the page the files: {error}.", True)

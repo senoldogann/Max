@@ -29,6 +29,7 @@ from maxd.browser.driver.types import (
     TargetNotActionableError,
     UploadRefusal,
     UploadRefusedError,
+    UploadReplacedError,
     UploadUnconfirmedError,
 )
 
@@ -56,6 +57,7 @@ __all__ = [
     "TargetNotActionableError",
     "UploadRefusal",
     "UploadRefusedError",
+    "UploadReplacedError",
     "UploadUnconfirmedError",
     "front_check",
     "is_secret_field",
