@@ -91,6 +91,40 @@ readiness check has a 2 s connect and total timeout. `run-ui-tests.sh`
 refuses a `MAX_E2E_START_SECONDS` that is not a whole number of seconds or
 has a leading zero; a hand run of `e2e-maxd.sh` does not check it.
 
+## What a failed phase keeps
+
+A failed phase keeps what explains it in `UI_TEST_ARTIFACTS_DIR/<phase>`
+(default `${TMPDIR:-/tmp}/max-ui-artifacts`); a passing phase keeps nothing
+and its folder is removed. The folder holds (task 477):
+
+- `run.*/result.xcresult` — the result bundle of each `xcodebuild` run in
+  the phase, attachments and screenshots included.
+- `run.*/xcodebuild.log` and `run.*/status` — each run's own output and its
+  exit status, so a refused launch is read from the run it happened in.
+- `launch-refusals` — how many Simulator refusals the phase cost, summed over
+  its runs (task 467).
+- `app.log` — the app's own unified log, cut to its subsystem
+  (`dev.senoldogan.max`) and to the phase's own start time: `log show` on the
+  Mac, `simctl spawn … log show` on the Simulator.
+- `app-diagnostics.json` — the app's diagnostics trail. The app's client
+  writes the error code of a request that never got an answer there
+  (`error_code`, for example `url_-1005`), so a policy write that never
+  reached maxd is explained by this file, not by `maxd.log`. On the Mac the
+  file lives in the runner's home, so it can also hold an earlier phase's
+  lines.
+- `maxd.log` — maxd's own output for the phase, copied before the data
+  directory goes (the phase log is printed into the job log as well).
+
+The run prints each kept folder with its size and the summary names the
+folder. The workflow uploads the root as `ui-test-artifacts-mac-<attempt>` or
+`ui-test-artifacts-ios-<attempt>` when the job fails or is cancelled, and
+keeps it for 7 days. When the kept folders together are over 300 MB, the run
+drops the result bundles first and says so, because a refused launch's bundle
+is the largest member. The test maxd's device token is redacted from every
+kept file, subfolders included, and a result bundle that holds it is deleted
+whole; the collection step says how many files it changed and how many
+bundles it deleted.
+
 On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
 `MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in
 test mode only (`MAX_TEST_MODE=1`), so a `MAX_PORT` left in the host

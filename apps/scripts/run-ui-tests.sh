@@ -32,6 +32,13 @@
 # simulator failed is reported as not run. The script ends with a summary
 # of all phases and fails unless every planned phase passed.
 #
+# A failed phase keeps what explains it: its app log, the test result bundle
+# of each xcodebuild run, and the maxd log of its data directory, in
+# UI_TEST_ARTIFACTS_DIR/<phase> (task 477; see ui-test-failed-artifacts.sh).
+# A passing phase keeps nothing, the run prints each kept folder with its
+# size, and the summary names it. The test maxd's device token is redacted
+# from everything kept before it can be uploaded.
+#
 # Mac: chat, approvals 120/30, ideas, permissions, pairing, offline, live,
 # recover, stopped. iOS: chat, approvals 120/30, ideas, permissions, recover.
 set -eu
@@ -178,10 +185,17 @@ clean_up() {
 }
 trap clean_up EXIT INT TERM
 
-# phase_cleanup: the EXIT trap of every recorded phase's subshell. It stops
+# phase_cleanup: the EXIT trap of every recorded phase's subshell. A phase
+# that failed keeps what explains it, collected before its maxd log goes with
+# the data directory; a passing phase keeps nothing, so its collection, which
+# costs a log query and a copy, is skipped (round 2, finding 9). It then stops
 # a test still running in the background and the phase's maxd, so a failed
 # phase leaves nothing behind for the next one.
 phase_cleanup() {
+  cleanup_status=$?
+  if [ "$cleanup_status" -ne 0 ]; then
+    collect_phase_artifacts
+  fi
   if [ -n "$signalled_test" ]; then
     kill "$signalled_test" 2>/dev/null || true
     wait "$signalled_test" 2>/dev/null || true
@@ -190,6 +204,9 @@ phase_cleanup() {
   if [ -n "$maxd_script$data_dir$signal_listener" ]; then
     stop_maxd
   fi
+  # The phase's own status, so a cleanup command cannot turn a failed phase
+  # into a pass.
+  exit "$cleanup_status"
 }
 
 start_maxd() {
@@ -312,14 +329,15 @@ build_ios() {
 }
 
 # ui_test <scheme> <destination> [xcodebuild arguments...]: one test run
-# against the one build, so no invocation compiles or links anything.
+# against the one build, so no invocation compiles or links anything. Each
+# attempt writes its log and its result bundle into its own folder under the
+# phase, and a refused Simulator launch runs the same invocation again
+# (ui-test-launch-retry.sh, task 467).
 ui_test() {
   ui_scheme=$1
   ui_destination=$2
   shift 2
-  xcodebuild test-without-building \
-    -project Max.xcodeproj -scheme "$ui_scheme" \
-    -destination "$ui_destination" "$@"
+  run_test_attempts "$ui_scheme" "$ui_destination" "$@"
 }
 
 # run_approvals <window> <phase-command...>: an approvals phase whose maxd
@@ -357,10 +375,12 @@ run_pairing() {
 }
 
 # The phase functions live in their own file, the phase recorder in another,
-# and the start wait in a third, sourced here so the helpers above and the
-# dispatch below stay in one place.
+# what a failed phase keeps in a third, and the start wait in a fourth,
+# sourced here so the helpers above and the dispatch below stay in one place.
 . "$apps_dir/scripts/ui-test-maxd-wait.sh"
 . "$apps_dir/scripts/ui-test-phases-record.sh"
+. "$apps_dir/scripts/ui-test-failed-artifacts.sh"
+. "$apps_dir/scripts/ui-test-launch-retry.sh"
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
 
 planned_phases=0
