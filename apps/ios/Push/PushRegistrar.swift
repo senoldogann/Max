@@ -287,7 +287,7 @@ final class PushRegistrar: NSObject {
     }
 }
 
-extension PushRegistrar: UNUserNotificationCenterDelegate {
+extension PushRegistrar: @preconcurrency UNUserNotificationCenterDelegate {
     /// A push that arrives in the foreground still banners: an approval
     /// waiting on the owner is worth interrupting for.
     nonisolated func userNotificationCenter(
@@ -298,13 +298,17 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         completionHandler([.banner, .list, .sound])
     }
 
-    /// The async form, awaited by iOS: a Deny from the lock screen is
-    /// sent, and its failure notice posted, before iOS may suspend the
-    /// app.
-    nonisolated func userNotificationCenter(
+    /// iOS waits for the completion handler: a Deny from the lock screen
+    /// is sent, and its failure notice posted, before iOS may suspend the
+    /// app. The handler is called on the main actor, where iOS delivered
+    /// the response: UIKit takes its snapshot inside it and aborts off
+    /// the main thread. That rules out the `async` form of this method,
+    /// whose bridge calls the handler from the cooperative pool.
+    func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let actionID = response.actionIdentifier
         let userInfo = response.notification.request.content.userInfo
         var payload: [String: Any] = [:]
@@ -314,6 +318,15 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             }
         }
         let kind = pushKind(userInfo: payload)
+        Task {
+            await respond(to: actionID, kind: kind)
+            completionHandler()
+        }
+    }
+
+    /// Acts on one notification response: Allow and Deny decide the
+    /// approval, a tap on the body opens the matching screen.
+    private func respond(to actionID: String, kind: PushKind?) async {
         switch actionID {
         case Self.allowActionID:
             if case .approval(let id, _) = kind {
@@ -325,7 +338,7 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             }
         case UNNotificationDefaultActionIdentifier:
             if let kind {
-                await open(pushDestination(for: kind))
+                open(pushDestination(for: kind))
             }
         default:
             break
