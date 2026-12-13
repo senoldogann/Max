@@ -27,7 +27,7 @@ class DesktopPacket:
 class DesktopSubscription:
     """Preserve decode order; after a drop only a key frame may restart it."""
 
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float]) -> None:
         self._queue: asyncio.Queue[DesktopPacket | DesktopLiveError | None] = asyncio.Queue(
             _QUEUE_DEPTH
         )
@@ -35,28 +35,42 @@ class DesktopSubscription:
         self._closed = False
         self._window = DesktopWindow()
         self._gap = False
+        self._clock = clock
 
     def reset(self) -> None:
         self._needs_key = True
         while not self._queue.empty():
             _ = self._queue.get_nowait()
 
-    def resync(self) -> None:
+    def resync(self) -> bool:
         """The client dropped what it had in flight and asked for a key
-        frame: stop waiting for those ACKs and for the gap they left,
-        unless a resync just happened. The key request itself still goes
-        to the hub either way; when the resync was skipped and the window
-        is still blocked, that key is dropped like any other frame and
-        the client has to ask again."""
-        if self._window.resync(time.monotonic()):
+        frame: stop waiting for those ACKs and for the gap they left.
+        Returns whether the caller asks the hub for a key now. A resync
+        inside the floor is remembered and applied once the floor
+        passes, and no key is requested for it yet: forcing one now
+        would only drop it on the still-blocked window, and a client
+        asking after every frame would force a key from the shared
+        encoder every time. The call that applies the remembered
+        resync asks for its key."""
+        if self._window.resync(self._clock()):
             self._gap = False
+            return True
+        return False
 
     def offer(self, frame: bytes, key: bool) -> bool:
         """Return whether the viewer now needs the encoder to make a key."""
         if self._closed:
             return False
-        now = time.monotonic()
-        if self._window.blocked(now) or self._gap:
+        now = self._clock()
+        if self._window.apply_due_resync(now):
+            # The remembered resync applies here: queued frames are
+            # pre-resync, and this call asks for the key unless this
+            # frame already is that key.
+            self._gap = False
+            self.reset()
+            if not key:
+                return True
+        elif self._window.blocked(now) or self._gap:
             self._drop()
             return False
         if self._queue.full():
@@ -83,7 +97,14 @@ class DesktopSubscription:
     def prepare_send(self, packet: DesktopPacket) -> bool:
         if self._closed:
             return False
-        now = time.monotonic()
+        now = self._clock()
+        if self._window.apply_due_resync(now):
+            # This packet and the queue behind it are pre-resync
+            # deltas the client dropped. Dropping them leaves a gap,
+            # so the sender asks for the key through needs_fresh_key
+            # instead of sending deltas into the cleared window.
+            self._drop()
+            return False
         if self._window.blocked(now) or now - packet.published_at >= DESKTOP_STALL_SECONDS:
             self._drop()
             return False
@@ -94,13 +115,28 @@ class DesktopSubscription:
         return True
 
     def needs_fresh_key(self) -> bool:
-        if not self._closed and self._gap and not self._window.blocked(time.monotonic()):
+        if self._closed:
+            return False
+        now = self._clock()
+        if self._window.apply_due_resync(now):
+            self._gap = False
+            self.reset()
+            return True
+        if self._gap and not self._window.blocked(now):
             self._gap = False
             return True
         return False
 
     def acknowledge(self, value: object) -> tuple[bool, bool]:
-        valid, resumed = self._window.acknowledge(value, time.monotonic())
+        now = self._clock()
+        applied = self._window.apply_due_resync(now)
+        valid, resumed = self._window.acknowledge(value, now)
+        if applied:
+            # The remembered resync applies here, so this ACK asks
+            # for the key; queued frames are pre-resync.
+            self._gap = False
+            self.reset()
+            return valid, valid and not self._closed
         # A stall can be detected by the ACK before another frame arrived.
         if resumed:
             self._drop()
@@ -121,8 +157,9 @@ class DesktopSubscription:
 class DesktopLiveHub:
     """Start capture on the first viewer; close it when the last one goes."""
 
-    def __init__(self, start: StartDesktop) -> None:
+    def __init__(self, start: StartDesktop, clock: Callable[[], float]) -> None:
         self._start = start
+        self._clock = clock
         self._lock = asyncio.Lock()
         self._capture: DesktopCapture | None = None
         self._generation: object | None = None
@@ -134,7 +171,7 @@ class DesktopLiveHub:
         self.encode_samples_ms: deque[float] = deque(maxlen=4096)
 
     async def subscribe(self, width: int, height: int) -> DesktopSubscription:
-        viewer = DesktopSubscription()
+        viewer = DesktopSubscription(self._clock)
         async with self._lock:
             if self._closed:
                 raise DesktopLiveError("desktop_unavailable", "Desktop live view has closed.")
@@ -286,4 +323,4 @@ def _post[T](
 
 
 def desktop_hub() -> DesktopLiveHub:
-    return DesktopLiveHub(start_desktop)
+    return DesktopLiveHub(start_desktop, time.monotonic)

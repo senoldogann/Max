@@ -230,8 +230,10 @@ async def _controls(
                 case Stop():
                     await viewer.stop()
                 case KeyFrame() if isinstance(viewer.subscription, DesktopSubscription):
-                    viewer.subscription.resync()
-                    viewer.desktop.request_key(viewer.subscription)
+                    # A resync inside the floor is remembered; its key
+                    # is forced when it applies, not requested now.
+                    if viewer.subscription.resync():
+                        viewer.desktop.request_key(viewer.subscription)
                 case KeyFrame():
                     async with send_lock:
                         await websocket.send_json({"error": "desktop is not being watched"})
