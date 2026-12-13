@@ -32,7 +32,7 @@ public final class ChatSession {
     /// Why the last dictation start failed, shown under the composer.
     public internal(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
-    public let dictation = Dictation()
+    public let dictation: Dictation
     /// Whether a spoken reply is being read out, for the avatar.
     public private(set) var isSpeakingReply = false
     /// How risky actions run in the open conversation, from the conversation
@@ -163,8 +163,14 @@ public final class ChatSession {
     /// `cacheStore` is where the chat keeps its history for unreachable starts:
     /// the apps pass `ChatCacheStore.inCachesDirectory()`, tests a temporary
     /// directory or nil, so they never touch the owner's cache.
-    public init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?) {
+    public convenience init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?) {
+        self.init(client: client, speaker: speaker, cacheStore: cacheStore, dictation: Dictation())
+    }
+
+    /// `dictation` is the live one from the public initializer; tests pass one over a fake capture.
+    init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?, dictation: Dictation) {
         self.client = client
+        self.dictation = dictation
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker
         self.cacheStore = cacheStore
@@ -175,7 +181,8 @@ public final class ChatSession {
 
     public var avatarState: AvatarState {
         var snapshot = avatarSnapshot(of: transcript, isConnected: isConnected)
-        snapshot.isVoiceActive = isSpeakingReply
+        // voice_live covers a recording dictation as well as a spoken reply (docs/avatar-motion.md).
+        snapshot.isVoiceActive = isSpeakingReply || dictation.state == .recording
         return resolveAvatarState(snapshot)
     }
 
