@@ -226,7 +226,8 @@ jobs:
         if: steps.pairing.outputs.same_api == 'true'
         run: |
           # The capture and the seed scripts it runs come from this
-          # checkout: a baseline tag may predate them.
+          # checkout: a baseline tag may predate them. Port 8770: a tag
+          # may predate MAX_PORT and always bind the default port.
           cp engine/scripts/capture_decode_fixtures.py \
             engine/scripts/decode_fixture_*.py \
             engine/scripts/seed_upgrade_data.py \
@@ -237,7 +238,7 @@ jobs:
             --engine-dir "$RUNNER_TEMP/baseline/engine" \
             --out "$RUNNER_TEMP/baseline-fixtures" \
             --expect-api "${{ steps.pairing.outputs.baseline_api }}" \
-            --port 18772 --tailnet-port 18773
+            --port 8770 --tailnet-port 18773
 
       - name: New app with old engine
         if: steps.pairing.outputs.same_api == 'true'
