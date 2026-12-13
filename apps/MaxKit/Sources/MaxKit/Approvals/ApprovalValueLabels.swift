@@ -28,9 +28,15 @@ public func approvalActionLabel(_ action: String, locale: Locale) -> String {
     case "click_at": key = "Click at a point"
     case "drag_at": key = "Drag"
     case "memory_append": key = "Append to memory"
-    case "memory_edit": key = "Edit memory"
-    case "goal_read": key = "Read a goal"
-    case "goal_update": key = "Update a goal"
+    case "memory_write": key = "Rewrite memory"
+    case "memory_recall": key = "Read memory"
+    case "goal_list": key = "Read goals"
+    case "goal_create": key = "Create a goal"
+    case "goal_update_progress": key = "Update a goal"
+    case "schedule_list": key = "Read schedules"
+    case "schedule_create": key = "Create a schedule"
+    case "upload": key = "Upload a file"
+    case "upload_run_file": key = "Upload a downloaded file"
     default: key = "Act"
     }
     return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))

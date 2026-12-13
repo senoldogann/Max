@@ -185,14 +185,14 @@ public func approvalDetailRows(
 }
 
 /// The value the card shows for one detail row: a mask for a sensitive
-/// value, an app name for a bundle id, words for an action id, and any
-/// other value verbatim, since only those two labels carry engine ids.
+/// value, words for an action id, and any other value verbatim. The App
+/// row keeps the exact bundle id: a name guessed from it can be wrong, so
+/// only the title uses the guess and this row stays the real identity.
 private func approvalDetailValue(_ detail: ApprovalDetail, locale: Locale) -> String {
     if detail.sensitive {
         return "••••••••"
     }
     switch detail.label {
-    case "App": return displayName(forBundleID: detail.value)
     case "Action": return approvalActionLabel(detail.value, locale: locale)
     default: return detail.value
     }

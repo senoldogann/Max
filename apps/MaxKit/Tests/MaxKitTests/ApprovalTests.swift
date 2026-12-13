@@ -366,13 +366,24 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(approvalActionLabel("click", locale: english), "Click")
         XCTAssertEqual(approvalActionLabel("press", locale: english), "Press a key")
         XCTAssertEqual(approvalActionLabel("memory_append", locale: english), "Append to memory")
-        XCTAssertEqual(approvalActionLabel("goal_update", locale: english), "Update a goal")
+        let sent: [(String, String)] = [
+            ("upload", "Upload a file"), ("upload_run_file", "Upload a downloaded file"),
+            ("memory_write", "Rewrite memory"), ("memory_recall", "Read memory"),
+            ("goal_list", "Read goals"), ("goal_create", "Create a goal"),
+            ("goal_update_progress", "Update a goal"), ("schedule_list", "Read schedules"),
+            ("schedule_create", "Create a schedule"),
+        ]
+        for (id, words) in sent {
+            XCTAssertEqual(approvalActionLabel(id, locale: english), words, id)
+            XCTAssertNotEqual(approvalActionLabel(id, locale: turkish), "Eylem", id)
+            XCTAssertNotEqual(approvalActionLabel(id, locale: turkish), words, id)
+        }
         XCTAssertEqual(approvalActionLabel("frobnicate", locale: english), "Act")
         XCTAssertEqual(approvalActionLabel("click", locale: turkish), "Tıklama")
         XCTAssertEqual(approvalActionLabel("frobnicate", locale: turkish), "Eylem")
     }
 
-    func testCardRowsNameTheAppAndTheAction() {
+    func testCardRowsKeepTheExactBundleIDAndNameTheAction() {
         let english = Locale(identifier: "en_US")
         let rows = approvalCardRows(
             categories: [.desktopControl],
@@ -384,7 +395,7 @@ final class ApprovalTests: XCTestCase {
             locale: english
         )
         XCTAssertEqual(rows.map(\.label), ["Category", "App", "Action", "Action"])
-        XCTAssertEqual(rows.map(\.value), ["Mac control", "Safari", "Click", "Act"])
+        XCTAssertEqual(rows.map(\.value), ["Mac control", "com.apple.Safari", "Click", "Act"])
     }
 
     func testDetailRowsMaskSensitiveValuesAndLocalizeLabels() {

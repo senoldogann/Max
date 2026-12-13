@@ -13,9 +13,9 @@ extension ChatSession {
         do {
             try migrateLegacyPendingChatScope(root: directory, legacyScope: legacyScope, currentScope: scope)
         } catch {
-            // The legacy files stay where they are, and the next load tries again.
+            // The files not moved yet stay where they are; the next launch tries again.
             chatCacheLogger.warning(
-                "Could not move the legacy pending message journal: \(error.localizedDescription, privacy: .public)"
+                "legacy_journal_move_failed error=\(String(describing: error), privacy: .public) legacy_scope=\(legacyScope, privacy: .public) scope=\(scope, privacy: .public)"
             )
         }
         let store = PendingChatStore(directory: directory.appendingPathComponent(scope, isDirectory: true))

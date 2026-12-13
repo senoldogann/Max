@@ -55,3 +55,24 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
         streamEnded = true
     }
 }
+
+/// What the live view shows once one stream's task is over: the stream
+/// state, and the error text when it ended in an error.
+struct LiveStreamEndOutcome: Sendable, Equatable {
+    let state: LiveBrowserStreamState
+    let errorMessage: String?
+}
+
+/// What the end of the stream of one generation means for the view.
+/// A task of an older generation is winding down after a retry started a
+/// new stream: its end is dropped (nil), so it never marks the new stream
+/// ended. The current generation's end, clean or with an error text,
+/// marks the stream ended and keeps the error for the notice.
+func liveStreamEnd(
+    state: LiveBrowserStreamState, generation: Int, current: Int, errorMessage: String?
+) -> LiveStreamEndOutcome? {
+    guard generation == current else { return nil }
+    var ended = state
+    ended.applyStreamEnded()
+    return LiveStreamEndOutcome(state: ended, errorMessage: errorMessage)
+}

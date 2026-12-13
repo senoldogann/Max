@@ -114,10 +114,12 @@ public final class LiveViewModel: Identifiable {
         guard streamTask == nil else { return }
         errorMessage = nil
         // A fresh stream starts from no frame: a retry never shows the
-        // frozen frame of the stream that just ended.
+        // frozen frame of the stream that just ended, and never waits on
+        // a decode of the old stream's frame.
         browserState = LiveBrowserStreamState()
         latestFrameImage = nil
         latestFrame = nil
+        decoding = false
         // One generation per stream: a stop cancels the task but does not
         // wait for it, so the old task can still be winding down when the
         // next stream starts. Its exit must not clear the new stream's
@@ -134,23 +136,31 @@ public final class LiveViewModel: Identifiable {
                     maxHeight: maxHeight
                 ) {
                     guard streamGeneration == generation else { return }
-                    handle(event)
+                    handle(event, generation: generation)
                 }
                 // The stream closed cleanly: the frame on screen is stale.
-                if streamGeneration == generation {
-                    browserState.applyStreamEnded()
-                }
+                applyEnd(generation: generation, errorMessage: nil)
             } catch is CancellationError {
                 // Stopped: not an error.
             } catch {
-                if streamGeneration == generation {
-                    errorMessage = liveStreamErrorText(for: error)
-                    browserState.applyStreamEnded()
-                }
+                applyEnd(generation: generation, errorMessage: liveStreamErrorText(for: error))
             }
             if streamGeneration == generation {
                 streamTask = nil
             }
+        }
+    }
+
+    private func applyEnd(generation: Int, errorMessage: String?) {
+        guard
+            let outcome = liveStreamEnd(
+                state: browserState, generation: generation, current: streamGeneration,
+                errorMessage: errorMessage
+            )
+        else { return }
+        browserState = outcome.state
+        if let message = outcome.errorMessage {
+            self.errorMessage = message
         }
     }
 
@@ -170,13 +180,16 @@ public final class LiveViewModel: Identifiable {
         }
     }
 
-    private func handle(_ event: LiveStreamEvent) {
+    private func handle(_ event: LiveStreamEvent, generation: Int) {
         browserState.apply(event)
         guard case .frame(let frame) = event, frame.frameType == .jpeg, !decoding else { return }
         decoding = true
         let payload = frame.payload
         Task {
             let image = await Task.detached { decodeJPEG(payload) }.value
+            // A decode that outlives its stream must not bring the old
+            // frame back over a retry, nor release the new stream's decode.
+            guard self.streamGeneration == generation else { return }
             self.latestFrameImage = image
             self.latestFrame = frame
             self.decoding = false
