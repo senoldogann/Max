@@ -2,10 +2,14 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from maxd.agent.run_context import RunContext
 from maxd.memory.diff import LineChange, LineCounts
+
+if TYPE_CHECKING:
+    # Only a type: importing the policy store here would be a cycle.
+    from maxd.store.policy import CategoryId
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +31,9 @@ class ToolTarget:
     #: approves the text itself, so it is never cut. It is not a target
     #: the classifier reads and never enters the summary.
     stored: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    #: Categories the tool resolved itself, for a tool the classifier
+    #: does not read (a shell command line, task 321).
+    categories: "tuple[CategoryId, ...]" = ()
 
 
 @dataclass(frozen=True, slots=True)

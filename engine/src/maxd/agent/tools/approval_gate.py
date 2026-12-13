@@ -81,6 +81,8 @@ def _applicable(
     else the tool category; it drives the card's summary and the single
     ``category`` older readers see.
     """
+    if tool == SHELL_RUN:
+        return _shell_applicable(target)
     own = _tool_category(tool, tainted)
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
@@ -92,6 +94,29 @@ def _applicable(
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
+#: The tool whose categories come from its own command classification.
+SHELL_RUN = "shell_run"
+
+
+def _shell_applicable(
+    target: ToolTarget,
+) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
+    """A command line's categories, as the shell classified it (task 321).
+
+    A simple allowlisted command has none and runs without asking; any
+    other line is ``run_commands``, with ``delete`` or ``send`` on top. The
+    most specific is a risk when there is one.
+    """
+    found: set[CategoryId] = set(target.categories)
+    ordered: tuple[CategoryId, ...] = tuple(c for c in CATEGORIES if c in found)
+    risks: tuple[CategoryId, ...] = ("delete", "send")
+    risk: CategoryId | None = next((c for c in ordered if c in risks), None)
+    if risk is not None or not ordered:
+        return ordered, risk
+    commands: CategoryId = "run_commands"
+    return ordered, commands
+
+
 def _never_asks(tool: str) -> bool:
     """``memory_recall`` reads the owner's own past chats: a Memory
     Block refuses it, but an Ask never turns the read into a card."""
@@ -99,9 +124,13 @@ def _never_asks(tool: str) -> bool:
 
 
 def _always_asks(tool: str, target: ToolTarget) -> bool:
-    """A SOUL.md write asks in every mode, Full Auto included (owner
-    decision 2026-12-11). A Block still refuses it; an Allow or the mode
-    cannot relax it below Ask."""
+    """A SOUL.md write and an ``osascript`` line ask in every mode, Full
+    Auto included (owner decision 2026-12-11; task 321). A Block still
+    refuses it; an Allow or the mode cannot relax it below Ask."""
+    if tool == SHELL_RUN and target.action == "osascript":
+        # osascript can drive another app with that app's own grants, which
+        # the sandbox cannot hold (task 321): it asks in every mode.
+        return True
     return tool == "memory_write" and target.name == "soul"
 
 

@@ -203,6 +203,23 @@ def _goal(
     )
 
 
+def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A command line: the card shows the command and its folder (task 321).
+
+    The apps have no title kind for it yet, so it reads as the generic
+    title for its category; their wording is a follow-up.
+    """
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(),
+        "generic",
+        _rows(
+            *(_row(label, _excerpt(value)) for label, value in target.stored),
+            _category(category),
+        ),
+    )
+
+
 def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     return ApprovalPresentation(
         "generic",
@@ -253,6 +270,8 @@ def approval_presentation(
             return _goal(category, target, "goal_read")
         case "goal_create" | "goal_update_progress":
             return _goal(category, target, "goal_update")
+        case "shell_run":
+            return _shell(category, target)
         case "schedule_create":
             # The apps do not know this key yet: they read it as the
             # generic title for the category, Allow included. Their

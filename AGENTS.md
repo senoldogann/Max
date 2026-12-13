@@ -69,6 +69,9 @@ From `engine/`:
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
   - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
     empty the vault is unavailable, with no fallback and no cached values.
+- The shell tools (task 321) need Max's spawn helper: compile `apps/spawn/max_spawn.c` with `cc` and point
+  `MAX_SPAWN_HELPER` at it (absolute path); without it the shell reports itself unavailable. The Mac tests build
+  it themselves (`tests/integration/test_shell_mac.py`).
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 - Every fix comes with a regression test that fails before the fix.
 - The test docstring says where the bug was found.

@@ -55,6 +55,13 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_append": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
+    # A command's output is the owner's Mac, unless the line reached the
+    # network (curl, ssh, git push…): then it may carry other people's
+    # words, and the call marks before its result returns (task 321).
+    "shell_run": "conditional",
+    "shell_poll": "conditional",
+    # A kill returns the job's last output, like a poll.
+    "shell_kill": "conditional",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
@@ -64,6 +71,18 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
     "memory_recall": (
         "marks when a hit comes from a tainted conversation",
         "test_recall_from_a_tainted_chat_taints_this_one",
+    ),
+    "shell_run": (
+        "marks when the command line reaches the network",
+        "test_a_network_command_taints_the_conversation",
+    ),
+    "shell_poll": (
+        "marks when the job's command line reaches the network",
+        "test_polling_a_network_job_taints_the_conversation",
+    ),
+    "shell_kill": (
+        "marks when the job's command line reaches the network",
+        "test_killing_a_network_job_taints_the_conversation",
     ),
 }
 

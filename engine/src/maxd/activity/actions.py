@@ -48,6 +48,11 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_append": "updated_memory",
     "calendar_events": "used_mac",
     "reminders_list": "used_mac",
+    # A command on the Mac reads "Used your Mac" until the apps get a
+    # kind of their own for it.
+    "shell_run": "used_mac",
+    "shell_poll": "used_mac",
+    "shell_kill": "used_mac",
     # Cards are part of the answer itself, so a run that shows them replied.
     "present_items": "replied",
 }

@@ -1,7 +1,8 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 321–323), except conversation taint for its current sources
-and memory writes (task 319) and the `run_commands` category (task 320).
+Everything on this page is **planned** (tasks 316 and 322–323), except conversation taint for its current sources
+and memory writes (task 319), the `run_commands` category (task 320) and the shell (task 321, built except the
+helper's place in Max.app).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -144,6 +145,22 @@ data and masked against known secrets.
 
 Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, and the classification only labels
 the approval card.
+
+**Built** (`maxd.hands`, `maxd.agent.tools.shell`). The helper is `apps/spawn/max_spawn.c`; maxd finds it through
+`MAX_SPAWN_HELPER` (an absolute path), and without it every shell call answers that the shell is unavailable.
+Building the helper into Max.app and having MaxAgent set the variable is a follow-up. The helper also kills its
+process group when maxd exits, so no command outlives the engine. Details the design left open:
+
+- The approval card shows the command and its folder. While tainted, a command that needs a card must fit it whole
+  (the stored-text rule of task 319: one line, single spaces, at most 280 characters, nothing hidden), or it is
+  refused before the gate.
+- A line that reaches the network (`send`) taints the conversation, and so does polling or killing such a job:
+  its output can carry other people's words. Other output does not taint.
+- The output is masked against the values of the variables the environment filter held back, from maxd's own
+  environment and the login one.
+- At most four background jobs run at once, each for at most 30 minutes.
+- `cwd` defaults to the home folder. Every shell tool is "Used your Mac" in Activity until the apps get a kind of
+  their own.
 
 ## File tools (task 322)
 

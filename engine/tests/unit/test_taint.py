@@ -55,7 +55,7 @@ def test_memory_recall_is_conditional_not_trusted() -> None:
 
 
 @pytest.mark.parametrize(
-    "tool", ["memory_read", "ask_owner", "browser", "browser_open", "shell_run"]
+    "tool", ["memory_read", "ask_owner", "browser", "browser_open", "file_read"]
 )
 def test_an_unknown_tool_counts_as_untrusted(tool: str) -> None:
     # Review of task 319: no denylist to fall through; a tool nobody

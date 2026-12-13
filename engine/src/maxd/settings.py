@@ -116,6 +116,16 @@ def _provider_name(name: str, test_mode: bool) -> ProviderName:
     )
 
 
+def _spawn_helper(env: Mapping[str, str]) -> Path | None:
+    """The spawn helper MaxAgent names, when it names an absolute path."""
+    given = env.get("MAX_SPAWN_HELPER", "").strip()
+    if not given:
+        return None
+    if not Path(given).is_absolute():
+        raise ValueError("MAX_SPAWN_HELPER must be an absolute path")
+    return Path(given)
+
+
 def masked(value: str) -> str:
     """Show only the last four characters of a value ``GET`` must not publish."""
     if not value:
@@ -245,6 +255,9 @@ class Settings:
     file_problems: tuple[SettingsProblem, ...] = ()
     pairing_code_seconds: float = DEFAULT_PAIRING_CODE_SECONDS
     pairing_confirm_seconds: float = DEFAULT_PAIRING_CONFIRM_SECONDS
+    #: Max.app's spawn helper (``MAX_SPAWN_HELPER``, set by MaxAgent); the
+    #: shell is unavailable without it (task 321).
+    spawn_helper: Path | None = None
 
     def __post_init__(self) -> None:
         if not 1 <= self.tailnet_port <= 65535 or self.tailnet_port in {443, 10000, self.port}:
@@ -326,6 +339,7 @@ class Settings:
             pairing_confirm_seconds=float(
                 env.get("MAX_PAIRING_CONFIRM_SECONDS", str(DEFAULT_PAIRING_CONFIRM_SECONDS))
             ),
+            spawn_helper=_spawn_helper(env),
         )
 
     @property

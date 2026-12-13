@@ -1,0 +1,20 @@
+{
+  "name": "shell_poll",
+  "description": "Read a background shell job's output so far, and how it ended once it has.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "job_id": {
+        "maxLength": 64,
+        "minLength": 1,
+        "title": "Job Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "job_id"
+    ],
+    "title": "_Job",
+    "type": "object"
+  }
+}

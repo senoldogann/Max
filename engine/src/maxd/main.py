@@ -26,6 +26,7 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.shell import ShellTools
 from maxd.agent.tools.taint import tainting
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
@@ -40,6 +41,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from maxd.hands.sandbox import SandboxPaths, sandbox_paths
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -130,6 +132,23 @@ async def _run_opencode_go(settings: Settings, config: OpenCodeGoConfig) -> None
         await _serve(settings, create_app(settings, provider))
 
 
+#: Where the Mac app is installed; the shell's sandbox seals it.
+APP_BUNDLE = Path("/Applications/Max.app")
+
+
+def shell_tools(settings: Settings, gate: Gate) -> ShellTools:
+    """The shell over this Mac's spawn helper and sandbox paths (task 321)."""
+    home = Path.home()
+    engine_code = settings.data_dir / "engine"
+
+    def paths() -> SandboxPaths:
+        code = engine_code if engine_code.exists() else None
+        return sandbox_paths(home, settings.data_dir, APP_BUNDLE, code)
+
+    taint = ConversationTaintStore(settings.database_path)
+    return ShellTools(gate, settings.spawn_helper, paths, taint, home)
+
+
 def tool_registry(
     settings: Settings,
     browser: BrowserService,
@@ -163,6 +182,7 @@ def tool_registry(
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
+        .combined(shell_tools(settings, gate).registry())
         .wrapped(tainting(ConversationTaintStore(settings.database_path)))
     )
 
