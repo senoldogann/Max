@@ -1,4 +1,9 @@
 import Foundation
+import os
+
+private let apiCompatibilityLogger = Logger(
+    subsystem: "dev.senoldogan.max", category: "ApiCompatibility"
+)
 
 /// What the app should do about the engine's API version.
 public enum Compatibility: Equatable, Sendable {
@@ -80,7 +85,8 @@ public func compatibility(server: VersionOut, client: ClientVersion) -> Compatib
 /// without a readable version, or one naming this build's own version,
 /// falls back to this app: the engine refused this build, and its own
 /// sentence defaults the same way when it cannot tell the sides apart
-/// (task 390, found by the task 365 design review).
+/// (task 390, found by the task 365 design review). The fallback is
+/// never silent: it logs one warning with the body (task 390 round 2).
 public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide {
     struct Envelope: Decodable {
         struct Detail: Decodable {
@@ -93,10 +99,18 @@ public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide 
         let detail: Detail
     }
     guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(body.utf8)) else {
+        apiCompatibilityLogger.warning(
+            "426 body has no readable api_version, naming this app: \(body, privacy: .public)"
+        )
         return .app
     }
     if envelope.detail.apiVersion < client.apiVersion {
         return .mac
+    }
+    if envelope.detail.apiVersion == client.apiVersion {
+        apiCompatibilityLogger.warning(
+            "426 body names this build's own api_version, naming this app: \(body, privacy: .public)"
+        )
     }
     return .app
 }

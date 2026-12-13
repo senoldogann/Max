@@ -256,8 +256,8 @@ extension ChatSession {
         case .unauthorized:
             await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
             return .abandoned
-        case .updateNeeded:
-            await applyConnectionSignal(.updateNeeded(.app), error: error, saveCache: true)
+        case .updateNeeded(let side):
+            await applyConnectionSignal(.updateNeeded(side), error: error, saveCache: true)
             return .abandoned
         case .persistent:
             let failures = countingReloadFailure(reloadFailures, conversationID: id)

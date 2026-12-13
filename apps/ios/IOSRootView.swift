@@ -274,11 +274,17 @@ struct IOSRootView: View {
 
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run the Feed tab, a blocked
-    /// or failed run the profile sheet on Activity, a schedule that
-    /// switched itself off the profile sheet on Schedules, and a notice
-    /// that a 426 refused the owner's answer the update-needed screen
-    /// for the side that must update.
-    private func openPushedDestination(_ destination: PushDestination) {
+    /// or failed run the profile sheet on Activity, and a schedule that
+    /// switched itself off the profile sheet on Schedules. A notice
+    /// that a 426 refused the owner's answer never forces the
+    /// update-needed state (task 390 round 2): a warm tap runs the same
+    /// reconnect and version gate "Try again" uses, so the update
+    /// screen shows only when it is still true, and then Approvals
+    /// opens; on a cold launch the gate has already run, so the tap
+    /// opens Approvals directly.
+    private func openPushedDestination(
+        _ destination: PushDestination, coldLaunch: Bool
+    ) {
         closeDrawer()
         switch destination {
         case .approvals:
@@ -294,16 +300,25 @@ struct IOSRootView: View {
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
-        case .updateNeeded(let side):
-            // The same unavailable state the version gate shows, naming
-            // the side the 426 named; Try again is its way back.
+        case .approvalsAfterReconnect:
             isSettingsPresented = false
-            profileSheetSegment = nil
-            becomeUnavailable(
-                reason: IOSConnection.updateReason(side: side),
-                transition: .unavailableUpdateNeeded(side)
-            )
+            if coldLaunch {
+                openApprovalsUnlessUnavailable()
+            } else {
+                Task {
+                    await reconnect(trigger: .engineBack)
+                    openApprovalsUnlessUnavailable()
+                }
+            }
         }
+    }
+
+    /// Opens Approvals, unless the connection is unavailable: its
+    /// screen (the update-needed one included) is what the owner
+    /// must see, and a sheet would only cover it.
+    private func openApprovalsUnlessUnavailable() {
+        if case .unavailable = connection { return }
+        profileSheetSegment = .approvals
     }
 
     /// Opens one conversation in the Chat tab, from a feed row.

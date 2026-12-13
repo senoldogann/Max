@@ -5,21 +5,6 @@ import UIKit
 import UserNotifications
 import os
 
-/// Where tapping a push takes the owner.
-enum PushDestination {
-    /// The profile sheet on its Approvals segment.
-    case approvals
-    /// The Feed tab.
-    case feed
-    /// The profile sheet on its Activity segment.
-    case activity
-    /// The profile sheet on its Schedules segment.
-    case schedules
-    /// The update-needed screen for the side that must update, from a
-    /// tapped notice that a 426 refused the owner's answer.
-    case updateNeeded(UpdateSide)
-}
-
 /// Push registration and notification answers for the iOS app.
 ///
 /// Owned by the app delegate, so the category and the notification delegate
@@ -54,8 +39,8 @@ final class PushRegistrar: NSObject {
 
     /// The category maxd puts in `aps.category` for an approval push.
     private static let categoryID = "APPROVAL"
-    private static let allowActionID = "APPROVAL_ALLOW"
-    private static let denyActionID = "APPROVAL_DENY"
+    private nonisolated static let allowActionID = "APPROVAL_ALLOW"
+    private nonisolated static let denyActionID = "APPROVAL_DENY"
     /// The categories maxd puts in `aps.category` for a finished and a
     /// blocked run. Neither has actions: their placeholder hides the
     /// reply and the usage message on the lock screen.
@@ -251,6 +236,7 @@ final class PushRegistrar: NSObject {
                     try await client.decideApproval(id: id, allow: allow, proof: proof)
                 }
             )
+            removeApprovalDecisionFailureNotice(approvalID: id)
         } catch let failure as DeviceProofFailure {
             // The approval stays pending: Face ID was cancelled or the key
             // is unusable. Open Approvals so the owner can decide there.
@@ -312,11 +298,14 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         completionHandler([.banner, .list, .sound])
     }
 
+    /// The async form, awaited by iOS (task 390 round 2): a Deny from
+    /// the lock screen used to run in a detached Task after the
+    /// completion handler, so iOS could suspend the app before the
+    /// POST or the failure notice. The decision is awaited here.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
+        didReceive response: UNNotificationResponse
+    ) async {
         let actionID = response.actionIdentifier
         let userInfo = response.notification.request.content.userInfo
         var payload: [String: Any] = [:]
@@ -326,37 +315,21 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             }
         }
         let kind = pushKind(userInfo: payload)
-        Task { @MainActor in
-            switch actionID {
-            case Self.allowActionID:
-                if case .approval(let id, _) = kind {
-                    await self.decide(id: id, allow: true)
-                }
-            case Self.denyActionID:
-                if case .approval(let id, _) = kind {
-                    await self.decide(id: id, allow: false)
-                }
-            case UNNotificationDefaultActionIdentifier:
-                switch kind {
-                case .approval:
-                    self.open(.approvals)
-                case .runFinished:
-                    self.open(.feed)
-                case .runBlocked, .runFailed:
-                    self.open(.activity)
-                case .scheduleDisabled:
-                    self.open(.schedules)
-                case .approvalDecisionFailed:
-                    self.open(.approvals)
-                case .approvalDecisionUpdateNeeded(_, let side):
-                    self.open(.updateNeeded(side))
-                case nil:
-                    break
-                }
-            default:
-                break
+        switch actionID {
+        case Self.allowActionID:
+            if case .approval(let id, _) = kind {
+                await decide(id: id, allow: true)
             }
+        case Self.denyActionID:
+            if case .approval(let id, _) = kind {
+                await decide(id: id, allow: false)
+            }
+        case UNNotificationDefaultActionIdentifier:
+            if let kind {
+                await open(pushDestination(for: kind))
+            }
+        default:
+            break
         }
-        completionHandler()
     }
 }

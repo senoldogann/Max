@@ -182,7 +182,7 @@ extension PushTests {
         )
         XCTAssertEqual(
             notice.body(locale: Locale(identifier: "tr")),
-            "Max yanıtını gönderemedi. Yanıtlamak için Max’i aç."
+            "Yanıtın gönderilemedi. Yanıtlamak için Max’i aç."
         )
     }
 
@@ -221,6 +221,66 @@ extension PushTests {
         XCTAssertNotEqual(
             failed.requestIdentifier(approvalID: "appr_7"),
             failed.requestIdentifier(approvalID: "appr_8")
+        )
+    }
+}
+
+extension PushTests {
+
+    // MARK: - Tap destinations (task 390 round 2)
+
+    /// A tap never forces the update-needed state: the 426 notice
+    /// reconnects through the version gate and opens Approvals, so an
+    /// old notice tapped after the owner updated drops nothing.
+    func testTapDestinations() {
+        XCTAssertEqual(
+            pushDestination(for: .approval(id: "a", summary: nil)), .approvals
+        )
+        XCTAssertEqual(
+            pushDestination(for: .approvalDecisionFailed(id: "a")), .approvals
+        )
+        XCTAssertEqual(pushDestination(for: .runFinished), .feed)
+        XCTAssertEqual(pushDestination(for: .runBlocked), .activity)
+        XCTAssertEqual(pushDestination(for: .runFailed), .activity)
+        XCTAssertEqual(pushDestination(for: .scheduleDisabled), .schedules)
+        XCTAssertEqual(
+            pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .app)),
+            .approvalsAfterReconnect
+        )
+        XCTAssertEqual(
+            pushDestination(for: .approvalDecisionUpdateNeeded(id: "a", side: .mac)),
+            .approvalsAfterReconnect
+        )
+    }
+
+    /// When the Approvals list loads, the failed-answer notices of
+    /// approvals no longer pending come down; a still-pending
+    /// approval keeps its notice and other notifications are untouched.
+    func testStaleNoticeIdentifiers() {
+        let delivered = [
+            approvalDecisionFailureNoticeIdentifier(approvalID: "still-pending"),
+            approvalDecisionFailureNoticeIdentifier(approvalID: "decided-elsewhere"),
+            approvalDecisionFailureNoticeIdentifier(approvalID: "timed-out"),
+            "some-other-notification",
+        ]
+        XCTAssertEqual(
+            staleApprovalDecisionNoticeIdentifiers(
+                pendingApprovalIDs: ["still-pending"],
+                deliveredIdentifiers: delivered
+            ),
+            [
+                approvalDecisionFailureNoticeIdentifier(
+                    approvalID: "decided-elsewhere"
+                ),
+                approvalDecisionFailureNoticeIdentifier(approvalID: "timed-out"),
+            ]
+        )
+        XCTAssertEqual(
+            staleApprovalDecisionNoticeIdentifiers(
+                pendingApprovalIDs: [],
+                deliveredIdentifiers: ["some-other-notification"]
+            ),
+            []
         )
     }
 }

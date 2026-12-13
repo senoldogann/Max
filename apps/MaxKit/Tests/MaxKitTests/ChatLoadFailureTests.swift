@@ -37,9 +37,38 @@ final class ChatLoadFailureTests: XCTestCase {
         XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 401, body: "")), .unauthorized)
     }
 
+    /// Task 390 round 2: the side the 426 body names travels with the
+    /// failure, for both shapes, instead of the app side being
+    /// hardcoded where the reload applies it.
     func testAnotherAPIVersionNeedsAnUpdate() {
-        XCTAssertEqual(chatLoadFailure(for: MaxClientError.updateNeeded(body: "")), .updateNeeded)
-        XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 426, body: "")), .updateNeeded)
+        let oldEngine =
+            #"{"detail":{"code":"api_version_mismatch","error":"x","api_version":2}}"#
+        let newEngine =
+            #"{"detail":{"code":"api_version_mismatch","error":"x","api_version":4}}"#
+        XCTAssertEqual(
+            chatLoadFailure(for: MaxClientError.updateNeeded(body: oldEngine)),
+            .updateNeeded(.mac)
+        )
+        XCTAssertEqual(
+            chatLoadFailure(
+                for: MaxClientError.http(statusCode: 426, body: oldEngine)
+            ),
+            .updateNeeded(.mac)
+        )
+        XCTAssertEqual(
+            chatLoadFailure(for: MaxClientError.updateNeeded(body: newEngine)),
+            .updateNeeded(.app)
+        )
+        XCTAssertEqual(
+            chatLoadFailure(
+                for: MaxClientError.http(statusCode: 426, body: newEngine)
+            ),
+            .updateNeeded(.app)
+        )
+        XCTAssertEqual(
+            chatLoadFailure(for: MaxClientError.updateNeeded(body: "")),
+            .updateNeeded(.app)
+        )
     }
 
     func testOtherAnswersAndUndecodableBodiesArePersistent() {

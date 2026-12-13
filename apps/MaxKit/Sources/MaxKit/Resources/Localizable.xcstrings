@@ -7056,7 +7056,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max yanıtını gönderemedi. Yanıtlamak için Max’i aç."
+            "value" : "Yanıtın gönderilemedi. Yanıtlamak için Max’i aç."
           }
         }
       }

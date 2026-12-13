@@ -65,6 +65,7 @@ public final class ApprovalsSession {
                     try await client.decideApproval(id: id, allow: allow, proof: proof)
                 }
             )
+            removeApprovalDecisionFailureNotice(approvalID: id)
         } catch {
             failure = looseningFailureText(for: error, locale: .current)
         }
@@ -81,6 +82,9 @@ public final class ApprovalsSession {
         async let deniedRows = client.listApprovals(status: .denied, limit: 30)
         async let expiredRows = client.listApprovals(status: .expired, limit: 30)
         pending = try await pendingRows
+        await removeStaleApprovalDecisionFailureNotices(
+            pendingApprovalIDs: pending.map(\.id)
+        )
         history = mergedApprovalHistory([
             try await allowedRows,
             try await deniedRows,

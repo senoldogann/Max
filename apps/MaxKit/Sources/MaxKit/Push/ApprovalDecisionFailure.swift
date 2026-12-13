@@ -1,4 +1,7 @@
 import Foundation
+#if os(iOS)
+    import UserNotifications
+#endif
 
 /// The local notification an answer tapped on an approval notification
 /// earns when sending it fails, decided here as a pure function of the
@@ -8,7 +11,8 @@ import Foundation
 public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
     /// A 426 refused the answer: one side speaks another API version.
     /// The body is the same update-needed sentence the screens show,
-    /// naming the side to update, and tapping opens that screen.
+    /// naming the side to update, and tapping reconnects through the
+    /// version gate and opens Approvals (task 390 round 2).
     case updateNeeded(side: UpdateSide)
     /// The answer could not be sent for any other reason. Tapping opens
     /// Approvals, where the approval still waits for the owner.
@@ -61,7 +65,7 @@ public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
     /// approval, so a second failed answer replaces the first notice
     /// instead of stacking another one beside it.
     public func requestIdentifier(approvalID: String) -> String {
-        "approval-decision-failed-\(approvalID)"
+        approvalDecisionFailureNoticeIdentifier(approvalID: approvalID)
     }
 }
 
@@ -101,4 +105,60 @@ public func approvalDecisionFailureNotice(
         .decodingFailed, .streamEndedEarly, .policy:
         return .couldNotSend
     }
+}
+
+/// The request identifier of one approval's failed-answer notice: stable
+/// per approval, so a repeated failure replaces the notice instead of
+/// stacking, and a later decision can take it down by name.
+public func approvalDecisionFailureNoticeIdentifier(approvalID: String) -> String {
+    "approval-decision-failed-\(approvalID)"
+}
+
+/// Which delivered notices to take down when the Approvals list loads:
+/// the failed-answer notices of approvals that are no longer pending.
+/// Other notifications are never named, and a still-pending approval
+/// keeps its notice. Pure, so the rule is tested without a
+/// notification center (task 390 round 2).
+public func staleApprovalDecisionNoticeIdentifiers(
+    pendingApprovalIDs: [String], deliveredIdentifiers: [String]
+) -> [String] {
+    let pending = Set(pendingApprovalIDs.map(approvalDecisionFailureNoticeIdentifier))
+    return deliveredIdentifiers.filter {
+        $0.hasPrefix("approval-decision-failed-") && !pending.contains($0)
+    }
+}
+
+/// Takes one approval's failed-answer notice down: the approval was
+/// decided successfully, from any path, so the notice saying the
+/// answer could not be sent is no longer true (task 390 round 2).
+/// The notice is an iOS local notification; on the Mac there is none
+/// to take down.
+public func removeApprovalDecisionFailureNotice(approvalID: String) {
+    #if os(iOS)
+        let identifier = approvalDecisionFailureNoticeIdentifier(approvalID: approvalID)
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    #endif
+}
+
+/// Takes down the failed-answer notices of approvals that are no
+/// longer pending, when the Approvals list loads (task 390 round 2):
+/// an approval decided on another device, or one that timed out,
+/// leaves no notice behind sending the owner to an empty list.
+public func removeStaleApprovalDecisionFailureNotices(
+    pendingApprovalIDs: [String]
+) async {
+    #if os(iOS)
+        let center = UNUserNotificationCenter.current()
+        let delivered = await center.deliveredNotifications()
+        let stale = staleApprovalDecisionNoticeIdentifiers(
+            pendingApprovalIDs: pendingApprovalIDs,
+            deliveredIdentifiers: delivered.map(\.request.identifier)
+        )
+        if !stale.isEmpty {
+            center.removeDeliveredNotifications(withIdentifiers: stale)
+            center.removePendingNotificationRequests(withIdentifiers: stale)
+        }
+    #endif
 }

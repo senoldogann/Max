@@ -50,8 +50,9 @@ public enum PushKind: Equatable, Sendable {
     /// The owner's notification answer could not be sent; tapping opens
     /// Approvals, where the approval still waits.
     case approvalDecisionFailed(id: String)
-    /// A 426 refused the owner's notification answer; tapping opens the
-    /// update-needed screen for the side that must update.
+    /// A 426 refused the owner's notification answer; tapping reconnects
+    /// through the version gate and opens Approvals, so the update
+    /// screen shows only when it is still true (task 390 round 2).
     case approvalDecisionUpdateNeeded(id: String, side: UpdateSide)
 }
 
@@ -99,4 +100,40 @@ private nonisolated func approvalID(userInfo: [String: Any]) -> String? {
 private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
     guard let id = approvalID(userInfo: userInfo) else { return nil }
     return .approval(id: id, summary: userInfo["summary"] as? String)
+}
+
+/// Where tapping a notification takes the owner, decided here as a pure
+/// function of its kind so the app adapter only opens what this returns.
+public enum PushDestination: Equatable, Sendable {
+    /// The profile sheet on its Approvals segment.
+    case approvals
+    /// The Feed tab.
+    case feed
+    /// The profile sheet on its Activity segment.
+    case activity
+    /// The profile sheet on its Schedules segment.
+    case schedules
+    /// Approvals, after the same reconnect and version gate "Try again"
+    /// uses: a tap on the notice that a 426 refused the owner's answer
+    /// must not force the update-needed state, because an old notice
+    /// tapped after the owner updated would drop every session on a
+    /// phone and Mac that match (task 390 round 2). On a cold launch
+    /// the gate has already run, so the tap opens Approvals directly.
+    case approvalsAfterReconnect
+}
+
+/// The destination a tapped notification of this kind opens.
+public func pushDestination(for kind: PushKind) -> PushDestination {
+    switch kind {
+    case .approval, .approvalDecisionFailed:
+        return .approvals
+    case .runFinished:
+        return .feed
+    case .runBlocked, .runFailed:
+        return .activity
+    case .scheduleDisabled:
+        return .schedules
+    case .approvalDecisionUpdateNeeded:
+        return .approvalsAfterReconnect
+    }
 }

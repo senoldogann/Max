@@ -11,9 +11,11 @@ struct IOSPushHooks: ViewModifier {
     /// The paired client once `onStart` has run. Read here, not passed in,
     /// because connecting can change the connection after the body is built.
     let connectedClient: () -> MaxClient?
-    /// Opens the screen the tap asked for: approvals, feed, activity,
-    /// schedules or the update-needed screen.
-    let onDestination: (PushDestination) -> Void
+    /// Opens the screen the tap asked for. The flag is whether this is
+    /// the cold-launch tap taken after `onStart`: its version gate has
+    /// already run, so a 426 notice opens Approvals directly instead
+    /// of reconnecting again (task 390 round 2).
+    let onDestination: (PushDestination, Bool) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -25,15 +27,15 @@ struct IOSPushHooks: ViewModifier {
                         isPaired: (try? PairedDeviceStore.load()) != nil
                     )
                 }
-                open()
+                open(coldLaunch: true)
             }
-            .onChange(of: push.navigationCount) { _, _ in open() }
+            .onChange(of: push.navigationCount) { _, _ in open(coldLaunch: false) }
     }
 
     /// Takes the tap that is waiting, if any. A tap that arrives before this
     /// runs stays queued in the registrar, so a cold launch still lands on it.
-    private func open() {
+    private func open(coldLaunch: Bool) {
         guard let destination = push.consumeDestination() else { return }
-        onDestination(destination)
+        onDestination(destination, coldLaunch)
     }
 }
