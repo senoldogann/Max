@@ -22,6 +22,8 @@ is listed once, in support.api_compat's docstring.
 
 import copy
 import json
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -87,7 +89,8 @@ def test_the_header_survives_a_run_without_git(
     monkeypatch.setenv("PATH", str(tmp_path))
     line = _b.header_line()
     assert line.startswith("contract gate baseline: git tag --list stable-* could not be run")
-    with pytest.raises(AssertionError, match="could not be run"):
+    assert "install git or put it on PATH" in line
+    with pytest.raises(AssertionError, match="install git or put it on PATH"):
         _ = _b.newest_stable_tag()
 
 
@@ -281,3 +284,87 @@ def test_a_planted_nullable_card_title_is_only_optional_and_nullable() -> None:
         "became optional",
         "became nullable",
     }, [item.line() for item in differences]
+
+
+def _throwaway_repo(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, openapi: bytes) -> str:
+    """A repo whose stable tag's ``engine/openapi.json`` holds ``openapi``.
+
+    The gate reads its baseline from that repo instead of this one.
+    The repo is made without the machine's git settings: a signing
+    rule would ask for a key or an editor, a global hooks path would
+    run the owner's hooks, and a ``GIT_DIR`` inherited from a hook
+    would point ``add`` and ``commit`` at the real repository
+    (task 472 review, finding 2).
+    """
+    repo = tmp_path / "repo"
+    (repo / "engine").mkdir(parents=True)
+    (repo / "engine" / "openapi.json").write_bytes(openapi)
+    git = [
+        "git",
+        *("-c", "user.email=gate@example.invalid"),
+        *("-c", "user.name=Gate"),
+        *("-c", "commit.gpgSign=false"),
+        *("-c", "tag.gpgSign=false"),
+        *("-c", "core.hooksPath=/dev/null"),
+    ]
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")} | {
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    for args in (
+        ["init", "-q"],
+        ["add", "."],
+        ["commit", "-q", "-m", "baseline"],
+        ["tag", "stable-20261213"],
+    ):
+        subprocess.run([*git, *args], cwd=repo, check=True, capture_output=True, env=env)
+    monkeypatch.setattr(_b, "REPO", repo)
+    return "stable-20261213"
+
+
+def test_a_baseline_file_that_is_not_utf8_fails_naming_what_to_check(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 472 items 2 and 4: git output that is not UTF-8 becomes
+    an assertion naming the stable tag names and files to check,
+    not a UnicodeDecodeError stopping the run."""
+    tag = _throwaway_repo(monkeypatch, tmp_path, b"\xff")
+    with pytest.raises(AssertionError, match="not UTF-8") as raised:
+        _ = _b.baseline(tag)
+    assert "check the stable tag names and the files at the tag" in str(raised.value)
+
+
+def test_a_baseline_file_that_is_not_a_json_object_fails_naming_the_next_step(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 472 items 2 and 4: JSON that is not an object is refused
+    with the next step, not read as a schema."""
+    tag = _throwaway_repo(monkeypatch, tmp_path, b"[1, 2]")
+    with pytest.raises(AssertionError, match="is not a JSON object") as raised:
+        _ = _b.baseline(tag)
+    assert "fetch the tags (git fetch --tags) and check the tag" in str(raised.value)
+
+
+def test_a_baseline_file_with_an_oversized_integer_fails_as_not_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 472 item 3: an integer past Python's digit limit raises
+    ValueError inside json.loads, not JSONDecodeError; the baseline
+    reports it with the not-JSON message instead of stopping pytest
+    with an INTERNALERROR."""
+    tag = _throwaway_repo(monkeypatch, tmp_path, b'{"x": ' + b"1" * 5000 + b"}")
+    with pytest.raises(AssertionError, match="is not JSON"):
+        _ = _b.baseline(tag)
+
+
+def test_a_baseline_file_nested_too_deep_fails_as_not_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 472 item 3, the other half (review finding 4): a file
+    nested too deep to parse raises RecursionError inside
+    json.loads, which is not a ValueError; it is reported with the
+    same not-JSON message."""
+    tag = _throwaway_repo(monkeypatch, tmp_path, b"[" * 200_000)
+    with pytest.raises(AssertionError, match="is not JSON") as raised:
+        _ = _b.baseline(tag)
+    assert isinstance(raised.value.__cause__, RecursionError)

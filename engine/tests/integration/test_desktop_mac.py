@@ -17,7 +17,8 @@ from maxd.agent.tools.registry import ToolRegistry
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.permissions import read_permissions
 from maxd.desktop.protected import PROTECTED_INPUT_DENIED
-from maxd.desktop.service import DesktopService
+from maxd.desktop.service import DesktopService, Snapshot
+from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 
 
@@ -38,6 +39,74 @@ pytestmark = [
 ]
 
 _BUNDLE = "com.apple.TextEdit"
+
+_DIALOG_REFUSAL = "Handle the Mac dialog yourself before continuing."
+# The roles and subroles the driver's dialog check refuses on.
+_MODAL_ROLES = frozenset({"AXSheet", "AXDialog"})
+_MODAL_SUBROLES = frozenset({"AXDialog", "AXSystemDialog", "AXFloatingWindow"})
+
+
+def _node_label(node: AxNode) -> str:
+    return node.title or node.description or node.subrole
+
+
+def _describe_window(snapshot: Snapshot) -> str:
+    """Name one window: its role, subrole and title, plus what is in it.
+
+    The modal nodes, buttons and static texts are what tell a system prompt
+    from a TextEdit panel from a transient window the dialog check mistook
+    for a dialog, so they are listed even when the window itself is plain.
+    """
+    root = snapshot.root
+    lines = [
+        f"{snapshot.app} (pid {snapshot.pid}): window role={root.role!r} "
+        f"subrole={root.subrole!r} title={root.title!r}"
+    ]
+    modals: list[str] = []
+    buttons: list[str] = []
+    texts: list[str] = []
+    stack: list[AxNode] = [root]
+    while stack:
+        node = stack.pop()
+        stack.extend(reversed(node.children))
+        if node is not root and (node.role in _MODAL_ROLES or node.subrole in _MODAL_SUBROLES):
+            modals.append(
+                f"role={node.role!r} subrole={node.subrole!r} title={_node_label(node)!r}"
+            )
+        if node.role == "AXButton":
+            buttons.append(_node_label(node))
+        if node.role == "AXStaticText" and isinstance(node.value, str) and node.value:
+            texts.append(node.value[:200])
+    lines.append(f"  modal nodes: {modals or 'none'}")
+    lines.append(f"  buttons: {buttons[:20] or 'none'}")
+    lines.append(f"  static texts: {texts[:10] or 'none'}")
+    return "\n".join(lines)
+
+
+def _dialog_diagnostic(driver: MacDriver) -> str:
+    """What the Mac shows at a dialog refusal, through the driver's own read.
+
+    ``MacDriver.read`` is the read ``desktop_look`` renders, so this adds no
+    new accessibility path; it only keeps the window's role and subrole,
+    which the rendered look drops. Both the front app and TextEdit are read:
+    the refusal is about TextEdit's focused window, and the front app says
+    whether something else was in front of it. A read that fails is reported
+    as it failed (no accessible window is itself one cause of the refusal).
+    """
+    parts: list[str] = []
+    seen: set[int] = set()
+    for label, selector in (("front app", None), ("TextEdit", _BUNDLE)):
+        try:
+            snapshot = driver.read(selector)
+        except Exception as error:  # the failure text is the diagnostic
+            parts.append(f"{label}: look failed: {type(error).__name__}: {error}")
+            continue
+        if snapshot.pid in seen:
+            parts.append(f"{label}: same app as above (pid {snapshot.pid})")
+            continue
+        seen.add(snapshot.pid)
+        parts.append(f"{label}: {_describe_window(snapshot)}")
+    return "\n".join(parts)
 
 
 def _textedit_pids() -> set[int]:
@@ -107,7 +176,8 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
     pid = _open_own_textedit(document)
 
     async def scenario() -> None:
-        service = DesktopService(MacDriver(tmp_path / "data"))
+        driver = MacDriver(tmp_path / "data")
+        service = DesktopService(driver)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref(tools, marker)
@@ -121,6 +191,12 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
                     ]
                 },
             )
+            if result.is_error and _DIALOG_REFUSAL in result.text:
+                # Name the dialog in the failure itself. Read at
+                # once, with no sleep and no retry, so the window named is
+                # the one the dialog check refused on.
+                diagnostic = _dialog_diagnostic(driver)
+                pytest.fail(f"{result.text}\nWhat the Mac showed at the refusal:\n{diagnostic}")
             assert not result.is_error, result.text
             updated = await _editor_ref(tools, "max-test-entered")
             assert updated == ref
