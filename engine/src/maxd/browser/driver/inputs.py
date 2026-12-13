@@ -56,13 +56,14 @@ _UNCONFIRMED = (
     "files. Look at the page before trying again."
 )
 #: The record says the input was already out of the page when the
-#: files were given, so the page did not get them from it. The
-#: sentence claims only that, and tells the agent to look before it
-#: uploads again, with the input the page shows now.
+#: files were given. A page that still holds that input and
+#: listens on it has the files all the same, so the sentence
+#: claims only what the record shows and tells the agent to look
+#: first: it uploads again only if the page does not show them.
 _REPLACED = (
-    "The file input was no longer in the page when the files were given, "
-    "so the page did not get them from it. Look at the page, then call "
-    "browser_upload again with the input the page shows now."
+    "The file input was no longer in the page when the files were given. "
+    "Look at the page: if it does not show the files, call browser_upload "
+    "again with the input the page shows now."
 )
 #: Installed on the input itself before the fill, on the same
 #: handle: a one-shot capture listener for ``input`` records
@@ -74,7 +75,10 @@ _REPLACED = (
 #: on the element in one step, and the chooser answer delegates to
 #: the same element fill, so the listener runs at the moment the
 #: files are given, before any change listener can take the files
-#: and remove or replace the input.
+#: and remove or replace the input. A listener that stops the event
+#: earlier in the capture phase leaves no record, and the listener
+#: runs in the page's own world, so a page that dispatches its own
+#: ``input`` or rewrites the DOM functions can forge the record.
 _INSTALL_RECORD = """(node) => {
   const record = {inPage: null};
   node.addEventListener('input', (event) => {
@@ -352,10 +356,11 @@ class FileInputs:
         ``True`` is a success, whatever the page did with the
         input afterwards. ``False`` is the replaced result: the
         input was already out of the page when the files were
-        given. No record (no ``input`` event reached the listener,
-        for example a page that stopped it before the input), a
-        failed read and a time-out cannot tell, so they are
-        unconfirmed; a closed browser keeps its own result.
+        given. No record (no ``input`` event reached the record's
+        listener, for example a page that stopped it earlier in
+        the capture phase), a failed read and a time-out cannot
+        tell, so they are unconfirmed; a closed browser keeps its
+        own result.
         """
         try:
             in_page = await asyncio.wait_for(record.evaluate(_READ_RECORD), self._timeout_s)

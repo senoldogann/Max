@@ -245,16 +245,18 @@ def test_a_closed_browser_at_the_recheck_url_read_is_the_closed_result(
 
 def test_an_input_out_of_the_page_when_filled_is_not_a_success(tmp_path: Path) -> None:
     """The record reads False: the input was already out of the
-    page when the files were given, so the page did not get them
-    from it and the result is neither a success nor unconfirmed.
-    The record is installed before the fill and read after it."""
+    page when the files were given. The result is neither a
+    success nor unconfirmed, and it does not say the page lacks
+    the files. The record is installed before the fill and read
+    after it."""
     record = _record(False)
     handle = _Handle(None, None, record)
     error = _fill(tmp_path, handle, _NO_REFUSAL)
     assert isinstance(error, UploadReplacedError)
     assert "was no longer in the page when the files were given" in str(error)
-    assert "did not get them from it" in str(error)
-    assert "browser_upload again with the input the page shows now" in str(error)
+    assert "if it does not show the files" in str(error)
+    assert "did not get" not in str(error)
+    assert "again with the input the page shows now" in str(error)
     assert "may already have the files" not in str(error)
     assert handle.filled
     assert handle.order == ["install", "fill", "read", "dispose"]

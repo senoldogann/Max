@@ -64,11 +64,13 @@ class UploadReplacedError(BrowserDriverError):
     """The file input was no longer in the page when the files were given.
 
     The record installed on the input before the fill read the
-    ``input`` event's composed path without the window in it, so
-    the page did not get the files from that input. Distinct from
-    unconfirmed: the record shows the files were not given to the
-    page, so the result must not say it may already have them.
-    The message is the whole tool result.
+    ``input`` event's composed path without the window in it.
+    Whether the page got the files is not known from that: a page
+    that still holds the detached input and listens on it has
+    them. Distinct from unconfirmed, where no record was read:
+    this result tells the agent to look, and to upload again only
+    if the page does not show the files. The message is the whole
+    tool result.
     """
 
     code = "upload_replaced"

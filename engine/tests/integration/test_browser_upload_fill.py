@@ -316,7 +316,8 @@ def test_an_input_replaced_during_the_fill_is_not_a_success(
             result = await asyncio.wait_for(asking, 15)
             assert result.is_error, result.text
             assert "was no longer in the page when the files were given" in result.text
-            assert "did not get them from it" in result.text, result.text
+            assert "if it does not show the files" in result.text, result.text
+            assert "did not get" not in result.text, result.text
             assert "may already have the files" not in result.text, result.text
             inner = await inner_frame(page)
             visible_files = await inner.evaluate(

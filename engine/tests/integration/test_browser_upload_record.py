@@ -79,7 +79,7 @@ async def _widget_upload(tmp_path: Path, chooser_path: bool) -> None:
         result = await asyncio.wait_for(asking, 15)
         assert not result.is_error, result.text
         assert await inner.evaluate("window.got") == "notes.txt:17"
-        # The visible input is the widget's fresh clone, with no
+        # The visible input is the widget's fresh input, with no
         # files; the page took them in its change listener.
         visible_files = await inner.evaluate(
             "document.querySelector('input[type=file]').files.length"
@@ -144,6 +144,25 @@ _CASES: list[tuple[str, str, str]] = [
         </script>""",
         "unconfirmed",
     ),
+    (
+        "earlier-bubble-stop",
+        """<input type=file id=f><script>
+          const f = document.getElementById('f');
+          f.addEventListener('input', (e) => e.stopImmediatePropagation());
+          f.addEventListener('change', (e) => { window.got = e.target.files[0].name; });
+        </script>""",
+        "success",
+    ),
+    (
+        "second-input-after-removal",
+        """<input type=file id=f><script>
+          document.getElementById('f').addEventListener('change', (e) => {
+            window.got = e.target.files[0].name; e.target.remove();
+            e.target.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+          });
+        </script>""",
+        "success",
+    ),
 ]
 
 
@@ -153,8 +172,12 @@ def test_the_record_reads_the_page_shape(name: str, body: str, expected: str) ->
     capture listener that removes it before the target phase both
     read as success, because the record was taken at the moment
     the files were given. An ancestor capture listener that stops
-    the event before it reaches the input leaves no record, so
-    the result is unconfirmed even though the page has the file."""
+    the event before the record's listener leaves no record, so
+    the result is unconfirmed even though the page has the file.
+    An earlier bubble listener on the input that stops the event
+    there does not: the record's capture listener runs first. A
+    second ``input`` event on the removed input changes nothing:
+    the record is taken once."""
 
     async def run() -> None:
         async with async_playwright() as playwright:

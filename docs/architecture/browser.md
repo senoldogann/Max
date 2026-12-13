@@ -62,14 +62,18 @@
   or chooser answer. It means the input was in the page at the moment the files were given: a page
   that takes the files and then removes or replaces the input (the ordinary upload widget) is a
   success, an input already out of the page at that moment is its own result telling the agent to look
-  and upload again with the input the page shows now, and no record or a failed read is the
-  unconfirmed result. The one residue: a page that stops the `input` event before it reaches the input
-  leaves no record, so that upload reads as unconfirmed even though the page may have the files. A
-  file rewritten in place (same inode, same
-  size) after the plan is sent with its new bytes, by design. Hidden files and files in
-  hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
-  cannot show exactly as spelled (a double space, a tab, a control character, or run-download names
-  that together overflow the card's Files row) are refused before the gate,
+  and to upload again only if the page does not show the files, and no record or a failed read is the
+  unconfirmed result. What the record cannot tell: a page that stops the `input` event before the
+  record's listener (a capture listener on an ancestor, or an earlier capture listener on the input
+  itself) leaves no record, so that upload reads as unconfirmed even though the page may have the
+  files; an input out of the page reads as its own result even when the page still holds it and
+  listens on it, which is why that result says to look first; and a page that dispatches its own
+  `input` event on the input between the install and the fill, or that rewrites the DOM's own
+  functions (the listener runs in the page's main world), can forge the record. A file rewritten in
+  place (same inode, same size) after the plan is sent with its new bytes, by design. Hidden files and
+  files in hidden folders, anything in Max's data folder other than the run's own downloads, and a path
+  the card cannot show exactly as spelled (a double space, a tab, a control character, or run-download
+  names that together overflow the card's Files row) are refused before the gate,
   and a link is judged by its target; the files are resolved again after the gate decides, then read into
   memory once, as buffers the browser gets instead of paths, under a 48 MiB cap on the call's total
   (Playwright refuses buffers totalling 50 MiB), summed from the planned sizes before the gate and kept
