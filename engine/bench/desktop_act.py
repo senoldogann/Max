@@ -5,7 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 from statistics import median
-from tempfile import TemporaryDirectory
+from tempfile import TemporaryDirectory, gettempdir
 from time import monotonic, perf_counter
 
 from maxd.desktop.input import Step
@@ -36,7 +36,7 @@ async def wait_for_editor(service: DesktopService) -> str:
 
 
 async def measure() -> int:
-    service = DesktopService(MacDriver())
+    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"))
     looks: list[float] = []
     actions: list[float] = []
     try:

@@ -11,7 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.ideas.store import IdeaStore
+from maxd.json_types import JsonObject
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
@@ -45,6 +47,14 @@ class FakeIdeas:
         yield Done()
 
 
+def _model_ideas(client: httpx.Client) -> list[JsonObject]:
+    """The open ideas without the built-in morning summary starter, which the
+    app's scheduler may offer at any tick (tests/integration/test_idea_routine.py)."""
+    starters = {variant.prompt for variant in MORNING_SUMMARY_VARIANTS}
+    ideas = cast(list[JsonObject], client.get("/v1/ideas").json())
+    return [idea for idea in ideas if idea["prompt"] not in starters]
+
+
 def _finish(client: httpx.Client, key: str, status: str) -> None:
     response = client.get(f"/v1/runs/{key}/events")
     assert response.status_code == 200
@@ -71,12 +81,14 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
             ).status_code
             == 401
         )
-        assert client.get("/v1/ideas").json() == []
+        assert _model_ideas(client) == []
         started = client.post("/v1/ideas/refresh")
         assert started.status_code == 202
         key = cast(str, started.json()["run_id"])
         _finish(client, key, "done")
-        first = client.get("/v1/ideas").json()
+        # An ideas run has its own prompt, not Max's versioned system prompt.
+        assert RunStore(settings.database_path).prompt_version(key) is None
+        first = _model_ideas(client)
         assert [idea["title"] for idea in first] == ["Plan tea", "Check the plan", "Çay 🫖"]
         assert fake.calls[0][2] is None
         assert "Active for the test" in fake.calls[0][0][0].text
@@ -102,7 +114,7 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         fake.reply = "BAD " + fake.reply
         bad = cast(str, client.post("/v1/ideas/refresh").json()["run_id"])
         _finish(client, bad, "error")
-        assert client.get("/v1/ideas").json() == first
+        assert _model_ideas(client) == first
         assert RunStore(settings.database_path).terminal_error(bad) is not None
         failed = client.get("/v1/conversations").json()[0]
         assert failed["preview_kind"] == "ideas_prompt"
@@ -115,12 +127,12 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         dismiss = f"/v1/ideas/{first[0]['id']}/dismiss"
         assert client.post(dismiss).status_code == 204
         assert client.post(dismiss).status_code == 404
-        assert client.get("/v1/ideas").json() == first[1:]
+        assert _model_ideas(client) == first[1:]
 
         # The next batch proposes the dismissed idea again: it stays away.
         fake.reply = json.dumps(_BATCH)
         _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
-        assert client.get("/v1/ideas").json() == first[1:]
+        assert _model_ideas(client) == first[1:]
 
 
 def test_accept_dispatches_once_with_safe_permissions(
@@ -137,7 +149,7 @@ def test_accept_dispatches_once_with_safe_permissions(
     )
     with client:
         _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
-        first, second, _ = client.get("/v1/ideas").json()
+        first, second, _ = _model_ideas(client)
         unauthorized = {"X-Max-API": "3", "Authorization": "Bearer invalid"}
         first_path = f"/v1/ideas/{first['id']}/accept"
         assert client.post(first_path, headers=unauthorized).status_code == 401
@@ -164,7 +176,7 @@ def test_accept_dispatches_once_with_safe_permissions(
         assert schedule["enabled"] is False
         assert schedule["approval_mode"] == "ask_risky"
         assert client.post(second_path).status_code == 404
-        assert len(client.get("/v1/ideas").json()) == 1
+        assert len(_model_ideas(client)) == 1
 
 
 def test_refresh_with_an_unreadable_zone_says_why(
@@ -268,11 +280,11 @@ def test_idea_routes_write_the_idea_file_off_the_event_loop(
     )
     with client:
         _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
-        first, second, _ = client.get("/v1/ideas").json()
+        first, second, _ = _model_ideas(client)
         assert client.post(f"/v1/ideas/{first['id']}/dismiss").status_code == 204
         monkeypatch.setattr("maxd.api.ideas._accept", _failed_accept)
         assert client.post(f"/v1/ideas/{second['id']}/accept").status_code == 500
-        assert second["id"] in [idea["id"] for idea in client.get("/v1/ideas").json()]
+        assert second["id"] in [idea["id"] for idea in _model_ideas(client)]
 
     assert {name for name, _ in seen} == {"reserve", "take", "restore", "list_open"}
     assert [entry for entry in seen if entry[1]] == []

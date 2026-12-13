@@ -3,15 +3,14 @@
 Two chats browsing at once each get their own tab from the same context, and
 a run can only reach the tabs it owns. A tab the run's own action opens
 becomes its current tab (see ``RunPages``). Actions stay serialized on one
-lock: one browser process, one Chrome profile. No page gets clipboard
-access: long text is inserted as one input event, never pasted.
+lock: one browser, one profile. No clipboard access: text is one input event.
 """
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 
-from playwright.async_api import BrowserContext, CDPSession, Page, Playwright, async_playwright
+from playwright.async_api import BrowserContext, CDPSession, Page, Playwright
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -20,27 +19,29 @@ from maxd.browser.driver.act import parse_snapshot_refs, run_steps, validate_ste
 from maxd.browser.driver.check import pass_human_check
 from maxd.browser.driver.check_logic import CheckOutcome, Reading
 from maxd.browser.driver.check_scan import find_checks
+from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
+from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
-from maxd.browser.driver.read import close_pages, read_snapshot
+from maxd.browser.driver.read import close_pages, open_background_page, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import (
     ActResult,
     BrowserConfig,
     BrowserDriverError,
+    DownloadStartedError,
     ElementRef,
     NavigationTimeoutError,
     RawSnapshot,
     Step,
 )
+from maxd.browser.failures import closed_page_result
 from maxd.local_network import is_engine_url
 
-#: Shutdown budget (task 198): closing the context and stopping the driver are
-#: each bounded, so a wedged Chrome cannot hold maxd's exit hostage. Playwright's
-#: stop kills the browser, so no Chrome keeps the profile; a clean close took
-#: 0.8-2.8 s on the owner's Mac with three tabs and a screencast.
+#: Shutdown budget (task 198): context close and driver stop are each bounded,
+#: so a wedged Chrome cannot hold maxd's exit hostage (clean close: 0.8-2.8 s).
 CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
 DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
@@ -63,6 +64,7 @@ class ChromeSession:
         self._crashed: list[Page] = []
         self._pages: RunPages[Page] = RunPages(self._is_dead)
         self._events = PageEvents(self._on_popup)
+        self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
 
     async def __aenter__(self) -> "ChromeSession":
@@ -86,11 +88,6 @@ class ChromeSession:
         page = self._pages.get(run_id)
         return page is not None and self._connected(page)
 
-    @property
-    def has_live_page(self) -> bool:
-        """Whether any run owns a live page."""
-        return self.active_run() is not None
-
     def active_run(self) -> str | None:
         """The run whose page the live view follows by default."""
         for run_id in reversed(self._pages.runs()):
@@ -104,6 +101,11 @@ class ChromeSession:
         """maxd's own ports, which the browser never opens on a local host."""
         return self._config.engine_ports
 
+    @property
+    def files(self) -> RunFiles:
+        """The runs' downloads, file choosers and screenshot files."""
+        return self._files
+
     def notices(self, run_id: str) -> tuple[str, ...]:
         """What the run's tabs did on their own since its last view (dialogs, new tabs)."""
         return self._events.take(run_id)
@@ -111,6 +113,13 @@ class ChromeSession:
     def page_of(self, run_id: str) -> Page | None:
         """The run's page, for callers that may look but not act."""
         return self._pages.get(run_id)
+
+    def live_page(self, run_id: str | None) -> Page | None:
+        """The run's current tab for the live view (``None``: the newest run); never opens one."""
+        target = run_id if run_id is not None else self.active_run()
+        if target is None:
+            return None
+        return self._current(target)
 
     async def start(self) -> None:
         """Start Chrome and its profile; pages wait for the first action."""
@@ -121,27 +130,8 @@ class ChromeSession:
         if self._context is not None and self._browser_up():
             return
         await self._close()
-        config = self._config
-        playwright = await async_playwright().start()
-        try:
-            context = await playwright.chromium.launch_persistent_context(
-                user_data_dir=str(config.profile_dir),
-                channel=config.channel,
-                headless=config.headless,
-                viewport={"width": config.viewport_width, "height": config.viewport_height},
-                accept_downloads=True,
-                # Playwright adds --no-sandbox unless asked not to; branded
-                # Chrome then shows its "unsupported flag" banner. The bundled
-                # Chromium in CI keeps the default so it starts in a container.
-                chromium_sandbox=config.channel is not None,
-                # Do not announce automation; this is the only launch change
-                # for human checks (no JS, no user-agent change, no other flag).
-                ignore_default_args=["--enable-automation"],
-            )
-            startup = context.pages[0] if context.pages else None
-        except BaseException:
-            await playwright.stop()
-            raise
+        playwright, context = await launch_context(self._config)
+        startup = context.pages[0] if context.pages else None
         self._playwright = playwright
         self._context = context
         self._startup_page = startup
@@ -172,8 +162,9 @@ class ChromeSession:
         if not self._pages.owns(run_id, opener):
             return
         popup.on("crash", self._mark_crashed)
-        self._events.watch(run_id, popup)
+        self._watch(run_id, popup)
         self._events.track_opens_later(run_id, popup)
+        self._files.track_later(run_id, popup)
         if self._pages.get(run_id) is opener and self._events.claim_expected(run_id):
             self._pages.adopt(run_id, popup)
             self._issued_refs.pop(run_id, None)
@@ -195,6 +186,7 @@ class ChromeSession:
         self._issued_refs = {}
         self._crashed = []
         self._events = PageEvents(self._on_popup)
+        self._files.clear()
         # The context close takes every page with it, so no per-tab round trips.
         if context is not None:
             await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
@@ -210,6 +202,7 @@ class ChromeSession:
         pages = self._pages.close(run_id)
         self._issued_refs.pop(run_id, None)
         self._events.forget(run_id, pages)
+        self._files.forget(run_id)
         await close_pages(pages)
 
     def _current(self, run_id: str) -> Page | None:
@@ -236,9 +229,14 @@ class ChromeSession:
         page = await self._open_page()
         self._pages.record(run_id, page)
         page.on("crash", self._mark_crashed)
-        self._events.watch(run_id, page)
+        self._watch(run_id, page)
         await self._events.track_opens(run_id, page)
+        await self._files.track(run_id, page)
         return page
+
+    def _watch(self, run_id: str, page: Page) -> None:
+        self._events.watch(run_id, page)
+        self._files.watch(run_id, page)
 
     async def _open_page(self) -> Page:
         startup, self._startup_page = self._startup_page, None
@@ -246,7 +244,7 @@ class ChromeSession:
             return startup
         context = self._context
         assert context is not None
-        return await context.new_page()
+        return await open_background_page(context, self._config.action_timeout_ms)
 
     async def navigate(self, run_id: str, url: str) -> str:
         """Go to ``url``, settle, and return the final URL."""
@@ -266,6 +264,8 @@ class ChromeSession:
                     f"{self._config.navigation_timeout_ms} ms"
                 ) from error
             except PlaywrightError as error:
+                if "Download is starting" in str(error):
+                    raise DownloadStartedError(f"{url} started a download") from error
                 raise BrowserDriverError(f"navigation to {url} failed: {error}") from error
             self._issued_refs[run_id] = {}
             await wait_dom_quiet(
@@ -295,9 +295,11 @@ class ChromeSession:
         return await self.act_checked(run_id, steps, None, None, None)
 
     async def current_url(self, run_id: str) -> str:
-        """The URL of the run's page; it never opens a tab or starts Chrome."""
+        """The URL of the run's page; no live page is the closed result."""
         async with self._lock:
-            return self._require_page(run_id).url
+            if (page := self._current(run_id)) is None:
+                raise closed_page_result()
+            return page.url
 
     async def served_from(self, run_id: str) -> str | None:
         """The address the run's page was served from; it never opens a tab."""
@@ -368,6 +370,11 @@ class ChromeSession:
         async with self._lock:
             page = self._require_page(run_id)
         return await pass_human_check(page, timeout_s, authorized, live)
+
+    async def on_page[T](self, run_id: str, work: Callable[[Page], Awaitable[T]]) -> T:
+        """Run ``work`` on the run's current tab under the session lock; never a new tab."""
+        async with self._lock:
+            return await work(self._require_page(run_id))
 
     async def new_cdp_session(self, run_id: str | None) -> CDPSession:
         """A CDP session on one run's page, for screencast and other CDP-only

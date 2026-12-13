@@ -20,12 +20,20 @@ _SHOP_URL = "https://shop.example/"
 _BANK_URL = "https://bank.example/"
 
 
+class _NoDownloads:
+    """The run's files when no step started a download."""
+
+    async def finish(self, run_id: str, timeout_s: float) -> None:
+        return None
+
+
 class _FakeSession:
     """Each run's own page, as the per-run ChromeSession keeps them."""
 
     def __init__(self, pages: dict[str, tuple[str, str]]) -> None:
         self.pages = pages
         self.engine_ports = frozenset({8770})
+        self.files = _NoDownloads()
 
     def generation(self, run_id: str) -> int:
         return 0

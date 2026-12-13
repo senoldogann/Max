@@ -2,16 +2,16 @@ import sqlite3
 
 import pytest
 
-from maxd.store import db
+from maxd.store import db, migrations
 
 
 def test_a_failed_migration_rolls_back_both_schema_and_version(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     with sqlite3.connect(":memory:") as connection:
-        shipped = db.MIGRATIONS
+        shipped = migrations.MIGRATIONS
         monkeypatch.setattr(
-            db,
+            migrations,
             "MIGRATIONS",
             (*shipped, "CREATE TABLE partial_example (id INT); INVALID SQL;"),
         )

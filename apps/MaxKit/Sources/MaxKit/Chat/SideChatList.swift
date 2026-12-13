@@ -58,6 +58,27 @@ public final class SideChatList {
         }
     }
 
+    /// Deletes one conversation through `DELETE` and reloads the list,
+    /// answering whether the chat is gone. A 404 means another device
+    /// already deleted it, which is the outcome asked for. A chat with a
+    /// run in flight is refused with 409: the failure says to stop it first.
+    public func delete(id: String) async -> Bool {
+        do {
+            try await client.deleteConversation(id: id)
+        } catch MaxClientError.http(statusCode: 404, body: _) {
+            // Already gone: reload below like a delete.
+        } catch MaxClientError.http(statusCode: 409, body: _) {
+            failure = workingChatDeleteRefusal()
+            return false
+        } catch {
+            failure = ownerFacingErrorText(for: error)
+            return false
+        }
+        failure = nil
+        await fetch()
+        return true
+    }
+
     private func fetch() async {
         do {
             let conversations = try await client.conversations(query: sideChatSearchQuery(query))
@@ -67,4 +88,10 @@ public final class SideChatList {
             failure = ownerFacingErrorText(for: error)
         }
     }
+}
+
+/// What the owner reads when maxd refuses to delete a chat with a run in
+/// flight (409): stop it first.
+func workingChatDeleteRefusal() -> String {
+    String(localized: "This chat is still working. Stop it first, then delete it.", bundle: .module)
 }

@@ -1,7 +1,7 @@
 """Small CDP helpers for the browser live view.
 
-The hub in ``maxd.live.browser`` owns capture; these are the raw calls and
-the page-URL probe it shares with the watchdog.
+``maxd.live.browser_capture`` owns capture; these are the raw calls
+behind its screencast start, stop and teardown.
 """
 
 import asyncio
@@ -39,31 +39,6 @@ async def cdp_call(cdp: CDPSession, method: str, params: dict[str, object]) -> o
         getattr(cdp, "send"),  # noqa: B009 - typed access above
     )
     return await call(method, params)
-
-
-async def current_page_url(cdp: CDPSession) -> str | None:
-    """The URL of the page the screencast shows, or ``None`` when unreadable."""
-    try:
-        result = await cdp_call(cdp, "Page.getNavigationHistory", {})
-    except PlaywrightError as error:
-        logger.warning("live_browser_url_probe_failed", extra={"error": str(error)})
-        return None
-    if not isinstance(result, dict):
-        return None
-    history = cast(dict[str, object], result)
-    raw_entries = history.get("entries")
-    index = history.get("currentIndex")
-    if not isinstance(raw_entries, list) or not isinstance(index, int):
-        return None
-    entries = cast(list[object], raw_entries)
-    if not 0 <= index < len(entries):
-        return None
-    raw_entry = entries[index]
-    entry = cast(dict[str, object], raw_entry) if isinstance(raw_entry, dict) else None
-    if entry is None:
-        return None
-    url = entry.get("url")
-    return url if isinstance(url, str) else None
 
 
 def _page_already_closed(error: PlaywrightError) -> bool:

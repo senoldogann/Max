@@ -43,6 +43,13 @@ public struct ChatCacheStore: Sendable {
         return try decodeChatCache(Data(contentsOf: fileURL))
     }
 
+    /// Removes the cache file, as deleting the cached chat does. No file
+    /// is not an error: the next start simply has no cache.
+    public func remove() throws {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        try FileManager.default.removeItem(at: fileURL)
+    }
+
     /// Writes the cache atomically, creating its folder on the first save.
     public func save(_ cache: ChatCache) throws {
         try FileManager.default.createDirectory(

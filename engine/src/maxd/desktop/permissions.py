@@ -7,6 +7,9 @@ from typing import Literal, Protocol, cast
 
 type Grant = Literal["granted", "denied"]
 type AutomationGrant = Literal["granted", "denied", "not_asked"]
+#: Calendar and Reminders, like Automation, can be never asked. Restricted
+#: and write-only access read as denied: neither lets Max read.
+type EventGrant = Literal["granted", "denied", "not_asked"]
 
 
 class AccessibilityAPI(Protocol):
@@ -32,15 +35,33 @@ class Permissions:
     accessibility: Grant
     screen_recording: Grant
     automation: tuple[AutomationPermission, ...]
+    calendar: EventGrant
+    reminders: EventGrant
 
 
-def permission_report(accessibility: bool, screen_recording: bool) -> Permissions:
-    """Map two preflight answers. Max currently scripts no apps via Apple Events."""
+def permission_report(
+    accessibility: bool,
+    screen_recording: bool,
+    calendar: EventGrant,
+    reminders: EventGrant,
+) -> Permissions:
+    """Map the preflight answers. Max currently scripts no apps via Apple Events."""
     return Permissions(
         "granted" if accessibility else "denied",
         "granted" if screen_recording else "denied",
         (),
+        calendar,
+        reminders,
     )
+
+
+def event_grant(state: str) -> EventGrant:
+    """An EventKit authorization state as a report grant."""
+    if state == "granted":
+        return "granted"
+    if state == "not_asked":
+        return "not_asked"
+    return "denied"
 
 
 def missing_desktop_grant(accessibility: bool, screen_recording: bool) -> str | None:
@@ -62,7 +83,13 @@ def read_permissions() -> Permissions:
         raise PermissionsUnsupported("Mac permissions are only available on macOS.")
     accessibility = cast(AccessibilityAPI, import_module("ApplicationServices"))
     recording = cast(RecordingAPI, import_module("Quartz"))
+    # Imported here so this module stays importable off macOS; the probe
+    # only reads the status, it never prompts.
+    from maxd.calendar.adapter import authorization
+
     return permission_report(
         accessibility.AXIsProcessTrusted(),
         recording.CGPreflightScreenCaptureAccess(),
+        event_grant(authorization("calendar")),
+        event_grant(authorization("reminders")),
     )

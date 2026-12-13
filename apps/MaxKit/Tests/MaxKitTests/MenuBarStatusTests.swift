@@ -41,7 +41,7 @@ final class MenuBarStatusTests: XCTestCase {
 
     /// Before the first poll the app knows nothing, so it must not claim maxd is down.
     func testBeforeTheFirstPollTheStatusIsUnknown() {
-        let status = menuBarStatus(hasPolled: false, isConnected: true, activeRuns: [])
+        let status = menuBarStatus(poll: .unknown)
         XCTAssertEqual(status, .unknown)
         XCTAssertEqual(status.title, "Max")
         XCTAssertEqual(status.icon, .circleDot)
@@ -51,7 +51,7 @@ final class MenuBarStatusTests: XCTestCase {
     }
 
     func testConnectedWithNoRunsIsIdle() {
-        let status = menuBarStatus(hasPolled: true, isConnected: true, activeRuns: [])
+        let status = menuBarStatus(poll: .reachable([]))
         XCTAssertEqual(status, .idle)
         XCTAssertEqual(status.title, String(localized: "Max is idle", bundle: .module))
         XCTAssertEqual(status.icon, .circleDot)
@@ -61,7 +61,7 @@ final class MenuBarStatusTests: XCTestCase {
     }
 
     func testConnectedWithOneRunIsWorkingAndSaysRun() {
-        let status = menuBarStatus(hasPolled: true, isConnected: true, activeRuns: [run("run-1")])
+        let status = menuBarStatus(poll: .reachable([run("run-1")]))
         XCTAssertEqual(status, .working(count: 1))
         XCTAssertEqual(status.title, String(localized: "Max is working · \(1) tasks", bundle: .module))
         XCTAssertEqual(status.icon, .zap)
@@ -72,17 +72,15 @@ final class MenuBarStatusTests: XCTestCase {
 
     func testConnectedWithTwoRunsSaysRuns() {
         let status = menuBarStatus(
-            hasPolled: true,
-            isConnected: true,
-            activeRuns: [run("run-1"), run("run-2", scheduleID: "schedule-1")]
+            poll: .reachable([run("run-1"), run("run-2", scheduleID: "schedule-1")])
         )
         XCTAssertEqual(status, .working(count: 2))
         XCTAssertEqual(status.title, String(localized: "Max is working · \(2) tasks", bundle: .module))
         XCTAssertEqual(status.runCount, 2)
     }
 
-    func testDisconnectedWinsOverAnyRuns() {
-        let status = menuBarStatus(hasPolled: true, isConnected: false, activeRuns: [run("run-1")])
+    func testAFailedPollIsNotRunning() {
+        let status = menuBarStatus(poll: .notRunning)
         XCTAssertEqual(status, .notRunning)
         XCTAssertEqual(status.title, String(localized: "Max is not running", bundle: .module))
         XCTAssertEqual(status.icon, .alert)
@@ -110,7 +108,7 @@ final class MenuBarStatusTests: XCTestCase {
 
     /// After a stop the poll comes back empty, so the status falls back to idle.
     func testAfterAStopWithNoRunsLeftTheStatusIsIdle() {
-        let status = menuBarStatus(hasPolled: true, isConnected: true, activeRuns: [])
+        let status = menuBarStatus(poll: .reachable([]))
         XCTAssertEqual(status, .idle)
         XCTAssertFalse(status.hasRuns)
     }

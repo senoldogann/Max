@@ -5,19 +5,14 @@ import SwiftUI
 import UIKit
 
 /// What the root knows at the moment a problem report opens: the
-/// connection in the report's terms, the client a send may use right
-/// now, and where the owner was. Captured when the sheet opens, not
-/// when Send is tapped, so the report describes the moment that made
-/// the owner shake the phone.
+/// connection in the report's terms and where the owner was. Captured
+/// when the sheet opens, not when Send is tapped, so the report
+/// describes the moment that made the owner shake the phone. The
+/// client it leaves with is not part of it: that is read at Send from
+/// the center's `ReportDelivery`.
 struct IOSReportContext {
     let root: ReportRootConnection
     let chat: ChatConnectionState?
-    /// The client to deliver with, or nil while there is no usable
-    /// connection; the report then waits in the outbox.
-    let client: MaxClient?
-    /// Whether this build's API version matches the engine's, as far
-    /// as the root knows; flushing holds while they differ.
-    let versionsMatch: Bool
     let screen: String
     let conversationID: String?
 }
@@ -62,6 +57,9 @@ final class IOSReportCenter {
     static let shakeEnabledKey = "shakeToReportProblem"
 
     private static let sharedOutbox = ReportOutbox.inApplicationSupport()
+    /// One per app like the outbox, so the pairing screen's center and
+    /// the root's center send with the same usable client.
+    private static let sharedDelivery = sharedOutbox.map { ReportDelivery(outbox: $0) }
 
     /// Whether a shake opens the report sheet. On by default; the
     /// Settings toggle writes it through to UserDefaults.
@@ -90,11 +88,13 @@ final class IOSReportCenter {
     private(set) var entries: [ReportOutboxEntrySummary] = []
 
     private let outbox: ReportOutbox?
+    private let delivery: ReportDelivery?
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
         outbox = Self.sharedOutbox
+        delivery = Self.sharedDelivery
         shakeEnabled = defaults.object(forKey: Self.shakeEnabledKey) as? Bool ?? true
     }
 
@@ -113,12 +113,27 @@ final class IOSReportCenter {
         )
     }
 
-    /// Flushes the outbox with a client the root just found usable:
-    /// on launch once the probe passes, and again whenever the
-    /// connection becomes usable after being offline or unavailable.
-    func flush(client: MaxClient) async {
-        guard let outbox else { return }
-        _ = await outbox.flush(client: client, versionsMatch: true, now: .now)
+    /// The root found the connection usable: on launch once the probe
+    /// passes, and again whenever it becomes usable after being offline
+    /// or unavailable. Reports sent from now on leave with this client.
+    /// Not async, so a `connectionLost` that follows is never overtaken
+    /// by it.
+    func connectionUsable(client: MaxClient) {
+        delivery?.connectionUsable(client: client)
+    }
+
+    /// The root went offline, unavailable or unpaired: reports sent
+    /// from now on queue until the connection is usable again.
+    func connectionLost() {
+        delivery?.connectionLost()
+    }
+
+    /// Tries the queued reports with the usable connection's client and
+    /// rereads the counts. The root starts it after `connectionUsable`;
+    /// once the connection is lost again it sends nothing.
+    func flushQueued() async {
+        guard let delivery else { return }
+        await delivery.flushQueued(now: .now)
         await refresh()
     }
 
@@ -130,14 +145,15 @@ final class IOSReportCenter {
     }
 
     /// Builds the report from the sheet's note and screenshot and
-    /// queues it in the outbox, delivering at once when the context
-    /// holds a usable client. A queued report is a success: the
-    /// sheet dismisses and the outbox retries on its own.
+    /// queues it in the outbox, delivering at once when the connection
+    /// is usable at this moment, wherever it stood when the sheet
+    /// opened. A queued report is a success: the sheet dismisses and
+    /// the outbox retries on its own.
     func send(
         note: String, screenshotJPEG: Data?,
         presentation: IOSReportPresentation
     ) async throws {
-        guard let outbox else { throw IOSReportError.noOutbox }
+        guard let delivery else { throw IOSReportError.noOutbox }
         let context = presentation.context
         let report = try ProblemReport(
             id: UUID(),
@@ -156,10 +172,7 @@ final class IOSReportCenter {
             previousSessionEvents: await DiagnosticsLog.shared.previousSessionEvents,
             screenshotJPEG: screenshotJPEG
         )
-        let result = try await outbox.send(
-            report, client: context.client,
-            versionsMatch: context.versionsMatch, now: .now
-        )
+        let result = try await delivery.send(report, now: .now)
         await refresh()
         showToast(for: result)
     }

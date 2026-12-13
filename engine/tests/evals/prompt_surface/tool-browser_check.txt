@@ -1,0 +1,18 @@
+{
+  "name": "browser_check",
+  "description": "Find the human check in front of the page, press it like a person, and say what happened.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "timeout_s": {
+        "default": 30.0,
+        "maximum": 120.0,
+        "minimum": 1.0,
+        "title": "Timeout S",
+        "type": "number"
+      }
+    },
+    "title": "_Check",
+    "type": "object"
+  }
+}

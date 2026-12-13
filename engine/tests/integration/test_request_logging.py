@@ -137,7 +137,9 @@ def test_only_mcp_server_errors_write_access_records(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings = Settings(data_dir=tmp_path)
-    browser = BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS)
+    browser = BrowserService(
+        BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+    )
     tools = LocalMcp(browser, ToolRegistry(()), RunTokens())
     tidy = LocalMcp(browser, ToolRegistry(()), RunTokens())
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)

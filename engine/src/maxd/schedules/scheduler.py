@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Protocol
 
@@ -48,7 +48,7 @@ class Scheduler:
         fire: Callable[[DueSlot], None],
         clock: Clock,
         changed: asyncio.Event,
-        check_builtin: Callable[[datetime], None],
+        check_builtin: Callable[[datetime], Awaitable[None]],
         failure_backoff_seconds: float,
     ) -> None:
         self._store = store
@@ -119,7 +119,7 @@ class Scheduler:
                 await asyncio.sleep(self._failure_backoff_seconds)
                 continue
             try:
-                self._check_builtin(now)
+                await self._check_builtin(now)
             except Exception as error:
                 # One builtin failure must not stop due schedules firing.
                 self._log_loop_failure("check_builtin", error)

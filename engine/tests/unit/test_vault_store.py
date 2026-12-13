@@ -1,0 +1,369 @@
+"""Vault store: metadata rows plus the helper holding the blobs.
+
+The store's ordering rules are the point: an entry is validated
+before any helper call, a duplicate login deletes the item it just
+put, delete removes the Keychain item first, then the row, and a row
+whose item is missing fails closed — the row stays and is never
+refilled.
+"""
+
+import asyncio
+import sqlite3
+from pathlib import Path
+
+import pytest
+
+from maxd.store import initialize_database
+from maxd.vault.errors import (
+    UnknownVaultEntryError,
+    VaultDuplicateEntryError,
+    VaultEntryMissingError,
+    VaultInvalidEntryError,
+    VaultInvalidRequestError,
+    VaultNotFoundError,
+    VaultUnsupportedVersionError,
+)
+from maxd.vault.store import (
+    ENTRY_ID_PREFIX,
+    KEYCHAIN_ACCOUNT_PREFIX,
+    VaultEntry,
+    VaultEntryKind,
+    VaultStore,
+    build_entry,
+)
+from support.fake_vault_helper import FakeVaultHelper
+
+_BLOB = '{"password": "hunter2"}'
+_NOW = "2026-12-12T04:30:00+00:00"
+_NOW_LATER = "2026-12-12T04:31:00+00:00"
+
+
+@pytest.fixture()
+def store(tmp_path: Path) -> tuple[VaultStore, FakeVaultHelper]:
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    helper = FakeVaultHelper(protocol_version=1)
+    return VaultStore(database_path, helper), helper
+
+
+async def _create_password(
+    vault: VaultStore,
+    *,
+    label: str,
+    host: str,
+    username_hint: str | None,
+    now: str,
+) -> VaultEntry:
+    return await vault.create(
+        kind="password",
+        label=label,
+        blob=_BLOB,
+        host=host,
+        username_hint=username_hint,
+        card_brand=None,
+        card_last4=None,
+        source="owner",
+        now=now,
+    )
+
+
+class _OrderCheckingFake(FakeVaultHelper):
+    """Fails if the row is gone before the helper delete runs."""
+
+    def __init__(self, database_path: Path) -> None:
+        super().__init__(protocol_version=1)
+        self._database_path = database_path
+
+    async def delete(self, account: str) -> None:
+        with sqlite3.connect(self._database_path) as connection:
+            row = connection.execute(
+                "SELECT id FROM vault_entries WHERE keychain_account = ?",
+                (account,),
+            ).fetchone()
+        assert row is not None, "row went away before the helper delete"
+        await super().delete(account)
+
+
+class _DeleteFailsFake(FakeVaultHelper):
+    """A helper that answers delete with not_found: a helper bug."""
+
+    async def delete(self, account: str) -> None:
+        self.calls.append(("delete", account))
+        raise VaultNotFoundError("no Keychain item exists for this vault entry")
+
+
+def test_create_and_get_round_trip(store: tuple[VaultStore, FakeVaultHelper]) -> None:
+    vault, _helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        assert entry.created_at == _NOW
+        found, blob = await vault.get(entry.id)
+        assert found == entry
+        assert blob == _BLOB
+
+    asyncio.run(scenario())
+
+
+def test_id_and_keychain_account_are_distinct_with_distinct_prefixes(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    vault, _helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        assert entry.id.startswith(ENTRY_ID_PREFIX)
+        assert entry.keychain_account.startswith(KEYCHAIN_ACCOUNT_PREFIX)
+        assert entry.id != entry.keychain_account
+
+    asyncio.run(scenario())
+
+
+def test_ids_and_accounts_are_unique(store: tuple[VaultStore, FakeVaultHelper]) -> None:
+    vault, _helper = store
+
+    async def scenario() -> None:
+        first = await _create_password(
+            vault, label="One", host="one.example", username_hint=None, now=_NOW
+        )
+        second = await _create_password(
+            vault, label="Two", host="two.example", username_hint=None, now=_NOW
+        )
+        assert first.id != second.id
+        assert first.keychain_account != second.keychain_account
+
+    asyncio.run(scenario())
+
+
+def test_delete_removes_the_item_before_the_row(tmp_path: Path) -> None:
+    """The row must still exist when the helper delete runs."""
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    helper = _OrderCheckingFake(database_path)
+    vault = VaultStore(database_path, helper)
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        await vault.delete(entry.id)
+        assert helper.calls[-1] == ("delete", entry.keychain_account)
+        assert await vault.list_entries() == []
+
+    asyncio.run(scenario())
+
+
+def test_get_fails_closed_when_the_item_is_missing(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    vault, helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        helper.drop(entry.keychain_account)
+        with pytest.raises(VaultEntryMissingError):
+            await vault.get(entry.id)
+        # The row stays, and a second read still fails closed: never refilled.
+        assert [row.id for row in await vault.list_entries()] == [entry.id]
+        with pytest.raises(VaultEntryMissingError):
+            await vault.get(entry.id)
+
+    asyncio.run(scenario())
+
+
+def test_delete_with_a_missing_item_still_removes_the_row(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    vault, helper = store
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        helper.drop(entry.keychain_account)
+        await vault.delete(entry.id)
+        assert await vault.list_entries() == []
+
+    asyncio.run(scenario())
+
+
+def test_unknown_entry_is_a_typed_error(store: tuple[VaultStore, FakeVaultHelper]) -> None:
+    vault, _helper = store
+
+    async def scenario() -> None:
+        with pytest.raises(UnknownVaultEntryError):
+            await vault.get("vault_no_such_entry")
+        with pytest.raises(UnknownVaultEntryError):
+            await vault.delete("vault_no_such_entry")
+
+    asyncio.run(scenario())
+
+
+def test_list_entries_returns_metadata_newest_first(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    vault, _helper = store
+
+    async def scenario() -> None:
+        first = await _create_password(
+            vault, label="One", host="one.example", username_hint=None, now=_NOW
+        )
+        second = await _create_password(
+            vault, label="Two", host="two.example", username_hint=None, now=_NOW_LATER
+        )
+        assert [row.id for row in await vault.list_entries()] == [second.id, first.id]
+
+    asyncio.run(scenario())
+
+
+def test_rejected_entry_makes_no_helper_call(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    """t3's review of patch 245: validation runs before any helper call."""
+    vault, helper = store
+
+    async def scenario() -> None:
+        with pytest.raises(VaultInvalidEntryError):
+            await vault.create(
+                kind="card",
+                label="Card",
+                blob=_BLOB,
+                host="example.com",
+                username_hint="owner",
+                card_brand=None,
+                card_last4="4242",
+                source="owner",
+                now=_NOW,
+            )
+        with pytest.raises(VaultInvalidEntryError):
+            await _create_password(
+                vault, label="Bad host", host="Example.COM", username_hint=None, now=_NOW
+            )
+        assert helper.calls == []
+        assert await vault.list_entries() == []
+
+    asyncio.run(scenario())
+
+
+def test_duplicate_login_deletes_the_item_it_just_put(
+    store: tuple[VaultStore, FakeVaultHelper],
+) -> None:
+    """t3's review of patch 245: a failed insert leaves no orphan item."""
+    vault, helper = store
+
+    async def scenario() -> None:
+        first = await _create_password(
+            vault, label="One", host="example.com", username_hint="owner", now=_NOW
+        )
+        before = await helper.list()
+        with pytest.raises(VaultDuplicateEntryError):
+            await _create_password(
+                vault, label="Two", host="example.com", username_hint="owner", now=_NOW
+            )
+        assert await helper.list() == before
+        assert [row.id for row in await vault.list_entries()] == [first.id]
+
+    asyncio.run(scenario())
+
+
+def test_delete_surfaces_a_not_found_from_the_helper(tmp_path: Path) -> None:
+    """t3's review of patch 245: delete is idempotent, so not_found is a bug."""
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    helper = _DeleteFailsFake(protocol_version=1)
+    vault = VaultStore(database_path, helper)
+
+    async def scenario() -> None:
+        entry = await _create_password(
+            vault, label="Example", host="example.com", username_hint=None, now=_NOW
+        )
+        with pytest.raises(VaultNotFoundError):
+            await vault.delete(entry.id)
+        assert [row.id for row in await vault.list_entries()] == [entry.id]
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize(
+    "kind,host,username_hint,card_brand,card_last4",
+    [
+        ("card", "example.com", None, None, "4242"),
+        ("password", None, None, None, None),
+        ("password", "Example.COM", None, None, None),
+        ("password", "example.com:8443", None, None, None),
+        ("card", None, "owner", None, "4242"),
+        ("card", None, None, None, None),
+        ("card", None, None, None, "42x2"),
+        ("card", None, None, "store", "4242"),
+        ("address", None, None, None, "4242"),
+    ],
+)
+def test_build_entry_rejects_what_migration_20_rejects(
+    kind: VaultEntryKind,
+    host: str | None,
+    username_hint: str | None,
+    card_brand: str | None,
+    card_last4: str | None,
+) -> None:
+    """build_entry mirrors the migration 20 CHECKs (t3 review of patch 245)."""
+    with pytest.raises(VaultInvalidEntryError):
+        build_entry(
+            kind=kind,
+            label="Entry",
+            host=host,
+            username_hint=username_hint,
+            card_brand=card_brand,
+            card_last4=card_last4,
+            source="owner",
+            now=_NOW,
+        )
+
+
+def test_build_entry_accepts_valid_cards_and_addresses() -> None:
+    card = build_entry(
+        kind="card",
+        label="Card",
+        host=None,
+        username_hint=None,
+        card_brand="visa",
+        card_last4="4242",
+        source="owner",
+        now=_NOW,
+    )
+    assert card.card_last4 == "4242"
+    address = build_entry(
+        kind="address",
+        label="Home",
+        host=None,
+        username_hint=None,
+        card_brand=None,
+        card_last4=None,
+        source="owner",
+        now=_NOW,
+    )
+    assert address.kind == "address"
+
+
+def test_fake_helper_covers_version_upsert_and_limits() -> None:
+    async def scenario() -> None:
+        helper = FakeVaultHelper(protocol_version=2)
+        with pytest.raises(VaultUnsupportedVersionError):
+            await helper.get("acct-one")
+        helper = FakeVaultHelper(protocol_version=1)
+        await helper.put("acct-one", _BLOB)
+        await helper.put("acct-one", '{"password": "changed"}')
+        assert await helper.get("acct-one") == '{"password": "changed"}'
+        await helper.delete("acct-one")
+        await helper.delete("acct-one")
+        assert await helper.list() == []
+        big = '{"password": "' + "x" * (64 * 1024) + '"}'
+        with pytest.raises(VaultInvalidRequestError):
+            await helper.put("acct-big", big)
+
+    asyncio.run(scenario())

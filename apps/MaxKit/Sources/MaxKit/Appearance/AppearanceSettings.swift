@@ -33,11 +33,10 @@ public enum AvatarSizeChoice: String, CaseIterable, Codable, Sendable {
 
 /// The disc behind the header avatar's mascot.
 ///
-/// `.system` is the original look: no disc, the mascot fills the circle.
-/// A swatch paints the disc in that chat theme's bubble color and insets
-/// the mascot, so the color shows as a ring around it. The master frame
-/// and the clips are opaque, so a disc directly behind them would be
-/// invisible; the inset is what makes the choice visible.
+/// `.system` is the original look: the transparent mascot alone, with
+/// nothing behind it. A swatch paints a disc in that chat theme's bubble
+/// color behind the transparent mascot, which sits smaller inside it so
+/// the color shows around the elf.
 public enum AvatarBackgroundChoice: Equatable, Hashable, Sendable {
     case system
     case swatch(MaxTheme.ChatSwatch)

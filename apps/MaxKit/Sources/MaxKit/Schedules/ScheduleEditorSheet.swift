@@ -1,0 +1,174 @@
+import SwiftUI
+
+/// The sheet for creating or editing a schedule, in the owner's words.
+///
+/// A top-aligned page on `groupedBackground` under a navigation bar with
+/// Cancel (leading) and Create or Save (trailing, off until the draft can
+/// be saved); the centered title heads the page and wraps. The first card is what Max should do, focused when a new
+/// schedule opens; the second is when, in plain choices. The cron, the
+/// time zone (this device's, silently), the goal link and the Mac-screen
+/// check are never asked: `ScheduleDraft` works them out.
+struct ScheduleEditorSheet: View {
+    let session: SchedulesSession
+    /// The schedule being edited, or nil for a new one.
+    let schedule: Schedule?
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: ScheduleDraft
+    @State private var saving = false
+    @FocusState private var promptFocused: Bool
+
+    init(session: SchedulesSession, schedule: Schedule?) {
+        self.session = session
+        self.schedule = schedule
+        let start: ScheduleDraft
+        if let schedule {
+            start = .editing(schedule, now: .now, calendar: .current)
+        } else {
+            start = .new(now: .now, calendar: .current)
+        }
+        _draft = State(initialValue: start)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: MaxTheme.Spacing.settingsSectionGap) {
+                    // The title heads the page, not the bar: between Cancel
+                    // and Save an inline bar title truncates ("Zamanlamayı
+                    // düze…"), and at larger Dynamic Type sizes the bar
+                    // cannot grow. Here it wraps instead.
+                    MaxTheme.text(title, style: .sheetTitle)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .accessibilityAddTraits(.isHeader)
+                    promptCard
+                    ScheduleTimingCard(draft: $draft, timeZone: timeZone)
+                    notes
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .padding(MaxTheme.Spacing.screenMargin)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .background(MaxTheme.ColorToken.groupedBackground.color)
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { toolbar }
+        }
+        .tint(MaxTheme.ColorToken.textPrimary.color)
+        .presentationDetents([.large])
+        .interactiveDismissDisabled(saving)
+        .onAppear {
+            if schedule == nil { promptFocused = true }
+        }
+        #if os(macOS)
+            .frame(width: 480, height: 600)
+        #endif
+    }
+
+    private var title: LocalizedStringResource {
+        schedule == nil ? localized("New schedule") : localized("Edit schedule")
+    }
+
+    /// The zone this schedule's times are read and written in: its own for a
+    /// stored one, so the row and the editor name the same hour, and this
+    /// device's for a new one (task 306). A stored zone this build cannot
+    /// read falls back to this device's.
+    private var timeZone: TimeZone {
+        schedule.flatMap(scheduleTimeZone) ?? .current
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .cancellationAction) {
+            Button {
+                dismiss()
+            } label: {
+                Text("Cancel", bundle: .module)
+            }
+            .disabled(saving)
+        }
+        ToolbarItem(placement: .confirmationAction) {
+            if saving {
+                ProgressView().controlSize(.small)
+            } else {
+                Button(action: save) {
+                    Text(schedule == nil ? localized("Create") : localized("Save"))
+                        .fontWeight(.semibold)
+                }
+                .disabled(!canSave)
+            }
+        }
+    }
+
+    private var promptCard: some View {
+        TextField(text: $draft.prompt, prompt: Text(localized("What should Max do?")), axis: .vertical) {
+            Text(localized("What should Max do?"))
+        }
+        .font(MaxTheme.TextStyle.body.font)
+        .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+        .lineLimit(3...8)
+        .textFieldStyle(.plain)
+        .focused($promptFocused)
+        .padding(MaxTheme.Spacing.screenMargin)
+        .background(
+            MaxTheme.ColorToken.groupedSurface.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+        )
+    }
+
+    /// The captions under the cards: what still blocks saving, the
+    /// risky-action promise for a new schedule, and a refused save.
+    private var notes: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            switch draft.problem(now: .now) {
+            case .pastTime?:
+                MaxTheme.text(localized("Pick a time in the future."), style: .caption)
+            case .noDays?:
+                MaxTheme.text(localized("Pick at least one day."), style: .caption)
+            case .noPrompt?, nil:
+                EmptyView()
+            }
+            if schedule == nil {
+                MaxTheme.text(localized("Scheduled work asks before risky actions."), style: .caption)
+            }
+            if let failure = session.sheetFailure {
+                ScheduleSheetFailure(message: failure)
+                    .padding(.top, 8)
+            }
+        }
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+    }
+
+    // MARK: - Saving
+
+    /// A new schedule needs a complete draft; an edit also needs a change.
+    private var canSave: Bool {
+        if let schedule {
+            return draft.patch(for: schedule, now: .now, timeZone: timeZone) != nil
+        }
+        return draft.spec(now: .now, timeZone: timeZone) != nil
+    }
+
+    private func save() {
+        let zone = timeZone
+        if let schedule {
+            guard let patch = draft.patch(for: schedule, now: .now, timeZone: zone) else { return }
+            run { await session.update(schedule, patch: patch) }
+        } else {
+            guard let spec = draft.spec(now: .now, timeZone: zone) else { return }
+            run { await session.create(spec) }
+        }
+    }
+
+    private func run(_ send: @escaping @MainActor () async -> Bool) {
+        saving = true
+        Task {
+            let saved = await send()
+            saving = false
+            if saved { dismiss() }
+        }
+    }
+}

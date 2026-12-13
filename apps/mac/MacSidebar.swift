@@ -61,6 +61,7 @@ struct MacDestinationRow: View {
         .keyboardShortcut(destination.shortcut, modifiers: .command)
         .accessibilityLabel(destination.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("sidebar-\(destination.rawValue)")
     }
 }
 

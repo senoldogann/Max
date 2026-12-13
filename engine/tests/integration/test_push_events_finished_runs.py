@@ -1,0 +1,188 @@
+"""Pushes for runs that ended with a reply, a failure or a lost streak."""
+
+import asyncio
+from datetime import timedelta
+from pathlib import Path
+from typing import cast
+
+from maxd.json_types import JsonObject
+from maxd.providers.base import Done, Error
+from maxd.schedules.models import SchedulePatch, ScheduleSpec
+from maxd.settings import Settings
+from maxd.store import ConversationStore, Run
+from support.push_fixture import (
+    DUE,
+    NOW,
+    PROMPT,
+    alert,
+    build,
+    last_run_id,
+    launch_slot,
+    queue,
+    settle,
+    wait_finished,
+    wait_sends,
+)
+
+
+def test_a_finished_scheduled_run_pushes_its_title_and_summary(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        run_id = queue(fixture)
+        await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+        # The run ends before its push task starts, so wait for the push itself.
+        await wait_sends(fixture.sender, 1)
+
+        assert len(fixture.sender.sent) == 1
+        [_, environment, _, payload] = fixture.sender.sent[0]
+        assert environment == "sandbox"
+        assert alert(payload)["title"] == PROMPT
+        assert alert(payload)["body"] == "Checked the inbox: 3 new messages."
+        aps = cast(JsonObject, payload["aps"])
+        assert aps["category"] == "RUN_FINISHED"
+        assert payload["run_id"] == run_id
+        assert isinstance(payload["conversation_id"], str)
+
+    asyncio.run(scenario())
+
+
+def test_a_finished_run_without_a_schedule_pushes_the_localized_title(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        record = Run("run-1", "conv-1", "done", NOW.isoformat(), None, schedule_id="gone")
+        await fixture.notifier.run_ended(record, Done(), "", True)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 1)
+        assert len(fixture.sender.sent) == 1
+        [_, _, _, payload] = fixture.sender.sent[0]
+        assert alert(payload) == {"title-loc-key": "Scheduled work", "body-loc-key": "Finished."}
+        assert payload["run_id"] == "run-1"
+
+    asyncio.run(scenario())
+
+
+def test_a_sender_that_fails_never_fails_the_run(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), None, tokens=1)
+        run_id = queue(fixture)
+        finished = await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+
+        assert finished.status == "done"
+        assert len(fixture.sender.sent) == 1
+
+    asyncio.run(scenario())
+
+
+def test_an_unregistered_device_forgets_its_token(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "unregistered", tokens=1)
+        run_id = queue(fixture)
+        await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+
+        assert fixture.devices.push_targets() == []
+
+    asyncio.run(scenario())
+
+
+def test_no_device_token_means_no_sends_and_no_errors(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=0)
+        run_id = queue(fixture)
+        finished = await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+
+        assert finished.status == "done"
+        assert fixture.sender.sent == []
+
+    asyncio.run(scenario())
+
+
+def test_an_interactive_run_does_not_push_its_finish(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
+        fixture.launcher.interactive(conversation.id, "hello", None)
+        run_id = last_run_id(fixture.settings)
+        await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+
+        assert fixture.sender.sent == []
+
+    asyncio.run(scenario())
+
+
+def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it_off(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        error = Error("transient", "provider failed")
+        fixture = build(Settings(data_dir=tmp_path), error, "sent", tokens=1)
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
+            NOW,
+        )
+
+        for day in range(10):
+            await launch_slot(fixture, schedule.id, DUE + timedelta(days=day))
+            stored = fixture.schedules.get(schedule.id)
+            assert stored is not None
+            assert stored.consecutive_failures == day + 1
+            assert stored.enabled is (day < 9)
+
+        # Two pushes in ten failures: the first, and the final one.
+        assert [payload["kind"] for _, _, _, payload in fixture.sender.sent] == [
+            "run_failed",
+            "schedule_disabled",
+        ]
+        first, final = fixture.sender.sent
+        assert alert(first[3]) == {
+            "title": PROMPT,
+            "body-loc-key": "This scheduled run failed.",
+        }
+        assert first[3]["schedule_id"] == schedule.id
+        assert alert(final[3])["body-loc-key"] == (
+            "It failed 10 times in a row, so Max turned this schedule off."
+        )
+
+        # Switching it back on starts the streak again from zero.
+        switched = fixture.schedules.patch(schedule.id, SchedulePatch(enabled=True), NOW)
+        assert switched is not None
+        assert switched.enabled
+        assert switched.consecutive_failures == 0
+
+    asyncio.run(scenario())
+
+
+def test_a_success_resets_the_streak_and_a_blocked_run_never_feeds_it(
+    tmp_path: Path,
+) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
+            NOW,
+        )
+        assert fixture.schedules.record_failure(schedule.id) == 1
+        assert fixture.schedules.record_failure(schedule.id) == 2
+
+        await launch_slot(fixture, schedule.id, DUE)
+        stored = fixture.schedules.get(schedule.id)
+        assert stored is not None
+        assert stored.consecutive_failures == 0
+
+        blocked = build(
+            Settings(data_dir=tmp_path),
+            Error("quota", "The five-hour limit is used up."),
+            "sent",
+            tokens=1,
+        )
+        await launch_slot(blocked, schedule.id, DUE + timedelta(days=1))
+        stored = blocked.schedules.get(schedule.id)
+        assert stored is not None
+        assert stored.consecutive_failures == 0
+        assert stored.enabled
+
+    asyncio.run(scenario())

@@ -1,0 +1,20 @@
+{
+  "name": "memory_append",
+  "description": "Save one lasting fact or preference the owner told you about themselves or how they like to work, as one Markdown bullet. Use it whenever you learn one; never store secrets.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "text": {
+        "maxLength": 65536,
+        "minLength": 1,
+        "title": "Text",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "title": "_Append",
+    "type": "object"
+  }
+}

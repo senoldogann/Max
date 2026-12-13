@@ -125,11 +125,12 @@ final class RunEventTests: XCTestCase {
         )
     }
 
-    func testUnknownApprovalResolutionThrows() {
+    func testUnknownApprovalResolutionDecodesAsUnknown() throws {
         let wire = #"{"type":"approval_resolved","approval_id":"a1","status":"pending"}"#
-        XCTAssertThrowsError(try decode(wire)) { error in
-            XCTAssertEqual(error as? RunEventDecodingError, .unknownApprovalResolution("pending"))
-        }
+        XCTAssertEqual(
+            try decode(wire),
+            .approvalResolved(id: "a1", status: .unknown("pending"))
+        )
     }
 
     /// An unknown event type is skipped while the resume cursor still
