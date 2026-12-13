@@ -27,6 +27,9 @@ struct MaxMacApp: App {
     /// the menu bar, Settings and the root (which keeps its connection
     /// context current and flushes the outbox when Max is usable).
     @State private var reportCenter = MacReportCenter()
+    /// The quick-ask shortcut, its panel and the question it keeps. Owned by
+    /// the app so the shortcut works with no window open.
+    @State private var quickAsk: QuickAskController
 
     init() {
         let approvalNotifier = ApprovalNotifier()
@@ -35,6 +38,11 @@ struct MaxMacApp: App {
         let pairingNotifier = PairingNotifier()
         pairingNotifier.start()
         _pairingNotifier = State(initialValue: pairingNotifier)
+        let quickAsk = QuickAskController(
+            store: QuickAskShortcutStore(), sink: PendingQuickAskStore()
+        )
+        quickAsk.start()
+        _quickAsk = State(initialValue: quickAsk)
     }
 
     var body: some Scene {
@@ -68,6 +76,7 @@ struct MaxMacApp: App {
                         for: NSApplication.willTerminateNotification
                     )
                 ) { _ in
+                    quickAsk.stop()
                     DiagnosticsLog.shared.writeSnapshotAndWait(timeout: .seconds(2))
                 }
         }
@@ -102,7 +111,7 @@ struct MaxMacApp: App {
         Settings {
             MacSettingsView(
                 onboarding: onboardingSession, agent: agentRegistration, engineInstall: engineInstall,
-                reportCenter: reportCenter
+                reportCenter: reportCenter, quickAsk: quickAsk
             )
             .appearanceSettings(appearance)
             .preferredColorScheme(colorScheme(for: appearance.settings.mode))

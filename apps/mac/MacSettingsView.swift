@@ -19,6 +19,8 @@ struct MacSettingsView: View {
     /// The shared problem-report center, for the Reports pane's counts
     /// and its button into the report window.
     let reportCenter: MacReportCenter
+    /// The app's quick-ask shortcut, which the Quick ask pane changes.
+    let quickAsk: QuickAskController
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
@@ -34,7 +36,7 @@ struct MacSettingsView: View {
                     }
                 }
                 Section {
-                    ForEach([MacSettingsPane.dictation, .reports, .setup]) { pane in
+                    ForEach([MacSettingsPane.dictation, .quickAsk, .reports, .setup]) { pane in
                         sidebarRow(pane)
                     }
                 }
@@ -92,6 +94,8 @@ struct MacSettingsView: View {
             dictationPane
         case .reports:
             MacReportsPane(center: reportCenter)
+        case .quickAsk:
+            QuickAskSettingsPane(controller: quickAsk)
         case .setup:
             setupPane
         }
@@ -185,6 +189,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     case permissions
     case appearance
     case dictation
+    case quickAsk
     case reports
     case setup
 
@@ -195,7 +200,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .devices, .permissions, .appearance:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .dictation, .reports, .setup:
+        case .dictation, .quickAsk, .reports, .setup:
             nil
         }
     }
@@ -207,6 +212,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .dictation:
             return String(localized: "Dictation")
+        case .quickAsk:
+            return String(localized: "Quick ask")
         case .reports:
             return String(localized: "Reports")
         case .setup:
@@ -223,6 +230,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .dictation:
             return .microphone
+        case .quickAsk:
+            return .chat
         case .reports:
             return .reportProblem
         case .setup, .devices, .permissions, .appearance:
