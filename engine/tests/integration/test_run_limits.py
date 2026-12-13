@@ -192,7 +192,7 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
         await launcher.close()
         return crashed
 
-    with caplog.at_level(logging.WARNING, logger="maxd.api.run_execute"):
+    with caplog.at_level(logging.WARNING, logger="maxd.api.run_crash"):
         run_id = asyncio.run(scenario())
 
     assert attempts[:2] == [run_id, run_id]
