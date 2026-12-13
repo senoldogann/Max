@@ -75,6 +75,10 @@ class HeldTimers:
         for timer in timers:
             timer.fire()
 
+    def fire_next(self) -> None:
+        """Fire the oldest captured timer, leaving the later ones held."""
+        self.timers.pop(0).fire()
+
 
 class FlakyInterrupt:
     """Makes the first ``failures`` end writes of one run raise ``database is locked``."""
@@ -136,3 +140,20 @@ def break_first_history_read(monkeypatch: MonkeyPatch) -> None:
         raise sqlite3.OperationalError("cannot read after claim")
 
     monkeypatch.setattr(ConversationStore, "list_messages", broken)
+
+
+class BrokenHistoryReads:
+    """Makes the first ``failures`` claimed starts fail reading their history."""
+
+    def __init__(self, monkeypatch: MonkeyPatch, failures: int) -> None:
+        self.calls = 0
+        self._failures = failures
+        original = ConversationStore.list_messages
+
+        def broken(store: ConversationStore, conversation_id: str) -> list[Message]:
+            self.calls += 1
+            if self.calls <= self._failures:
+                raise sqlite3.OperationalError("cannot read after claim")
+            return original(store, conversation_id)
+
+        monkeypatch.setattr(ConversationStore, "list_messages", broken)

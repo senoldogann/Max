@@ -3,9 +3,9 @@
 Task 471: ending a claimed run whose start failed is retried, and a
 ``waiting_chats`` error in a queue resume neither skips the scheduled
 drain nor loses the chat part. Round 2 pins the neighbours the review
-mutated: a held chat's end retry still ends its row without advancing
-it, a resume retry keeps every held chat, a successful resume drops
-the pending retry, and close cancels end retries. Real SQLite; retry
+mutated: a resume retry keeps every held chat, a successful resume
+drops the pending retry, and close cancels end retries; the held end
+retry itself is in test_chat_end_retry_release.py. Real SQLite; retry
 timers are held and fired by the test where the order matters.
 """
 
@@ -209,65 +209,6 @@ def test_a_waiting_chats_error_in_a_plain_resume_is_retried(
             assert waiting.calls == 2
             assert run_events(settings, queued)[-1] == ("done", None)
             assert provider.prompts == ["queued"]
-        finally:
-            provider.release_all()
-            await launcher.close()
-
-    asyncio.run(scenario())
-
-
-def test_a_held_chats_end_retry_ends_the_row_without_advancing_it(
-    tmp_path: Path, monkeypatch: MonkeyPatch
-) -> None:
-    """Task 471 round 2, finding 1: stop everything holding a chat whose
-    failed start's end write is retrying must not cancel that retry (the
-    row would stay ``running`` taskless and no next message could start
-    anything), and the retry ending the row must not advance the held
-    chat. The owner's next message then starts the oldest waiting one."""
-
-    async def scenario() -> None:
-        settings = stop_settings(tmp_path)
-        provider = HeldProvider(set(), False, False)
-        launcher = stop_launcher(settings, provider, _limits((3600.0, 3600.0), 2), None)
-        timers = HeldTimers(monkeypatch)
-        chat = ConversationStore(settings.database_path).create_conversation("chat")
-        first = _queued(settings, chat.id, "first")
-        second = _queued(settings, chat.id, "second")
-        break_first_history_read(monkeypatch)
-        interrupt = FlakyInterrupt(monkeypatch, first, failures=2)
-        failing_end = FailingEnd(monkeypatch)
-        try:
-            launcher.resume_queue()
-            assert _status(settings, first) == "running"
-            assert _status(settings, second) == "queued"
-            assert len(timers.timers) == 1
-            failing_end.run_ids.update({first, second})
-            with pytest.raises(run_launch.StopAllIncomplete) as raised:
-                await launcher.stop_all()
-            assert sorted(raised.value.run_ids) == sorted([first, second])
-            # The store recovers for stop everything, but the held end
-            # retry fails once more and reschedules: the hold survives
-            # the reschedule, so the row is still running and nothing
-            # started (task 471 round 3, R5).
-            failing_end.run_ids.clear()
-            timers.fire_all()
-            assert interrupt.calls == 2
-            assert _status(settings, first) == "running"
-            assert _status(settings, second) == "queued"
-            assert provider.prompts == []
-            timers.fire_all()
-            assert interrupt.calls == 3
-            assert _status(settings, first) == "error"
-            assert run_events(settings, first) == [("error", "interrupted")]
-            # Held: the waiting message did not start by itself.
-            assert _status(settings, second) == "queued"
-            assert provider.prompts == []
-            third = launcher.interactive(chat.id, "third", None)
-            assert third is not None
-            await asyncio.wait_for(provider.completed("second").wait(), HANG_GUARD_SECONDS)
-            await asyncio.wait_for(provider.completed("third").wait(), HANG_GUARD_SECONDS)
-            await asyncio.gather(*launcher.tasks, return_exceptions=True)
-            assert provider.prompts == ["second", "third"]
         finally:
             provider.release_all()
             await launcher.close()

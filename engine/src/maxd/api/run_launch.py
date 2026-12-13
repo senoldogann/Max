@@ -380,10 +380,11 @@ class RunLauncher:
             self.settings.database_path, conversation_id, text, self.settings.provider, message_id
         )
         if run_id is not None:
-            # The owner's message un-holds the chat stop everything held
-            # back, even while its failed start's end write is still
-            # retrying: that retry then advances the oldest waiting
-            # message first. Only an owner message releases.
+            # The owner's message, sent after stop everything has
+            # finished, un-holds the chat it held back, even while its
+            # failed start's end write is still retrying: that retry
+            # then advances the oldest waiting message first. Only an
+            # owner message releases.
             self.advances.release(conversation_id)
             self._advance(conversation_id)
         return run_id
@@ -418,7 +419,7 @@ class RunLauncher:
                 # the owner's durable POST with a failure. The retry
                 # that ends the row advances the chat, unless stop
                 # everything has held it back since.
-                if self.advances.end_retrying(conversation_id):
+                if self.advances.end_retrying(run.id):
                     return
                 continue
             return

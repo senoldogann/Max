@@ -30,9 +30,10 @@ class ChatAdvances:
     the retry still ends the row, because cancelling it would leave the
     row ``running`` with no task and no way for the next message to
     start anything, but it does not advance the held chat; the owner's
-    next message to that chat un-holds it (``release``), even one sent
-    while the retry is still pending, so the retry that ends the row
-    then advances the oldest waiting message first. A row that
+    next message to that chat, sent after stop everything has
+    finished, un-holds it (``release``), even one sent while the
+    retry is still pending, so the retry that ends the row then
+    advances the oldest waiting message first. A row that
     still cannot be ended is logged once as
     ``chat_failed_start_end_failed`` with its run id. And listing the
     waiting chats in ``resume_queue`` (``resume_failed``): the retry
@@ -128,13 +129,14 @@ class ChatAdvances:
         """The conversations with an advance retry scheduled."""
         return frozenset(self._pending)
 
-    def end_retrying(self, conversation_id: str) -> bool:
-        """Whether a failed start's end write is still retrying for
-        ``conversation_id``: its row is still ``running``, and the store
-        that refused the end write may refuse a claim the same way."""
-        return any(
-            chat == conversation_id for chat, _handle, _advance in self._end_pending.values()
-        )
+    def end_retrying(self, run_id: str) -> bool:
+        """Whether ``run_id``'s failed start end write is still retrying:
+        its row is still ``running``, and the store that refused the end
+        write may refuse a claim the same way. Asked by run, not by
+        chat: another run's leftover entry, whose row a hand stop has
+        since ended, must not stop the advance claiming the next
+        waiting message."""
+        return run_id in self._end_pending
 
     def release(self, conversation_id: str) -> None:
         """Un-hold ``conversation_id``: the owner sent it a new message.
