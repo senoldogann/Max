@@ -2,7 +2,6 @@
 
 import asyncio
 import logging
-import sqlite3
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import aclosing, contextmanager, nullcontext
 from dataclasses import dataclass
@@ -21,6 +20,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.diagnostics.current import write_line
@@ -40,7 +40,7 @@ from maxd.providers.base import (
     event_to_dict,
 )
 from maxd.rich_items import CardsItem, stored_reply
-from maxd.run_error_detail import INTERRUPTED_MESSAGE
+from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
@@ -130,32 +130,6 @@ def owner_prompt(
     if scheduled:
         history = with_scheduled_frame(history)
     return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
-
-
-def interrupt_crashed_run(database_path: Path, run_id: str) -> None:
-    """End a crashed run's row, retrying once.
-
-    A row left ``running`` blocks its chat's queue until a restart, so a
-    transient store error gets one more try. A second failure is logged
-    with the run id; restart recovery then ends the row.
-    """
-    store = RunStore(database_path)
-    try:
-        store.try_interrupt_run(run_id, INTERRUPTED_MESSAGE)
-        return
-    except (sqlite3.Error, OSError) as error:
-        logger.warning(
-            "run_interrupt_retry",
-            extra={"run_id": run_id, "error_type": type(error).__name__},
-        )
-    try:
-        store.try_interrupt_run(run_id, INTERRUPTED_MESSAGE)
-    except (sqlite3.Error, OSError) as error:
-        logger.error(
-            "run_interrupt_failed",
-            extra={"run_id": run_id, "error_type": type(error).__name__},
-            exc_info=error,
-        )
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
@@ -392,6 +366,14 @@ async def execute_run(
                 notify, record, outcome, owner_visible, desktop_failure, schedule_failures
             )
         raise
+    except Exception as error:
+        # Nobody stopped this run: the commit itself raised, so the
+        # launcher ends the row as a result that could not be saved,
+        # not as a cancellation. A cancel that met a failing commit
+        # ends the task cancelled above (after run_finalize_failed),
+        # so the stop, watchdog or shutdown ending it writes the
+        # ending; only a commit failure with no cancel reaches here.
+        raise FinalWriteFailed(f"final write failed: {type(error).__name__}") from error
     if finalized:
         await _notify_ended(
             notify, record, outcome, owner_visible, desktop_failure, schedule_failures
@@ -445,7 +427,7 @@ async def _finish_private_reply(
             extra={"run_id": run_id, "error": type(error).__name__},
             exc_info=error,
         )
-        return _Outcome(Error("transient", "the result could not be saved"), "")
+        return _Outcome(Error("transient", NOT_SAVED_MESSAGE), "")
     return _Outcome(outcome.event, reply, outcome.items)
 
 
