@@ -19,15 +19,10 @@ import XCTest
 /// test skips.
 final class MaxMacStoppedUITests: XCTestCase {
 
-    /// Turkish labels, each the `tr` value of a shipped Mac string;
-    /// the English key is in the comment so a catalog rename is easy
-    /// to trace.
-    private enum Label {
-        /// Stopped screen title, "Max isn’t running".
-        static let notRunning = "Max çalışmıyor"
-        /// Retry button, "Try again".
-        static let tryAgain = "Tekrar dene"
-    }
+    /// The stopped screen ("Max is not running", `MacNotRunningScreen`).
+    private static let stoppedScreen = "engine-not-running"
+    /// Its title in Turkish, "Max is not running".
+    private static let notRunningTitle = "Max çalışmıyor"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -52,7 +47,7 @@ final class MaxMacStoppedUITests: XCTestCase {
         try await Task.sleep(nanoseconds: 2_000_000_000)
         assertStoppedScreen(in: app)
         XCTAssertTrue(
-            app.buttons[Label.tryAgain].isEnabled,
+            tryAgainButton(in: app).isEnabled,
             "Try again stayed disabled after a failed attempt"
         )
 
@@ -80,6 +75,7 @@ final class MaxMacStoppedUITests: XCTestCase {
             stoppedTitle(in: app).waitForNonExistence(timeout: 5),
             "stopped screen stayed up after recovery"
         )
+        E2EHarness.assertMainWindowOnScreen(in: app)
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
@@ -93,26 +89,36 @@ final class MaxMacStoppedUITests: XCTestCase {
         return try E2EHarness.requireDataDirectory()
     }
 
-    /// The stopped title. On macOS a plain SwiftUI Text exposes its
-    /// string as the accessibility value, not the label (the offline
-    /// caption in task 102 sits in value), so match either; no other
-    /// element in this phase can carry the sentence.
+    /// The stopped screen's state view.
     @MainActor
     private func stoppedTitle(in app: XCUIApplication) -> XCUIElement {
-        let predicate = NSPredicate(
-            format: "label == %@ OR value == %@", Label.notRunning, Label.notRunning
-        )
-        return app.staticTexts.matching(predicate).firstMatch
+        E2EHarness.element(Self.stoppedScreen, in: app)
     }
 
-    /// The stopped screen is up: its title and an enabled Try again.
+    /// The stopped screen's Try again, inside its state view.
+    @MainActor
+    private func tryAgainButton(in app: XCUIApplication) -> XCUIElement {
+        stoppedTitle(in: app).buttons[E2EHarness.ID.stateAction].firstMatch
+    }
+
+    /// The stopped screen is up: its state view, titled in the Turkish the
+    /// test launches in, and an enabled Try again.
     @MainActor
     private func assertStoppedScreen(in app: XCUIApplication) {
         XCTAssertTrue(
             stoppedTitle(in: app).waitForExistence(timeout: 25),
-            "'\(Label.notRunning)' did not appear. Accessibility tree:\n\(app.debugDescription)"
+            "'\(Self.stoppedScreen)' did not appear. Accessibility tree:\n\(app.debugDescription)"
         )
-        let button = app.buttons[Label.tryAgain]
+        // A Mac text carries its string as the value, so both are matched.
+        let titled = NSPredicate(
+            format: "label CONTAINS %@ OR value CONTAINS %@", Self.notRunningTitle, Self.notRunningTitle
+        )
+        XCTAssertTrue(
+            stoppedTitle(in: app).staticTexts.matching(titled).firstMatch.waitForExistence(timeout: 5),
+            "the stopped screen is not titled '\(Self.notRunningTitle)'. "
+                + "Accessibility tree:\n\(app.debugDescription)"
+        )
+        let button = tryAgainButton(in: app)
         XCTAssertTrue(button.waitForExistence(timeout: 5), "no Try again button")
         XCTAssertTrue(button.isEnabled, "Try again is disabled on the stopped screen")
     }
@@ -121,7 +127,7 @@ final class MaxMacStoppedUITests: XCTestCase {
     /// still be settling when the button first exists.
     @MainActor
     private func pressTryAgain(in app: XCUIApplication) {
-        let button = app.buttons[Label.tryAgain]
+        let button = tryAgainButton(in: app)
         let hittable = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "isHittable == true AND isEnabled == true"),
             object: button
@@ -160,7 +166,7 @@ final class MaxMacStoppedUITests: XCTestCase {
         else {
             return false
         }
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:8770/v1/version")!)
+        var request = URLRequest(url: E2EHarness.engineURL.appendingPathComponent("v1/version"))
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         guard let (_, response) = try? await URLSession.shared.data(for: request) else {
             return false

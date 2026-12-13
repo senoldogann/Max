@@ -26,6 +26,7 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -36,8 +37,11 @@ from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from maxd.diagnostics.current import set_sink, utc_now
+from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -139,7 +143,7 @@ def tool_registry(
     Public so the eval harness renders the same tools the daemon serves.
     """
     return (
-        controlled_tools(browser, desktop, gate, home=Path.home())
+        controlled_tools(browser, desktop, gate, home=Path.home(), data_dir=settings.data_dir)
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),
@@ -158,6 +162,7 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
     )
 
@@ -260,8 +265,22 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
+    set_sink(DiagnosticsSink(settings.log_dir, utc_now))
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)
+    # One maxd per data directory, taken before the store is opened: a second
+    # process must not migrate the store, interrupt the live runs or sweep
+    # the prompt files of the engine that already serves this directory.
+    # MaxAgent serializes its own launches; `uv run maxd` does not.
+    data_dir_lock = DataDirLock(settings.data_dir)
+    if not data_dir_lock.acquire():
+        logger.error("data_dir_in_use", extra={"data_dir": str(settings.data_dir)})
+        raise SystemExit(1)
+    _start(settings)
+
+
+def _start(settings: Settings) -> None:
+    """Open the store, announce the start and serve until the process ends."""
     token_store = DeviceTokenStore(settings.database_path)
     try:
         token_store.initialize()

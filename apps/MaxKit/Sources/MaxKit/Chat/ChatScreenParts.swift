@@ -103,6 +103,7 @@ struct ChatOfflineRow: View {
             )
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("chat-offline-notice")
             MaxStateButton(
                 action: MaxStateAction(title: localized("Try again"), isRunning: isRetrying, perform: onRetry)
             )

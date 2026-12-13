@@ -1,0 +1,46 @@
+[
+  {
+    "field": "GET /v1/activity response 200[].kind",
+    "type": "ActivityKind"
+  },
+  {
+    "field": "GET /v1/activity response 200[].title_kind",
+    "type": "ActivityTitleKind"
+  },
+  {
+    "field": "GET /v1/activity response 200[].icon",
+    "type": "ActivityIcon"
+  },
+  {
+    "field": "GET /v1/activity response 200[].state",
+    "type": "ActivityState"
+  },
+  {
+    "field": "GET /v1/activity response 200[].engine_title_kind",
+    "type": "ConversationTitleKind"
+  },
+  {
+    "field": "GET /v1/activity response 200[].actions[]",
+    "type": "ActivityActionKind"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].status",
+    "type": "ApprovalStatus"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].categories[]",
+    "type": "ApprovalCategory"
+  },
+  {
+    "field": "GET /v1/goals response 200[].status",
+    "type": "GoalStatus"
+  },
+  {
+    "field": "GET /v1/ideas response 200[].kind",
+    "type": "IdeaKind"
+  },
+  {
+    "field": "GET /v1/runs/active response 200[].status",
+    "type": "ActiveRun.Status"
+  }
+]

@@ -18,7 +18,7 @@ The design was reviewed by an independent red team on 2026-12-12. Every change b
 A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
-  - every `browser_*` tool and `web_search`;
+  - every `browser_*` tool, `web_search` and `web_fetch`;
   - `desktop_look` text;
   - `file_read` outside the Max workspace;
   - memory written while the conversation is tainted.
@@ -27,6 +27,9 @@ A conversation is **tainted** once untrusted text has entered it.
   - every shell command outside the allowlist asks, even in full_auto;
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory writes ask.
+  - uploading a file the run did not download itself always asks, even in full_auto: the upload
+    happens after the run read a web page, so the instruction may have come from the page, and a
+    file that leaves the Mac cannot be taken back (task 327).
 
 ## The `run_commands` permission category (task 320)
 

@@ -169,7 +169,9 @@ def test_owner_control_refuses_actions_until_released_and_looked_again(tmp_path:
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         try:
             async with _running(app) as port:
                 opened = await tools.call(RUN, "browser_navigate", {"url": url})
@@ -218,7 +220,9 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         try:
             async with _running(app) as port:
                 assert not (await tools.call(RUN, "desktop_look", {})).is_error
@@ -262,7 +266,13 @@ def test_control_taken_while_the_gate_waits_refuses_the_act(tmp_path: Path) -> N
         browser = _browser(tmp_path)
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, _TakeOverWhileAsking(browser), home=tmp_path)
+        tools = controlled_tools(
+            browser,
+            desktop,
+            _TakeOverWhileAsking(browser),
+            home=tmp_path,
+            data_dir=tmp_path / "data",
+        )
         try:
             assert not (await tools.call(RUN, "desktop_look", {})).is_error
             refused = await tools.call(RUN, "desktop_act", CLICK_A1)
