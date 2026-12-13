@@ -35,6 +35,9 @@ EXPECTED_TOOLS = {
     "memory_append",
     "present_items",
     "ask_owner",
+    "calendar_events",
+    "reminders_list",
+    "web_fetch",
 }
 
 #: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.

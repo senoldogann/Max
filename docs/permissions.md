@@ -7,7 +7,7 @@ mode, Block beats Ask beats Allow across the applicable categories, an unreadabl
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
 that category, Memory Block/Ask reaches the nightly consolidation, and `desktop_act`
 against Max or MaxAgent is hard-denied. The device API is API 3 (see
-[Architecture](architecture.md), Versions).
+[Architecture](architecture/engine-api.md), Versions).
 Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
 would loosen any mode without a valid proof answers 403 `needs_device_proof` and writes
 nothing, while tightening needs no proof.
@@ -25,7 +25,7 @@ under the rows says what Default means in each chat mode.
 
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
-| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
+| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, and `web_fetch`, which reads a page over plain HTTP; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
 | `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including SOUL.md writes and the bounded nightly consolidation's rewrite. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |

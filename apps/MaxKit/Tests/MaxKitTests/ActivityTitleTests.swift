@@ -10,19 +10,13 @@ final class ActivityTitleTests: XCTestCase {
 
     // MARK: - Decoding
 
-    func testAnUnknownTitleKindFailsWithAClearError() {
+    func testAnUnknownTitleKindDecodesAsUnknown() throws {
         let json = Self.oneRowJSON.replacingOccurrences(
             of: "\"title_kind\": \"prompt\"", with: "\"title_kind\": \"named\""
         )
-        XCTAssertThrowsError(
-            try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
-        ) { error in
-            XCTAssertEqual(error as? ActivityMappingError, .unknownTitleKind("named"))
-            XCTAssertEqual(
-                (error as? ActivityMappingError)?.errorDescription,
-                String(localized: "the activity feed returned an unknown title kind: \("named")", bundle: .module)
-            )
-        }
+        let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(try XCTUnwrap(items.first).titleKind, .unknown("named"))
     }
 
     func testARowWithoutItsTitleKindFailsToDecode() {

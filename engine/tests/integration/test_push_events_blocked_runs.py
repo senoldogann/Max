@@ -6,10 +6,13 @@ import asyncio
 from collections.abc import AsyncIterator
 from datetime import timedelta
 from pathlib import Path
+from typing import cast
 
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RunLimits
+from maxd.desktop.keep_awake import disabled_keep_awake
+from maxd.json_types import JsonObject
 from maxd.notify.notifier import drain
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
@@ -45,6 +48,8 @@ def test_a_used_up_usage_window_pushes_a_blocked_run_once_per_window(tmp_path: P
         [_, _, _, payload] = fixture.sender.sent[0]
         assert alert(payload)["title-loc-key"] == "Max is blocked"
         assert alert(payload)["body"] == "The five-hour limit is used up."
+        aps = cast(JsonObject, payload["aps"])
+        assert aps["category"] == "RUN_BLOCKED"
         assert payload["run_id"] == run_id
         assert payload["resets_at"] == 1796883000
 
@@ -130,9 +135,11 @@ def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
                 tidy_seconds=60,
                 text_job_seconds=60,
                 scheduled_concurrency=2,
+                advance_retry_seconds=(0.0, 0.0, 0.0),
             ),
             lambda: DUE,
             None,
+            disabled_keep_awake(),
         )
         schedule = fixture.schedules.create(
             ScheduleSpec(prompt=PROMPT, kind="once", run_at=DUE, approval_mode="full_auto"),

@@ -14,8 +14,8 @@ public enum DrawerSwipeAxis: Equatable, Sendable {
 /// direction lock and the reveal threshold are tested without a screen.
 public enum DrawerSwipe {
 
-    /// The Delete button's width behind the row, and so the row's furthest
-    /// slide to the left.
+    /// The Delete action's width behind the row, and so the most the row
+    /// gives up to it.
     public static let deleteButtonWidth: CGFloat = 88
 
     /// How many times wider than tall the first movement must be to count
@@ -38,17 +38,22 @@ public enum DrawerSwipe {
             ? .horizontal : .vertical
     }
 
-    /// The row's offset while dragging: from its resting place (revealed or
-    /// not), never right of zero and never past the button's width.
-    public static func rowOffset(isRevealed: Bool, dragWidth: CGFloat) -> CGFloat {
+    /// How much of the Delete action is revealed while dragging: from its
+    /// resting place (revealed or not), never less than zero and never past
+    /// the action's width.
+    ///
+    /// The row keeps its leading edge and gives up this width at its
+    /// trailing end, so a swiped row's text is cut by its own line limit
+    /// instead of being clipped at the left edge.
+    public static func revealedWidth(isRevealed: Bool, dragWidth: CGFloat) -> CGFloat {
         let resting: CGFloat = isRevealed ? -deleteButtonWidth : 0
-        return min(0, max(-deleteButtonWidth, resting + dragWidth))
+        return -min(0, max(-deleteButtonWidth, resting + dragWidth))
     }
 
     /// Whether Delete stays revealed when the finger lifts: where the drag
     /// would carry the row (its predicted end, so a flick counts) is past
-    /// half the button's width. A slow drag predicts about where it stopped.
+    /// half the action's width. A slow drag predicts about where it stopped.
     public static func revealsDelete(isRevealed: Bool, predictedWidth: CGFloat) -> Bool {
-        rowOffset(isRevealed: isRevealed, dragWidth: predictedWidth) < -deleteButtonWidth / 2
+        revealedWidth(isRevealed: isRevealed, dragWidth: predictedWidth) > deleteButtonWidth / 2
     }
 }

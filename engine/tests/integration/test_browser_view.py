@@ -159,7 +159,8 @@ def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
             assert "step 3 wait_for: ok" in acted
             assert "# changed since the last observation" in acted
             assert "Hello Ada" in acted
-            diff = acted[acted.index("<web_content ") :]
+            # The view is the last fence; a step check (task 327) may come before it.
+            diff = acted[acted.rindex("<web_content ") :]
             assert len(diff) < len(looked)
 
             second = await view.navigate(url + "second")

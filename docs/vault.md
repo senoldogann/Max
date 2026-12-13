@@ -29,7 +29,7 @@ history import is a separate, non-secret design. v2 after patch 230 was rejected
   (`agent/tools/browser_files.py:112-121`); `desktop_look` reads every field's value except
   `AXSecureTextField` (`desktop/view/nodes.py:34`); `hide_values`
   (`browser/snapshot/options.py:195`) has no caller in `src`. Section (b) specifies the guards.
-- "Max never types into password fields" is prose only (`docs/architecture.md:218`): no check
+- "Max never types into password fields" is prose only (`docs/architecture/agent.md:23`): no check
   exists in `classifier.py` or `act.py`. Task 225 builds that refusal; it is this design's
   prerequisite, not an existing guarantee.
 - The approval gate classifies the resolved target; page text is untrusted data. Typing into a
@@ -44,7 +44,7 @@ separate labelled fields).
 | Where | What |
 | --- | --- |
 | Data Protection Keychain, team-prefixed access group (Max.app already declares one, `apps/project.yml:71-77`), `AfterFirstUnlockThisDeviceOnly` | The secret value(s) as one JSON blob per entry: password; card number + expiry + CVC; address lines; personal-info fields. Nothing else. |
-| SQLite (the one store file) | Metadata only, never values: id, kind, label, top-level host (passwords/cards), username hint, card brand + last4, source (`chrome`/`owner`), created/updated, last-used. |
+| SQLite (the one store file) | Metadata only, never values: id, kind, label, top-level host (passwords), username hint, card brand + last4, source (`chrome`/`owner`), created/updated, last-used. |
 | Model-visible | Only the metadata row plus an opaque `ref`. No value, no length, no Keychain account name. |
 
 Keychain access goes through a signed Swift helper app bundle inside Max.app (e.g.
@@ -119,10 +119,11 @@ Two different things are both called "import"; keep them apart:
 2. **Vault extraction** (the product path): the signed helper reads Chrome's databases as SQLite,
    decrypts each value with the Safe Storage key it read itself, and writes vault entries.
    Scope: `Login Data` plus `Login Data For Account`; `Web Data` `credit_cards`
-   (`card_number_encrypted`, `local_stored_cvc`, `local_ibans`; masked server cards with last4
+   (`card_number_encrypted`, `local_stored_cvc`; masked server cards with last4
    only are skipped); addresses are plaintext. Chrome 158 wrote `v11`-prefixed cookie values
    in the task 305 check (not `v10`); confirm the prefix, cipher and KDF by experiment, never
-   from memory. A failed decrypt skips that entry and counts it.
+   from memory. A failed decrypt skips that entry and counts it. Import counts and skips
+   non-https, non-default-port and `android://` entries.
 
 Consent flow (Mac setup, owner present): pick Chrome profile → tick categories (cookies /
 passwords / cards / addresses; history separate) → plain-language warning that values move into

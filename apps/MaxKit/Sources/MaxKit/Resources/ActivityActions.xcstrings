@@ -65,38 +65,6 @@
         }
       }
     },
-    "Looked at past chats" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Looked at past chats"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geçmiş sohbetlere baktı"
-          }
-        }
-      }
-    },
-    "Looking at past chats" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Looking at past chats"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geçmiş sohbetlere bakıyor"
-          }
-        }
-      }
-    },
     "Opens the conversation" : {
       "localizations" : {
         "en" : {
@@ -257,6 +225,22 @@
         }
       }
     },
+    "Unknown" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinmiyor"
+          }
+        }
+      }
+    },
     "the activity feed returned an unknown action: %@" : {
       "localizations" : {
         "en" : {
@@ -269,6 +253,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "etkinlik akışı bilinmeyen bir eylem döndürdü: %@"
+          }
+        }
+      }
+    },
+    "Looked at past chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looked at past chats"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmiş sohbetlere baktı"
+          }
+        }
+      }
+    },
+    "Looking at past chats" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking at past chats"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geçmiş sohbetlere bakıyor"
           }
         }
       }

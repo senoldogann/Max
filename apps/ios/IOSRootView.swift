@@ -184,9 +184,10 @@ struct IOSRootView: View {
         .tabBarMinimizeBehavior(.never)
     }
 
-    /// The tab's icon, with its title kept for VoiceOver.
+    /// The tab's icon, read by VoiceOver as its title: the icon image is
+    /// decorative by default, so the tab item takes a labelled one.
     private func tabLabel(for destination: Destination) -> some View {
-        destination.icon.image
+        destination.icon.image(label: Text(destination.title))
             .accessibilityLabel(destination.title)
     }
 

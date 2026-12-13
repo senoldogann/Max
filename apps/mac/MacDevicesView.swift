@@ -36,6 +36,7 @@ struct MacDevicesSection: View {
                 Button("Pair an iPhone…") {
                     showingPairing = true
                 }
+                .accessibilityIdentifier("devices-pair-iphone")
             }
         }
         .task { await session.load() }
@@ -60,6 +61,7 @@ struct MacDevicesSection: View {
             } label: {
                 Text("Revoke")
             }
+            .accessibilityIdentifier("device-revoke-confirm")
             Button(role: .cancel) {} label: { Text("Cancel") }
         } message: { _ in
             Text("This device will no longer be able to use Max.")
@@ -138,6 +140,7 @@ struct MacDevicesSection: View {
             .accessibilityLabel(
                 Text(verbatim: String(format: String(localized: "Options for %@"), device.name))
             )
+            .accessibilityIdentifier("device-options-\(device.id)")
         }
         .contextMenu {
             deviceActions(device, canRevoke: row.canRevoke)
@@ -156,6 +159,7 @@ struct MacDevicesSection: View {
             Button("Revoke…", role: .destructive) {
                 revoking = device
             }
+            .accessibilityIdentifier("device-revoke")
         }
     }
 
@@ -199,7 +203,7 @@ func macDeviceSubtitle(device: Device, row: DeviceRowPresentation) -> String {
     switch device.kind {
     case .local:
         return row.kindText
-    case .paired:
+    case .paired, .unknown:
         guard device.lastSeenAt != nil else { return row.lastSeenText }
         return String(localized: "Last seen \(row.lastSeenText)")
     }

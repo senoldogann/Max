@@ -4,8 +4,8 @@ import MaxKit
 /// One side chat row in the drawer: a tap opens it, a swipe left reveals
 /// Delete, and a long press offers Rename and Delete chat. Both delete
 /// paths ask first, in the drawer's confirmation. The drawer is a scroll
-/// view, not a list, so the swipe is a drag that reveals the button
-/// behind the row instead of `swipeActions`.
+/// view, not a list, so the swipe reveals the action behind the row by
+/// taking width from the row's trailing end instead of `swipeActions`.
 ///
 /// The drag runs alongside the scroll view's own pan. Its axis is locked on
 /// the first movement (`DrawerSwipe.axis`): a mostly vertical drag stays
@@ -19,7 +19,7 @@ struct DrawerSideChatRow: View {
     let onRename: () -> Void
     let onDelete: () -> Void
 
-    /// Whether Delete rests revealed behind the row.
+    /// Whether Delete rests revealed beside the row.
     @State private var isDeleteRevealed = false
     /// The drag in flight: its locked axis, width, and predicted end width.
     @State private var swipeAxis = DrawerSwipeAxis.undecided
@@ -34,30 +34,46 @@ struct DrawerSideChatRow: View {
     @State private var tapSuppressedUntil = Date.distantPast
 
     var body: some View {
-        rowButton
-            .offset(x: DrawerSwipe.rowOffset(isRevealed: isDeleteRevealed, dragWidth: dragWidth))
-            .frame(maxWidth: .infinity)
-            .background(alignment: .trailing) { deleteButton }
-            .clipped()
-            .simultaneousGesture(swipeGesture)
-            .onChange(of: isDragging) { _, dragging in
-                if !dragging { settleSwipe() }
+        // The row keeps its leading edge and gives the revealed width to the
+        // action at its trailing end, so the text stays readable while the
+        // swipe moves: it is cut by its own one-line limit, never clipped at
+        // the left edge.
+        let revealed = DrawerSwipe.revealedWidth(isRevealed: isDeleteRevealed, dragWidth: dragWidth)
+        HStack(spacing: 0) {
+            rowButton
+                .frame(maxWidth: .infinity)
+            if revealed > 0 {
+                deleteButton(width: revealed)
             }
+        }
+        .simultaneousGesture(swipeGesture)
+        .onChange(of: isDragging) { _, dragging in
+            if !dragging { settleSwipe() }
+        }
     }
 
-    /// Sized by the row it sits behind, so it is always the row's height.
-    private var deleteButton: some View {
+    /// The action beside the row: a red capsule as tall as the row, so it
+    /// reads as one shaped control instead of a square block. Its label
+    /// shows once the swipe settles, so a partly revealed capsule carries
+    /// no squeezed text.
+    private func deleteButton(width: CGFloat) -> some View {
         Button(role: .destructive) {
             requestDelete()
         } label: {
-            Text("Delete")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.white)
-                .frame(width: DrawerSwipe.deleteButtonWidth)
-                .frame(maxHeight: .infinity)
-                .background(MaxTheme.ColorToken.destructive.color)
+            ZStack {
+                Capsule()
+                    .fill(MaxTheme.ColorToken.destructive.color)
+                if isDeleteRevealed {
+                    MaxTheme.text("Delete", style: .body, color: .cardText)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            .frame(width: width, height: DrawerMetrics.rowTouchHeight)
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel("Delete")
         .accessibilityHidden(!isDeleteRevealed)
     }
 

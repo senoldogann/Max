@@ -15,6 +15,7 @@ from maxd.api import create_app
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.ideas.routine import MORNING_SUMMARY_CRON, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -45,7 +46,17 @@ def _generation(settings: Settings, locale: str) -> IdeaGeneration:
         IdeaStore(settings.data_dir / "ideas.json"),
         files,
         GoalStore(settings.database_path),
-        RunLauncher(settings, None, _ready, None, broker, RUN_LIMITS, SystemClock().now, None),
+        RunLauncher(
+            settings,
+            None,
+            _ready,
+            None,
+            broker,
+            RUN_LIMITS,
+            SystemClock().now,
+            None,
+            disabled_keep_awake(),
+        ),
         SystemClock(),
         partial(str, _ZONE),
         partial(str, locale),
@@ -83,6 +94,32 @@ def test_a_dismissed_starter_stays_away_in_any_language(tmp_path: Path) -> None:
     english = _generation(settings, "en-US")
     asyncio.run(english.daily(_NOW + timedelta(days=1)))
     assert english.store.list_open() == []
+
+
+#: The Turkish why as it shipped before it took the curly apostrophe.
+_OLD_TURKISH_WHY = "Güne her sabah 08:30'da kısa bir özetle başla."
+
+
+def test_the_turkish_why_uses_the_curly_apostrophe() -> None:
+    why = morning_summary_idea("tr-TR").why
+    assert "08:30’da" in why and "'" not in why
+
+
+@pytest.mark.parametrize("dismissed", [False, True])
+def test_a_starter_seen_in_its_old_wording_is_never_offered_twice(
+    tmp_path: Path, dismissed: bool
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    store = IdeaStore(settings.data_dir / "ideas.json")
+    old = morning_summary_idea("tr-TR").model_copy(update={"why": _OLD_TURKISH_WHY})
+    assert store.offer(old, (old,), _NOW, _ZONE)
+    (seen,) = store.list_open()
+    if dismissed:
+        assert store.dismiss(seen.id) is not None
+
+    for locale in ("tr-TR", "en-US"):
+        asyncio.run(_generation(settings, locale).daily(_NOW + timedelta(days=1)))
+    assert store.list_open() == ([] if dismissed else [seen])
 
 
 class _NoRuns:

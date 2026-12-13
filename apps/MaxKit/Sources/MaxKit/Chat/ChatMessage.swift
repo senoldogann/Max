@@ -30,6 +30,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var needsSendReview = false
     var runID: String?
     var runState: ChatRunState?
+    /// The wire role when the engine sent one this build does not know;
+    /// nil for `user` and `assistant`. The message still shows on the
+    /// assistant side, and a newer app can render the raw role properly.
+    var rawRole: String? = nil
     var engineCopy: EngineMessageCopy? = nil
     /// The card lists this reply carries, in display order. Empty for a plain
     /// text message and for an unknown items envelope.

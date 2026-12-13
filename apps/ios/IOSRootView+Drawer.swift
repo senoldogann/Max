@@ -15,7 +15,10 @@ extension IOSRootView {
         DrawerView(
             tabs: Destination.allCases.map(\.drawerTab),
             selectedID: selection.rawValue,
-            sideChats: sideChatList?.rows ?? [],
+            // Rows kept from before a connection loss stay hidden while the
+            // Mac is out of reach: the drawer shows its caption and any
+            // failure line instead of a list it cannot act on.
+            sideChats: connection.isConnected ? sideChatList?.rows ?? [] : [],
             sideChatsFailure: sideChatList?.failure,
             chatsAvailability: connection.isConnected ? .available : .unreachable,
             searchText: $drawerSearchText,
@@ -67,11 +70,16 @@ extension IOSRootView {
     }
 
     /// Deletes one side chat; when it was somehow the open one, the
-    /// session opens the newest remaining chat or a new one.
+    /// session opens the newest remaining chat or a new one. The session
+    /// knows the delete is this device's own before it starts, so a 404
+    /// for the chat meanwhile never says another device deleted it.
     private func deleteSideChat(id: String) {
+        chatSession?.deletionStarted(id: id)
         Task {
             if await sideChatList?.delete(id: id) == true {
                 await chatSession?.conversationWasDeleted(id: id)
+            } else {
+                chatSession?.deletionFailed(id: id)
             }
         }
     }
@@ -84,11 +92,25 @@ extension IOSRootView {
     /// Opens the drawer and loads its side chats for the chat that is open now.
     func openDrawer() {
         isDrawerPresented = true
-        Task {
-            await sideChatList?.load(
-                openConversationID: chatSession?.openConversationID, query: drawerSearchText
-            )
-        }
+        Task { await loadDrawerChats() }
+    }
+
+    /// Loads the side chats into the list the app holds now. One load path for
+    /// the drawer opening and for a reconnect under an open drawer.
+    func loadDrawerChats() async {
+        // Without a connection the load can only fail, and its error line
+        // would sit under the unreachable caption for no reason.
+        guard connection.isConnected else { return }
+        await sideChatList?.load(
+            openConversationID: chatSession?.openConversationID, query: drawerSearchText
+        )
+    }
+
+    /// A reconnect builds a fresh side chat list, so an open drawer would show
+    /// the empty caption until it was closed and opened again. Reload it here.
+    func reloadDrawerIfOpen() async {
+        guard isDrawerPresented else { return }
+        await loadDrawerChats()
     }
 
     func closeDrawer() {

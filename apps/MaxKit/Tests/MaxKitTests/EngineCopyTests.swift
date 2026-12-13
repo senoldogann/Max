@@ -23,18 +23,18 @@ final class EngineCopyTests: XCTestCase {
         XCTAssertEqual(drawerSideChat(from: owner, locale: tr).preview, "Generate ideas")
     }
 
-    func testMissingAndUnknownTitleKindsFailToDecodeClearly() {
-        for (fragment, expected) in [
-            ("", ConversationTitleError.missingKind),
-            (#","title_kind":"future""#, ConversationTitleError.unknownKind("future")),
-        ] {
-            let wire = #"{"id":"c","title":"Generate ideas","origin":"chat","created_at":"2026-12-10T00:00:00Z""#
-                + fragment + "}"
-            XCTAssertThrowsError(try JSONDecoder().decode(ConversationOut.self, from: Data(wire.utf8))) {
-                XCTAssertEqual($0 as? ConversationTitleError, expected)
-                XCTAssertNotNil((($0 as? ConversationTitleError)?.errorDescription))
-            }
+    func testAMissingTitleKindFailsToDecodeClearly() {
+        let wire = #"{"id":"c","title":"Generate ideas","origin":"chat","created_at":"2026-12-10T00:00:00Z"}"#
+        XCTAssertThrowsError(try JSONDecoder().decode(ConversationOut.self, from: Data(wire.utf8))) {
+            XCTAssertEqual($0 as? ConversationTitleError, .missingKind)
+            XCTAssertNotNil((($0 as? ConversationTitleError)?.errorDescription))
         }
+    }
+
+    func testAnUnknownTitleKindDecodesAsUnknown() throws {
+        let wire = #"{"id":"c","title":"Generate ideas","origin":"chat","created_at":"2026-12-10T00:00:00Z","title_kind":"future"}"#
+        let conversation = try JSONDecoder().decode(ConversationOut.self, from: Data(wire.utf8))
+        XCTAssertEqual(conversation.titleKind, .unknown("future"))
     }
 
     func testAllKnownErrorCodesUseAuthoredEnglishAndTurkish() {

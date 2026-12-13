@@ -135,7 +135,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 ## Icons
 
 - Lucide outline icons (ISC license), shipped as template SVG assets in the asset catalog, rendered at 24 pt with
-  stroke 1.75. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
+  stroke 1.75. Icons are decorative to VoiceOver (`MaxIcon.image`), never read by asset name; a
+  control whose only content is an icon carries a spoken label. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
   the only filled glyphs are status badges (the profile's connected bolt, `zap-filled`) and the heart and
   speech glyphs on the Soul and Memory cards (white at 50% opacity, the Lucide paths filled in code assets
   `heart-filled` and `message-circle-filled`).
@@ -186,13 +187,16 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
-  yapalım?" in a new chat. Composer is a 48 pt `surface` capsule with the chrome circles' hairline and shadow, `plus`
-  on the left, placeholder "Message" ("Max çevrimdışı" while read-only), `mic` on the right, and while Max replies a
-  36 pt stop circle in the chat accent after the mic; every control has a 44 pt touch target. It sits 8 pt under
-  the transcript and 10 pt above the tab bar in a bottom safe-area bar with no background of its own, so the
-  transcript scrolls under it and softens at the bottom edge the same way it does under the top chrome. While the
+  yapalım?" in a new chat. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
+  13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Max çevrimdışı" while
+  read-only), `mic` on the right, and while Max replies a 36 pt stop circle in the chat accent after the mic; every
+  control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
+  safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
+  the same way it does under the top chrome. While the
   chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
-  was saved, and offers "Tekrar dene" as a state capsule. Action cards inside the chat (a
+  was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
+  language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
@@ -211,6 +215,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   then `display_title` (or "New chat") in `body` over a one-line `textSecondary` preview, each at least 52 pt tall,
   its text starting at the 56 pt label inset; a row opens that chat and closes the drawer, a swipe left reveals
   Delete, and a long press offers Rename (a new title, 1 to 120 characters, saved with `PATCH`) and Delete chat.
+  Delete is a `destructive` capsule at the row's trailing end: the row keeps its leading edge and gives up to 88 pt
+  to the action, so its one-line text is cut at the trailing end and never clipped at the left, and the capsule's
+  label shows once the swipe settles.
   The swipe locks to the first movement's direction, so a vertical drag stays the drawer's scroll, and its
   touch-up never opens the chat; VoiceOver offers Delete chat as a row action. Deleting asks first in an alert
   ("Delete this chat?" naming the chat, Cancel, then a destructive Delete) and then sends `DELETE`; a chat still working is refused and the failure line says to stop it first.
@@ -258,8 +265,19 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
   at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
-  pause, resume, the risky-action mode and delete live in the row's 44 pt ellipsis menu; creating one asks
-  how often in words — once, every day, weekdays, weekly, every hour — never for a cron or a time zone),
+  a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
+  schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
+  and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
+  with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
+  edits it. With none, a muted clock circle, one
+  sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
+  Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
+  truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
+  focused on a new schedule, and when: every day, weekdays, weekly with day chips (chosen: `userBubble`
+  with `background` text; unchosen: `groupedBackground`, since `surfaceMuted` is the card's own color in
+  dark mode), monthly with a day, or once with a
+  date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
+  read-only as Custom until another choice replaces it),
   Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
   speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly).
 - **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,

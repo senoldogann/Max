@@ -1,8 +1,6 @@
-import AVFoundation
 import Foundation
 import Observation
 import os
-import Speech
 
 /// The UserDefaults key for the dictation language, shared by the Mac settings picker and the chat.
 public let dictationLocaleDefaultsKey = "dictationLocale"
@@ -71,24 +69,21 @@ extension DictationError: LocalizedError {
     }
 }
 
-/// Where dictation stands. The composer reads it to keep the mic control while recording.
-public enum DictationState: Equatable, Sendable {
-    case idle
-    case downloading
-    case recording
-}
-
 /// On-device dictation over the Speech framework's `SpeechAnalyzer` API with a
 /// `DictationTranscriber` module: the same models as system dictation, never a server
 /// recognizer. Push-to-talk: `start(locale:)` begins recording, `stop()` ends it and
 /// returns the final transcript.
 ///
-/// A thin adapter: the transcript math lives in the pure functions above, and the
-/// microphone capture in `DictationAudioFeed`.
+/// One dictation at a time: `phase` is the only state, and only `start` and `stop` move
+/// it. `start` runs only from idle and claims the phase before its first suspension;
+/// `stop` runs only from recording and claims it before its first. So while either runs,
+/// a second call does nothing and nothing else writes the phase. The transcript math
+/// lives in the pure functions above; the microphone and the recognizer sit behind
+/// `DictationCapturing`.
 @MainActor
 @Observable
 public final class Dictation {
-    public private(set) var state = DictationState.idle
+    private var phase = DictationPhase.idle
     /// Finalized text plus the current volatile tail, updated as results arrive.
     public private(set) var partialTranscript = ""
     /// Runs on every partial transcript, so the chat can mirror it into the draft.
@@ -96,125 +91,96 @@ public final class Dictation {
 
     private var finalizedText = ""
     private var volatileText = ""
-    private var analyzer: SpeechAnalyzer?
-    private var feed: DictationAudioFeed?
-    private var analysisTask: Task<CMTime?, Error>?
-    private var resultsTask: Task<Void, Never>?
+    private let capturing: any DictationCapturing
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "Dictation")
 
-    public init() {}
+    /// Dictation over the microphone and the on-device Speech models.
+    public convenience init() {
+        self.init(capturing: SpeechDictationCapturing())
+    }
+
+    init(capturing: any DictationCapturing) {
+        self.capturing = capturing
+    }
+
+    public var state: DictationState { dictationState(of: phase) }
 
     /// The finalized text so far, for the composer to keep when finalization fails.
     public var finalizedTranscript: String {
         finalizedText.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Asks for microphone and speech permission at first use, downloads the locale's
-    /// on-device model when it is not installed, then starts recording.
+    /// Asks for microphone permission at first use, downloads the locale's on-device
+    /// model when it is not installed, then starts recording. Does nothing unless idle.
     public func start(locale: Locale) async throws {
-        guard state == .idle else { return }
+        guard case .idle = phase else { return }
+        phase = .starting
         do {
-            try await requestPermissions()
-            let transcriber = DictationTranscriber(locale: locale, preset: .progressiveLongDictation)
+            guard await capturing.requestMicrophone() else { throw DictationError.microphoneDenied }
             try await installModel(locale: locale)
-            try await beginAnalysis(with: transcriber)
-            state = .recording
-        } catch is CancellationError {
-            abandonCapture()
-            state = .idle
-            throw CancellationError()
+            let session = try await capturing.beginCapture(locale: locale)
+            adopt(session)
         } catch {
-            abandonCapture()
-            state = .idle
+            phase = .idle
+            if error is CancellationError { throw error }
             throw (error as? DictationError) ?? DictationError.startFailed(error.localizedDescription)
         }
     }
 
     /// Stops recording and returns the final transcript, without sending anything.
-    /// Throws when finalization fails, so the composer can show the failure; the
-    /// finalized text is still available as `finalizedTranscript`.
+    /// Does nothing unless recording. Throws when finalization fails, so the composer
+    /// can show the failure; the finalized text is still available as `finalizedTranscript`.
+    /// A failed finalization cancels the capture, so its pieces end and the phase returns
+    /// to idle even when the recognizer would never end them.
     public func stop() async throws -> String {
-        guard state == .recording else { return "" }
-        feed?.stop()
-        feed = nil
+        guard case .recording(let capture) = phase else { return "" }
+        phase = .finishing
         var finalizationError: Error?
         do {
-            if let task = analysisTask, let lastTime = try await task.value {
-                try await analyzer?.finalizeAndFinish(through: lastTime)
-            } else {
-                try await analyzer?.cancelAndFinishNow()
-            }
+            try await capture.session.finish()
         } catch {
             finalizationError = error
+            capture.session.cancel()
             logger.error("Dictation finalization failed: \(error, privacy: .public)")
         }
-        await resultsTask?.value
-        analysisTask = nil
-        resultsTask = nil
-        analyzer = nil
-        state = .idle
+        await capture.resultsTask.value
+        phase = .idle
         if let finalizationError {
             throw DictationError.stopFailed(finalizationError.localizedDescription)
         }
         return finalizedTranscript
     }
 
-    /// Asks for the microphone only. The on-device `DictationTranscriber` needs no speech
-    /// recognition authorization (checked on macOS 26), and that system prompt would wrongly
-    /// tell the owner that speech is sent to Apple.
-    private func requestPermissions() async throws {
-        guard await AVCaptureDevice.requestAccess(for: .audio) else {
-            throw DictationError.microphoneDenied
-        }
-    }
-
     /// Starts the locale's model download when it is not installed, and reports the
-    /// downloading state while it runs. The install path is `DictationModel`, which the
-    /// onboarding window uses too.
+    /// downloading state while it runs.
     private func installModel(locale: Locale) async throws {
-        guard !(await DictationModel.isInstalled(locale: locale)) else { return }
-        state = .downloading
-        try await DictationModel.install(locale: locale)
+        guard !(await capturing.isModelInstalled(locale: locale)) else { return }
+        phase = .downloading
+        try await capturing.installModel(locale: locale)
     }
 
-    private func beginAnalysis(with transcriber: DictationTranscriber) async throws {
-        let feed = DictationAudioFeed()
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
-            throw DictationError.noAudioFormat
-        }
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let inputSequence: AsyncStream<AnalyzerInput>
-        do {
-            inputSequence = try feed.start(format: format)
-        } catch let error as DictationAudioFeedError {
-            throw DictationError.startFailed(error.localizedDescription)
-        } catch {
-            throw DictationError.microphoneUnavailable
-        }
-        self.feed = feed
-        self.analyzer = analyzer
+    /// Makes the started capture the recording, with a fresh transcript.
+    private func adopt(_ session: any DictationCaptureSession) {
         finalizedText = ""
         volatileText = ""
         partialTranscript = ""
-        resultsTask = Task { [weak self] in
-            await self?.collectResults(from: transcriber)
+        let resultsTask = Task { [weak self] in
+            guard let self else { return }
+            await self.collectResults(from: session)
         }
-        analysisTask = Task {
-            try await analyzer.analyzeSequence(inputSequence)
-        }
+        phase = .recording(DictationCapture(session: session, resultsTask: resultsTask))
     }
 
     /// Folds results into the partial transcript: a final result is kept once, a volatile
     /// result replaces the tail until its final arrives.
-    private func collectResults(from transcriber: DictationTranscriber) async {
+    private func collectResults(from session: any DictationCaptureSession) async {
         do {
-            for try await result in transcriber.results {
-                let piece = String(result.text.characters)
-                if result.isFinal {
-                    finalizedText = composerDraft(afterDictation: piece, existingDraft: finalizedText)
+            for try await piece in session.pieces {
+                if piece.isFinal {
+                    finalizedText = composerDraft(afterDictation: piece.text, existingDraft: finalizedText)
                     volatileText = ""
                 } else {
-                    volatileText = piece
+                    volatileText = piece.text
                 }
                 partialTranscript = composerDraft(afterDictation: volatileText, existingDraft: finalizedText)
                 onPartialTranscript?(partialTranscript)
@@ -224,16 +190,5 @@ public final class Dictation {
             // finalized text as the transcript, and the error is logged, not swallowed.
             logger.error("Dictation results stream failed: \(error, privacy: .public)")
         }
-    }
-
-    /// Stops a half-started session: cancels the running tasks and releases the capture.
-    private func abandonCapture() {
-        analysisTask?.cancel()
-        resultsTask?.cancel()
-        analysisTask = nil
-        resultsTask = nil
-        feed?.stop()
-        feed = nil
-        analyzer = nil
     }
 }

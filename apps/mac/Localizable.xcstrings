@@ -575,16 +575,6 @@
         }
       }
     },
-    "Finished scheduled work shows up here." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biten zamanlanmış işler burada görünür."
-          }
-        }
-      }
-    },
     "General" : {
       "localizations" : {
         "en" : {
@@ -811,16 +801,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max, eşleştirme için kullanılamayacak bir adres döndürdü."
-          }
-        }
-      }
-    },
-    "Max suggests work here from your goals." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max hedeflerine göre burada iş önerir."
           }
         }
       }

@@ -2,7 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Max engine",
-    "version": "0.1.0"
+    "version": "0.1.0",
+    "x-max-api-version": 3
   },
   "paths": {
     "/v1/health": {
@@ -3207,6 +3208,14 @@
         "title": "ErrorEvent",
         "description": "The run failed; no more events follow.\n\n``resets_at`` is the epoch second a used-up usage window resets, when\nthe provider said so; only a ``quota`` error carries one."
       },
+      "EventGrant": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "denied",
+          "not_asked"
+        ]
+      },
       "ExchangeOut": {
         "properties": {
           "device_id": {
@@ -3740,12 +3749,16 @@
                   "oneOf": [
                     {
                       "$ref": "#/components/schemas/CardsItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QuestionItem"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "type",
                     "mapping": {
-                      "cards": "#/components/schemas/CardsItem"
+                      "cards": "#/components/schemas/CardsItem",
+                      "question": "#/components/schemas/QuestionItem"
                     }
                   }
                 },
@@ -3890,13 +3903,21 @@
             },
             "type": "array",
             "title": "Automation"
+          },
+          "calendar": {
+            "$ref": "#/components/schemas/EventGrant"
+          },
+          "reminders": {
+            "$ref": "#/components/schemas/EventGrant"
           }
         },
         "type": "object",
         "required": [
           "accessibility",
           "screen_recording",
-          "automation"
+          "automation",
+          "calendar",
+          "reminders"
         ],
         "title": "Permissions"
       },
@@ -4050,6 +4071,83 @@
           "environment"
         ],
         "title": "PushTokenBody"
+      },
+      "QuestionItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "question",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "question": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Question"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionOption"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "minItems": 2,
+            "title": "Options"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "question",
+          "options"
+        ],
+        "title": "QuestionItem",
+        "description": "One entry of the stored array: a question with 2 to 4 answers."
+      },
+      "QuestionOption": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 1,
+            "minLength": 1,
+            "pattern": "^[1-4]$",
+            "title": "Id"
+          },
+          "label": {
+            "type": "string",
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 120,
+            "title": "Description",
+            "default": ""
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "QuestionOption",
+        "description": "One answer of a question. ``id`` is the number the owner taps."
       },
       "RenameDeviceBody": {
         "properties": {

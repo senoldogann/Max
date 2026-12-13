@@ -64,7 +64,9 @@ struct ApprovalsInspector: View {
             .onChange(of: highlightedApprovalID) { _, _ in scrollToHighlighted(proxy) }
             .onChange(of: session.pending) { _, _ in scrollToHighlighted(proxy) }
         }
-        .task { await reloadWhileOpen() }
+        // Keyed on the session, so the fresh one a reconnect builds polls
+        // its own approvals instead of the ones the old client held.
+        .task(id: ObjectIdentifier(session)) { await reloadWhileOpen() }
     }
 
     /// A list's header. The first list under the switch also says that the
@@ -167,15 +169,18 @@ struct ApprovalsInspector: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("approval-row-summary")
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
                 }
                 .buttonStyle(MacSecondaryButtonStyle())
+                .accessibilityIdentifier("approval-row-deny")
             }
             .disabled(session.decidingIDs.contains(approval.id))
         }

@@ -65,7 +65,7 @@ def _ticker_hub() -> DesktopLiveHub:
     ) -> DesktopCapture:
         return _Ticker(deliver)
 
-    return DesktopLiveHub(start)
+    return DesktopLiveHub(start, time.monotonic)
 
 
 @asynccontextmanager
@@ -137,6 +137,52 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
     assert messages.count("desktop_resumed") == 1
 
 
+def test_backgrounded_client_that_flushes_gets_a_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 412 (M53): a client that dropped its in-flight deltas and asks
+    for a key frame gets one and keeps receiving frames; the host stops
+    waiting for ACKs of the frames the client dropped."""
+
+    async def verify() -> None:
+        async with (
+            _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
+            connect(
+                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
+            ) as websocket,
+            asyncio.timeout(HANG_GUARD_SECONDS),
+        ):
+            await websocket.send(json.dumps({"token": token}))
+            await websocket.send(json.dumps({"watch": "desktop"}))
+
+            # No reads or ACKs for eight seconds; the window fills and the
+            # picture stalls, as in the paused-client test.
+            await asyncio.sleep(8)
+            sequences: list[int] = []
+            for _ in range(DESKTOP_WINDOW_FRAMES):
+                wire = await websocket.recv()
+                assert isinstance(wire, bytes)
+                sequences.append(decode_frame(wire).sequence)
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(websocket.recv(), 0.1)
+
+            # The client flushed what it had and asks for a key frame.
+            await websocket.send(json.dumps({"request_key_frame": True}))
+            wire = await asyncio.wait_for(websocket.recv(), HANG_GUARD_SECONDS)
+            assert isinstance(wire, bytes)
+            key = decode_frame(wire)
+            assert key.frame_type is FrameType.H264_KEY
+            assert key.sequence > sequences[-1]
+
+            # The stream resumes: ACK the key and another frame follows.
+            await websocket.send(json.dumps({"desktop_ack": key.sequence}))
+            wire = await asyncio.wait_for(websocket.recv(), HANG_GUARD_SECONDS)
+            assert isinstance(wire, bytes)
+            assert decode_frame(wire).sequence > key.sequence
+
+    asyncio.run(verify())
+
+
 def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -163,7 +209,10 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
         return Capture(deliver)
 
     async def verify() -> None:
-        async with _serve(tmp_path, monkeypatch, DesktopLiveHub(start)) as (endpoint, token):
+        async with _serve(tmp_path, monkeypatch, DesktopLiveHub(start, time.monotonic)) as (
+            endpoint,
+            token,
+        ):
             for _ in range(2):
                 released.clear()
                 async with (

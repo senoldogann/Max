@@ -6,6 +6,12 @@ from collections import deque
 # Five unacknowledged pictures are about 166 ms of backlog at 30 fps.
 DESKTOP_WINDOW_FRAMES = 5
 DESKTOP_STALL_SECONDS = 0.5
+# A resync sooner than this after the previous one is not applied yet:
+# the real client asks at most once a second, so a faster repeat only
+# switches off the back-pressure the window exists for. It is remembered
+# and applied once the floor passes, so the floor delays recovery and
+# cannot cancel it.
+DESKTOP_RESYNC_FLOOR_SECONDS = 0.5
 _MAX_SEQUENCE = 2**64 - 1
 _LOG = logging.getLogger(__name__)
 
@@ -17,6 +23,8 @@ class DesktopWindow:
         self._last_ack: int | None = None
         self._progress = 0.0
         self._stalled_since: float | None = None
+        self._last_resync: float | None = None
+        self._pending_resync = False
 
     def blocked(self, now: float) -> bool:
         if (
@@ -43,6 +51,46 @@ class DesktopWindow:
             self._progress = now
         self._outstanding.append(sequence)
         self._last_sent = sequence
+
+    def resync(self, now: float) -> bool:
+        """A client key-frame request declares it dropped its in-flight
+        frames: stop waiting for their ACKs, but keep the ACK bounds so a
+        late ACK of a dropped frame stays valid. A resync sooner than
+        ``DESKTOP_RESYNC_FLOOR_SECONDS`` after the previous one is not
+        applied yet, and reports so, so a client cannot switch off the
+        window's back-pressure with repeated key requests; it is
+        remembered and applied by ``apply_due_resync`` once the floor
+        passes. Returns whether the window was resynced now."""
+        if not self._floor_passed(now):
+            self._pending_resync = True
+            return False
+        self._apply_resync(now)
+        return True
+
+    def apply_due_resync(self, now: float) -> bool:
+        """Apply a remembered resync whose floor has passed. Returns
+        whether it applied, so the caller asks for the key in the same
+        call that applies it."""
+        if not self._pending_resync or not self._floor_passed(now):
+            return False
+        self._apply_resync(now)
+        return True
+
+    def _floor_passed(self, now: float) -> bool:
+        return self._last_resync is None or now - self._last_resync >= DESKTOP_RESYNC_FLOOR_SECONDS
+
+    def _apply_resync(self, now: float) -> None:
+        _LOG.info(
+            "desktop_resynced",
+            extra={
+                "outstanding": len(self._outstanding),
+                "stalled": self._stalled_since is not None,
+            },
+        )
+        self._last_resync = now
+        self._pending_resync = False
+        self._outstanding.clear()
+        self._stalled_since = None
 
     def acknowledge(self, value: object, now: float) -> tuple[bool, bool]:
         if (

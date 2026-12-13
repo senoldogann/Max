@@ -27,7 +27,7 @@ _ENGLISH = ScheduleIdea(
 _TURKISH = ScheduleIdea(
     kind="schedule",
     title="Sabah özeti",
-    why="Güne her sabah 08:30'da kısa bir özetle başla.",
+    why="Güne her sabah 08:30’da kısa bir özetle başla.",
     prompt=(
         "Kısa sabah özetimi hazırla: bulunduğum yerde bugünün hava durumu, öne çıkan haber "
         "başlıkları ve aktif hedeflerimin her biri için sıradaki adım."
@@ -36,6 +36,10 @@ _TURKISH = ScheduleIdea(
 )
 
 #: The starter in every language it ships in: one idea, however it is worded.
+#: An idea is known by its kind, prompt and cron (``idea_key``), never by its
+#: title or why, so rewording a why (the Turkish one gained its curly
+#: apostrophe) keeps an open or dismissed starter recognised; a new prompt
+#: would need the old one kept here as another variant.
 MORNING_SUMMARY_VARIANTS: tuple[ScheduleIdea, ...] = (_ENGLISH, _TURKISH)
 
 #: Words that make a morning schedule a summary, compared casefolded.
