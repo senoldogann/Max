@@ -2,8 +2,8 @@ import Foundation
 import MaxKit
 import Observation
 
-/// The menu bar item's state: the runs in flight, the status, and the result of
-/// the last stop.
+/// The menu bar item's state: the last poll, the status, and the result of
+/// the last stop, kept in a `MenuBarState` for the current opening of the menu.
 ///
 /// It keeps its own `MaxClient` so the menu works before, and without, the main
 /// window; a failed refresh reads as "Max is not running", which the status
@@ -11,19 +11,16 @@ import Observation
 @MainActor
 @Observable
 final class MenuBarSession {
-    private(set) var runs: [ActiveRun] = []
-    private(set) var isConnected = false
-    /// True once a poll has finished, so the menu tells "no answer yet" from "maxd is down".
-    private(set) var hasPolled = false
+    private(set) var state = MenuBarState()
     private(set) var isStopping = false
-    private(set) var resultText: String?
 
     private var client: MaxClient?
 
-    /// The status line for the current connection and run count.
-    var status: MenuBarStatus {
-        menuBarStatus(hasPolled: hasPolled, isConnected: isConnected, activeRuns: runs)
-    }
+    /// The status line for the last poll.
+    var status: MenuBarStatus { state.status }
+
+    /// The result of the last stop while the menu stays open.
+    var resultText: String? { state.resultText }
 
     /// Reads the device token and makes the client, once. Without a token
     /// maxd has not started yet, and the status says Max is not running.
@@ -32,43 +29,47 @@ final class MenuBarSession {
         do {
             client = try MacConnection.localClient()
         } catch {
-            isConnected = false
+            // No readable device token: maxd has not started. `refresh()`
+            // records `.notRunning` for a missing client, and that is
+            // where the owner sees it.
+            client = nil
         }
     }
 
-    /// Reads the runs in flight. A failure keeps the menu usable.
+    /// Reads the runs in flight. A failure keeps the menu usable; a result
+    /// that arrives after the menu closed is dropped.
     func refresh() async {
+        let opening = state.opening
         connect()
         guard let client else {
             // No readable token, so no poll is possible: that is a real "not running".
-            hasPolled = true
+            state.record(.notRunning, from: opening)
             return
         }
         do {
-            runs = try await client.listActiveRuns()
-            isConnected = true
+            let runs = try await client.listActiveRuns()
+            state.record(.reachable(runs), from: opening)
         } catch {
-            runs = []
-            isConnected = false
             // maxd may have restarted with a new token: read it on the next poll.
             self.client = nil
+            state.record(.notRunning, from: opening)
         }
-        hasPolled = true
     }
 
     /// Forgets the last poll when the menu closes: the bar glyph is only
     /// refreshed while the menu is open, so a kept state would go stale.
     func forgetStatus() {
-        hasPolled = false
-        runs = []
-        resultText = nil
+        state.forget()
     }
 
-    /// Stops every run in flight, then reads the list again.
+    /// Stops every run in flight, then reads the list again. When the menu
+    /// closed meanwhile, the stop still finishes but writes no status or result.
     func stopEverything() async {
         guard let client, !isStopping else { return }
+        let opening = state.opening
         isStopping = true
-        resultText = nil
+        state.recordStopResult(nil, from: opening)
+        let resultText: String
         do {
             let stopped = try await client.stopAllRuns()
             resultText =
@@ -79,6 +80,8 @@ final class MenuBarSession {
             resultText = localEngineErrorText(for: error)
         }
         isStopping = false
+        state.recordStopResult(resultText, from: opening)
+        guard state.opening == opening else { return }
         await refresh()
     }
 }

@@ -20,6 +20,7 @@ from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.desktop.keep_awake import system_keep_awake
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
@@ -110,6 +111,7 @@ def _start_memory_maintenance(
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
         latest_tidy_finish(settings.database_path),
+        launcher.refuse_when_closing,
     )
 
 
@@ -170,6 +172,7 @@ def _build_launcher(
         RUN_LIMITS,
         clock.now,
         browser,
+        system_keep_awake(),
     )
     return approval_broker, launcher
 
@@ -267,7 +270,7 @@ def _build_surfaces(
     if memory is not None:
         app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
-    restart = RestartSignal()
+    restart = RestartSignal(parts.launcher.begin_closing)
     app.state.restart_signal = restart
     app.state.token_store = parts.token_store
     app.state.provider = provider

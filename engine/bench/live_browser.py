@@ -102,7 +102,10 @@ async def bench(
     with tempfile.TemporaryDirectory() as data_dir:
         browser = BrowserService(
             BrowserConfig(
-                profile_dir=Path(data_dir) / "profile", channel=channel, headless=headless
+                profile_dir=Path(data_dir) / "profile",
+                runs_dir=Path(data_dir) / "runs",
+                channel=channel,
+                headless=headless,
             ),
             None,
             HANDOFF_KEEP_SECONDS,

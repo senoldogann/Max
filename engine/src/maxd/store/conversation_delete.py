@@ -1,0 +1,78 @@
+"""Deleting a conversation and everything that belongs to it."""
+
+import logging
+from contextlib import closing
+from pathlib import Path
+from typing import Literal, cast
+
+from maxd.store.db import connect, initialize_database
+from maxd.store.run_wake import notify_run_changed
+
+logger = logging.getLogger(__name__)
+
+#: How a delete ended: the chat is gone, it never existed, or a queued or
+#: running run refused it and nothing was deleted.
+DeleteConversationResult = Literal["deleted", "missing", "active"]
+
+#: Every row that names the conversation or one of its runs, children
+#: first so no foreign key is left dangling. ``messages.run_id`` references
+#: ``runs``, so messages go before runs. Activity and Feed rows are read
+#: from runs, so they go with them. Nothing else in the store or under the
+#: data dir is keyed by a conversation: schedules, goals, ideas and problem
+#: reports do not reference one by key.
+_DELETES: tuple[str, ...] = (
+    "DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
+    "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
+    "DELETE FROM messages WHERE conversation_id = ?",
+    "DELETE FROM runs WHERE conversation_id = ?",
+    "DELETE FROM conversations WHERE id = ?",
+)
+
+
+def delete_conversation(database_path: Path, conversation_id: str) -> DeleteConversationResult:
+    """Delete a conversation in one transaction: its approvals, run
+    events, messages and runs go with it, so no row is left referencing
+    the chat or its runs.
+
+    A chat with a queued or running run is refused (``active``) and the
+    client stops the run first. The check runs inside the same
+    ``BEGIN IMMEDIATE`` transaction as the deletes, and accepting a chat
+    message takes the same write lock, so a run queued after the check
+    cannot slip in: it either lands first and refuses the delete, or
+    finds no conversation and is refused itself.
+
+    After the commit every SSE reader still waiting on one of the
+    deleted runs is woken; it finds no run and ends its stream.
+    """
+    initialize_database(database_path)
+    with closing(connect(database_path)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        exists = connection.execute(
+            "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+        ).fetchone()
+        if exists is None:
+            return "missing"
+        active = connection.execute(
+            "SELECT 1 FROM runs WHERE conversation_id = ? AND status IN ('queued', 'running')",
+            (conversation_id,),
+        ).fetchone()
+        if active is not None:
+            return "active"
+        run_ids = [
+            row[0]
+            for row in cast(
+                "list[tuple[str]]",
+                connection.execute(
+                    "SELECT id FROM runs WHERE conversation_id = ?", (conversation_id,)
+                ).fetchall(),
+            )
+        ]
+        for statement in _DELETES:
+            connection.execute(statement, (conversation_id,))
+    for run_id in run_ids:
+        notify_run_changed(database_path, run_id)
+    logger.info(
+        "conversation_deleted",
+        extra={"conversation_id": conversation_id, "runs": len(run_ids)},
+    )
+    return "deleted"

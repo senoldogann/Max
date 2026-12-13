@@ -212,6 +212,76 @@ final class ReportOutboxTests: XCTestCase {
         XCTAssertEqual(ReportEngine.requests.count, 2)
     }
 
+    /// The sheet opened while Max was unreachable, the connection came
+    /// back while the owner typed, and only then was Send tapped: the
+    /// report leaves with the client usable at Send, not the missing
+    /// one of the moment the sheet opened.
+    @MainActor
+    func testReportOpenedOfflineIsDeliveredWhenSentAfterTheConnectionReturns() async throws {
+        let directory = try makeDirectory()
+        let delivery = ReportDelivery(outbox: ReportOutbox(directory: directory))
+        let report = try makeReport(screenshot: false)
+        ReportEngine.statuses = [201]
+
+        delivery.connectionLost()
+        delivery.connectionUsable(client: makeClient())
+        let result = try await delivery.send(report, now: now)
+
+        XCTAssertEqual(result, .delivered)
+        XCTAssertEqual(ReportEngine.requests.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
+    }
+
+    /// Once the connection is lost, a send queues instead of trying the
+    /// client of the connection that is gone.
+    @MainActor
+    func testSendAfterTheConnectionIsLostQueues() async throws {
+        let delivery = ReportDelivery(outbox: ReportOutbox(directory: try makeDirectory()))
+        delivery.connectionUsable(client: makeClient())
+        delivery.connectionLost()
+
+        let result = try await delivery.send(try makeReport(screenshot: false), now: now)
+
+        XCTAssertEqual(result, .queued(.waiting))
+        XCTAssertEqual(ReportEngine.requests.count, 0)
+    }
+
+    /// A report written and sent while Max was unreachable waits in the
+    /// outbox and leaves with the flush that follows a usable
+    /// connection.
+    @MainActor
+    func testQueuedReportLeavesWithTheFlushAfterTheConnectionReturns() async throws {
+        let directory = try makeDirectory()
+        let delivery = ReportDelivery(outbox: ReportOutbox(directory: directory))
+        let queued = try await delivery.send(try makeReport(screenshot: false), now: now)
+        XCTAssertEqual(queued, .queued(.waiting))
+        ReportEngine.statuses = [201]
+
+        delivery.connectionUsable(client: makeClient())
+        await delivery.flushQueued(now: now)
+
+        XCTAssertEqual(ReportEngine.requests.count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), [])
+    }
+
+    /// The connection became usable and was lost again before the flush
+    /// it asked for could start (the iPhone starts that flush in a task
+    /// of its own): the flush sends nothing, and a later send queues,
+    /// so no report goes to the host the owner just left.
+    @MainActor
+    func testFlushThatStartsAfterTheConnectionIsLostSendsNothing() async throws {
+        let delivery = ReportDelivery(outbox: ReportOutbox(directory: try makeDirectory()))
+        _ = try await delivery.send(try makeReport(screenshot: false), now: now)
+
+        delivery.connectionUsable(client: makeClient())
+        delivery.connectionLost()
+        await delivery.flushQueued(now: now)
+        let result = try await delivery.send(try makeReport(screenshot: false), now: now)
+
+        XCTAssertEqual(result, .queued(.waiting))
+        XCTAssertEqual(ReportEngine.requests.count, 0)
+    }
+
     // MARK: - Helpers
 
     private func makeDirectory() throws -> URL {

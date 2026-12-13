@@ -246,9 +246,7 @@ enum SettingsConnection {
 /// panes reload with it.
 @MainActor
 func readSettingsConnection(keeping current: SettingsConnection) -> SettingsConnection {
-    guard let engineURL = MacConnection.engineURL else {
-        preconditionFailure("the engine URL literal is invalid")
-    }
+    let engineURL = MacConnection.engineURL
     do {
         let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
         if case .connected(let known, _) = current, known == token {

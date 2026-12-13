@@ -25,7 +25,7 @@ mutate engine state:
 2. The approvals fixture per platform (`MAX_E2E_APPROVALS=1`), in two
    windows: allow and deny with a long one
    (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), then the expire test alone with
-   the short `12`. A slow runner can show the card near the end of a short
+   the short `30`. A slow runner can show the card near the end of a short
    window, and the click then lands after expiry (task 114); the expire
    test keeps the short window, so a long one there fails it instead of
    hiding an expiry regression.
@@ -73,6 +73,48 @@ mutate engine state:
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
 
+The script builds the engine environment once, before the phases, with
+`uv sync --frozen --compile-bytecode` in `engine/`, and logs how long it
+took. Each phase then starts maxd with `--no-sync`, so no phase builds the
+environment inside its start wait. Both start waits are deadlines against
+the clock, not a count of sleeps: 90 s for the start script's, and 10 s more
+for the phase runner's (`MAX_E2E_START_SECONDS` changes both). A start that
+runs out or exits prints the tail of `<data-dir>/maxd.log`; "exited" is said
+only when the process is gone. A cold run therefore pays the build once, not
+per phase.
+
+maxd's output goes to `<data-dir>/maxd.log`, and the script prints that log
+into the job log before it removes the data directory, so a failed phase's
+maxd is still readable afterwards. A hand run of `e2e-maxd.sh` without a data
+directory prints the same log when it exits, just before it deletes it. The
+readiness check has a 2 s connect and total timeout. `run-ui-tests.sh`
+refuses a `MAX_E2E_START_SECONDS` that is not a whole number of seconds or
+has a leading zero; a hand run of `e2e-maxd.sh` does not check it.
+
+On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
+`MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in
+test mode only (`MAX_TEST_MODE=1`), so a `MAX_PORT` left in the host
+environment cannot move the owner's app; the harness hands the apps under
+test both variables next to `MAX_DATA_DIR`. `MAX_UI_TEST_SIMULATOR` picks
+the simulator by udid:
+
+```sh
+MAX_PORT=18770 MAX_TAILNET_PORT=18771 MAX_UI_TEST_SIMULATOR=<udid> \
+  apps/scripts/run-ui-tests.sh ios
+```
+
+Run the Mac suite only on a Mac without an installed Max: the Mac app
+under test still keeps its outbox, diagnostics and chat cache in the
+user's `Application Support/Max` and `Caches/Max`, and installs the
+engine and registers the login item at launch.
+
+The Mac build is signed ad hoc, so the script builds it with
+`MAX_MAC_ENTITLEMENTS=`: the keychain access group in
+`mac/MaxMac.entitlements` needs a provisioning profile, and macOS
+refuses to launch an ad hoc app that claims one. It also passes
+`MAX_DEVELOPMENT_TEAM=`, so a team exported in the shell does not sign
+the test build.
+
 To run one scheme by hand, start maxd yourself and pass the data directory
 through the `TEST_RUNNER_` prefix, which `xcodebuild` strips before handing
 the variable to the test runner:
@@ -98,8 +140,9 @@ must match `E2EHarness.defaultReplyText`; override it per run with
 
 Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 
-- `testChatSendAndScriptedReply` — types in the composer (Turkish label
-  "Mesaj Gönder"), taps "Gönder", and waits for the scripted reply bubble.
+- `testChatSendAndScriptedReply` — types in the composer
+  (`chat-composer-field`), taps send (`chat-composer-send`), and waits for
+  the scripted reply bubble.
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, the
   app's own appearance choice, and reaches the composer. It does not
   screenshot-verify the palette.
@@ -121,8 +164,8 @@ an empty one made through the API would never open (task 133):
 - `testApprovalAllowContinuesRun` — card shows, İzin ver, allowed text.
 - `testApprovalDenyEndsRun` — card shows, Reddet, denied text, no allowed.
 - `testApprovalExpireEndsRunAsDenied` — nobody answers within the phase's
-  12 s timeout; the card's buttons go away, denied text. This test runs
-  in its own phase (12 s), while allow and deny run with 120 s; the tests
+  30 s timeout; the card's buttons go away, denied text. This test runs
+  in its own phase (30 s), while allow and deny run with 120 s; the tests
   read `MAX_APPROVAL_TIMEOUT_SECONDS` (the phase's window) and fail fast
   when allow or deny got the short one, or expire the long one.
 - `testOfflineHistoryPrime` + `testOfflineHistoryIsReadOnly` — chat
@@ -142,8 +185,8 @@ Mac stopped screen (`MaxMacStoppedUITests`, task 112, guarded by
 `MAX_E2E_STOPPED=1`):
 
 - `testStoppedScreenTryAgainRecoversWhenMaxdStarts` — with no maxd and
-  an empty data directory the launch stops on "Max çalışmıyor" with
-  "Tekrar dene"; pressing it while maxd is still down
+  an empty data directory the launch stops on "Max is not running"
+  (`engine-not-running`) with Try again; pressing it while maxd is still down
   keeps the stopped screen and the button re-enables; the test then
   POSTs `stopped-ready` to the script's signal listener, the script
   starts maxd on the same data directory, and pressing Try again in
@@ -166,19 +209,22 @@ Mac recover (`MaxMacRecoverUITests`, task 116; chat fixture, one
 
 Mac ideas and feed (`MaxMacIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 
-- `testIdeasRefreshDismissAndAccept` — one sequential flow against
-  `fixtures/ideas.json`: a refresh whose scripted run errors shows the
-  error state with "Tekrar dene"; the next refresh shows the batch (one
-  chat idea, one schedule idea, one to dismiss — the engine's minimum
-  batch of three); dismissing one idea survives an app relaunch;
-  accepting the schedule idea is a failure path under the scripted
-  provider (maxd answers 503, the error shows, the idea stays listed and
-  Schedules stays empty — there is no mapping to a real provider);
-  accepting the chat idea opens Chat on the new conversation with its
-  scripted reply. The schedule-accept success path (saved paused,
-  disabled, `ask_risky`) is covered by the engine integration test
-  `test_accept_dispatches_once_with_safe_permissions` in
-  `engine/tests/integration/test_ideas_api.py`.
+- `testIdeasRefreshHideAndCompose` — one sequential flow against
+  `fixtures/ideas.json`: the only idea a fresh maxd offers is the
+  engine's built-in morning summary starter, and hiding it empties the
+  list (a hidden starter is never offered again); a refresh whose
+  scripted run errors shows the
+  one-line error with Try again; the next refresh shows the batch (one
+  chat idea, one schedule idea, one to hide — the engine's minimum
+  batch of three); hiding one idea from its context menu (Hide)
+  survives an app relaunch; clicking the chat idea opens Chat with its
+  title and why in the composer, focused and not sent, and the idea
+  leaves the list (the app dismisses it in maxd, which only removes it
+  and keeps it from coming back); clicking the schedule idea then adds
+  its title on a new line under that draft. Accepting an idea through
+  `POST /v1/ideas/{id}/accept` is no longer reached from the apps; the
+  engine integration tests in `engine/tests/integration/test_ideas_api.py`
+  still cover it.
 - `testFeedShowsEmptyState` — Akış shows its empty state. A finished
   scheduled run cannot be seeded under the scripted provider (schedules
   cannot run on it, and the schedule model has no "scripted"), so the
@@ -257,14 +303,21 @@ report test) polls the test maxd's `maxd.sqlite3` until the
 shared chat phase and the unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
-the same two tests as Mac, with iOS differences — a row opens the idea's
-sheet with "Gizle" and "Başlat" / "Zamanlama ekle", dismiss persistence is checked by
-leaving and returning to Fikirler (the screen reloads on appear), and
-the empty Schedules check goes through the profile sheet.
+the same two tests as Mac, with iOS differences — Hide is in a row's
+long-press menu, a tapped idea opens the chat, destinations open through
+the drawer's rows, and hide persistence is checked by leaving and
+returning to Ideas (the screen reloads on appear).
 
 All tests launch in Turkish (`-AppleLanguages (tr)`, `-AppleLocale
-tr_TR`) and look for the shipped Turkish labels. The Mac launch also
-passes `-onboardingDismissed YES` so the first-launch window stays closed.
+tr_TR`) and find every control by its accessibility identifier, never by
+a localized label (`E2EHarness.ID` lists them with the file that sets
+each one). Text lookups are left only for what the scripted provider and
+the fixtures write: replies, idea titles and the approval's control and
+site. The Mac launch also
+passes `-onboardingDismissed YES` so the first-launch window stays closed,
+and `-ApplePersistenceIgnoreState YES` so macOS restores no window of an
+earlier launch; every launch then fails unless the main window is the only
+one (`E2EHarness.assertOnlyMainWindow`).
 
 ## Known limits
 

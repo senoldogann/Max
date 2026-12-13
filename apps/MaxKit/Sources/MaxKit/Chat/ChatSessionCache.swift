@@ -23,6 +23,33 @@ extension ChatSession {
     }
 }
 
+extension ChatSession {
+    /// Drops the deleted chat from the cache, so the next unreachable start
+    /// never paints it. Only a cache holding that chat goes; another
+    /// chat's cache stays. The removal queues behind the last cache write,
+    /// so a write already in flight cannot bring the deleted chat back.
+    func forgetCachedConversation(id: String) {
+        guard let cacheStore else { return }
+        let previous = cacheWrite
+        cacheWrite = Task.detached(priority: .utility) {
+            await previous?.value
+            removeCachedConversation(id: id, from: cacheStore)
+        }
+    }
+}
+
+private func removeCachedConversation(id: String, from store: ChatCacheStore) {
+    do {
+        if try store.load()?.conversationID == id {
+            try store.remove()
+        }
+    } catch {
+        chatCacheLogger.warning(
+            "Couldn't remove the deleted chat from the cache: \(ownerFacingErrorText(for: error), privacy: .public)"
+        )
+    }
+}
+
 /// The cache for these messages of one conversation.
 func chatCache(of messages: [ChatMessage], conversationID: String, savedAt: Date) -> ChatCache {
     ChatCache(

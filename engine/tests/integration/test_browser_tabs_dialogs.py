@@ -46,7 +46,9 @@ _DIALOGS = """<!doctype html><title>Dialogs</title>
 
 
 def _config(tmp_path: Path) -> BrowserConfig:
-    return BrowserConfig(profile_dir=tmp_path / "profile", channel=None, headless=True)
+    return BrowserConfig(
+        profile_dir=tmp_path / "profile", runs_dir=tmp_path / "runs", channel=None, headless=True
+    )
 
 
 def _pages(tmp_path: Path) -> dict[str, str]:

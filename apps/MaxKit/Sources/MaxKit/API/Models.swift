@@ -1,12 +1,37 @@
 import Foundation
 
 /// Where a conversation came from, mirroring the engine's `ConversationOrigin`:
-/// the owner started it, or a scheduled slot created it. Required on the wire:
-/// the apps and the engine ship together, so an unknown or missing origin is a
-/// decoding error, not a chat.
-public enum ConversationOrigin: String, Codable, Equatable, Sendable {
+/// the owner started it, or a scheduled slot created it.
+///
+/// An unknown value from a newer engine decodes as `.unknown` instead of
+/// failing the whole conversation list, so the drawer still opens.
+public enum ConversationOrigin: OpenEnum {
     case chat
     case scheduled
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "chat": self = .chat
+        case "scheduled": self = .scheduled
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown origin round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .chat: return "chat"
+        case .scheduled: return "scheduled"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent an origin this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 }
 
 /// One conversation, as returned by the conversation routes.
@@ -73,9 +98,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         guard let rawKind = try container.decodeIfPresent(String.self, forKey: .titleKind) else {
             throw ConversationTitleError.missingKind
         }
-        guard let titleKind = ConversationTitleKind(rawValue: rawKind) else {
-            throw ConversationTitleError.unknownKind(rawKind)
-        }
+        let titleKind = ConversationTitleKind(rawValue: rawKind)
         self.init(
             id: try container.decode(String.self, forKey: .id),
             title: try container.decodeIfPresent(String.self, forKey: .title),
@@ -95,6 +118,38 @@ public struct ConversationOut: Codable, Equatable, Sendable {
 ///
 /// `failure` is set on the owner's message when its run ended in error before
 /// an assistant message was stored.
+/// One result card on a rich reply (docs/rich-replies.md).
+public struct CardOut: Codable, Equatable, Sendable {
+    public var title: String
+    public var subtitle: String
+    public var price: String
+    public var url: String
+
+    public init(title: String, subtitle: String, price: String, url: String) {
+        self.title = title
+        self.subtitle = subtitle
+        self.price = price
+        self.url = url
+    }
+}
+
+/// One typed item on a message. v1 carries card lists; a later type joins
+/// this model with its own optional payload, and an unknown type decodes to
+/// an item with no payload and is dropped by the mapper.
+public struct MessageItemOut: Codable, Equatable, Sendable {
+    public var id: String
+    public var type: String
+    public var fallback: String
+    public var cards: [CardOut]?
+
+    public init(id: String, type: String, fallback: String, cards: [CardOut]? = nil) {
+        self.id = id
+        self.type = type
+        self.fallback = fallback
+        self.cards = cards
+    }
+}
+
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -105,6 +160,9 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var textKind: EngineMessageKind?
     public var runID: String?
     public var runState: ChatRunState?
+    /// The typed items envelope. Both are absent on a plain text message.
+    public var itemsSchema: Int?
+    public var items: [MessageItemOut]?
 
     public init(
         id: String,
@@ -132,12 +190,45 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case textKind = "text_kind"
         case runID = "run_id"
         case runState = "run_state"
+        case itemsSchema = "items_schema"
+        case items
     }
 }
 
 /// The run started by posting a message.
-public enum ChatRunState: String, Codable, Hashable, Sendable {
+///
+/// An unknown state from a newer engine decodes as `.unknown` instead of
+/// failing the reply, so the chat still shows the message.
+public enum ChatRunState: OpenEnum, Hashable {
     case queued, running, done, error
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "queued": self = .queued
+        case "running": self = .running
+        case "done": self = .done
+        case "error": self = .error
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown state round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .queued: return "queued"
+        case .running: return "running"
+        case .done: return "done"
+        case .error: return "error"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a state this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 }
 
 public struct CreatedRun: Codable, Equatable, Sendable {
@@ -185,18 +276,78 @@ public struct HealthOut: Codable, Equatable, Sendable {
 }
 
 /// The final decision on one approval, not the end of the run itself.
-public enum ApprovalResolution: String, Codable, Equatable, Sendable {
+///
+/// An unknown resolution from a newer engine decodes as `.unknown`
+/// instead of breaking the run-event stream.
+public enum ApprovalResolution: OpenEnum {
     case allowed
     case denied
     case expired
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "allowed": self = .allowed
+        case "denied": self = .denied
+        case "expired": self = .expired
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown resolution round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .allowed: return "allowed"
+        case .denied: return "denied"
+        case .expired: return "expired"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a resolution this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 }
 
 /// Where one approval stands, mirroring the engine's `ApprovalStatus`.
-public enum ApprovalStatus: String, Codable, Equatable, Sendable {
+///
+/// An unknown status from a newer engine decodes as `.unknown` instead
+/// of dropping the whole approvals list.
+public enum ApprovalStatus: OpenEnum {
     case pending
     case allowed
     case denied
     case expired
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "pending": self = .pending
+        case "allowed": self = .allowed
+        case "denied": self = .denied
+        case "expired": self = .expired
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown status round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .pending: return "pending"
+        case .allowed: return "allowed"
+        case .denied: return "denied"
+        case .expired: return "expired"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a status this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 }
 
 extension ApprovalStatus {
@@ -206,130 +357,7 @@ extension ApprovalStatus {
         case .allowed: self = .allowed
         case .denied: self = .denied
         case .expired: self = .expired
-        }
-    }
-}
-
-/// One run event payload, decoded on its `type` field.
-///
-/// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
-/// `approval_requested` and `approval_resolved`. An unknown event type
-/// throws, so the stream can skip it; an unknown approval category decodes
-/// as `.unknown` instead of failing.
-public enum RunEvent: Equatable, Sendable {
-    case started
-    case textDelta(String)
-    case toolCall(id: String, name: String, argumentsJSON: String?)
-    case usage(inputTokens: Int?, outputTokens: Int?)
-    case done
-    case error(code: RunErrorCode, message: String, detail: RunErrorDetail?)
-    case approvalRequested(ApprovalRequestedEvent)
-    case approvalResolved(id: String, status: ApprovalResolution)
-}
-
-extension RunEvent {
-    /// Whether the event ends the run: no more events follow `done` or `error`.
-    public var isTerminal: Bool {
-        switch self {
-        case .done, .error: return true
-        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
-        }
-    }
-}
-
-/// Thrown when a run event payload does not match the published schema.
-public enum RunEventDecodingError: Error, Equatable {
-    case unknownType(String)
-    case unknownApprovalResolution(String)
-    case missingField(String)
-}
-
-extension RunEvent: Decodable {
-    enum CodingKeys: String, CodingKey {
-        case type
-        case text
-        case id
-        case name
-        case argumentsJSON = "arguments_json"
-        case inputTokens = "input_tokens"
-        case outputTokens = "output_tokens"
-        case code
-        case message
-        case errorDetail = "error_detail"
-        case approvalID = "approval_id"
-        case category
-        case categories
-        case summary
-        case titleKey = "title_key"
-        case titleArgs = "title_args"
-        case icon
-        case details
-        case status
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let type = try container.decode(String.self, forKey: .type)
-        switch type {
-        case "started":
-            self = .started
-        case "text_delta":
-            let text = try container.decode(String.self, forKey: .text)
-            self = .textDelta(text)
-        case "tool_call":
-            let id = try container.decode(String.self, forKey: .id)
-            let name = try container.decode(String.self, forKey: .name)
-            let argumentsJSON = try container.decodeIfPresent(String.self, forKey: .argumentsJSON)
-            self = .toolCall(id: id, name: name, argumentsJSON: argumentsJSON)
-        case "usage":
-            let input = try container.decodeIfPresent(Int.self, forKey: .inputTokens)
-            let output = try container.decodeIfPresent(Int.self, forKey: .outputTokens)
-            self = .usage(inputTokens: input, outputTokens: output)
-        case "done":
-            self = .done
-        case "error":
-            let code = try container.decode(RunErrorCode.self, forKey: .code)
-            let message = try container.decode(String.self, forKey: .message)
-            let detail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
-            self = .error(code: code, message: message, detail: detail)
-        case "approval_requested":
-            let id = try container.decode(String.self, forKey: .approvalID)
-            let raw = try container.decode(String.self, forKey: .category)
-            let category = ApprovalCategory(rawValue: raw)
-            // Every category the approval covers; absent or empty from an
-            // older engine reads as the single category. An unknown value
-            // decodes as `.unknown`, like the single category.
-            let categories = try container.decodeIfPresent(
-                [ApprovalCategory].self, forKey: .categories
-            )
-            let summary = try container.decode(String.self, forKey: .summary)
-            self = .approvalRequested(
-                ApprovalRequestedEvent(
-                    id: id,
-                    category: category,
-                    categories: categories.flatMap { $0.isEmpty ? nil : $0 } ?? [category],
-                    summary: summary,
-                    titleKey: try container.decodeIfPresent(
-                        ApprovalTitleKey.self, forKey: .titleKey
-                    ),
-                    titleArgs: try container.decodeIfPresent(
-                        ApprovalTitleArgs.self, forKey: .titleArgs
-                    ) ?? ApprovalTitleArgs(),
-                    icon: try container.decodeIfPresent(ApprovalIcon.self, forKey: .icon),
-                    details: try container.decodeIfPresent(
-                        [ApprovalDetail].self, forKey: .details
-                    ) ?? []
-                )
-            )
-        case "approval_resolved":
-            let id = try container.decode(String.self, forKey: .approvalID)
-            let raw = try container.decode(String.self, forKey: .status)
-            guard let status = ApprovalResolution(rawValue: raw) else {
-                throw RunEventDecodingError.unknownApprovalResolution(raw)
-            }
-            self = .approvalResolved(id: id, status: status)
-        default:
-            throw RunEventDecodingError.unknownType(type)
+        case .unknown(let raw): self = .unknown(raw)
         }
     }
 }

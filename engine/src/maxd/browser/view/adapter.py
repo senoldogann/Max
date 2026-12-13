@@ -13,26 +13,40 @@ saw is withheld (task 203).
 
 import secrets
 from collections.abc import Callable, Sequence
+from pathlib import Path
+
+from playwright.async_api import ElementHandle, FileChooser, FilePayload
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
     BrowserDriverError,
     CheckOutcome,
     ChromeSession,
+    DownloadStartedError,
     ElementRef,
     Reading,
     Step,
     StepResult,
+    UploadRefusal,
     parse_snapshot_refs,
 )
-from maxd.browser.driver.types import RawSnapshot
+from maxd.browser.driver.inputs import InputFrame
+from maxd.browser.driver.types import RawSnapshot, Screenshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
+from maxd.browser.view.verify import page_state, render_verification, wants_check
 from maxd.local_network import is_local_address, is_local_url
+
+#: How long an act or navigation waits for the downloads it started to finish.
+DOWNLOAD_WAIT_SECONDS = 60.0
+#: How long a navigation that became a download waits for the download to show up.
+_DOWNLOAD_START_SECONDS = 5.0
+_DOWNLOADED = "The address started a download instead of opening a page; see the notice above."
 
 _HINTS: dict[str, str] = {
     "stale_ref": "look again and use a ref from the new view",
+    "secret_field": "ask the owner to type it themselves, or use a saved login",
     "target_not_actionable": "look again; the target may have moved, hidden or changed",
     "navigation_timeout": "check the URL, or try navigating again",
     "browser_error": "look again to see the current page",
@@ -142,15 +156,93 @@ class BrowserView:
         }
 
     async def navigate(self, url: str) -> str:
-        """Go to ``url`` and return the full budgeted view of the page there."""
+        """Go to ``url`` and return the full budgeted view of the page there.
+
+        An address that serves a download opens no page: the download is
+        kept in the run's folder and its notice is the result.
+        """
         self._epoch = self.epoch + 1
         self._forget()
+        files = self._session.files
+        before = files.started(self._run_id)
         try:
             await self._session.navigate(self._run_id, url)
             # The gate judged the address asked for, not where it led.
             return await self._full_view(is_local_url(url))
+        except DownloadStartedError:
+            await files.wait_started(self._run_id, before, _DOWNLOAD_START_SECONDS)
+            await files.finish(self._run_id, DOWNLOAD_WAIT_SECONDS)
+            return self._notes(url) + _DOWNLOADED
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
+
+    async def screenshot(self, element: tuple[str, ElementRef] | None) -> Screenshot:
+        """A PNG of the run's current tab, or of one element of its latest view (a ref and
+        what the view issued for it), saved in the run's folder; it never opens a tab."""
+        files = self._session.files
+        if element is None:
+            png = await self._session.on_page(self._run_id, files.screenshot)
+        else:
+            ref, issued = element
+            png = await self._session.on_page(
+                self._run_id, lambda page: files.element_screenshot(page, ref, issued)
+            )
+        return Screenshot(png, files.save_screenshot(self._run_id, png))
+
+    def downloads_dir(self) -> Path:
+        """Where this run's downloads land; it may not exist yet."""
+        return self._session.files.downloads_dir(self._run_id)
+
+    def chooser(self) -> FileChooser | None:
+        """The file chooser a page of this run opened and nobody answered yet."""
+        return self._session.files.chooser(self._run_id)
+
+    async def input_frame(self, ref: str, issued: ElementRef) -> InputFrame:
+        """The frame holding the input ``ref`` names (task 327)."""
+        files = self._session.files
+        return await self._session.on_page(
+            self._run_id, lambda page: files.input_frame(page, ref, issued)
+        )
+
+    async def chooser_frame(self, chooser: FileChooser) -> InputFrame:
+        """The frame holding the input that opened ``chooser`` (task 327)."""
+        return await self._session.files.chooser_frame(chooser)
+
+    async def upload(
+        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
+        """Answer ``chooser`` with ``files``, if it is still on the run's current tab.
+
+        The files are buffers the tool read after the gate, never paths.
+        """
+        run_files = self._session.files
+        await self._session.on_page(
+            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page, refusal)
+        )
+
+    async def handle_frame_url(self, handle: ElementHandle) -> str:
+        """The URL of the frame holding the captured input handle now (task 327)."""
+        return await self._session.files.handle_frame_url(handle)
+
+    async def dispose_handle(self, handle: ElementHandle) -> None:
+        """Release the captured input handle when the upload call ends."""
+        await self._session.files.dispose_handle(handle)
+
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
+        """Refuse unless the handle is a file input; return its ``multiple``."""
+        return await self._session.files.check_file_input(handle, ref)
+
+    async def fill_file_input(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
+        """Give ``files`` to the captured file input handle; no chooser opens.
+
+        The handle is the one capture took before the gate (task 327
+        round 5); no ref is resolved again after it, and no session lock
+        is taken between the recheck and the fill. The files are buffers
+        the tool read after the gate, never paths.
+        """
+        await self._session.files.fill_file_input(handle, files, refusal)
 
     async def look(self) -> str:
         """The full budgeted view of the current page; resets the diff base."""
@@ -211,12 +303,15 @@ class BrowserView:
         """
         self._epoch = self.epoch + 1
         started_local = self._issued_local
+        before = self._previous
         try:
             result = await self._session.act_checked(self._run_id, steps, approved, live, commits)
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
         except ValueError as error:
             return f"error [invalid_steps]: {_one_line(str(error))}"
+        # A download a step started is kept before the view, so its notice leads it.
+        await self._session.files.finish(self._run_id, DOWNLOAD_WAIT_SECONDS)
         lines: list[str] = [_outcome_line(step) for step in result.results]
         if any(step.error_code == "approval_target_changed" for step in result.results):
             self._forget()
@@ -230,8 +325,19 @@ class BrowserView:
         # A new tab is a new generation: reading the epoch drops the diff
         # base, so the new tab's view is full, not a diff.
         _ = self.epoch
-        lines.append(self._render(snapshot, self._previous, started_local))
+        view = self._render(snapshot, self._previous, started_local)
+        after = self._previous
+        if after is not None and wants_check([step.action for step in steps]):
+            lines.append(self._step_check(before, after))
+        lines.append(view)
         return "\n".join(lines)
+
+    @staticmethod
+    def _step_check(before: PreviousView | None, after: PreviousView) -> str:
+        """What the steps changed, fenced as page text (see ``maxd.browser.view.verify``)."""
+        earlier = None if before is None else page_state(before.url, before.body)
+        check = render_verification(earlier, page_state(after.url, after.body))
+        return fence_untrusted(after.url, check, secrets.token_hex(8))
 
     async def _full_view(self, gate_saw_local: bool) -> str:
         snapshot = await self._session.snapshot(self._run_id)

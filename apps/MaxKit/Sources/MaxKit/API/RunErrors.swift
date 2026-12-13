@@ -91,7 +91,9 @@ public func runErrorText(for failure: MessageFailureOut, locale: Locale) -> Stri
     case .interrupted:
         copy = .init("Max stopped before this reply finished.", locale: locale, bundle: .module)
     case .timedOut:
-        copy = .init("Timed out: the scheduled run took too long.", locale: locale, bundle: .module)
+        // No kind hint (an older engine, or a provider timeout): stay generic
+        // rather than calling every run a scheduled one.
+        copy = .init("Timed out: this took too long.", locale: locale, bundle: .module)
     case .tooLate:
         copy = .init(
             "Skipped: this scheduled run was more than 7 days late.",
@@ -110,6 +112,14 @@ private func specificRunError(code: RunErrorCode, detail: RunErrorDetail, locale
         copy = .init("Stopped by the owner.", locale: locale, bundle: .module)
     case (.interrupted, "engine_restarted"):
         copy = .init("Max restarted before this finished.", locale: locale, bundle: .module)
+    case (.timedOut, "timed_out_chat"):
+        copy = .init("Timed out: the reply took too long.", locale: locale, bundle: .module)
+    case (.timedOut, "timed_out_scheduled"):
+        copy = .init("Timed out: the scheduled run took too long.", locale: locale, bundle: .module)
+    case (.timedOut, "timed_out_tidy"):
+        copy = .init("Timed out: the memory tidy run took too long.", locale: locale, bundle: .module)
+    case (.timedOut, "timed_out_text_job"):
+        copy = .init("Timed out: the job took too long.", locale: locale, bundle: .module)
     case (.unavailable, "schedule_provider_mismatch"):
         guard let required = detail.requiredProvider, let configured = detail.configuredProvider else { return nil }
         copy = .init(

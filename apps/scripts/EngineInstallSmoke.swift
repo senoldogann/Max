@@ -1,6 +1,8 @@
-// Compiled with EngineInstallCommand.swift, EngineInstallLayout.swift and EngineBuild.swift by
-// install-smoke.sh; not part of Max.app. It makes the updater's install decision and runs its
-// uv commands and tree switch, but never launchctl, so the owner's agent is not touched.
+// Compiled with the MaxKit Agent files install-smoke-lib.sh lists; not part of Max.app. It
+// makes the updater's install decision, runs its uv commands and schema guard, backs the
+// database up, writes the install marker and switches the tree, but never launchctl, so the
+// owner's agent is not touched. An installed tree stays pending until the caller runs the
+// finish form after its health verdict, the app's order (task 364).
 import Darwin
 import Foundation
 
@@ -8,6 +10,13 @@ import Foundation
 struct EngineInstallSmoke {
     static func main() throws {
         let arguments = CommandLine.arguments
+        if arguments.count == 3, arguments[1] == "finish" {
+            let layout = EngineInstallLayout(root: URL(fileURLWithPath: arguments[2]))
+            try layout.finish()
+            try layout.clearInstallMarker()
+            print("finished")
+            return
+        }
         precondition(arguments.count == 5, "usage: smoke <uv> <bundled engine> <home> <data root>")
         let uv = URL(fileURLWithPath: arguments[1])
         let source = URL(fileURLWithPath: arguments[2])
@@ -25,21 +34,51 @@ struct EngineInstallSmoke {
         try FileManager.default.copyItem(at: source, to: stage)
         let python = try String(contentsOf: stage.appendingPathComponent(".python-version"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
+        let environment = EngineInstallCommand.environment(home: home, root: layout.root)
         for command in [EngineInstallCommand.venv(python: python), EngineInstallCommand.sync(python: python)] {
-            let process = Process()
-            process.executableURL = uv
-            process.currentDirectoryURL = stage
-            process.arguments = command
-            process.environment = EngineInstallCommand.environment(home: home, root: layout.root)
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else {
-                exit(process.terminationStatus)
-            }
+            _ = try run(uv, command, in: stage, environment: environment)
+        }
+        let reply = try run(
+            EngineInstallCommand.maxd(in: stage), EngineInstallCommand.schemaVersion, in: stage, environment: environment
+        )
+        guard let schema = parseEngineSchemaVersion(reply) else { exit(2) }
+        let stored = try EngineDatabaseSchema.read(database: EngineDatabaseSchema.store(in: layout.root))
+        if case .refused(let engine, let database) = engineSchemaDecision(bundled: schema, stored: stored) {
+            try FileManager.default.removeItem(at: stage)
+            print("refused \(build) \(engine) \(database)")
+            return
         }
         try layout.prepare(stage, build: build)
+        // The app's order with the engine stopped: database backup and
+        // its receipt, the install marker, then the switch. The tree
+        // stays pending until the caller's health verdict and finish.
+        if let backup = try EngineDatabaseBackup(root: layout.root)
+            .save(oldVersion: layout.build, now: Date())
+        {
+            try layout.recordDatabaseBackup(backup, in: stage)
+        }
+        try layout.writeInstallMarker(
+            EngineInstallMarker(build: build, databaseVersion: stored)
+        )
         try layout.activate(stage)
-        try layout.finish()
         print("installed \(build)")
+    }
+
+    /// Runs a command to completion and returns its standard output; a failure ends the smoke.
+    private static func run(
+        _ executable: URL, _ arguments: [String], in directory: URL, environment: [String: String]
+    ) throws -> String {
+        let process = Process()
+        let output = Pipe()
+        process.executableURL = executable
+        process.currentDirectoryURL = directory
+        process.arguments = arguments
+        process.environment = environment
+        process.standardOutput = output
+        try process.run()
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        guard process.terminationStatus == 0 else { exit(process.terminationStatus) }
+        return String(decoding: data, as: UTF8.self)
     }
 }

@@ -1,0 +1,198 @@
+# Vault: Chrome import, passwords, cards and autofill (design)
+
+Status: design only, no code. Feature queue item 1 (owner, 2026-12-10): import Chrome passwords,
+history, sessions and cookies; the agent may autofill and use those passwords; the owner may add
+passwords, payment cards, addresses and personal info. This note covers the vault and autofill;
+history import is a separate, non-secret design. v2 after patch 230 was rejected.
+
+## Lead rules (non-negotiable)
+
+1. The model never sees a password or card number. The engine fills a vault entry into a field by
+   reference (`fill_secret(ref, field)`). The trail records that a secret was filled and its
+   length; the model does not even get the length.
+2. Every saved-card payment needs a one-tap owner approval, even in `full_auto`. With SOUL.md
+   writes this is an exception to "full_auto never asks", because a prompt-injected page could
+   otherwise spend.
+3. The vault lives in the macOS Keychain. Import runs only with Chrome closed and only with
+   explicit owner consent in the Mac setup.
+
+## Where we are today (verified on main 6f6c4d4)
+
+- Max's Chrome does **not** use the real `Chrome Safe Storage` key. Playwright 1.65's default
+  switches include `--use-mock-keychain` and `--password-store=basic`; `launch.py:28` drops only
+  `--enable-automation`. So the profile-seeding premise — and `import_cookies.py`'s own docstring
+  claim of a shared key — is wrong today, and anyone who can read `chrome-profile/` can decrypt
+  Max's cookies with a public constant. Build task 0 (task 305, PR #295) drops both switches for
+  branded Chrome; the bundled Chromium in tests and CI keeps them so test runs never touch the
+  login Keychain. Nothing here may assume the shared key until the experiment confirms it.
+- Screenshots leak: `browser_screenshot` returns the PNG to the model
+  (`agent/tools/browser_files.py:112-121`); `desktop_look` reads every field's value except
+  `AXSecureTextField` (`desktop/view/nodes.py:34`); `hide_values`
+  (`browser/snapshot/options.py:195`) has no caller in `src`. Section (b) specifies the guards.
+- "Max never types into password fields" is prose only (`docs/architecture/agent.md:23`): no check
+  exists in `classifier.py` or `act.py`. Task 225 builds that refusal; it is this design's
+  prerequisite, not an existing guarantee.
+- The approval gate classifies the resolved target; page text is untrusted data. Typing into a
+  card/CVC/IBAN field already classifies as payment (`agent/gate/classifier.py`).
+- Log redaction matches top-level keys only (`json_logging.py:53-60`); nested values pass through.
+
+## (a) Vault data model and Keychain shape
+
+Entry kinds: `password`, `card`, `address`, `personal_info` (name, email, phone, date of birth as
+separate labelled fields).
+
+| Where | What |
+| --- | --- |
+| Data Protection Keychain, team-prefixed access group (Max.app already declares one, `apps/project.yml:71-77`), `AfterFirstUnlockThisDeviceOnly` | The secret value(s) as one JSON blob per entry: password; card number + expiry + CVC; address lines; personal-info fields. Nothing else. |
+| SQLite (the one store file) | Metadata only, never values: id, kind, label, top-level host (passwords), username hint, card brand + last4, source (`chrome`/`owner`), created/updated, last-used. |
+| Model-visible | Only the metadata row plus an opaque `ref`. No value, no length, no Keychain account name. |
+
+Keychain access goes through a signed Swift helper app bundle inside Max.app (e.g.
+`Contents/Helpers/MaxVault.app`; restricted entitlements need a provisioning profile, so a bare
+binary will not do). Items created through `/usr/bin/security` trust `security`, so any same-user
+process — including `desktop_act` typing `security find-generic-password -w` into Terminal in
+`full_auto` — reads them silently, and `-w <value>` leaks into argv; the unsigned uv Python
+cannot hold a stable ACL either. Therefore:
+
+- Helper protocol is JSON over stdin/stdout, never argv. MaxAgent passes the helper path in one
+  env var; if it is missing or the helper fails, the vault is unavailable — no fallback, and no
+  "cache decrypted values in memory" fallback either.
+- The helper, not Python, reads Chrome's Safe Storage key and performs the whole extraction, so
+  that key never enters Python.
+- Owner-added entries are written by Max.app directly, never through a maxd HTTP API.
+- Honest limit: other same-user processes can still launch the helper. The access group stops
+  other teams' apps and the `security` CLI path; it does not stop same-user code that finds the
+  helper. Keychain Access is hard-denied to desktop control for the same reason.
+- The Keychain account is decoupled from the model-visible ref (random account, mapping only in
+  SQLite), so a leaked ref names nothing in the Keychain.
+- Deleting an entry deletes the Keychain item first, then the row; uninstall and entry delete
+  also remove the helper's items. A row whose item is missing fails closed and is surfaced in
+  the Mac UI, never silently refilled from Chrome. A username is metadata the model needs to pick
+  between accounts on one host; the owner can replace it with a label at import. Card expiry is a
+  value, not metadata.
+
+## (b) `fill_secret(ref, field)` contract
+
+- `vault_list` is limited to the current tab's top-level host and returns metadata rows (ref,
+  kind, label, host, username hint, brand/last4). That is the only way the model learns refs.
+- Binding: passwords bind to the top-level origin (exact host, https only). Cards bind approval
+  to the top-level merchant host; the field's frame may be that host or a fixed payment-processor
+  allowlist (Stripe, Adyen, Braintree — cross-origin card iframes are the norm), and the approval
+  card shows both hosts. The first `address`/`personal_info` fill per host asks.
+- Fill path, in order: read the secret from the helper first; then one `frame.evaluate` in the
+  element's own frame (refs can point into iframes) asserts the frame origin is non-opaque and
+  allowed, the top-level origin equals the entry/merchant host, the frame is not `about:blank`,
+  `data:`, `blob:` or srcdoc, the DOM type/`autocomplete` matches the entry kind, and the field
+  is visible; the same evaluate sets the value with the native setter and dispatches
+  `input`/`change`, then checks the final value length. Errors return as fixed codes, never
+  Playwright text. This closes the check-to-type race of key-by-key typing after one focus. If a
+  card field's formatting needs key events, the build task must say how it handles that inside
+  the same atomic step; key-by-key typing of a secret is not acceptable.
+- The tool result is only `{filled: true, kind, host}`. The run keeps the filled value (or a
+  hash plus its digit forms) in memory for redaction — it does not "drop it" — and a pure
+  redaction function strips the value, its digits-only form and its spaced/dashed forms from
+  every model-bound string for the rest of the run: snapshot, read, find, errors, URL, title,
+  approval text.
+- `hide_values` is wired for every `type=password` and `cc-*` field, always, not only after a
+  fill. After a card fill, `browser_screenshot` is refused (or uses `page.screenshot(mask=…)`)
+  and `desktop_look` on the browser app is refused until the tab leaves the host or the run
+  ends. Playwright tracing is never enabled, and maxd refuses to start with `DEBUG` containing
+  `pw:`.
+- Trail: one `run_events` row, type `vault_fill`, data `{ref, kind, host, field_role, length,
+  approval_id?}` — length in the trail only. A canary test plants a secret and asserts it appears
+  in no log, trail, approval or tool result.
+- Task 225's refusal (prerequisite, in progress) refuses *model-typed* text in password fields;
+  `fill_secret` carries no text argument, so there is nothing for the model to type, and the
+  refusal keeps applying to every `type` step unchanged.
+
+## (c) Chrome import
+
+Two different things are both called "import"; keep them apart:
+
+1. **Profile seeding**: copy encrypted files into Max's profile and let Chrome decrypt. Today
+   this does not even work as assumed (mock keychain, above), and seeding `Login Data`/`Web Data`
+   would let Chrome autofill with no engine involvement, no trail and no card approval, breaking
+   rules 1–2. Seeding stays cookies-only, and only after build task 0 makes Max's profile use
+   the real key. Chrome's own saving is turned off in Max's profile by policy
+   (`PasswordManagerEnabled=false`, `AutofillCreditCardEnabled=false`,
+   `AutofillAddressEnabled=false`) so Chrome does not re-create the seeding path.
+2. **Vault extraction** (the product path): the signed helper reads Chrome's databases as SQLite,
+   decrypts each value with the Safe Storage key it read itself, and writes vault entries.
+   Scope: `Login Data` plus `Login Data For Account`; `Web Data` `credit_cards`
+   (`card_number_encrypted`, `local_stored_cvc`; masked server cards with last4
+   only are skipped); addresses are plaintext. Chrome 158 wrote `v11`-prefixed cookie values
+   in the task 305 check (not `v10`); confirm the prefix, cipher and KDF by experiment, never
+   from memory. A failed decrypt skips that entry and counts it. Import counts and skips
+   non-https, non-default-port and `android://` entries.
+
+Consent flow (Mac setup, owner present): pick Chrome profile → tick categories (cookies /
+passwords / cards / addresses; history separate) → plain-language warning that values move into
+Max's Keychain → confirm. Chrome must be closed (reuse the `SingletonLock` pid check); if Chrome
+is running, refuse with "quit Chrome and retry" — never kill it, never copy a live database. The
+import copy says click "Allow", never "Always Allow", on any Keychain prompt; afterwards verify
+Chrome's item ACL is unchanged. The report lists counts per category and file names/sizes only;
+values are never logged.
+
+## (d) Card-payment approval
+
+Detection is by entry kind, not labels: a `fill_secret` whose entry kind is `card` is a payment,
+full stop (the classifier's card-field detection remains a second net for model-typed text).
+`_always_asks` in `agent/tools/approval_gate.py` gains the card-fill case, category `payment`, so
+`full_auto` cannot relax it and a permissions Block still refuses outright.
+
+One approval covers the card's whole field set on that host (number, expiry, CVC), bound to run +
+merchant host + ref, expiring with the run. The card shows: merchant host, field-frame host if
+different, brand + last4, and the amount "as the page shows it" (otherwise "amount not shown on
+page" — never invent one). Re-ask at the Pay press if the host or amount changed. Wording is
+"may sign in or charge": fill-never-submits is not true, because pages submit on input, change
+or blur. Deny or timeout blocks further card fills in that run. Why `full_auto` still asks: it
+trusts the model with reversible actions, but a card fill makes money movable and the page asking
+may be prompt-injected; the tap is proof the owner, not the page, wants this payment.
+
+## (e) Experiment protocol (lead runs on the Mac)
+
+Throwaway profile, fake login and fake card — never the owner's real Chrome data.
+
+1. Start the throwaway Chrome with `open -na "Google Chrome" --args
+   --user-data-dir="$HOME/max-vault-exp/chrome" --no-first-run` (a plain `open -a` hands the
+   arguments to the owner's running Chrome). Use `$HOME`, never sign in to Google or enable sync,
+   and check `chrome://version` Profile Path before adding fake data.
+2. Add a fake saved password and a fake card (`4242 4242 4242 4242`, future expiry/CVC). Note any
+   Keychain prompt; answer "Allow", never "Always Allow".
+3. Run two arms — plain Chrome, and Max's exact Playwright launch — each with and without the
+   mock-keychain flags, including Cookies. Record: Chrome version; whether copied
+   `Login Data`/`Web Data`/`Cookies` autofill/decrypt in the other arm; any prompt text; the
+   value prefix (`v10`/`v11`) and KDF parameters as observed; whether `security find-generic-password` from Terminal
+   prompts for a helper-created item.
+4. Delete `$HOME/max-vault-exp` afterwards.
+
+## (f) Threats and mitigations
+
+- **Prompt injection**: page text is untrusted; the model holds only refs; password fills are
+  top-level-origin-bound, so a lookalike host gets nothing; card fills always tap-approve.
+- **Malicious page** (hidden fields, wrong labels, frame tricks): the atomic in-frame evaluate
+  checks origin, frame kind, DOM type and visibility before setting anything; errors are fixed
+  codes.
+- **Read-back**: `hide_values` always on for password/`cc-*` fields, run-long redaction of the
+  filled value in all its forms, screenshot/`desktop_look` guards after a card fill, no tracing,
+  no `DEBUG=pw:`, canary test over log/trail/approval/tool results.
+- **Same-user processes**: helper + access group instead of `/usr/bin/security` items; JSON over
+  stdin/stdout, never argv; Keychain Access hard-denied to desktop control; stated honestly that
+  same-user code can still launch the helper.
+- **Metadata exposure**: labels/hosts/last4 are model-visible by design; keep labels free of
+  secrets at import/UI time and say so in the setup copy.
+
+## (g) Build tasks, in order
+
+0. Drop the mock-keychain flags for branded Chrome (task 305, PR #295).
+0b. Task 225 password-field refusal (separate task, in progress).
+1. Experiment (e); record the result in this file.
+2. Signed vault helper (`MaxVault.app`) with entitlement and a live signed test; CI uses a fake
+   backend.
+3. Store and metadata (SQLite rows, helper-backed item CRUD, delete/fail-closed paths).
+4. Passwords-only fill with masking, redaction, the screenshot guard and the debug guard.
+5. Card fill and approval in the same build task. Cards never ship without the approval.
+6. Extraction import done by the helper.
+7. Mac consent UI and owner-add in Max.app.
+8. Red-team pass: injection pages, lookalike hosts, hidden/frame tricks, snapshot/screenshot
+   read-back, log/trail audit. Uninstall and entry delete also remove the helper's Keychain items.

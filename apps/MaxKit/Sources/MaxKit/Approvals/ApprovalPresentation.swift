@@ -47,6 +47,9 @@ public func approvalRowPresentation(for approval: Approval) -> ApprovalRowPresen
     case .expired:
         statusText = String(localized: "Expired", bundle: .module)
         statusColor = .textSecondary
+    case .unknown:
+        statusText = String(localized: "Unknown", bundle: .module)
+        statusColor = .textSecondary
     }
     return ApprovalRowPresentation(
         statusText: statusText,
@@ -106,7 +109,9 @@ public func approvalDisplayDate(_ approval: Approval) -> Date? {
 /// The approval mode a conversation carries, or nil when an older maxd sent
 /// none or a value this build does not know.
 public func conversationApprovalMode(_ conversation: ConversationOut) -> ApprovalMode? {
-    conversation.approvalMode.flatMap(ApprovalMode.init(rawValue:))
+    guard let raw = conversation.approvalMode else { return nil }
+    let mode = ApprovalMode(rawValue: raw)
+    return mode.isUnknown ? nil : mode
 }
 
 /// The line under an approval's summary: which chat or scheduled job it
@@ -150,6 +155,7 @@ public func approvalIconGlyph(_ icon: ApprovalIcon) -> MaxIcon {
     case .goal: return .goals
     case .settings: return .settings
     case .generic: return .shieldCheck
+    case .unknown: return .shieldCheck
     }
 }
 

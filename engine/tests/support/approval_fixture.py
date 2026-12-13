@@ -93,7 +93,9 @@ async def approval_fixture(tmp_path: Path, timeout: float) -> AsyncGenerator[App
     tokens = RunTokens()
     fake = FakeProvider(ApprovalGate(broker, tokens, PolicyStore(settings.database_path)), tokens)
     mcp = LocalMcp(
-        BrowserService(BrowserConfig(tmp_path / "profile"), None, HANDOFF_KEEP_SECONDS),
+        BrowserService(
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
+        ),
         fake.registry,
         tokens,
     )

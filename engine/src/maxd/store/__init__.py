@@ -1,7 +1,8 @@
 """SQLite store."""
 
 from maxd.store.conversations import Conversation, ConversationStore, Message
-from maxd.store.db import MIGRATIONS, NewerDatabaseError, connect, initialize_database
+from maxd.store.db import NewerDatabaseError, connect, initialize_database
+from maxd.store.migrations import MIGRATIONS
 from maxd.store.runs import Run, RunEvent, RunStore
 from maxd.store.tokens import DeviceTokenStore
 

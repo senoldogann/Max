@@ -46,38 +46,33 @@ extension IOSRootView {
         reportCenter.presentation = pendingReport
     }
 
-    /// The connection, client and screen as they stand now, in the
-    /// report's terms. A connected root is usable; offline and
-    /// unavailable keep their names, with an update-needed
-    /// unavailable naming the version mismatch. Without a usable
-    /// connection there is no client, so the report queues.
+    /// The connection and screen as they stand now, in the report's
+    /// terms. A connected root is usable; offline and unavailable keep
+    /// their names, with an update-needed unavailable naming the
+    /// version mismatch.
     private var reportContext: IOSReportContext {
         let screen = reportScreen
         let conversationID = screen == Destination.chat.rawValue
             ? chatSession?.openConversationID : nil
         switch connection {
-        case .connected(let client, _):
+        case .connected:
             return IOSReportContext(
                 root: .usable, chat: chatSession?.connectionState,
-                client: client, versionsMatch: true,
                 screen: screen, conversationID: conversationID
             )
         case .offline:
             return IOSReportContext(
                 root: .offline, chat: chatSession?.connectionState,
-                client: nil, versionsMatch: false,
                 screen: screen, conversationID: conversationID
             )
         case .unavailable(_, .unavailableUpdateNeeded):
             return IOSReportContext(
                 root: .needsUpdate, chat: chatSession?.connectionState,
-                client: nil, versionsMatch: false,
                 screen: screen, conversationID: conversationID
             )
         case .unpaired, .unavailable:
             return IOSReportContext(
                 root: .unavailable, chat: chatSession?.connectionState,
-                client: nil, versionsMatch: false,
                 screen: screen, conversationID: conversationID
             )
         }

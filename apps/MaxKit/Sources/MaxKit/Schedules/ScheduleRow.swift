@@ -1,45 +1,72 @@
 import SwiftUI
 
-/// One schedule row: the kind glyph in the 40 pt icon column, the prompt on
-/// one line, when it runs, "Paused" or why it cannot run, and the trailing
-/// ellipsis menu. The menu holds everything else: pause or resume, how
-/// risky actions run (ask first, or run without asking behind a device
-/// proof), and delete, so the row keeps its width for the words.
+/// One schedule row: the kind glyph in the 40 pt icon column; when it runs
+/// in plain words ("Weekdays at 09:00") as the title, the prompt's first
+/// line under it, then the next run and how the last one went, or why it
+/// cannot run; an on/off switch; and the ellipsis menu with how risky
+/// actions run (ask first, or run without asking behind a device proof)
+/// and delete. Tapping the words opens the editor.
 struct ScheduleRow: View {
     let schedule: Schedule
-    let subtitle: String
+    let now: Date
+    let onEdit: () -> Void
     let onEnabled: (Bool) -> Void
     let onApprovalMode: (ApprovalMode) -> Void
     let onDelete: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            glyph
-            VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.verbatim(schedule.prompt, style: .rowTitle)
-                    .lineLimit(1)
-                MaxTheme.verbatim(subtitle, style: .rowSubtitle)
-                if !schedule.enabled {
-                    MaxTheme.text(localized("Paused"), style: .caption)
+        HStack(alignment: .center, spacing: 8) {
+            Button(action: onEdit) {
+                HStack(alignment: .top, spacing: 12) {
+                    glyph
+                    words
                 }
-                if let blockedLine = scheduleBlockedLine(schedule.blocked, locale: .current) {
-                    MaxTheme.verbatim(blockedLine, style: .caption)
-                }
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .buttonStyle(MaxPressedOpacityStyle())
+            .accessibilityHint(Text(localized("Opens the schedule to edit it")))
+            // VoiceOver reads the switch by when the schedule runs.
+            Toggle(isOn: enabled) {
+                Text(verbatim: scheduleWhenText(schedule, calendar: .current, locale: .current))
+            }
+            .toggleStyle(.maxSwitch)
+            .labelsHidden()
             menu
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
-        .accessibilityElement(children: .contain)
+    }
+
+    private var words: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            MaxTheme.verbatim(scheduleWhenText(schedule, calendar: .current, locale: .current), style: .rowTitle)
+                .lineLimit(2)
+            MaxTheme.verbatim(activityPromptTitle(schedule.prompt), style: .rowSubtitle)
+                .lineLimit(1)
+            if let status = scheduleStatusText(schedule, now: now, calendar: .current, locale: .current) {
+                MaxTheme.verbatim(status, style: .caption)
+            }
+            if let blockedLine = scheduleBlockedLine(schedule.blocked, locale: .current) {
+                MaxTheme.verbatim(blockedLine, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .multilineTextAlignment(.leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The switch's state; flipping it asks the session to pause or resume.
+    private var enabled: Binding<Bool> {
+        Binding(
+            get: { schedule.enabled },
+            set: { isOn in
+                if isOn != schedule.enabled { onEnabled(isOn) }
+            }
+        )
     }
 
     private var menu: some View {
         Menu {
-            Button {
-                onEnabled(!schedule.enabled)
-            } label: {
-                Text(schedule.enabled ? localized("Pause") : localized("Resume"))
-            }
             Picker(selection: approvalMode) {
                 Text(localized("Ask before risky actions")).tag(ApprovalMode.askRisky)
                 Text(localized("Run without asking")).tag(ApprovalMode.fullAuto)
@@ -58,14 +85,21 @@ struct ScheduleRow: View {
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: MaxTheme.Spacing.minTouchTarget, height: MaxTheme.Spacing.minTouchTarget)
                 .contentShape(Rectangle())
+                // The glyph is the menu's only content, so the label goes on
+                // it: iOS builds the menu button's element from its label
+                // view, and a label on the menu alone left it unspoken.
+                .accessibilityLabel(menuLabel)
         }
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
-        // The 44 pt target reaches past the row's text column on the right
-        // and sits level with the title.
-        .padding(.top, -10)
+        // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
-        .accessibilityLabel(Text(localized("Options for \(activityPromptTitle(schedule.prompt))")))
+        .accessibilityLabel(menuLabel)
+    }
+
+    /// "Options for Check the inbox", read for the ellipsis menu.
+    private var menuLabel: Text {
+        Text(localized("Options for \(activityPromptTitle(schedule.prompt))"))
     }
 
     /// The menu's checkmarked choice; choosing the other mode asks the
