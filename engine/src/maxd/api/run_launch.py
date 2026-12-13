@@ -10,6 +10,7 @@ from functools import partial
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.chat_advance import ChatAdvances
+from maxd.api.go_run import GoTools, PublicGoPrompt
 from maxd.api.run_crash import crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
@@ -45,6 +46,7 @@ from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
     accept_chat_message,
     claim_next_chat_message,
+    current_chat_text,
     finish_chat_message,
     waiting_chats,
 )
@@ -77,6 +79,8 @@ class RunLauncher:
         now: Callable[[], datetime],
         tabs: RunTabs | None,
         keep_awake: KeepAwake,
+        *,
+        go_tools: GoTools | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -85,6 +89,7 @@ class RunLauncher:
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
+        self._go_tools = go_tools
         self._broker = broker
         self._tabs = RunTabCloser(tabs)
         self._keep_awake = keep_awake
@@ -364,7 +369,7 @@ class RunLauncher:
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
         self.refuse_when_closing()
-        if self.provider is None:
+        if self.provider is None or self.settings.provider == "opencode-go":
             return None
         chat = ConversationStore(self.settings.database_path).create_engine_conversation(
             job.title, job.title_kind
@@ -442,7 +447,7 @@ class RunLauncher:
             run_id, "maxd could not start this reply"
         )
 
-    def _start_queued_chat(self, run: Run) -> None:
+    def _started_chat_history(self, run: Run) -> list[ChatMessage]:
         history: list[ChatMessage] = []
         for message in ConversationStore(self.settings.database_path).list_messages(
             run.conversation_id
@@ -454,6 +459,9 @@ class RunLauncher:
             history.append(ChatMessage(message.role, message.text))
             if message.run_id == run.id and message.role == "user":
                 break
+        return history
+
+    def _start_queued_chat(self, run: Run) -> None:
         failure = (
             None
             if run.provider == self.settings.provider
@@ -462,7 +470,14 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(system_zone, history)
+        if self.settings.provider == "opencode-go":
+            current = current_chat_text(self.settings.database_path, run)
+            if current is None:
+                failure = StartFailure("No current Go chat message was found.", False)
+            prompt = PublicGoPrompt(current or "", with_tools=self._go_tools is not None)
+            plan = RunPlan(prompt, self._go_tools, keep_event)
+        else:
+            plan = self._chat_plan(system_zone, self._started_chat_history(run))
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
@@ -543,10 +558,15 @@ class RunLauncher:
                 )
             return None
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        # The owner can open a scheduled run, so its pushes go out. Its context
-        # block reads the time in the schedule's zone, the one its cron uses,
-        # and its provider prompt carries the firing frame.
-        plan = partial(self._chat_plan, partial(str, schedule.timezone), scheduled=True)
+
+        # The owner can open a scheduled run, so its pushes go out. Claude's
+        # prompt carries the schedule's time zone and firing frame. Go gets
+        # only the configured schedule prompt and cannot access tools.
+        def plan(history: list[ChatMessage]) -> RunPlan:
+            if self.settings.provider == "opencode-go":
+                return RunPlan(PublicGoPrompt(schedule.prompt, with_tools=False), None, keep_event)
+            return self._chat_plan(partial(str, schedule.timezone), history, scheduled=True)
+
         started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
         if started is None:
             # Edited or deleted between the scheduler's snapshot and the

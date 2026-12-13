@@ -85,6 +85,20 @@ def existing_message_run(
     return row[3]
 
 
+def current_chat_text(path: Path, run: Run) -> str | None:
+    """Read only the authenticated user message accepted for this run, not its transcript."""
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str] | None",
+            db.execute(
+                "SELECT text FROM messages WHERE run_id = ? AND conversation_id = ? AND role"
+                " = 'user'",
+                (run.id, run.conversation_id),
+            ).fetchone(),
+        )
+    return row[0] if row is not None else None
+
+
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
     """Only the oldest waiting record may claim an idle chat."""
     with closing(connect(path)) as db, db:

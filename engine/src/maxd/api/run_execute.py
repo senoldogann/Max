@@ -20,6 +20,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.api.go_run import GoTools, PublicGoPrompt
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
@@ -39,6 +40,7 @@ from maxd.providers.base import (
     TextDelta,
     event_to_dict,
 )
+from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import CardsItem, stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
@@ -99,7 +101,7 @@ class RunPlan:
     """
 
     prompt: Callable[[], ProviderPrompt]
-    access: RunToolAccess | None
+    access: RunToolAccess | GoTools | None
     keep: Callable[[StreamEvent], StreamEvent | None]
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
@@ -188,10 +190,16 @@ async def _stream_run(
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
-    events = provider.stream(prompt.history, prompt.system, mcp)
+    go = plan.access if isinstance(plan.access, GoTools) else None
+    events = (
+        go.stream(provider, prompt, run)
+        if go is not None and isinstance(provider, OpenCodeGo)
+        else provider.stream(prompt.history, prompt.system, mcp)
+    )
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
-        if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
+        if (go is not None or plan.finish_private_reply is not None)
+        and isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )
     # One provider line per stream, whatever ends it. A raise gets the run's own code
@@ -292,6 +300,57 @@ def record_schedule_outcome(
         return None
 
 
+@contextmanager
+def _tool_lease(
+    access: RunToolAccess | GoTools | None, run: RunContext
+) -> Generator[McpConnection | None]:
+    if isinstance(access, RunToolAccess):
+        with access.lease(run) as connection:
+            yield connection
+    elif isinstance(access, GoTools):
+        with access.access.lease(run):
+            yield None
+    else:
+        yield None
+
+
+GO_TOTAL_SECONDS = 15 * 60
+
+
+def _valid_go_plan(settings: Settings, provider: Provider, record: Run, plan: RunPlan) -> bool:
+    go_provider = isinstance(provider, OpenCodeGo)
+    go_plan = isinstance(plan.access, GoTools) or isinstance(plan.prompt, PublicGoPrompt)
+    if not go_provider and not go_plan and settings.provider != "opencode-go":
+        return True
+    if not go_provider or settings.provider != "opencode-go" or record.provider != "opencode-go":
+        return False
+    if (
+        not isinstance(plan.prompt, PublicGoPrompt)
+        or plan.finish_private_reply is not None
+        or plan.prompt_version is not None
+        or plan.keep is not keep_event
+    ):
+        return False
+    if plan.prompt.with_tools:
+        return isinstance(plan.access, GoTools) and record.schedule_id is None
+    return plan.access is None
+
+
+async def _stream_with_lease(
+    settings: Settings, provider: Provider, run: RunContext, plan: RunPlan
+) -> _Outcome:
+    go = isinstance(provider, OpenCodeGo)
+    deadline = asyncio.timeout(GO_TOTAL_SECONDS if go else None)
+    try:
+        async with deadline:
+            with _tool_lease(plan.access, run) as connection:
+                return await _stream_run(settings, provider, run, plan, connection)
+    except TimeoutError:
+        if not deadline.expired():
+            raise
+        return _Outcome(Error("timed_out", "OpenCode Go reached Max's 15-minute run limit."))
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -307,11 +366,11 @@ async def execute_run(
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
+    elif not _valid_go_plan(settings, provider, record, plan):
+        outcome = _Outcome(Error("unavailable", "This run cannot use OpenCode Go."))
     else:
         try:
-            lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
-            with lease as connection:
-                outcome = await _stream_run(settings, provider, run, plan, connection)
+            outcome = await _stream_with_lease(settings, provider, run, plan)
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = _Outcome(Error("malformed", str(error)), "")

@@ -7,9 +7,17 @@
   - `claude-api` (**planned, not built**): Messages API with prompt caching and the owner's Console key. The
     name exists in the schedule and store schemas and in MaxKit, but settings refuse it as the configured
     provider and no Messages API provider runs today.
-  - `opencode-go`: OpenAI-compatible Chat Completions, **chat only** (owner's decision): it streams chat
-    replies and runs with no tools and no approval gate, so it cannot act on the Mac. Tool calls for it are
-    not built.
+  - `opencode-go`: OpenAI-compatible Chat Completions. Interactive chats can read public
+    web text with Max's existing read-only `web_fetch` tool. Max sends a standalone prompt and
+    the current owner message, not the conversation transcript, SOUL.md, MEMORY.md, or
+    connected-account context. A follow-up must restate any details Go needs from an
+    earlier message. A public web result returns inside the existing untrusted content fence. No browser profile or signed-in session is opened. Schedules use their
+    configured prompt without tools; private engine text jobs do not run on this provider.
+    Publicly reachable is a network-access boundary, not a guarantee that the content is
+    non-secret. Do not paste sensitive text or private access links into the current request:
+    it is sent to the model as written, and Max does not detect every credential-bearing URL.
+    Shell, local files, memory, desktop, browser actions and connectors are not available.
+    An isolated public browser profile is a separate follow-up, subject to independent review.
   - Default: `claude-subscription` (owner's decision). A schedule runs on the configured provider: creating
     or updating one pinned to another provider is refused, and a body that omits the provider gets the
     configured one. No other providers until the owner asks.

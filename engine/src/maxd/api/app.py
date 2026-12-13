@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from maxd import __version__
 from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.api.go_run import public_go_tools
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.listeners import McpTransportRoute
@@ -35,6 +36,7 @@ from maxd.private_data import (
     tighten_private_files,
 )
 from maxd.providers.base import Provider
+from maxd.providers.opencode_go import OpenCodeGo
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
@@ -163,6 +165,11 @@ def _build_launcher(
     approval_broker = broker or ApprovalBroker(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
     )
+    go_tools = (
+        public_go_tools(approval_broker, PolicyStore(settings.database_path))
+        if mcp is None and settings.provider == "opencode-go" and isinstance(provider, OpenCodeGo)
+        else None
+    )
     launcher = RunLauncher(
         settings,
         provider,
@@ -173,6 +180,7 @@ def _build_launcher(
         clock.now,
         browser,
         system_keep_awake(),
+        go_tools=go_tools,
     )
     return approval_broker, launcher
 
