@@ -5,7 +5,8 @@ them on the Mac with ``uv run pytest -m live``. Each scenario sends the full
 system prompt (base prompt, empty soul and memory, the context block with the
 daily-rhythm line) and the owner's turn with its ``[Current time]`` line, then
 grades the reply with the same checker the scripted tests pin. A failure shows
-the reply and how the stream put it together, turn by turn.
+the reply and how the stream put it together; a retried message is not visible
+in it.
 """
 
 import asyncio

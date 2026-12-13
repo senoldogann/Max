@@ -1,4 +1,4 @@
-"""Tone scenarios and the checker that grades a reply against them (task 256, item 3).
+"""Tone scenarios, the checker that grades a reply, and the helpers that show how a stream built it.
 
 The base prompt and SOUL.md ask for direct, brief replies: no performative
 filler, no preaching, and at most one question instead of a menu. This module
@@ -211,10 +211,12 @@ def _event_line(event: ToolCall | Usage | Done | Error) -> str:
 def stream_shape(events: Sequence[StreamEvent]) -> str:
     """How a reply was put together: each model turn's text, and every event between.
 
-    The reply is the joined text of all its turns, so a reply that reads wrong can be
-    one bad turn, or two turns joined (a note before a tool call, then the answer).
-    A failure message that carries this shape tells the two apart.
+    A turn that follows a tool call starts a new line. A message the CLI retried
+    after a break is not marked: its text joins the turn it repeats, so a single
+    turn can still be a retry.
     """
+    if not events:
+        return "no events"
     lines: list[str] = []
     turn = ""
     for event in events:

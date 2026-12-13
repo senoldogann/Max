@@ -1,4 +1,4 @@
-"""Tone behaviour on the scripted provider (task 256, item 3).
+"""Tone behaviour on the scripted provider and the stream shape helpers.
 
 The scripted provider replays canned replies, so these tests pin the checker:
 every scenario's good reply passes and its bad reply is caught for the rule it
@@ -130,3 +130,9 @@ def test_the_stream_shape_splits_two_turns_with_nothing_between_and_names_an_err
         "turn text: '\\n\\nTwo.'",
         "error: transient: the stream broke",
     ]
+
+
+def test_the_stream_shape_keeps_the_text_of_a_stream_that_ends_on_text() -> None:
+    events: list[StreamEvent] = [TextDelta("Only text.")]
+    assert stream_shape(events) == "turn text: 'Only text.'"
+    assert stream_shape([]) == "no events"
