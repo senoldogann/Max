@@ -15,6 +15,7 @@ from typing import cast
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.upload_read import UploadFiles
 from maxd.browser.driver import BrowserDriverError
 from maxd.browser.service import BrowserService
 from support.gates import FullAutoGate
@@ -65,7 +66,11 @@ def test_a_screenshot_is_refused_when_the_mask_cannot_be_built(tmp_path: Path) -
     async def run() -> None:
         run_context = RunContext("run-1", "full_auto", None)
         run_context.activity.add_secret(_SECRET)
-        files = BrowserFileTools(cast(BrowserService, _FailingBrowser()), FullAutoGate(), tmp_path)
+        files = BrowserFileTools(
+            cast(BrowserService, _FailingBrowser()),
+            FullAutoGate(),
+            UploadFiles.on_this_mac(tmp_path, tmp_path / "data"),
+        )
         shot = await files.screenshot(run_context, {})
         assert shot.is_error
         assert "mask" in shot.text

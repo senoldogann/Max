@@ -24,11 +24,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import log_browser_failure
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import BrowserDriverError, StaleRefError, origin_refusal
 from maxd.browser.driver.types import ElementRef
+from maxd.browser.failures import log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.providers.base import VaultFill
 from maxd.store.runs import RunStore

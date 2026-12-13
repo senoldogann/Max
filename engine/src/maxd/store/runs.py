@@ -13,6 +13,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from maxd.diagnostics.current import write_run_end
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error
 from maxd.providers.base import RunEvent as EventPayload
@@ -190,14 +191,24 @@ class RunStore:
         return errors
 
     def append_event(self, run_id: str, event: EventPayload) -> int:
-        """Persist one event and return its monotonic event id."""
+        """Persist one event and return its monotonic event id.
+
+        Returns 0 when the run is already terminal (or gone): no stream
+        event may land after the terminal event. The status check shares
+        the insert's transaction, so a stop ending the run and a late
+        delta racing it cannot both write, in either order.
+        """
         self.initialize()
         data = event_to_dict(event)
         with closing(connect(self.database_path)) as connection, connection:
             cursor = connection.execute(
-                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-                (run_id, data["type"], json.dumps(data), _utc_now()),
+                "INSERT INTO run_events (run_id, type, data, created_at)"
+                " SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM runs"
+                " WHERE id = ? AND status IN ('queued', 'running'))",
+                (run_id, data["type"], json.dumps(data), _utc_now(), run_id),
             )
+            if cursor.rowcount == 0:
+                return 0
             event_id = cursor.lastrowid
         if event_id is None:
             raise RuntimeError("run event insert returned no row id")
@@ -306,11 +317,22 @@ class RunStore:
             )
             if cursor.rowcount == 0:
                 return False
+            # The update matched this row, so it is there to read.
+            (created_at,) = cast(
+                "tuple[str]",
+                connection.execute(
+                    "SELECT created_at FROM runs WHERE id = ?", (run_id,)
+                ).fetchone(),
+            )
             expire_run_approvals(connection, run_id, now)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
             )
+        # Every end state reaches the sink here, once: a stop, the watchdog,
+        # a crashed run and restart recovery. Before the notify, so a notify
+        # that raises after the commit still leaves the run its line.
+        write_run_end(run_id, event, created_at, now)
         notify_run_changed(self.database_path, run_id)
         return True
 
@@ -364,6 +386,10 @@ class RunStore:
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run.id, data["type"], json.dumps(data), now),
             )
+        # The natural end of a chat, scheduled or private run: the same single
+        # place a stopped run ends, so a run has exactly one of these lines.
+        # Before the notify, as in try_end_run.
+        write_run_end(run.id, event, run.created_at, now)
         notify_run_changed(self.database_path, run.id)
         return True
 

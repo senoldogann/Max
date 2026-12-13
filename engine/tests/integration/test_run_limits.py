@@ -26,7 +26,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
-from maxd.run_error_detail import INTERRUPTED_MESSAGE
+from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.schedules.scheduler import SystemClock
@@ -53,6 +53,7 @@ def _limits(seconds: float, concurrency: int) -> RunLimits:
         tidy_seconds=seconds,
         text_job_seconds=seconds,
         scheduled_concurrency=concurrency,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 
@@ -135,17 +136,17 @@ def _terminal(settings: Settings, run_id: str) -> list[dict[str, object]]:
 # --- item 1: done callback -------------------------------------------------
 
 
-@pytest.mark.parametrize("interrupt_failures", [1, 2])
+@pytest.mark.parametrize("end_failures", [1, 2])
 def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    interrupt_failures: int,
+    end_failures: int,
 ) -> None:
-    """The run task crashes at its final commit, then the interrupt fails too."""
+    """The run task crashes at its final commit, then ending its row fails too."""
     settings = _settings(tmp_path)
     finish = run_launch.finish_chat_message
-    interrupt = RunStore.try_interrupt_run
+    end_run = RunStore.try_end_run
     finishes: list[str] = []
     attempts: list[str] = []
 
@@ -162,14 +163,14 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
             raise sqlite3.OperationalError("disk I/O error")
         return finish(path, run, event, reply)
 
-    def flaky_interrupt(store: RunStore, run_id: str, message: str) -> bool:
+    def flaky_end(store: RunStore, run_id: str, event: Error) -> bool:
         attempts.append(run_id)
-        if len(attempts) <= interrupt_failures:
+        if len(attempts) <= end_failures:
             raise sqlite3.OperationalError("database is locked")
-        return interrupt(store, run_id, message)
+        return end_run(store, run_id, event)
 
     monkeypatch.setattr(run_launch, "finish_chat_message", broken_finish)
-    monkeypatch.setattr(RunStore, "try_interrupt_run", flaky_interrupt)
+    monkeypatch.setattr(RunStore, "try_end_run", flaky_end)
     tabs = _Tabs()
 
     async def scenario() -> str:
@@ -178,11 +179,11 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
         crashed = launcher.interactive(chat.id, "one", None)
         queued = launcher.interactive(chat.id, "two", None)
         assert crashed is not None and queued is not None
-        if interrupt_failures == 1:
+        if end_failures == 1:
             # The retry ended the crashed run, so the queued message ran.
             assert (await _finished(settings, queued)).status == "done"
             assert _terminal(settings, crashed) == [
-                {"type": "error", "code": "interrupted", "message": INTERRUPTED_MESSAGE}
+                {"type": "error", "code": "transient", "message": NOT_SAVED_MESSAGE}
             ]
         else:
             # Both tries failed: the row waits for restart recovery, but the
@@ -191,15 +192,15 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
         await launcher.close()
         return crashed
 
-    with caplog.at_level(logging.WARNING, logger="maxd.api.run_execute"):
+    with caplog.at_level(logging.WARNING, logger="maxd.api.run_crash"):
         run_id = asyncio.run(scenario())
 
     assert attempts[:2] == [run_id, run_id]
     assert run_id in tabs.closed
-    retry = [r for r in caplog.records if r.getMessage() == "run_interrupt_retry"]
+    retry = [r for r in caplog.records if r.getMessage() == "run_crash_end_retry"]
     assert [getattr(r, "run_id", None) for r in retry] == [run_id]
-    failed = [r for r in caplog.records if r.getMessage() == "run_interrupt_failed"]
-    expected = [run_id] if interrupt_failures == 2 else []
+    failed = [r for r in caplog.records if r.getMessage() == "run_crash_end_failed"]
+    expected = [run_id] if end_failures == 2 else []
     assert [getattr(r, "run_id", None) for r in failed] == expected
 
 
@@ -214,6 +215,7 @@ def test_the_limits_are_the_stated_minutes_and_concurrency() -> None:
             tidy_seconds=5 * 60,
             text_job_seconds=5 * 60,
             scheduled_concurrency=2,
+            advance_retry_seconds=(1.0, 5.0, 15.0),
         )
         == RUN_LIMITS
     )

@@ -11,6 +11,7 @@ import zlib
 from pathlib import Path
 
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.upload_read import UploadFiles
 from maxd.browser.snapshot import parse_snapshot
 from support.gates import FullAutoGate
 from support.vault_fill_fixture import (
@@ -89,7 +90,9 @@ def test_a_screenshot_after_a_fill_masks_the_password_field(tmp_path: Path) -> N
         tools, browser, _, run_context, entry, _ = await setup_vault_tools(
             tmp_path, urls.resolver_rules, FullAutoGate()
         )
-        files = BrowserFileTools(browser, FullAutoGate(), tmp_path)
+        files = BrowserFileTools(
+            browser, FullAutoGate(), UploadFiles.on_this_mac(tmp_path, tmp_path / "data")
+        )
         view = browser.view(run_context.run_id)
         try:
             first = await view.navigate(urls[0])
@@ -111,7 +114,7 @@ def test_a_screenshot_after_a_fill_masks_the_password_field(tmp_path: Path) -> N
             assert len(boxes) == 1
             box = boxes[0]
             region = (box.x, box.y, box.width, box.height)
-            plain = await view.screenshot()
+            plain = await view.screenshot(None)
             assert len(_colors_in(plain.png, region)) > 1
             shot = await files.screenshot(run_context, {})
             assert not shot.is_error, shot.text

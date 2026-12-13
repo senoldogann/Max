@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
 from maxd.store.conversation_text import search_keys
@@ -60,6 +61,29 @@ def accept_chat_message(
             (message_id or uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
         )
     return run_id
+
+
+def existing_message_run(
+    path: Path, conversation_id: str, text: str, message_id: str | None
+) -> str | None:
+    """The run an earlier send of this message already made, if there was one.
+
+    ``accept_chat_message`` dedupes on the message id; this reads the record
+    first, so the admission line can say a send was replayed, not created.
+    """
+    if message_id is None:
+        return None
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str, str, str, str | None] | None",
+            db.execute(
+                "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
+                (message_id,),
+            ).fetchone(),
+        )
+    if row is None or row[:3] != (conversation_id, text, "user"):
+        return None
+    return row[3]
 
 
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
@@ -142,6 +166,9 @@ def finish_chat_message(
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
             (run.id, data["type"], json.dumps(data), now),
         )
+    # The chat's own end: the one line this run gets, as on every other path,
+    # and before the notify, as in try_end_run.
+    write_run_end(run.id, event, run.created_at, now)
     notify_run_changed(path, run.id)
     return True
 

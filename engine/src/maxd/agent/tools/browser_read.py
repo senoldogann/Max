@@ -7,10 +7,10 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import ToolResult
-from maxd.browser.driver import BrowserDriverError
+from maxd.browser.driver import BrowserClosedError, BrowserDriverError
+from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 from maxd.local_network import is_engine_url
@@ -69,6 +69,11 @@ async def gated_read(
             return ToolResult(
                 f"The browser could not read this page: {reason}.{closed_hint(reason)}", True
             )
+        except BrowserClosedError as error:
+            # The closed result is the whole text, hint included;
+            # embedding it read "...read this page: The browser
+            # page is closed..." (task 327 round 9).
+            return ToolResult(str(error), True)
         except BrowserDriverError as error:
             _LOG.warning("browser_tool_failed", extra={"tool": tool, "error": str(error)})
             return ToolResult(f"The browser could not read this page: {error}.", True)
