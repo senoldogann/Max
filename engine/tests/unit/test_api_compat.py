@@ -3,7 +3,7 @@
 pins both verdicts. Round-2 cases live in test_api_compat_round2.py;
 the toy schema builders in support.api_compat_toys."""
 
-from maxd.json_types import JsonObject
+from maxd.json_types import JsonObject, JsonValue
 from support.api_compat import NEW_APP, OLD_APP, classify
 from support.api_compat_toys import (
     NO_OPEN,
@@ -202,6 +202,24 @@ def test_a_parameter_schema_change_is_classified() -> None:
 def test_a_new_run_event_member_is_compatible_because_the_baseline_skips_it() -> None:
     base = union_schema("/v1/runs/{run_id}/events", "get", [event("text")])
     head = union_schema("/v1/runs/{run_id}/events", "get", [event("text"), event("card")])
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
+
+
+def _messages_with_items(members: list[JsonValue]) -> JsonObject:
+    """The messages route: an array of messages, each with an array of typed items."""
+    items: JsonObject = {
+        "oneOf": members,
+        "discriminator": {"propertyName": "type", "mapping": {}},
+    }
+    message = required({"id": {"type": "string"}, "items": {"type": "array", "items": items}})
+    response: JsonObject = {"type": "array", "items": message}
+    path = "/v1/conversations/{conversation_id}/messages"
+    return schema({path: {"get": operation(response, None, None)}}, {})
+
+
+def test_a_new_message_item_type_is_compatible_because_the_baseline_skips_it() -> None:
+    base = _messages_with_items([event("cards")])
+    head = _messages_with_items([event("cards"), event("question")])
     assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
 
 
