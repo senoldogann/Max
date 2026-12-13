@@ -52,7 +52,32 @@ public enum LiveStreamEvent: Sendable, Equatable {
     /// the retry (1-based). The view shows a reconnecting state instead
     /// of the stale frame until a frame or an idle report arrives.
     case reconnecting(attempt: Int)
+    /// The stream finished: `error` is the failure text, or nil on a
+    /// normal close. The client never yields this; the view model
+    /// applies it when the stream ends, so a finished stream is never
+    /// shown as reconnecting.
+    case ended(error: String?)
 }
+
+/// The live-view socket, behind a seam the tests drive with a scripted
+/// stream: the production client is the real WebSocket actor. A default
+/// argument is not allowed on a protocol requirement, so every caller
+/// through this protocol passes its `reconnectPolicy`.
+public protocol LiveStreamClient: Sendable {
+    func connect(
+        baseURL: URL,
+        token: String,
+        stream: LiveStreamKind,
+        maxWidth: Int,
+        maxHeight: Int,
+        reconnectPolicy: LiveReconnectPolicy
+    ) -> AsyncThrowingStream<LiveStreamEvent, Error>
+    func stop() async throws
+    func requestKeyFrame() async throws
+    func acknowledgeDesktopFrame(sequence: UInt64) async throws
+}
+
+extension LiveClient: LiveStreamClient {}
 
 private struct TokenMessage: Encodable {
     var token: String

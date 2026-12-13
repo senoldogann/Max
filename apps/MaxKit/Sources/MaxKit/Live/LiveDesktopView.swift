@@ -40,7 +40,7 @@ public final class DesktopLiveViewModel: Identifiable {
     /// SwiftUI rebuilds the representable around it.
     public let displayLayer = AVSampleBufferDisplayLayer()
 
-    private let client: LiveClient
+    private let client: any LiveStreamClient
     private let baseURL: URL
     private let token: String
     private let maxWidth: Int
@@ -68,7 +68,7 @@ public final class DesktopLiveViewModel: Identifiable {
     private var frameRateWindowStartCount = 0
 
     public init(
-        client: LiveClient,
+        client: any LiveStreamClient,
         baseURL: URL,
         token: String,
         maxWidth: Int,
@@ -112,16 +112,21 @@ public final class DesktopLiveViewModel: Identifiable {
                     token: token,
                     stream: .desktop,
                     maxWidth: maxWidth,
-                    maxHeight: maxHeight
+                    maxHeight: maxHeight,
+                    reconnectPolicy: LiveReconnectPolicy()
                 ) {
                     guard streamGeneration == generation else { return }
                     switch event {
                     case .reconnecting:
                         isReconnecting = true
+                        // A new connection restarts the engine's sequences
+                        // at 0: reset the ACK state, or the ACKs stall.
+                        lastAckedSequence = nil
+                        flush(removeImage: false)
                     case .frame(let frame):
                         isReconnecting = false
                         await handle(frame)
-                    case .browserIdle:
+                    case .browserIdle, .ended:
                         continue
                     }
                 }

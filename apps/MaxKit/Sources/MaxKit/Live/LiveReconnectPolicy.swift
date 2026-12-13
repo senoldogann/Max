@@ -30,8 +30,15 @@ public struct LiveReconnectPolicy: Sendable, Equatable {
     /// re-polled every 30 seconds instead of every second.
     public func delay(forAttempt attempt: Int) -> Duration {
         let exponent = max(attempt - 1, 0)
-        let seconds = initialDelay.timeInterval * pow(multiplier, Double(exponent))
-        return .seconds(Int(min(seconds, maximumDelay.timeInterval)))
+        let seconds = Self.seconds(of: initialDelay) * pow(multiplier, Double(exponent))
+        return .seconds(Int(min(seconds, Self.seconds(of: maximumDelay))))
+    }
+
+    /// A duration as seconds, whole and fractional: `Duration` exposes
+    /// its two components, not a `TimeInterval`.
+    private static func seconds(of duration: Duration) -> Double {
+        let parts = duration.components
+        return Double(parts.seconds) + Double(parts.attoseconds) / 1e18
     }
 
     /// Whether a failed stream is worth another attempt. A refusal from

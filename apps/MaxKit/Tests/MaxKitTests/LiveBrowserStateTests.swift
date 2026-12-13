@@ -80,6 +80,31 @@ final class LiveBrowserStateTests: XCTestCase {
         XCTAssertEqual(state.display, .idle)
     }
 
+    func testTerminalErrorAfterReconnectingIsShown() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.ended(error: "maxd rejected the device token"))
+        XCTAssertEqual(state.display, .ended(error: "maxd rejected the device token"))
+    }
+
+    func testNormalCloseAfterReconnectingIsEnded() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.ended(error: nil))
+        XCTAssertEqual(state.display, .ended(error: nil))
+    }
+
+    func testAFrameAfterEndingShowsLiveAgain() {
+        var state = LiveBrowserStreamState()
+        state.apply(.frame(Self.frame()))
+        state.apply(.reconnecting(attempt: 1))
+        state.apply(.ended(error: "maxd rejected the device token"))
+        state.apply(.frame(Self.frame()))
+        XCTAssertEqual(state.display, .live)
+    }
+
     private static func frame() -> LiveFrame {
         LiveFrame(
             stream: .browser,

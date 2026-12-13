@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import MaxKit
 
@@ -10,7 +11,8 @@ final class ChatLiveBrowserAdoptionTests: XCTestCase {
 
     func testTheNewSessionTakesOverTheModelOnTheSameEndpoint() async throws {
         let previous = makeSession(token: "token")
-        let model = try XCTUnwrap(await previous.makeLiveBrowserModel())
+        let made = await previous.makeLiveBrowserModel()
+        let model = try XCTUnwrap(made)
         let next = makeSession(token: "token")
         XCTAssertTrue(next.adoptLiveBrowserModel(from: previous) === model)
         XCTAssertTrue(next.liveBrowserModel === model)
@@ -18,7 +20,8 @@ final class ChatLiveBrowserAdoptionTests: XCTestCase {
 
     func testAnotherTokenNeverTakesOverTheModel() async throws {
         let previous = makeSession(token: "old-token")
-        _ = try XCTUnwrap(await previous.makeLiveBrowserModel())
+        let made = await previous.makeLiveBrowserModel()
+        _ = try XCTUnwrap(made)
         let next = makeSession(token: "new-token")
         XCTAssertNil(next.adoptLiveBrowserModel(from: previous))
         XCTAssertNil(next.liveBrowserModel)
@@ -26,7 +29,8 @@ final class ChatLiveBrowserAdoptionTests: XCTestCase {
 
     func testAnotherEngineNeverTakesOverTheModel() async throws {
         let previous = makeSession(token: "token", url: "http://maxd.test")
-        _ = try XCTUnwrap(await previous.makeLiveBrowserModel())
+        let made = await previous.makeLiveBrowserModel()
+        _ = try XCTUnwrap(made)
         let next = makeSession(token: "token", url: "http://other.test")
         XCTAssertNil(next.adoptLiveBrowserModel(from: previous))
     }
@@ -40,9 +44,11 @@ final class ChatLiveBrowserAdoptionTests: XCTestCase {
 
     func testASessionWithItsOwnModelKeepsIt() async throws {
         let previous = makeSession(token: "token")
-        _ = try XCTUnwrap(await previous.makeLiveBrowserModel())
+        let inherited = await previous.makeLiveBrowserModel()
+        _ = try XCTUnwrap(inherited)
         let next = makeSession(token: "token")
-        let own = try XCTUnwrap(await next.makeLiveBrowserModel())
+        let made = await next.makeLiveBrowserModel()
+        let own = try XCTUnwrap(made)
         XCTAssertNil(next.adoptLiveBrowserModel(from: previous))
         XCTAssertTrue(next.liveBrowserModel === own)
     }

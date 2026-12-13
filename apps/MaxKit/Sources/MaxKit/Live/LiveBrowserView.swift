@@ -113,10 +113,14 @@ public final class LiveViewModel: Identifiable {
     private func openStream() {
         guard streamTask == nil else { return }
         errorMessage = nil
+        // A new stream folds its own events: the previous stream's ended
+        // state must not carry over.
+        browserState = LiveBrowserStreamState()
         // One generation per stream: a stop cancels the task but does not
         // wait for it, so the old task can still be winding down when the
         // next stream starts. Its exit must not clear the new stream's
-        // task, and its error must not show over the new stream's picture.
+        // task, and its error or ended state must not show over the new
+        // stream's picture.
         streamGeneration += 1
         let generation = streamGeneration
         streamTask = Task {
@@ -131,11 +135,16 @@ public final class LiveViewModel: Identifiable {
                     guard streamGeneration == generation else { return }
                     handle(event)
                 }
+                if streamGeneration == generation {
+                    browserState.apply(.ended(error: nil))
+                }
             } catch is CancellationError {
                 // Stopped: not an error.
             } catch {
+                let message = liveStreamErrorText(for: error)
                 if streamGeneration == generation {
-                    errorMessage = liveStreamErrorText(for: error)
+                    errorMessage = message
+                    browserState.apply(.ended(error: message))
                 }
             }
             if streamGeneration == generation {
@@ -184,7 +193,15 @@ public struct LiveBrowserView: View {
 
     public var body: some View {
         Group {
-            if model.browserState.display == .reconnecting {
+            if case .ended(let error) = model.browserState.display {
+                // The stream finished: the error (or the wait) is what
+                // the owner reads, never a stale "Reconnecting…".
+                if let error {
+                    LiveStreamNotice(kind: .failed(error), retry: retry)
+                } else {
+                    LiveStreamNotice(kind: .waiting(localized("Waiting for the browser…")), retry: retry)
+                }
+            } else if model.browserState.display == .reconnecting {
                 // The socket dropped and the client is retrying: the
                 // stale frame stays hidden, so a frozen picture never
                 // reads as live while the reconnect runs.
