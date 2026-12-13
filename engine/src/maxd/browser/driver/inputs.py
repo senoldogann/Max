@@ -9,7 +9,7 @@ import asyncio
 from contextlib import suppress
 from dataclasses import dataclass, field
 
-from playwright.async_api import ElementHandle, FileChooser, FilePayload, Frame, Page
+from playwright.async_api import ElementHandle, FileChooser, FilePayload, Frame, JSHandle, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
@@ -23,6 +23,7 @@ from maxd.browser.driver.types import (
     TargetNotActionableError,
     UploadRefusal,
     UploadRefusedError,
+    UploadReplacedError,
     UploadUnconfirmedError,
 )
 from maxd.browser.failures import closed_hint, is_closed, log_browser_failure
@@ -54,6 +55,38 @@ _UNCONFIRMED = (
     "The browser did not confirm the upload; the page may already have the "
     "files. Look at the page before trying again."
 )
+#: The record says the input was already out of the page when the
+#: files were given. A page that still holds that input and
+#: listens on it has the files all the same, so the sentence
+#: claims only what the record shows and tells the agent to look
+#: first: it uploads again only if the page does not show them.
+_REPLACED = (
+    "The file input was no longer in the page when the files were given. "
+    "Look at the page: if it does not show the files, call browser_upload "
+    "again with the input the page shows now."
+)
+#: Installed on the input itself before the fill, on the same
+#: handle: a one-shot capture listener for ``input`` records
+#: whether the event's composed path reached the window, which is
+#: true only while the input is in the page. The record object is
+#: returned as a handle only Max holds; nothing is written on the
+#: page's node or window. Playwright's buffer fill sets the files
+#: and dispatches ``input`` (bubbles, composed) and then ``change``
+#: on the element in one step, and the chooser answer delegates to
+#: the same element fill, so the listener runs at the moment the
+#: files are given, before any change listener can take the files
+#: and remove or replace the input. A listener that stops the event
+#: earlier in the capture phase leaves no record, and the listener
+#: runs in the page's own world, so a page that dispatches its own
+#: ``input`` or rewrites the DOM functions can forge the record.
+_INSTALL_RECORD = """(node) => {
+  const record = {inPage: null};
+  node.addEventListener('input', (event) => {
+    record.inPage = event.composedPath().includes(node.ownerDocument.defaultView);
+  }, {capture: true, once: true});
+  return record;
+}"""
+_READ_RECORD = "(record) => record.inPage"
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,21 +267,34 @@ class FileInputs:
         take-over during that step puts its note on the result. A
         Stop cancels the call (the file may still land). A policy
         change to Block in that window is not reported. Buffers,
-        never paths.
+        never paths. Before the fill, still before the refusal
+        read, the in-page record is installed on the handle; after
+        a successful fill it is read once, bounded like the other
+        steps. It says whether the input was in the page when the
+        files were given: a page that took the files and then
+        removed or replaced the input reads as a success, an input
+        already out of the page reads as replaced, and no record
+        (the event never reached the listener) or a failed read is
+        unconfirmed.
         """
         if await self._owner_frame(handle) is None:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
-        if denied := refusal():
-            raise UploadRefusedError(denied)
+        record = await self._install_record(handle)
         try:
-            await asyncio.wait_for(
-                handle.set_input_files(files, timeout=self._timeout_ms), self._timeout_s
-            )
-        except (PlaywrightError, TimeoutError) as error:
-            reason = log_browser_failure("browser_upload", error)
-            if is_closed(reason):
-                raise _closed(reason) from error
-            raise UploadUnconfirmedError(_UNCONFIRMED) from error
+            if denied := refusal():
+                raise UploadRefusedError(denied)
+            try:
+                await asyncio.wait_for(
+                    handle.set_input_files(files, timeout=self._timeout_ms), self._timeout_s
+                )
+            except (PlaywrightError, TimeoutError) as error:
+                reason = log_browser_failure("browser_upload", error)
+                if is_closed(reason):
+                    raise _closed(reason) from error
+                raise UploadUnconfirmedError(_UNCONFIRMED) from error
+            await self._confirm_record(record)
+        finally:
+            await self._dispose_record(record)
 
     async def answer_chooser(
         self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
@@ -265,21 +311,74 @@ class FileInputs:
         the call (the file may still land). A policy change to Block
         in that window is not reported. Buffers, never paths: the
         tool read them after the gate, so what the page gets is what
-        was checked.
+        was checked. The chooser element gets the same in-page
+        record as the fill path, installed before the refusal read
+        and read once after a successful answer.
         """
         if await self._owner_frame(chooser.element) is None:
             raise BrowserDriverError("the file chooser is gone; open it again")
-        if denied := refusal():
-            raise UploadRefusedError(denied)
+        record = await self._install_record(chooser.element)
         try:
-            await asyncio.wait_for(
-                chooser.set_files(files, timeout=self._timeout_ms), self._timeout_s
-            )
+            if denied := refusal():
+                raise UploadRefusedError(denied)
+            try:
+                await asyncio.wait_for(
+                    chooser.set_files(files, timeout=self._timeout_ms), self._timeout_s
+                )
+            except (PlaywrightError, TimeoutError) as error:
+                reason = log_browser_failure("browser_upload", error)
+                if is_closed(reason):
+                    raise _closed(reason) from error
+                raise UploadUnconfirmedError(_UNCONFIRMED) from error
+            await self._confirm_record(record)
+        finally:
+            await self._dispose_record(record)
+
+    async def _install_record(self, handle: ElementHandle) -> JSHandle:
+        """Install the in-page record on ``handle``; bounded like the other steps.
+
+        This happens before any byte has left, so a failure or
+        time-out gets the recheck's own failure result,
+        target-changed, not unconfirmed; a closed browser keeps
+        its own result.
+        """
+        try:
+            return await asyncio.wait_for(handle.evaluate_handle(_INSTALL_RECORD), self._timeout_s)
+        except (PlaywrightError, TimeoutError) as error:
+            reason = log_browser_failure("browser_upload", error)
+            if is_closed(reason):
+                raise _closed(reason) from error
+            raise ApprovalTargetChangedError(TARGET_CHANGED) from error
+
+    async def _confirm_record(self, record: JSHandle) -> None:
+        """Read the in-page record once after a successful fill; bounded.
+
+        ``True`` is a success, whatever the page did with the
+        input afterwards. ``False`` is the replaced result: the
+        input was already out of the page when the files were
+        given. No record (no ``input`` event reached the record's
+        listener, for example a page that stopped it earlier in
+        the capture phase), a failed read and a time-out cannot
+        tell, so they are unconfirmed; a closed browser keeps its
+        own result.
+        """
+        try:
+            in_page = await asyncio.wait_for(record.evaluate(_READ_RECORD), self._timeout_s)
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
                 raise _closed(reason) from error
             raise UploadUnconfirmedError(_UNCONFIRMED) from error
+        if in_page is True:
+            return
+        if in_page is False:
+            raise UploadReplacedError(_REPLACED)
+        raise UploadUnconfirmedError(_UNCONFIRMED)
+
+    async def _dispose_record(self, record: JSHandle) -> None:
+        """Release the record handle; bounded, and its failure changes no result."""
+        with suppress(PlaywrightError, TimeoutError):
+            await asyncio.wait_for(record.dispose(), self._timeout_s)
 
     async def _owner_frame(self, handle: ElementHandle) -> Frame | None:
         """Bounded ``owner_frame``; failing here means no bytes can have left.
