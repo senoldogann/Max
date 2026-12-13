@@ -26,6 +26,14 @@ KNOWN_KEYS = {
 }
 
 
+def _differs(base: JsonObject, head: JsonObject, key: str) -> bool:
+    """Whether ``key`` is on one side only or holds another value.
+    A key whose value is JSON ``null`` is not a missing key: read
+    with ``.get`` alone, ``const: null`` compared equal to no
+    ``const`` at all (task 472 review, finding 1)."""
+    return (key in base) != (key in head) or base.get(key) != head.get(key)
+
+
 def siblings(
     where: str, direction: Direction, base: JsonObject, head: JsonObject
 ) -> list[Difference]:
@@ -33,7 +41,7 @@ def siblings(
     discriminator. Not run top-level for a one-sided union."""
     differences: list[Difference] = []
     for key in sorted((set(base) | set(head)) - KNOWN_KEYS):
-        if base.get(key) != head.get(key):
+        if _differs(base, head, key):
             differences += _r.both(
                 "unclassified", "unclassified", f"{where}: {key} changed (unrecognised)"
             )
@@ -53,7 +61,7 @@ def beside_union(where: str, base: JsonObject, head: JsonObject) -> list[Differe
     differences: list[Difference] = []
     beside = KNOWN_KEYS - {"anyOf", "oneOf", "discriminator", "format", "default"}
     for key in sorted((set(base) | set(head)) & beside):
-        if base.get(key) != head.get(key):
+        if _differs(base, head, key):
             differences += _r.both(
                 "unclassified",
                 "unclassified",
@@ -99,7 +107,7 @@ def one_sided_top(
         "examples",
     }
     for key in sorted(beside):
-        if base.get(key) != head.get(key):
+        if _differs(base, head, key):
             differences += _r.both(
                 "unclassified", "unclassified", f"{where}: {key} beside union (unrecognised)"
             )

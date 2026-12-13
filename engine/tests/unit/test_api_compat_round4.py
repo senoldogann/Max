@@ -175,3 +175,31 @@ def test_a_changed_key_beside_a_one_sided_union_is_still_reported() -> None:
         OLD_APP: {"compatible", "unclassified"},
         NEW_APP: {"breaking", "unclassified"},
     }
+
+
+def test_a_null_valued_key_beside_a_one_sided_union_is_reported() -> None:
+    """Task 472 review, finding 1: ``const: null`` beside the union
+    makes the field accept only null, which breaks an installed app
+    that sends a string. Read with ``.get`` alone, the key compared
+    equal to the plain side's missing one and only "became
+    nullable" was reported. A null value is not a missing key: for
+    either union keyword, for an extension key, in both directions."""
+    plain: JsonObject = {"type": "string"}
+    for read_key in ("anyOf", "oneOf"):
+        for key in ("const", "x-max"):
+            union: JsonObject = {read_key: [{"type": "string"}, {"type": "null"}], key: None}
+            base = post(required({"mode": plain}))
+            head = post(required({"mode": union}))
+            detail = f"POST /v1/things request.mode: {key} beside union (unrecognised)"
+            assert detail in {item.detail for item in classify(base, head, NO_OPEN)}, read_key
+            assert detail in {item.detail for item in classify(head, base, NO_OPEN)}, read_key
+
+
+def test_a_null_valued_unknown_key_on_a_plain_schema_is_reported() -> None:
+    """The same reading in ``siblings``, on main before task 472:
+    a plain schema gaining or losing ``const: null`` was silent."""
+    base = post(required({"mode": {"type": "string"}}))
+    head = post(required({"mode": {"type": "string", "const": None}}))
+    detail = "POST /v1/things request.mode: const changed (unrecognised)"
+    assert detail in {item.detail for item in classify(base, head, NO_OPEN)}
+    assert detail in {item.detail for item in classify(head, base, NO_OPEN)}

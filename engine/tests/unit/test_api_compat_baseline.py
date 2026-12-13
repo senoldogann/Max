@@ -4,6 +4,7 @@ pytest_report_header hook prints for a list of stable tags; it
 chooses with the gate's own selection and never raises."""
 
 import subprocess
+from pathlib import Path
 
 from pytest import MonkeyPatch
 
@@ -65,12 +66,21 @@ def test_git_output_is_read_as_utf8(monkeypatch: MonkeyPatch) -> None:
     """Task 472 item 4: git output is decoded as UTF-8 explicitly,
     not in whatever encoding the locale names, so a tag file that
     is not UTF-8 fails the same way on every machine."""
-    seen: dict[str, object] = {}
+    encodings: list[str] = []
 
-    def fake_run(*args: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
-        seen.update(kwargs)
-        return subprocess.CompletedProcess(args=[], returncode=0, stdout="", stderr="")
+    def fake_run(
+        command: list[str],
+        *,
+        cwd: Path,
+        capture_output: bool,
+        text: bool,
+        encoding: str,
+        check: bool,
+        env: dict[str, str],
+    ) -> subprocess.CompletedProcess[str]:
+        encodings.append(encoding)
+        return subprocess.CompletedProcess(args=command, returncode=0, stdout="", stderr="")
 
     monkeypatch.setattr(_baseline.subprocess, "run", fake_run)
     _ = list_stable_tags()
-    assert seen["encoding"] == "utf-8"
+    assert encodings == ["utf-8"]
