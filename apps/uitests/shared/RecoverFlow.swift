@@ -26,6 +26,9 @@ enum RecoverFlow {
         try await E2EHarness.postSignal("offline-recover-restart")
         try await E2EHarness.awaitMaxdUp(timeout: 60)
         awaitRecovered(in: app, since: Date())
+        #if os(macOS)
+            E2EHarness.assertMainWindowOnScreen(in: app)
+        #endif
         assertDraft(draftText, in: app)
         sendDraftAndAwaitReply(in: app)
     }
@@ -34,7 +37,7 @@ enum RecoverFlow {
     /// idle when maxd is killed.
     private static func awaitRunFinished(in app: XCUIApplication) {
         XCTAssertTrue(
-            app.buttons[E2EHarness.Label.record].waitForExistence(timeout: 15),
+            app.buttons[E2EHarness.ID.record].waitForExistence(timeout: 15),
             "run did not finish before going offline"
         )
     }
@@ -52,13 +55,14 @@ enum RecoverFlow {
         let notReachable = E2EHarness.notReachableElement(in: app)
         XCTAssertTrue(
             notReachable.waitForExistence(timeout: 10),
-            "'\(E2EHarness.Label.notReachable)' did not appear within 10 s of the signal. "
+            "the not-reachable line did not appear within 10 s of the signal. "
                 + "Accessibility tree:\n\(app.debugDescription)"
         )
         XCTAssertLessThan(
             Date().timeIntervalSince(signalled), 10,
             "not-reachable line appeared later than 10 s after the signal"
         )
+        E2EHarness.assertSaysNotReachable(notReachable)
         let composer = E2EHarness.composer(in: app)
         XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing after the loss")
         XCTAssertFalse(composer.isEnabled, "composer is still editable after maxd died")
@@ -70,7 +74,7 @@ enum RecoverFlow {
         let notReachable = E2EHarness.notReachableElement(in: app)
         XCTAssertTrue(
             notReachable.waitForNonExistence(timeout: 10),
-            "'\(E2EHarness.Label.notReachable)' is still there 10 s after the restart. "
+            "the not-reachable line is still there 10 s after the restart. "
                 + "Accessibility tree:\n\(app.debugDescription)"
         )
         XCTAssertLessThan(
@@ -97,7 +101,7 @@ enum RecoverFlow {
     /// a send that fails because maxd is gone puts the text back in the
     /// composer instead (ChatSession.send).
     private static func sendDraftAndAwaitReply(in app: XCUIApplication) {
-        let send = app.buttons[E2EHarness.Label.send]
+        let send = app.buttons[E2EHarness.ID.send]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
         awaitRunFinished(in: app)

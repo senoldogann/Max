@@ -48,6 +48,7 @@ public struct ApprovalCard: View {
                     ),
                     style: .rowTitle
                 )
+                .accessibilityIdentifier("approval-card-title")
                 summary
             }
         }
@@ -126,6 +127,7 @@ public struct ApprovalCard: View {
                 VStack(spacing: 4) {
                     ChatCardButton(title: localized("Allow"), fill: .link, ink: nil) { onDecide(true) }
                         .disabled(approval.isDeciding || hasUnknownCategory)
+                        .accessibilityIdentifier("approval-card-allow")
                     Button {
                         onDecide(false)
                     } label: {
@@ -135,6 +137,7 @@ public struct ApprovalCard: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(approval.isDeciding)
+                    .accessibilityIdentifier("approval-card-deny")
                 }
                 if let error = approval.decisionError {
                     MaxTheme.verbatim(error, style: .caption, color: .destructive)

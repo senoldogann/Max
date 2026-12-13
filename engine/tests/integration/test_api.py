@@ -87,7 +87,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
         thread.join(timeout=HANG_GUARD_SECONDS)
 
 
-def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
+def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(
         BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
@@ -113,6 +113,15 @@ def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
             assert refused.status_code == 426
             assert refused.json()["detail"]["code"] == "api_version_mismatch"
             assert "Update Max" in refused.json()["detail"]["error"]
+            assert refused.json()["detail"]["api_version"] == 3
+        # A newer app names the Mac as the side to update (task 365);
+        # an unparseable value keeps the app-too-old sentence.
+        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "5"})
+        assert newer.status_code == 426
+        assert "Update Max on the Mac" in newer.json()["detail"]["error"]
+        garbage = http.get("/v1/conversations", headers={**auth, "X-Max-API": "four"})
+        assert garbage.status_code == 426
+        assert "too old" in garbage.json()["detail"]["error"]
         ok = http.get("/v1/conversations", headers={**auth, "X-Max-API": "3"})
         assert ok.status_code == 200
         # SSE streams are protected routes too.
@@ -142,6 +151,7 @@ def test_api_3_header_gates_protected_routes_only(tmp_path: Path) -> None:
         with client.websocket_connect("/v1/live") as websocket:
             message = websocket.receive_json()
             assert message["code"] == "api_version_mismatch"
+            assert message["api_version"] == 3
             try:
                 websocket.receive_json()
                 raise AssertionError("socket stayed open")

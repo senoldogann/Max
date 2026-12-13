@@ -9,21 +9,20 @@ import XCTest
 /// Guarded by phase: these run only with `MAX_E2E_APPROVALS=1` -- allow
 /// and deny on a fresh maxd with a long window
 /// (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), expire on its own maxd with the
-/// short one (`12`), so a late card cannot race the expiry (task 114); in
+/// short one (`30`), so a late card cannot race the expiry (task 114); in
 /// the shared chat phase every test here skips. Offline is Mac-only. See
 /// `apps/uitests/README.md`.
 final class MaxIOSApprovalUITests: XCTestCase {
 
-    /// Turkish labels, each the `tr` value of a shipped MaxKit string.
-    private enum Label {
-        /// Approval card title: the browser_use_control question for the
-        /// fixture, worded by MaxKit in Turkish.
-        static let cardTitle = "Max, “Send reply” kontrolünü mail.example üzerinde kullansın mı?"
-        /// Approval card allow button, "Allow".
-        static let allow = "İzin ver"
-        /// Approval card deny button, "Deny".
-        static let deny = "Reddet"
+    /// The card's buttons.
+    private enum Card {
+        static let allow = E2EHarness.ID.approvalCardAllow
+        static let deny = E2EHarness.ID.approvalCardDeny
     }
+
+    /// What the fixture's browser_use_control question names: the control
+    /// and the site, the arguments the card title is worded from.
+    private static let cardTitleParts = ["Send reply", "mail.example"]
 
     /// The fixture's allowed text; the denied text is its counterpart.
     private static let allowedText = "İzin verildi, devam ediyorum."
@@ -40,7 +39,7 @@ final class MaxIOSApprovalUITests: XCTestCase {
         requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        E2EHarness.activate(app.buttons[Label.allow])
+        E2EHarness.activate(app.buttons[Card.allow])
         assertText(Self.allowedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.deniedText, in: app).exists,
@@ -55,7 +54,7 @@ final class MaxIOSApprovalUITests: XCTestCase {
         requireActingWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        E2EHarness.activate(app.buttons[Label.deny])
+        E2EHarness.activate(app.buttons[Card.deny])
         assertText(Self.deniedText, in: app, timeout: 8)
         XCTAssertFalse(
             E2EHarness.transcriptElement(containingLabel: Self.allowedText, in: app).exists,
@@ -63,18 +62,18 @@ final class MaxIOSApprovalUITests: XCTestCase {
         )
     }
 
-    /// Expire: nobody answers within the phase's 12 s approval timeout;
+    /// Expire: nobody answers within the phase's 30 s approval timeout;
     /// the card's buttons go away and the run ends as denied. A long
-    /// window in this phase fails the test here, not 25 s later.
+    /// window in this phase fails the test here and within a minute.
     @MainActor
     func testApprovalExpireEndsRunAsDenied() async throws {
         let app = try await launchAskRiskyChat()
         requireExpireWindow()
         send(E2EHarness.outgoingText, in: app)
         awaitApprovalCard(in: app)
-        assertText(Self.deniedText, in: app, timeout: 25)
-        XCTAssertFalse(app.buttons[Label.allow].exists, "card still offers Allow after expiry")
-        XCTAssertFalse(app.buttons[Label.deny].exists, "card still offers Deny after expiry")
+        assertText(Self.deniedText, in: app, timeout: expiryWait())
+        XCTAssertFalse(app.buttons[Card.allow].exists, "card still offers Allow after expiry")
+        XCTAssertFalse(app.buttons[Card.deny].exists, "card still offers Deny after expiry")
     }
 
     // MARK: - Phase, API and UI helpers
@@ -109,8 +108,17 @@ final class MaxIOSApprovalUITests: XCTestCase {
         XCTAssertLessThanOrEqual(
             window, 30,
             "the expire phase needs the short approval window, not \(window) s; "
-                + "run-ui-tests.sh sets 12 s"
+                + "run-ui-tests.sh sets 30 s"
         )
+    }
+
+    /// How long the denied text may take once the card showed: the whole
+    /// approval window, then room for a slow runner to draw the text. A
+    /// by-hand run has no window to read and waits as long as the phase.
+    /// Never more than the phase's 30 s: a failed XCTAssert does not stop
+    /// an async test, so a mis-wired long window must not be waited out.
+    private func expiryWait() -> TimeInterval {
+        min(approvalWindow() ?? 30, 30) + 25
     }
 
     /// The data directory, or a skip when this phase is not the test's.
@@ -142,7 +150,7 @@ final class MaxIOSApprovalUITests: XCTestCase {
         let composer = E2EHarness.composer(in: app)
         E2EHarness.activate(composer)
         composer.typeText(text)
-        let send = app.buttons[E2EHarness.Label.send]
+        let send = app.buttons[E2EHarness.ID.send]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
     }
@@ -150,9 +158,9 @@ final class MaxIOSApprovalUITests: XCTestCase {
     /// The approval card the fixture's approval step raises.
     @MainActor
     private func awaitApprovalCard(in app: XCUIApplication) {
-        assertText(Label.cardTitle, in: app, timeout: 15)
-        XCTAssertTrue(app.buttons[Label.allow].waitForExistence(timeout: 5), "no Allow button")
-        XCTAssertTrue(app.buttons[Label.deny].waitForExistence(timeout: 5), "no Deny button")
+        E2EHarness.assertApprovalCardTitle(naming: Self.cardTitleParts, in: app)
+        XCTAssertTrue(app.buttons[Card.allow].waitForExistence(timeout: 5), "no Allow button")
+        XCTAssertTrue(app.buttons[Card.deny].waitForExistence(timeout: 5), "no Deny button")
     }
 
     /// An element whose label contains `text` appears within `timeout`.
