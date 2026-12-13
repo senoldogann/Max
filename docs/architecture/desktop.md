@@ -9,8 +9,20 @@
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view, by accessibility actions and
   pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,
-  typing or a scroll. A separate focus step brings a running app forward, and so does input while Max itself is
-  frontmost; either way the app the owner had in front is put back after the batch unless the owner moved on.
+  typing or a scroll. A separate focus step brings a running app forward, an `open` step (a bundle ID or app name,
+  never a document or URL) starts an app that is not running and brings it forward, and so does input while Max
+  itself is frontmost; either way the app the owner had in front is put back after the batch unless the owner moved
+  on. Focus and open are each a step of their own, never part of a batch. The running-app list comes from
+  `lsappinfo`. An open selector resolves to one installed app first — a bundle ID through Launch Services'
+  installed copies, a name through the allowed app folders — and the refusals (Max itself, the password
+  managers, the screen saver and the other system agents) and the permission gate run on the resolved
+  bundle ID, case-folded, before anything starts; only a regular app in `/Applications`,
+  `/System/Applications` or `~/Applications` may open (Finder alone at its exact
+  `/System/Library/CoreServices/Finder.app` path; the rest of CoreServices — setup, erase,
+  installer apps — never opens), by its exact path
+  through `/usr/bin/open -g`, and it comes forward by `AXFrontmost` and `AXRaise`, then Launch Services
+  reopening that path while the pid still runs, verified by the window server's front pid (task 323).
+  `activateWithOptions_` is never used.
   Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
   There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
   gate.

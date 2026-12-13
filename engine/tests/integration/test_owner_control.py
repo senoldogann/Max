@@ -30,7 +30,7 @@ from maxd.api import create_app_with_browser
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.live.handoff import Holder, holder
 from maxd.settings import Settings
@@ -99,11 +99,19 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def resolve_open(self, app: str) -> ResolvedApp:
+        return ResolvedApp(app, app)
+
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
 
-    def focus(self, app: str) -> None:
+    def focus(self, app: str) -> str:
         self.applied.append("focus")
+        return app
+
+    def open(self, app: str) -> str:
+        self.applied.append("open")
+        return app
 
     def restore_focus(self) -> str | None:
         return None

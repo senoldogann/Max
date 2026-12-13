@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
+from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
@@ -166,6 +167,7 @@ def tool_registry(
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
+        .combined(AskOwner().registry())
         .wrapped(tainting(ConversationTaintStore(settings.database_path)))
     )
 

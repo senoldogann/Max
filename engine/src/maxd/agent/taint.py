@@ -55,6 +55,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_append": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
+    # The owner's own answer to a question the run asked; the question text
+    # is the model's, derived from what the run already had.
+    "ask_owner": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
