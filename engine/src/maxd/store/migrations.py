@@ -350,7 +350,12 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
-    # Migration 21 (task 244): nullable links and completion history.
+    # Migrations 21-23 are reserved for other pending PRs (#312 takes 21 and 22, #375 takes 23).
+    # Until they land these are no-ops so that task 244 keeps its number, 24.
+    "SELECT 1",
+    "SELECT 1",
+    "SELECT 1",
+    # Migration 24 (task 244): nullable links and completion history.
     """
     ALTER TABLE goals ADD COLUMN parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id);
