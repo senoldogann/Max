@@ -10,7 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from maxd.diagnostics.engine_line import project
+from maxd.diagnostics.engine_line import Line, project
 from maxd.diagnostics.export import (
     BundleRequest,
     MissingDestinationFolder,
@@ -84,7 +84,7 @@ def _row(body: ReportBody, image: Path | None) -> ReportRow:
 
 
 def test_a_kept_line_keeps_its_real_values() -> None:
-    line = {
+    line: Line = {
         "at": AT,
         "kind": "tool_step",
         "run_id": uuid4().hex,
@@ -98,7 +98,7 @@ def test_a_kept_line_keeps_its_real_values() -> None:
 
 
 def test_a_value_that_does_not_fit_its_field_becomes_other() -> None:
-    line = {
+    line: Line = {
         "at": AT,
         "kind": "tool_step",
         "run_id": "run-1",
@@ -120,7 +120,7 @@ def test_a_value_that_does_not_fit_its_field_becomes_other() -> None:
 
 
 def test_a_bool_is_not_a_number() -> None:
-    line = {
+    line: Line = {
         "at": AT,
         "kind": "provider_call",
         "run_id": uuid4().hex,
@@ -144,7 +144,7 @@ def test_a_bool_is_not_a_number() -> None:
 def test_a_line_whose_run_id_is_not_an_id_does_not_select_a_run() -> None:
     at = datetime.now(UTC).isoformat()
     request_id = str(uuid4())
-    lines = [
+    lines: list[Line] = [
         {"at": at, "kind": "run_admitted", "request_id": request_id, "run_id": "run-1"},
         {"at": at, "kind": "tool_step", "run_id": "run-1", "tool": "web_fetch"},
     ]
@@ -313,6 +313,11 @@ def _refuse(*_args: object, **_kwargs: object) -> Path:
     raise ScreenshotMissing("The screenshot of report 5 is missing.")
 
 
+def _a_stored_report(_self: ReportStore, _key: UUID) -> object:
+    """Some stored report; the bundle is what the test refuses."""
+    return object()
+
+
 class _StoreWithOneReport:
     """A store whose one report is there; the bundle is what the test refuses."""
 
@@ -344,7 +349,7 @@ def test_maxd_reports_export_says_why_the_screenshot_is_missing(
     settings = _settings(tmp_path)
     settings.data_dir.mkdir(parents=True)
     settings.database_path.write_bytes(b"")
-    monkeypatch.setattr(ReportStore, "show_read_only", lambda _self, _key: object())
+    monkeypatch.setattr(ReportStore, "show_read_only", _a_stored_report)
     monkeypatch.setattr("maxd.report_cli.build_bundle", _refuse)
 
     code = reports_run(["export", str(uuid4()), "--out", str(tmp_path / "b.zip")], settings)
