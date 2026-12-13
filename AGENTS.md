@@ -77,6 +77,8 @@ From `engine/`:
 - Tests never bind a port, close the socket and let a server bind the number again (hand the bound socket
   over), and never assert an upper bound on real time: wait on events under `support.waits.HANG_GUARD_SECONDS`,
   and check bounds on `support.virtual_clock`.
+- Speed budgets with real-time bounds: `uv run pytest -m perf`, on a quiet machine only (the default run
+  deselects them; the desktop one skips without a Mac and the Screen Recording grant).
 
 ## Apps
 
