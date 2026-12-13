@@ -157,7 +157,7 @@ def is_loosening(category: CategoryId, current: StoredChoice, proposed: Choice) 
     )
 
 
-def _policy_from_row(row: tuple[object, ...] | None) -> Policy:
+def policy_from_row(row: tuple[object, ...] | None) -> Policy:
     if row is None or len(row) != len(CATEGORIES) + 1:
         raise PolicyCorruptError("the permission policy row is missing")
     revision = row[0]
@@ -175,7 +175,7 @@ def _read(connection: sqlite3.Connection) -> Policy:
         row = cast("tuple[object, ...] | None", connection.execute(_SELECT).fetchone())
     except sqlite3.Error as error:
         raise PolicyCorruptError("the permission policy table is unreadable") from error
-    return _policy_from_row(row)
+    return policy_from_row(row)
 
 
 def _write(

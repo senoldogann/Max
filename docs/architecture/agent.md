@@ -26,7 +26,9 @@
   permission policy (see [Permissions](../permissions.md)). The gate reads the policy on
   every check: an explicit Ask or Block applies in every mode, Full Auto included,
   while Inherit follows the mode. Block refuses without asking; Ask pauses for a
-  decision.
+  decision. Each check, and the per-step `live` re-check inside a multi-step act,
+  reads the policy and the run state in one statement on one connection, off the
+  event loop, so a locked database waits in a thread instead of holding the loop.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text

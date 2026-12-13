@@ -174,11 +174,13 @@ def expire_run_approvals(db: sqlite3.Connection, run_id: str, now: str) -> None:
 class ApprovalStore:
     database_path: Path
 
-    def open(self, request: ApprovalRequest) -> Approval | None:
+    def open(self, request: ApprovalRequest, approval_id: str | None = None) -> Approval | None:
         # A malformed set never becomes a card the owner could allow.
         categories = categories_of(list(request.categories), request.category)
         now = _now()
-        key = uuid4().hex
+        # The broker passes the id it already registered its waiter
+        # under, so the waiter exists before this row can be seen.
+        key = approval_id or uuid4().hex
         with closing(connect(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             # Either mode may ask now: an explicit Ask applies in Full

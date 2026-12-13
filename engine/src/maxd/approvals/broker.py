@@ -1,8 +1,9 @@
 """One event-loop broker for pending interactive approvals."""
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
+from uuid import uuid4
 
 from maxd.approvals.types import Approval, ApprovalCategory, ApprovalRequest, ApprovalResolution
 from maxd.store.approvals import ApprovalStore
@@ -44,26 +45,77 @@ class ApprovalBroker:
         return self._timeout
 
     async def request(self, request: ApprovalRequest) -> ApprovalResolution | None:
-        approval = self.store.open(request)
-        if approval is None:
-            return None
+        # Register the waiter before opening the card: opening is a
+        # database write in a thread, so a locked database waits
+        # there, not on the loop (task 397), and the pending row can
+        # be visible through the API while the open is still in
+        # flight, and a decision, category expiry or run end landing
+        # then must find the waiter instead of being refused or lost.
+        # The id is minted here so registration can precede the row.
         loop = asyncio.get_running_loop()
-        pending = _Pending(request.run_id, loop.time() + self._timeout, loop.create_future(), loop)
-        self._pending[approval.id] = pending
-        if self.notify is not None:
-            # Tell the phone once; the wait below starts after the push is queued.
-            await self.notify.approval_needed(approval)
+        approval_id = uuid4().hex
+        # No deadline while the card opens, as before task 397: the
+        # timeout starts once the card is open, so a decision landing
+        # during the open is never late for a card just appearing.
+        pending = _Pending(request.run_id, float("inf"), loop.create_future(), loop)
+        self._pending[approval_id] = pending
         try:
-            async with asyncio.timeout_at(pending.deadline):
-                return await pending.waiter
-        except TimeoutError:
-            self.store.expire(approval.id)
-            return "expired"
-        except asyncio.CancelledError:
-            self.store.expire(approval.id)
-            raise
+            approval = await self._open(approval_id, request)
+            if approval is None:
+                return None
+            pending = replace(pending, deadline=loop.time() + self._timeout)
+            self._pending[approval_id] = pending
+            try:
+                if self.notify is not None and not pending.waiter.done():
+                    # Tell the phone once; the wait below starts after
+                    # the push is queued. A waiter already resolved
+                    # during the open needs no push.
+                    await self.notify.approval_needed(approval)
+                async with asyncio.timeout_at(pending.deadline):
+                    return await pending.waiter
+            except TimeoutError:
+                await asyncio.to_thread(self.store.expire, approval_id)
+                return "expired"
+            except asyncio.CancelledError:
+                await self._expire_after_cancel(approval_id)
+                raise
         finally:
-            self._pending.pop(approval.id, None)
+            self._pending.pop(approval_id, None)
+
+    async def _open(self, approval_id: str, request: ApprovalRequest) -> Approval | None:
+        """Open the card in a thread; a cancel mid-open expires what opened."""
+        opening = asyncio.ensure_future(asyncio.to_thread(self.store.open, request, approval_id))
+        try:
+            return await asyncio.shield(opening)
+        except asyncio.CancelledError:
+            # The open still lands in its thread; wait it out (repeated
+            # cancels re-enter the wait) and expire what it opened, so
+            # no card is orphaned by the cancellation.
+            while not opening.done():
+                try:
+                    await asyncio.shield(opening)
+                except asyncio.CancelledError:
+                    continue
+            if opening.exception() is None:
+                approval = opening.result()
+                if approval is not None:
+                    await self._expire_after_cancel(approval.id)
+            raise
+
+    async def _expire_after_cancel(self, approval_id: str) -> None:
+        """Expire the card off the loop, before the cancel propagates.
+
+        The card must be expired by the time the caller sees the
+        cancellation, as it was when the expiry ran inline. The expiry
+        runs in a thread; repeated cancels (a task group tearing the
+        handler down) only re-enter the wait, they do not abandon it.
+        """
+        expiring = asyncio.ensure_future(asyncio.to_thread(self.store.expire, approval_id))
+        while not expiring.done():
+            try:
+                await asyncio.shield(expiring)
+            except asyncio.CancelledError:
+                continue
 
     def take_decision_request(self, run_id: str) -> str | None:
         """The request id the device's decision carried, once."""

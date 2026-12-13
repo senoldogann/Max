@@ -168,6 +168,9 @@ class DesktopService:
         """Run one approved step; a focus or open step returns the bundle it brought forward."""
 
         def require_live() -> None:
+            # Only called inside ``bring_in``/``perform`` below, which
+            # run on the desktop worker thread: ``live`` re-reads the
+            # gate's database and must stay off the event loop.
             if live is not None and not live():
                 raise DesktopError("This run has ended. The action was not taken.")
 

@@ -8,7 +8,10 @@ saved mode deciding. A SOUL.md write always asks unless blocked, and so
 does giving a page a file the run did not download itself. An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
-multi-step act.
+multi-step act. Each check and each ``live`` reads the policy and the
+run state in one statement on one connection, off the event loop, so
+a locked database waits in a thread and never holds the loop
+(task 397).
 """
 
 import asyncio
@@ -34,6 +37,7 @@ from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
 from maxd.schedules.models import ApprovalMode
+from maxd.store.gate_state import GateState, read_gate_state
 from maxd.store.policy import (
     CATEGORIES,
     CategoryId,
@@ -131,6 +135,24 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     return tool == "browser_upload" and target.action == "upload"
 
 
+def _blocking_category(
+    state: GateState, categories: tuple[CategoryId, ...], mode: ApprovalMode
+) -> CategoryId | None:
+    """The first applicable Block in catalog order, from one snapshot.
+
+    An unreadable policy blocks categorized tools, reported against
+    their first applicable category.
+    """
+    if not categories:
+        return None
+    if state.policy is None:
+        return categories[0]
+    for category in categories:
+        if effective_result(category, state.policy.choice_for(category), mode) == "block":
+            return category
+    return None
+
+
 def _blocked_reason(category: CategoryId) -> str:
     return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
 
@@ -141,24 +163,22 @@ class ApprovalGate:
         self.tokens = tokens
         self.policy = policy
 
-    def _blocking(
-        self, categories: tuple[CategoryId, ...], mode: ApprovalMode
-    ) -> CategoryId | None:
-        """The first applicable Block in catalog order, reading fresh.
+    def _snapshot(self, run: RunContext) -> GateState:
+        """The policy and the run state, fresh, in one read.
 
-        An unreadable policy blocks categorized tools, reported against
-        their first applicable category.
+        Both stores sit on the one engine database, so the read is one
+        statement on one connection. A gate built over two databases
+        (no production wiring does) keeps the separate reads rather
+        than reading the run state from the policy's database.
+        Synchronous: async callers run it in a thread.
         """
-        if not categories:
-            return None
+        if self.policy.database_path == self.broker.store.database_path:
+            return read_gate_state(self.policy.database_path, run.run_id)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
-            return categories[0]
-        for category in categories:
-            if effective_result(category, policy.choice_for(category), mode) == "block":
-                return category
-        return None
+            policy = None
+        return GateState(policy, self.broker.store.is_running(run.run_id))
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         """Whether ``check`` would ask because of the target's risk category.
@@ -226,10 +246,14 @@ class ApprovalGate:
         def live() -> bool:
             # Every allowed decision carries ``live`` so each step of a
             # multi-step act re-checks after a Stop and after a policy
-            # change to Block, not only approved risky steps.
-            if not self.tokens.is_live(run) or not self.broker.store.is_running(run.run_id):
+            # change to Block, not only approved risky steps. One
+            # snapshot read; callers on the event loop run it in a
+            # thread (``refusal_off_loop``, the drivers' step checks),
+            # and the desktop driver already calls it on its worker.
+            if not self.tokens.is_live(run):
                 return False
-            return self._blocking(categories, mode) is None
+            state = self._snapshot(run)
+            return state.running and _blocking_category(state, categories, mode) is None
 
         if not self.tokens.is_live(run):
             _REASON.set("ended")
@@ -256,9 +280,11 @@ class ApprovalGate:
             )
         if primary is None:
             return GateDecision(True, live=live)
-        try:
-            policy = self.policy.read()
-        except PolicyCorruptError:
+        # One snapshot, off the loop: the policy and the run state the
+        # decision below rests on. ``live`` re-reads before each step,
+        # so a Block landing after this snapshot still refuses there.
+        state = await asyncio.to_thread(self._snapshot, run)
+        if state.policy is None:
             _REASON.set("policy_unreadable")
             return GateDecision(
                 False,
@@ -266,7 +292,7 @@ class ApprovalGate:
                 f"({categories[0]}). Do not retry this or an equivalent action.",
             )
         results: dict[CategoryId, EffectiveResult] = {
-            category: effective_result(category, policy.choice_for(category), mode)
+            category: effective_result(category, state.policy.choice_for(category), mode)
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
@@ -274,7 +300,7 @@ class ApprovalGate:
             _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
         if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
-            if not live():
+            if not self.tokens.is_live(run) or not state.running:
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)
         return await self._ask(run, tool, target, categories, primary, live)
@@ -308,9 +334,11 @@ class ApprovalGate:
             )
         )
         _RESOLUTION.set(status)
-        # A Block that landed while waiting (expiring this card) refuses
-        # as a Block, not as an owner decision, and never dispatches.
-        blocking = self._blocking(categories, run.approval_mode)
+        # One fresh snapshot after the wait, off the loop. A Block that
+        # landed while waiting (expiring this card) refuses as a Block,
+        # not as an owner decision, and never dispatches.
+        state = await asyncio.to_thread(self._snapshot, run)
+        blocking = _blocking_category(state, categories, run.approval_mode)
         if blocking is not None:
             _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
@@ -324,7 +352,7 @@ class ApprovalGate:
                 f"The owner did not approve this: {summary}. "
                 "Do not retry this or an equivalent action.",
             )
-        if not live():
+        if not self.tokens.is_live(run) or not state.running:
             _REASON.set("ended")
             return GateDecision(False, _ENDED)
         return GateDecision(True, live=live)

@@ -55,7 +55,7 @@ from maxd.agent.tools.browser_upload_checks import (
     recheck,
     single_file_refusal,
 )
-from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.upload_plan import UploadPlan
 from maxd.agent.tools.upload_read import UploadFiles
@@ -265,7 +265,7 @@ class BrowserFileTools:
             run, "browser_upload", _target(start.origin, plan, start.element)
         )
         async with self._browser.actions(run.run_id):
-            if denied := decision.refusal("Max did not allow this upload."):
+            if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
                 return ToolResult(denied, True)
             # The files are judged again: one may have moved or become a link meanwhile.
             again = await self._files.plan(parsed.files, start.downloads)

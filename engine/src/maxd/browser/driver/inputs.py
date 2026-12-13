@@ -281,7 +281,7 @@ class FileInputs:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
         record = await self._install_record(handle)
         try:
-            if denied := refusal():
+            if denied := await asyncio.to_thread(refusal):
                 raise UploadRefusedError(denied)
             try:
                 await asyncio.wait_for(
@@ -319,7 +319,7 @@ class FileInputs:
             raise BrowserDriverError("the file chooser is gone; open it again")
         record = await self._install_record(chooser.element)
         try:
-            if denied := refusal():
+            if denied := await asyncio.to_thread(refusal):
                 raise UploadRefusedError(denied)
             try:
                 await asyncio.wait_for(

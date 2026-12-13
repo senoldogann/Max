@@ -1,5 +1,6 @@
 """Browser tools, each on the calling run's own tab, with a gate before actions."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -13,7 +14,7 @@ from maxd.action_identity import ActionIdentity
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, classifier_target, risky_batch
 from maxd.browser.driver import (
@@ -180,10 +181,10 @@ class BrowserTools:
             if view.epoch != previous_epoch:
                 return changed()
             try:
-                if denied := decision.refusal("Max did not allow navigation."):
+                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
                 await self._browser.session()
-                if denied := decision.refusal("Max did not allow navigation."):
+                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
                 return _result(await view.navigate(url))
             except PlaywrightError as error:
@@ -260,12 +261,14 @@ class BrowserTools:
                 planned = await self._plan(view, steps)
             if isinstance(planned, ToolResult):
                 return planned
-            if risky_batch(self._gate, run, "browser_act", planned.targets):
+            if await asyncio.to_thread(
+                risky_batch, self._gate, run, "browser_act", planned.targets
+            ):
                 return ToolResult(RISKY_BATCH, True)
             decisions: list[GateDecision] = []
             for target in planned.targets:
                 decision = await self._gate.check(run, "browser_act", target)
-                if denied := decision.refusal("Max did not allow this action."):
+                if denied := await refusal_off_loop(decision, "Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
             # A step the gate passed as a commit may have its own confirm()
@@ -333,7 +336,7 @@ class BrowserTools:
             decision = await self._gate.check(
                 run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)
             )
-            if denied := decision.refusal("Max did not allow this check."):
+            if denied := await refusal_off_loop(decision, "Max did not allow this check."):
                 return ToolResult(denied, True)
             authorized = (front.kind, front.role)
             live = decision.live
