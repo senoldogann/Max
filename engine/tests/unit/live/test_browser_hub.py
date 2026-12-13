@@ -427,7 +427,7 @@ def test_cancelled_subscribe_keeps_the_other_watcher(
         await asyncio.wait_for(session.entered_b.wait(), HANG_GUARD_SECONDS)
         second_task.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await second_task
+            await asyncio.wait_for(second_task, HANG_GUARD_SECONDS)
         assert hub.watcher_count == 1
         # The watchdog restarts capture on the run the first watcher had.
         for _ in range(200):
@@ -508,7 +508,7 @@ def test_cancelled_subscribe_during_run_switch_keeps_the_other_watcher(
         await asyncio.wait_for(stopping.entered_stop.wait(), HANG_GUARD_SECONDS)
         second_task.cancel()
         with pytest.raises(asyncio.CancelledError):
-            await second_task
+            await asyncio.wait_for(second_task, HANG_GUARD_SECONDS)
         assert hub.watcher_count == 1
         # The watchdog restarts capture on the run the first watcher had.
         for _ in range(200):
