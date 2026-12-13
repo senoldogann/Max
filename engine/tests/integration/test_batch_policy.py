@@ -17,6 +17,7 @@ from maxd.agent.tools.registry import JsonValue
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.policy_fixture import PolicyFixture
+from support.waits import HANG_GUARD_SECONDS
 
 _FORM = b"""<!doctype html>
 <title>Contact</title>
@@ -59,39 +60,62 @@ def _ref(view: str, role: str, name: str) -> str:
     return match.group(1)
 
 
-async def _type_and_submit(tools: BrowserTools, run: RunContext, url: str) -> tuple[bool, str]:
-    page = await tools.navigate(run, {"url": url})
+async def _type_and_submit(tools: BrowserTools, run: RunContext, page: str) -> tuple[bool, str]:
     steps: list[JsonValue] = [
-        {"action": "type", "ref": _ref(page.text, "textbox", "Email"), "text": "ada@example.com"},
-        {"action": "click", "ref": _ref(page.text, "button", "Submit")},
+        {"action": "type", "ref": _ref(page, "textbox", "Email"), "text": "ada@example.com"},
+        {"action": "click", "ref": _ref(page, "button", "Submit")},
     ]
     result = await tools.act(run, {"steps": steps})
     return result.is_error, result.text
+
+
+async def _open(tools: BrowserTools, run: RunContext, url: str) -> str:
+    page = await tools.navigate(run, {"url": url})
+    assert not page.is_error, page.text
+    return page.text
+
+
+async def _open_approved(
+    tools: BrowserTools, fixture: PolicyFixture, run: RunContext, url: str
+) -> str:
+    """Open the loopback form in Ask Risky: a local page is System settings."""
+    opening = asyncio.create_task(_open(tools, run, url))
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (pending := fixture.store.list(["pending"], 10)):
+            await asyncio.sleep(0.01)
+    [approval] = pending
+    assert approval.category == "system_settings"
+    assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
+    return await opening
 
 
 def test_full_auto_runs_type_and_submit_as_one_batch(tmp_path: Path) -> None:
     async def run(url: str) -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = BrowserService(
-            BrowserConfig(tmp_path / "profile", channel=None, headless=True),
+            BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,
             HANDOFF_KEEP_SECONDS,
         )
         tools = BrowserTools(service, fixture.gate)
         try:
             full_auto = fixture.run("full_auto")
-            is_error, text = await _type_and_submit(tools, full_auto, url)
+            page = await _open(tools, full_auto, url)
+            is_error, text = await _type_and_submit(tools, full_auto, page)
             assert not is_error, text
             look = await tools.look(full_auto, {})
             assert "Thanks ada@example.com" in look.text
 
             # Ask Risky would ask about the Submit, so it must come alone.
-            is_error, text = await _type_and_submit(tools, fixture.run("ask_risky"), url)
+            ask_risky = fixture.run("ask_risky")
+            page = await _open_approved(tools, fixture, ask_risky, url)
+            is_error, text = await _type_and_submit(tools, ask_risky, page)
             assert is_error and "Send that step alone" in text
 
             # An explicit Ask on Send applies in Full Auto too.
             fixture.set_policy("send", "ask")
-            is_error, text = await _type_and_submit(tools, fixture.run("full_auto"), url)
+            asked = fixture.run("full_auto")
+            is_error, text = await _type_and_submit(tools, asked, await _open(tools, asked, url))
             assert is_error and "Send that step alone" in text
             assert fixture.store.list(["pending"], 10) == []
         finally:

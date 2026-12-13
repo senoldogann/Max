@@ -23,9 +23,13 @@ public final class ApprovalsSession {
     public private(set) var decidingIDs: Set<String> = []
 
     private let client: MaxClient
+    /// How a decision signs its device proof when maxd asks for one.
+    /// Live against the client and this device's key; tests replace it.
+    var proofFlow: DeviceProofFlow
 
     public init(client: MaxClient) {
         self.client = client
+        self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
     }
 
     /// Fetches the pending approvals and the three history statuses. A failure
@@ -53,9 +57,16 @@ public final class ApprovalsSession {
         decidingIDs.insert(id)
         var failure: String?
         do {
-            _ = try await client.decideApproval(id: id, allow: allow)
+            _ = try await proofFlow.deciding(
+                approvalID: id,
+                allow: allow,
+                reason: approvalDecisionReason(),
+                send: { [client] proof in
+                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                }
+            )
         } catch {
-            failure = decisionErrorMessage(for: error)
+            failure = looseningFailureText(for: error, locale: .current)
         }
         decidingIDs.remove(id)
         await load()

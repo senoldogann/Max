@@ -3,7 +3,7 @@
 import pytest
 
 from maxd.agent.gate import RiskCategory, classify
-from support.gate_cases import Case, app_return, enter
+from support.gate_cases import Case, app_return, enter, typed
 
 _SEND = RiskCategory.SEND
 _RUN = RiskCategory.SYSTEM_SETTINGS
@@ -12,6 +12,9 @@ _TERMINAL = "com.apple.Terminal"
 _ITERM = "com.googlecode.iterm2"
 _SCRIPT_EDITOR = "com.apple.ScriptEditor2"
 _SHORTCUTS = "com.apple.shortcuts"
+_MESSAGES = "com.apple.MobileSMS"
+_SLACK = "com.tinyspeck.slackmacgap"
+_NOTES = "com.apple.Notes"
 
 RISKY: list[Case] = [
     # Messaging hosts match by domain suffix and by messaging section.
@@ -49,6 +52,13 @@ RISKY: list[Case] = [
     Case("shortcuts-run", "Run", _RUN, bundle_id=_SHORTCUTS),
     Case("shortcuts-run-menu", "Run Shortcut", _RUN, role="AXMenuItem", bundle_id=_SHORTCUTS),
     Case("automator-run", "Run", _RUN, bundle_id="com.apple.Automator"),
+    # A typed newline commits where Return does.
+    typed("terminal-typed-newline", "ls\n", _RUN, _TERMINAL),
+    typed("iterm-typed-crlf", "ls\r\n", _RUN, _ITERM),
+    typed("messages-typed-newline", "hi\n", _SEND, _MESSAGES),
+    typed("slack-typed-cr", "hi\r", _SEND, _SLACK),
+    typed("whatsapp-web-typed-newline", "hi\n", _SEND, url="https://web.whatsapp.com/"),
+    typed("messenger-typed-newline", "hi\n", _SEND, url="https://messenger.com/t/1"),
 ]
 
 STAY_NONE: list[Case] = [
@@ -80,6 +90,12 @@ STAY_NONE: list[Case] = [
         key="cmd+r",
     ),
     Case("terminal-type", "", _NONE, role="AXTextArea", action="type", bundle_id=_TERMINAL),
+    # A typed newline elsewhere, or no newline at all, is just text.
+    typed("notes-typed-newline", "a\nb", _NONE, _NOTES),
+    typed("script-editor-typed-newline", "run\n", _NONE, _SCRIPT_EDITOR),
+    typed("terminal-typed-no-newline", "ls", _NONE, _TERMINAL),
+    typed("messages-typed-no-newline", "hi", _NONE, _MESSAGES),
+    typed("docs-typed-newline", "a\nb", _NONE, url="https://docs.example/editor"),
     Case(
         "terminal-tab-key",
         "",

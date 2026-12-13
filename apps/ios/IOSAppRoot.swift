@@ -58,8 +58,7 @@ struct IOSAppRoot: View {
             let presentation = reportCenter.makePresentation(
                 screenshotJPEG: screenshotJPEG,
                 context: IOSReportContext(
-                    root: .unavailable, chat: nil, client: nil,
-                    versionsMatch: false, screen: "pairing",
+                    root: .unavailable, chat: nil, screen: "pairing",
                     conversationID: nil
                 )
             )
@@ -87,6 +86,7 @@ struct IOSAppRoot: View {
         push.stop()
         forgetChatHistory()
         sessions = .none
+        reportCenter.connectionLost()
         connection = .unpaired
     }
 

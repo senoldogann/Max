@@ -19,11 +19,9 @@ final class ScheduleTests: XCTestCase {
         )
     }
 
-    private func subtitle(_ schedule: Schedule, goals: [Goal]) -> String {
-        scheduleSubtitle(
-            schedule, goals: goals,
-            calendar: Calendar(identifier: .gregorian),
-            locale: Locale(identifier: "en_US")
+    private func subtitle(_ schedule: Schedule) -> String {
+        scheduleWhenText(
+            schedule, calendar: Calendar(identifier: .gregorian), locale: Locale(identifier: "en_US")
         )
     }
 
@@ -31,27 +29,27 @@ final class ScheduleTests: XCTestCase {
 
     func testWeekdayCronReadsAsWords() {
         XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "0 9 * * 1-5", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "Weekdays at 09:00"
+            subtitle(schedule(kind: .cron, cron: "0 9 * * 1-5", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
+            "Weekdays at 9:00\u{202F}AM"
         )
         XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "30 17 * * 1,2,3,4,5", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "Weekdays at 17:30"
+            subtitle(schedule(kind: .cron, cron: "30 17 * * 1,2,3,4,5", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
+            "Weekdays at 5:30\u{202F}PM"
         )
     }
 
     func testEveryDayWeekendAndSingleDayCronReadAsWords() {
         XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "15 8 * * *", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "Every day at 08:15"
+            subtitle(schedule(kind: .cron, cron: "15 8 * * *", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
+            "Every day at 8:15\u{202F}AM"
         )
         XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "0 10 * * 0,6", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "Weekends at 10:00"
+            subtitle(schedule(kind: .cron, cron: "0 10 * * 0,6", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
+            "Weekends at 10:00\u{202F}AM"
         )
         XCTAssertEqual(
-            subtitle(schedule(kind: .cron, cron: "0 10 * * 1", runAt: nil, goalID: nil, timezone: "Europe/Istanbul"), goals: []),
-            "Mondays at 10:00"
+            subtitle(schedule(kind: .cron, cron: "0 10 * * 1", runAt: nil, goalID: nil, timezone: "Europe/Istanbul")),
+            "Mondays at 10:00\u{202F}AM"
         )
     }
 
@@ -65,8 +63,8 @@ final class ScheduleTests: XCTestCase {
             ("0 * * * *", "Every hour", "Her saat başı"),
             ("30 * * * *", "Every hour at 30 min past", "Her saat başını 30 geçe"),
             ("0 */2 * * *", "Every 2 hours", "2 saatte bir"),
-            ("0 9 1 * *", "Monthly on day 1 at 09:00", "Her ayın 1. günü, saat 09:00"),
-            ("15 8 * * *", "Every day at 08:15", "Her gün saat 08:15"),
+            ("0 9 1 * *", "Monthly on day 1 at 9:00\u{202F}AM", "Her ayın 1. günü, saat 09:00"),
+            ("15 8 * * *", "Every day at 8:15\u{202F}AM", "Her gün saat 08:15"),
         ]
         for (cron, englishText, turkishText) in expected {
             XCTAssertEqual(cronSubtitle(cron, locale: english), englishText, cron)
@@ -88,70 +86,13 @@ final class ScheduleTests: XCTestCase {
             kind: .once, cron: nil, runAt: "2026-12-31T10:00:00Z",
             goalID: nil, timezone: "Europe/Helsinki"
         )
-        XCTAssertEqual(subtitle(once, goals: []), "Once · 31 Dec 2026 at 12:00")
+        XCTAssertEqual(subtitle(once), "Once · 31 Dec 2026 at 12:00\u{202F}PM")
         XCTAssertEqual(
-            scheduleSubtitle(
-                once, goals: [], calendar: Calendar(identifier: .gregorian), locale: Locale(identifier: "tr")
+            scheduleWhenText(
+                once, calendar: Calendar(identifier: .gregorian), locale: Locale(identifier: "tr")
             ),
             "Bir kez · 31 Ara 2026, saat 12:00"
         )
-    }
-
-    // MARK: - Create sheet
-
-    func testFrequencyBuildsItsCron() {
-        XCTAssertNil(scheduleCron(frequency: .once, hour: 9, minute: 30, weekday: 1))
-        XCTAssertEqual(scheduleCron(frequency: .daily, hour: 9, minute: 30, weekday: 1), "30 9 * * *")
-        XCTAssertEqual(scheduleCron(frequency: .weekdays, hour: 18, minute: 5, weekday: 1), "5 18 * * 1-5")
-        XCTAssertEqual(scheduleCron(frequency: .weekly, hour: 7, minute: 0, weekday: 0), "0 7 * * 0")
-        XCTAssertEqual(scheduleCron(frequency: .hourly, hour: 7, minute: 45, weekday: 3), "0 * * * *")
-        // Every built cron reads back as words, never "Custom schedule".
-        for frequency in ScheduleFrequency.allCases where frequency != .once {
-            let cron = scheduleCron(frequency: frequency, hour: 9, minute: 0, weekday: 3)
-            XCTAssertNotEqual(cronSubtitle(cron, locale: Locale(identifier: "en_US")), "Custom schedule")
-        }
-    }
-
-    func testWeekdaysFollowTheCalendarWeekInTheLocale() throws {
-        var monday = Calendar(identifier: .gregorian)
-        monday.firstWeekday = 2
-        let turkish = scheduleWeekdays(calendar: monday, locale: Locale(identifier: "tr"))
-        XCTAssertEqual(turkish.map(\.cronValue), [1, 2, 3, 4, 5, 6, 0])
-        XCTAssertEqual(turkish.first?.shortName, "Pzt")
-        var sunday = Calendar(identifier: .gregorian)
-        sunday.firstWeekday = 1
-        let english = scheduleWeekdays(calendar: sunday, locale: Locale(identifier: "en_US"))
-        XCTAssertEqual(english.map(\.cronValue), [0, 1, 2, 3, 4, 5, 6])
-        XCTAssertEqual(english.map(\.shortName).first, "Sun")
-        let wednesday = try isoDate("2026-12-09T12:00:00+00:00")
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
-        XCTAssertEqual(scheduleCronWeekday(wednesday, calendar: utc), 3)
-    }
-
-    func testFrequencyLabels() {
-        XCTAssertEqual(
-            ScheduleFrequency.allCases.map { scheduleFrequencyLabel($0, locale: Locale(identifier: "tr")) },
-            ["Bir kez", "Her gün", "Hafta içi", "Haftada bir", "Her saat başı"]
-        )
-    }
-
-    func testSubtitleAddsTheLinkedGoalTitle() {
-        let goal = Goal(
-            id: "g1", title: "Keep the inbox under 20 unread",
-            category: "Work", status: .tracking, progressNote: "",
-            createdAt: "2026-12-10T03:30:15Z"
-        )
-        let linked = schedule(
-            kind: .cron, cron: "0 9 * * 1-5", runAt: nil, goalID: "g1",
-            timezone: "Europe/Istanbul"
-        )
-        XCTAssertEqual(
-            subtitle(linked, goals: [goal]),
-            "Weekdays at 09:00 · Keep the inbox under 20 unread"
-        )
-        // A goal the list does not hold adds nothing.
-        XCTAssertEqual(subtitle(linked, goals: []), "Weekdays at 09:00")
     }
 
     // MARK: - Glyph
@@ -183,6 +124,43 @@ final class ScheduleTests: XCTestCase {
         let data = try JSONEncoder().encode(patch)
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Bool]
         XCTAssertEqual(object, ["enabled": false])
+    }
+
+    /// Task 278: the session signs only when the merged content
+    /// changes; re-saving the same prompt, cron or instant (at
+    /// another offset) and disabling change no content.
+    func testMergedScheduleContentDetectsContentEdits() {
+        let stored = schedule(
+            kind: .once, cron: nil, runAt: "2026-12-31T10:00:00Z",
+            goalID: nil, timezone: "Europe/Helsinki"
+        )
+        func patch(
+            prompt: String? = nil, runAt: String? = nil, enabled: Bool? = nil
+        ) -> SchedulePatch {
+            SchedulePatch(
+                goalID: nil, prompt: prompt, kind: nil, cron: nil, runAt: runAt,
+                timezone: nil, needsDesktop: nil, approvalMode: nil,
+                provider: nil, enabled: enabled
+            )
+        }
+        XCTAssertTrue(
+            mergedScheduleContent(stored, patch(prompt: "Other")).contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(prompt: "  Check the inbox "))
+                .contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(runAt: "2026-12-31T12:00:00+02:00"))
+                .contentChanged
+        )
+        XCTAssertTrue(
+            mergedScheduleContent(stored, patch(runAt: "2026-12-31T11:00:00Z"))
+                .contentChanged
+        )
+        XCTAssertFalse(
+            mergedScheduleContent(stored, patch(enabled: false)).contentChanged
+        )
     }
 
     func testScheduleSpecOmitsProviderAndAsksRisky() throws {
@@ -302,6 +280,35 @@ final class ScheduleTests: XCTestCase {
         XCTAssertEqual(
             scheduleErrorMessage(for: error),
             String(localized: "Max couldn’t save this schedule. Check it and try again.", bundle: .module)
+        )
+    }
+
+    func testTheFloorAndCapRefusalsReadInTheOwnersLanguage() {
+        let floor = MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":[{"type":"cron_too_frequent","loc":["body","cron"],"#
+                + #""msg":"Schedule at least 15 minutes between runs.","input":"* * * * *"}]}"#
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: floor, locale: Locale(identifier: "en_US")),
+            "Schedules need at least 15 minutes between runs."
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: floor, locale: Locale(identifier: "tr")),
+            "Zamanlamaların çalışmaları arasında en az 15 dakika olmalı."
+        )
+        let cap = MaxClientError.http(
+            statusCode: 422,
+            body: #"{"detail":[{"type":"too_many_enabled_schedules","loc":["body","enabled"],"#
+                + #""msg":"You can have at most 20 schedules on at once."}]}"#
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: cap, locale: Locale(identifier: "en_US")),
+            "You can have at most 20 schedules on at once. Turn one off first."
+        )
+        XCTAssertEqual(
+            scheduleErrorMessage(for: cap, locale: Locale(identifier: "tr")),
+            "Aynı anda en fazla 20 zamanlama açık olabilir. Önce birini kapat."
         )
     }
 

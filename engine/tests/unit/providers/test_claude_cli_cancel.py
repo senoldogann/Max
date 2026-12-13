@@ -24,6 +24,9 @@ import sys
 import time
 from pathlib import Path
 
+if sys.argv[1:] == ["--version"]:
+    print("2.1.337 (Claude Code)")
+    sys.exit(0)
 Path(sys.argv[0]).with_name("fake-claude.pid").write_text(str(os.getpid()))
 sys.stdin.read()
 time.sleep(60)

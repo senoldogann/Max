@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from maxd.approvals.types import Approval, ApprovalCategory, ApprovalRequest, ApprovalResolution
 from maxd.store.approvals import ApprovalStore
+from maxd.store.device_proof import DeviceProof
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -34,6 +35,8 @@ class ApprovalBroker:
         self.store = store
         self._timeout = timeout
         self._pending: dict[str, _Pending] = {}
+        #: The device's request id for a run's last decision, until its gate reads it.
+        self._decision_requests: dict[str, str] = {}
 
     @property
     def timeout_seconds(self) -> float:
@@ -62,7 +65,23 @@ class ApprovalBroker:
         finally:
             self._pending.pop(approval.id, None)
 
-    def decide(self, approval_id: str, allow: bool, device_id: int) -> Approval | None:
+    def take_decision_request(self, run_id: str) -> str | None:
+        """The request id the device's decision carried, once."""
+        return self._decision_requests.pop(run_id, None)
+
+    def note_decision_request(self, approval_id: str, request_id: str | None) -> None:
+        """Keep the device's request id for the decision this route is about to make."""
+        pending = self._pending.get(approval_id)
+        if pending is not None and request_id is not None:
+            self._decision_requests[pending.run_id] = request_id
+
+    def decide(
+        self,
+        approval_id: str,
+        allow: bool,
+        device_id: int,
+        proof: DeviceProof | None,
+    ) -> Approval | None:
         pending = self._pending.get(approval_id)
         if pending is None or pending.waiter.done():
             return None
@@ -70,7 +89,7 @@ class ApprovalBroker:
             self.store.expire(approval_id)
             pending.waiter.set_result("expired")
             return None
-        decision = self.store.decide(approval_id, allow, device_id)
+        decision = self.store.decide(approval_id, allow, device_id, proof)
         if decision is not None:
             pending.waiter.set_result("allowed" if allow else "denied")
         return decision

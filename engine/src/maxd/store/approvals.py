@@ -19,28 +19,24 @@ from maxd.approvals.types import (
     ApprovalResolution,
     ApprovalResolved,
     ApprovalStatus,
+    DecidedCredentialKind,
     categories_of,
 )
 from maxd.json_types import JsonObject
 from maxd.providers.base import event_to_dict
+from maxd.store.approval_credential import decision_credential
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
 from maxd.store.db import connect
+from maxd.store.device_proof import DeviceProof
 from maxd.store.run_wake import notify_run_changed
 
 _COLUMNS = (
     "id, run_id, tool, category, categories_json, summary, status,"
-    " created_at, decided_at, decided_by_device"
+    " created_at, decided_at, decided_by_device, decided_credential_kind"
 )
-#: A decided row plus its stored target, for the card presentation.
-type _DecideRow = tuple[
-    str, str, str, ApprovalCategory, str, str, ApprovalStatus, str, str | None, int | None, str
-]
-
-#: One row of the list query, in select order: the approval columns, then
-#: the run's conversation and schedule and the conversation's title and
-#: first user message for its display title.
-_ListRow = tuple[
+#: The approval columns, in ``_COLUMNS`` order.
+_ApprovalRow = tuple[
     str,
     str,
     str,
@@ -51,12 +47,14 @@ _ListRow = tuple[
     str,
     str | None,
     int | None,
-    str,
-    str | None,
-    str | None,
-    str | None,
-    str,
+    DecidedCredentialKind | None,
 ]
+#: A decided row plus its stored target, for the card presentation.
+type _DecideRow = tuple[*_ApprovalRow, str]
+#: One row of the list query, in select order: the approval columns, then
+#: the run's conversation and schedule and the conversation's title and
+#: first user message for its display title, then the stored target.
+_ListRow = tuple[*_ApprovalRow, str, str | None, str | None, str | None, str]
 
 _LIST = """
 SELECT a.{columns},
@@ -119,6 +117,7 @@ def _row_to_listed_approval(row: _ListRow) -> Approval:
         created_at,
         decided_at,
         decided_by_device,
+        decided_credential_kind,
         conversation_id,
         schedule_id,
         title,
@@ -136,6 +135,7 @@ def _row_to_listed_approval(row: _ListRow) -> Approval:
         created_at,
         decided_at,
         decided_by_device,
+        decided_credential_kind=decided_credential_kind,
         categories=_categories(category, categories_json),
         conversation_id=conversation_id,
         conversation_title=_source_title(title, schedule_id, first_user_text),
@@ -270,25 +270,42 @@ class ApprovalStore:
             )
         return [_row_to_listed_approval(row) for row in rows]
 
-    def decide(self, approval_id: str, allow: bool, device_id: int) -> Approval | None:
+    def decide(
+        self,
+        approval_id: str,
+        allow: bool,
+        device_id: int,
+        proof: DeviceProof | None,
+    ) -> Approval | None:
+        """Decide one pending approval, proving an allow when the device can.
+
+        ``decision_credential`` checks the credential (task 215); it,
+        the challenge consumption and the decision share one BEGIN
+        IMMEDIATE transaction, the row records which credential decided
+        it, and a refusal writes nothing and raises ``DeviceProofError``
+        or ``DeviceKeyRequiredError``. None when the approval is no
+        longer pending, its run ended, or the device is gone.
+        """
         status: ApprovalResolution = "allowed" if allow else "denied"
         now = _now()
         with closing(connect(self.database_path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            kind = decision_credential(db, approval_id, allow, device_id, proof)
+            if kind is None:
+                return None
             row = cast(
                 _DecideRow | None,
                 db.execute(
-                    "UPDATE approvals SET status=?, decided_at=?, decided_by_device=?"
+                    "UPDATE approvals SET status=?, decided_at=?, decided_by_device=?,"
+                    " decided_credential_kind=?"
                     " WHERE id=? AND status='pending'"
-                    " AND EXISTS (SELECT 1 FROM runs"
-                    " WHERE id=approvals.run_id AND status='running')"
-                    " AND EXISTS (SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL)"
                     f" RETURNING {_COLUMNS}, target_json",
-                    (status, now, device_id, approval_id, device_id),
+                    (status, now, device_id, kind, approval_id),
                 ).fetchone(),
             )
             if row is None:
                 return None
-            presentation = _presentation(row[2], row[3], row[10])
+            presentation = _presentation(row[2], row[3], row[11])
             approval = Approval(
                 row[0],
                 row[1],
@@ -299,6 +316,7 @@ class ApprovalStore:
                 row[7],
                 row[8],
                 row[9],
+                decided_credential_kind=row[10],
                 categories=_categories(row[3], row[4]),
                 title_key=presentation.title_key,
                 title_args=presentation.title_args,

@@ -72,12 +72,8 @@ extension PushTests {
         ]
         XCTAssertEqual(pushKind(userInfo: finished), .runFinished(conversationID: "c7"))
         XCTAssertEqual(pushKind(userInfo: ["kind": "run_blocked", "run_id": "r2"]), .runBlocked)
-    }
-
-    func testRunFinishedWithoutAStringConversationIsNotAPush() {
-        XCTAssertNil(pushKind(userInfo: ["kind": "run_finished", "run_id": "r1"]))
-        XCTAssertNil(pushKind(userInfo: ["kind": "run_finished", "conversation_id": ""]))
-        XCTAssertNil(pushKind(userInfo: ["kind": "run_finished", "conversation_id": 7]))
+        XCTAssertEqual(pushKind(userInfo: ["kind": "run_failed"]), .runFailed)
+        XCTAssertEqual(pushKind(userInfo: ["kind": "schedule_disabled"]), .scheduleDisabled)
     }
 
     func testRejectsUnknownAndMalformedPayloads() {

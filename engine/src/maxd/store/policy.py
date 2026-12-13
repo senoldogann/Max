@@ -138,6 +138,15 @@ def effective_result(
     return "allow"
 
 
+def allows_web_search(policy: Policy, mode: ApprovalMode) -> bool:
+    """Whether a run may use the provider's own web search under this policy.
+
+    The CLI's built-in search cannot pause for a card, so only Block
+    turns it off; an Ask still applies to every Max browser tool.
+    """
+    return effective_result("web_browsing", policy.choice_for("web_browsing"), mode) != "block"
+
+
 def is_loosening(category: CategoryId, current: StoredChoice, proposed: Choice) -> bool:
     """True when the proposal is weaker than the current choice in any mode."""
     modes: tuple[ApprovalMode, ...] = ("ask_risky", "full_auto")

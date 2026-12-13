@@ -70,13 +70,33 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// Sends a decision made from a notification's Allow or Deny action,
     /// through the live connection or, when the app has none yet (a
     /// background launch from the action), one made from the stored
-    /// pairing. Nothing is retried blindly against a possibly decided
-    /// approval: any failure, a 409 for an approval already decided
-    /// included, is logged and tells the owner to open Max.
+    /// pairing. An allow from a device with a proof key asks for Face ID
+    /// when maxd answers 403 `needs_device_proof`; a deny never does. A
+    /// failed or cancelled proof, or a 403 `needs_device_key` (this phone
+    /// has no key while another device has one), leaves the approval
+    /// pending and opens Approvals, where allowing again shows the hint.
+    /// Any other failure, a 409 for an approval already decided
+    /// included, is logged and posts a local notice to open Max: nothing
+    /// is retried blindly against a possibly decided approval.
     private func decide(id: String, allow: Bool) async {
         do {
             let client = try decisionClient()
-            _ = try await client.decideApproval(id: id, allow: allow)
+            let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
+            _ = try await flow.deciding(
+                approvalID: id,
+                allow: allow,
+                reason: approvalDecisionReason(),
+                send: { proof in
+                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                }
+            )
+        } catch let failure as DeviceProofFailure {
+            // The approval stays pending: Face ID was cancelled or the key
+            // is unusable. Open Approvals so the owner can decide there.
+            logger.warning(
+                "allowing approval \(id, privacy: .public) from a push needs a proof that failed: \(String(describing: failure), privacy: .public)"
+            )
+            open(.approvals)
         } catch {
             logger.warning(
                 "deciding approval \(id, privacy: .public) from a push failed: \(error.localizedDescription, privacy: .public)"

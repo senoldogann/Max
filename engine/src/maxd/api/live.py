@@ -3,17 +3,19 @@
 import asyncio
 import json
 import logging
+import secrets
 from dataclasses import dataclass, field
 from typing import cast
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
-from maxd.api.auth import API_VERSION_ERROR, API_VERSION_MISMATCH, api_version_matches
+from maxd.api.auth import API_VERSION, API_VERSION_MISMATCH, api_version_error, api_version_matches
 from maxd.live import BrowserIdle, BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
-from maxd.live.control import DesktopAck, KeyFrame, Stop, Watch, parse_control
+from maxd.live.control import Control, DesktopAck, KeyFrame, Stop, Watch, parse_control
 from maxd.live.desktop import DesktopLiveHub, DesktopSubscription
 from maxd.live.desktop_capture import DesktopLiveError
 from maxd.live.frames import StreamKind
+from maxd.live.handoff import Holder, OwnerControl, holder
 from maxd.pairing.sessions import DeviceSessions
 
 # The browser could not start (or died and could not restart): the watcher
@@ -131,6 +133,9 @@ async def _authenticate_live(websocket: WebSocket, sessions: DeviceSessions) -> 
 class _Viewer:
     browser: BrowserLiveHub
     desktop: DesktopLiveHub
+    control: OwnerControl
+    #: This connection, as the owner holding control of a run.
+    connection: str = field(default_factory=lambda: secrets.token_hex(8))
     subscription: LiveSubscription | DesktopSubscription | None = None
     sender: asyncio.Task[None] | None = None
     ended: asyncio.Event = field(default_factory=asyncio.Event)
@@ -199,6 +204,18 @@ def _acknowledge(viewer: _Viewer, sequence: object) -> bool:
     return False
 
 
+async def _hand_over(
+    websocket: WebSocket, viewer: _Viewer, command: Control, send_lock: asyncio.Lock
+) -> None:
+    """Give the owner control of a run, or hand it back; reply with who holds it now."""
+    if command.holder is Holder.OWNER:
+        state = viewer.control.take_over(command.run_id, viewer.connection)
+    else:
+        state = viewer.control.hand_back(command.run_id, viewer.connection)
+    async with send_lock:
+        await websocket.send_json({"control": holder(state).value, "run_id": command.run_id})
+
+
 async def _controls(
     websocket: WebSocket, viewer: _Viewer, send_lock: asyncio.Lock
 ) -> _LiveEnd | None:
@@ -213,7 +230,10 @@ async def _controls(
                 case Stop():
                     await viewer.stop()
                 case KeyFrame() if isinstance(viewer.subscription, DesktopSubscription):
-                    viewer.desktop.request_key(viewer.subscription)
+                    # A resync inside the floor is remembered; its key
+                    # is forced when it applies, not requested now.
+                    if viewer.subscription.resync():
+                        viewer.desktop.request_key(viewer.subscription)
                 case KeyFrame():
                     async with send_lock:
                         await websocket.send_json({"error": "desktop is not being watched"})
@@ -221,6 +241,8 @@ async def _controls(
                     ending = await viewer.start(command, websocket, send_lock)
                     if ending is not None:
                         return ending
+                case Control():
+                    await _hand_over(websocket, viewer, command, send_lock)
                 case str():
                     async with send_lock:
                         await websocket.send_json({"error": command})
@@ -229,9 +251,9 @@ async def _controls(
 
 
 async def _watch(
-    websocket: WebSocket, browser: BrowserLiveHub, desktop: DesktopLiveHub
+    websocket: WebSocket, browser: BrowserLiveHub, desktop: DesktopLiveHub, control: OwnerControl
 ) -> _LiveEnd | None:
-    viewer = _Viewer(browser, desktop)
+    viewer = _Viewer(browser, desktop, control)
     reading = asyncio.create_task(_controls(websocket, viewer, asyncio.Lock()))
     ended = asyncio.create_task(viewer.ended.wait())
     try:
@@ -242,6 +264,9 @@ async def _watch(
                 return ending
         return viewer.terminal
     finally:
+        # A connection that ends while it holds a run never strands the agent;
+        # first, so a second cancellation cannot skip it.
+        control.hand_back_all(viewer.connection)
         reading.cancel()
         ended.cancel()
         await asyncio.gather(reading, ended, return_exceptions=True)
@@ -249,7 +274,11 @@ async def _watch(
 
 
 def register_live_route(
-    app: FastAPI, sessions: DeviceSessions, hub: BrowserLiveHub, desktop: DesktopLiveHub
+    app: FastAPI,
+    sessions: DeviceSessions,
+    hub: BrowserLiveHub,
+    desktop: DesktopLiveHub,
+    control: OwnerControl,
 ) -> None:
     """Register the device-authenticated binary live-view WebSocket."""
 
@@ -260,7 +289,13 @@ def register_live_route(
             # The live view is a protected device route too; a socket
             # cannot answer HTTP 426, so it carries the same code and
             # closes with 4426 before any token is read.
-            await websocket.send_json({"code": API_VERSION_MISMATCH, "error": API_VERSION_ERROR})
+            await websocket.send_json(
+                {
+                    "code": API_VERSION_MISMATCH,
+                    "error": api_version_error(websocket.headers),
+                    "api_version": API_VERSION,
+                }
+            )
             await websocket.close(code=4426)
             return
         try:
@@ -269,7 +304,7 @@ def register_live_route(
             return
         if device_id is None:
             return
-        ending = await _end_after_watch(websocket, sessions, device_id, hub, desktop)
+        ending = await _end_after_watch(websocket, sessions, device_id, hub, desktop, control)
         if ending is not None:
             # Close last. A peer can leave as soon as it receives a close; the
             # watcher, reader and sender must already have been retired.
@@ -282,9 +317,10 @@ async def _end_after_watch(
     device_id: int,
     browser: BrowserLiveHub,
     desktop: DesktopLiveHub,
+    control: OwnerControl,
 ) -> _LiveEnd | None:
     with sessions.watch(device_id) as revoked:
-        watching = asyncio.create_task(_watch(websocket, browser, desktop))
+        watching = asyncio.create_task(_watch(websocket, browser, desktop, control))
         stopping = asyncio.create_task(revoked.wait())
         try:
             await asyncio.wait((watching, stopping), return_when=asyncio.FIRST_COMPLETED)

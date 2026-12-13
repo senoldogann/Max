@@ -5,6 +5,9 @@ import Foundation
 /// another device, or it timed out); anything else is the owner-facing
 /// sentence for the failure.
 func approvalDecisionErrorText(for error: Error) -> String {
+    if error is DeviceProofFailure {
+        return looseningFailureText(for: error, locale: .current)
+    }
     if let clientError = error as? MaxClientError, case .http(409, _) = clientError {
         return String(localized: "This approval is no longer pending.", bundle: .module)
     }
@@ -23,7 +26,14 @@ extension ChatSession {
         else { return }
         transcript = decidingApproval(id: id, in: transcript)
         do {
-            let decided = try await client.decideApproval(id: id, allow: allow)
+            let decided = try await proofFlow.deciding(
+                approvalID: id,
+                allow: allow,
+                reason: approvalDecisionReason(),
+                send: { [client] proof in
+                    try await client.decideApproval(id: id, allow: allow, proof: proof)
+                }
+            )
             transcript = decidedApproval(decided, in: transcript)
         } catch {
             transcript = failingApprovalDecision(
@@ -49,7 +59,9 @@ extension ChatSession {
         let previous = approvalMode
         var target = conversationID
         do {
-            let conversationID = try await ensureConversationID()
+            // Nil: another chat was selected while this one's conversation
+            // was created, so the switch has no chat left to change.
+            guard let conversationID = try await ensureConversationID() else { return }
             target = conversationID
             let updated: ConversationOut
             if let previous, approvalModeIsLoosening(from: previous, to: mode) {
@@ -76,11 +88,19 @@ extension ChatSession {
                     conversationID: conversationID, mode: mode, proof: nil
                 )
             }
-            guard self.conversationID == conversationID else { return }
+            guard self.conversationID == conversationID else {
+                dropStaleLoad("approval mode change", failure: nil)
+                return
+            }
             approvalMode = conversationApprovalMode(updated) ?? mode
             approvalModeError = nil
         } catch {
-            guard conversationID == target else { return }
+            // Only the chat the switch was for shows its failure: another
+            // chat opened meanwhile keeps its own mode and its own state.
+            guard conversationID == target else {
+                dropStaleLoad("approval mode change", failure: error)
+                return
+            }
             approvalModeError = looseningFailureText(for: error, locale: .current)
         }
     }

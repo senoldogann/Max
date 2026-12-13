@@ -9,8 +9,8 @@ enum MarkdownHeadingScale {
 }
 
 /// Renders Markdown blocks the same way in a chat bubble and in a memory
-/// document: headings, bullets, numbers, code, rules, bold, italics and
-/// inline code all match.
+/// document: headings, lists, tasks, quotes, tables, code, rules and every
+/// inline style match.
 ///
 /// Lines sit at the body text's own height (design: chat at 1.3x, which is
 /// SF Pro's default leading plus one point); the rhythm comes from the gaps
@@ -28,14 +28,30 @@ struct MarkdownBlocksView: View {
     /// Links take the `link` token; a chat bubble passes its theme's link color.
     var linkColor: Color = MaxTheme.ColorToken.link.color
 
+    var body: some View {
+        MarkdownRowsView(
+            rows: MarkdownRenderCache.rows(
+                for: content,
+                style: MarkdownStyle(lists: lists, linkColor: linkColor, codeForeground: codeForeground)
+            ),
+            headingScale: headingScale,
+            foreground: foreground
+        )
+    }
+}
+
+/// Lays out styled rows top to bottom; a quote lays out its own rows the
+/// same way beside its bar.
+struct MarkdownRowsView: View {
+    let rows: [StyledMarkdownRow]
+    let headingScale: MarkdownHeadingScale
+    let foreground: Color
+
     @ScaledMetric(relativeTo: .body) private var lineSpacing: CGFloat = 1
     @ScaledMetric(relativeTo: .body) private var indentStep: CGFloat = 16
+    @ScaledMetric(relativeTo: .body) private var checkboxSize: CGFloat = 16
 
     var body: some View {
-        let rows = MarkdownRenderCache.rows(
-            for: content,
-            style: MarkdownStyle(lists: lists, linkColor: linkColor, codeForeground: codeForeground)
-        )
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
                 blockView(row.block)
@@ -48,17 +64,22 @@ struct MarkdownBlocksView: View {
     private func blockView(_ block: StyledMarkdownBlock) -> some View {
         switch block {
         case .heading(let level, let text):
-            inlineText(text)
-                .font(headingFont(level: level))
+            inlineText(text, font: headingFont(level: level))
                 .accessibilityAddTraits(.isHeader)
         case .paragraph(let text):
-            inlineText(text)
+            inlineText(text, font: MaxTheme.TextStyle.body.font)
         case .bullet(let text, let indent):
-            listRow(marker: "•", text: text, indent: indent)
+            listRow(text: text, indent: indent) { markerText("•") }
         case .numbered(let number, let text, let indent):
-            listRow(marker: "\(number).", text: text, indent: indent)
-        case .code(let text):
+            listRow(text: text, indent: indent) { markerText("\(number).") }
+        case .task(let done, let text, let indent):
+            listRow(text: text, indent: indent) { MarkdownCheckbox(done: done, size: checkboxSize) }
+        case .code(_, let text):
             codeBlock(text)
+        case .quote(let inner):
+            quote(inner)
+        case .table(let table):
+            MarkdownTableView(table: table, foreground: foreground)
         case .rule:
             Rectangle()
                 .fill(MaxTheme.ColorToken.separator.color)
@@ -77,19 +98,39 @@ struct MarkdownBlocksView: View {
         }
     }
 
-    private func listRow(marker: String, text: AttributedString, indent: Int) -> some View {
+    private func markerText(_ marker: String) -> some View {
+        Text(verbatim: marker)
+            .font(MaxTheme.TextStyle.body.font)
+            .foregroundStyle(foreground)
+    }
+
+    private func listRow(
+        text: AttributedString, indent: Int, @ViewBuilder marker: () -> some View
+    ) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(marker)
-                .font(MaxTheme.TextStyle.body.font)
-                .foregroundStyle(foreground)
-            inlineText(text)
+            marker()
+            inlineText(text, font: MaxTheme.TextStyle.body.font)
         }
         .padding(.leading, indentStep * CGFloat(indent))
     }
 
+    /// A quote: its rows beside a 3 pt bar in the control stroke color, so
+    /// the bar shows on both bubbles and a document page. The nested view
+    /// is type-erased, because a quote may hold another quote.
+    private func quote(_ rows: [StyledMarkdownRow]) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                .fill(MaxTheme.ColorToken.controlStroke.color)
+                .frame(width: 3)
+                .accessibilityHidden(true)
+            AnyView(MarkdownRowsView(rows: rows, headingScale: headingScale, foreground: foreground))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     /// A fenced block in the code face, on the screen's background so it
     /// stands apart from a bubble or a sheet, scrolling sideways instead
-    /// of wrapping so the columns of a table or a log stay aligned.
+    /// of wrapping so the columns of a log stay aligned.
     private func codeBlock(_ text: String) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             Text(verbatim: text)
@@ -109,10 +150,42 @@ struct MarkdownBlocksView: View {
         }
     }
 
-    private func inlineText(_ text: AttributedString) -> some View {
+    /// The font goes on the text itself: a font set outside would lose to
+    /// one set on the text.
+    private func inlineText(_ text: AttributedString, font: Font) -> some View {
         Text(text)
-            .font(MaxTheme.TextStyle.body.font)
+            .font(font)
             .foregroundStyle(foreground)
             .lineSpacing(lineSpacing)
+    }
+}
+
+/// A task item's box: the goal checkbox's shape at text size, a
+/// `controlStroke` outline while open and a `textPrimary` box with a check
+/// once done.
+struct MarkdownCheckbox: View {
+    let done: Bool
+    let size: CGFloat
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: size / 4, style: .continuous)
+            .strokeBorder(
+                done ? MaxTheme.ColorToken.textPrimary.color : MaxTheme.ColorToken.controlStroke.color,
+                lineWidth: 1.5
+            )
+            .frame(width: size, height: size)
+            .overlay {
+                if done {
+                    MaxIcon.check.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .padding(size / 8)
+                        .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                }
+            }
+            // Sits the box on the text's x-height instead of its baseline.
+            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + size * 0.3 }
+            .accessibilityLabel(Text(done ? localized("Checked") : localized("Not checked")))
     }
 }

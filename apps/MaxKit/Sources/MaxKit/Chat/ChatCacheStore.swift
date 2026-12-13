@@ -43,6 +43,13 @@ public struct ChatCacheStore: Sendable {
         return try decodeChatCache(Data(contentsOf: fileURL))
     }
 
+    /// Removes the cache file, as deleting the cached chat does. No file
+    /// is not an error: the next start simply has no cache.
+    public func remove() throws {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return }
+        try FileManager.default.removeItem(at: fileURL)
+    }
+
     /// Deletes the cache file and every pairing's pending-message journal,
     /// for an iPhone that forgets its pairing: nothing the old Mac's chat
     /// left on this device survives. Missing files are not an error; any

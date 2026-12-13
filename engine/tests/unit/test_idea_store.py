@@ -1,22 +1,50 @@
 """Private atomic storage keeps open ideas bounded and remembers the daily slot."""
 
 import stat
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from maxd.ideas.models import ChatIdea, ScheduleIdea
-from maxd.ideas.store import IdeaStore, remember
+from maxd.ideas.store import IdeaStore, Reservation, remember
 
 
 def test_daily_attempt_survives_reopen(tmp_path: Path) -> None:
     path = tmp_path / "ideas.json"
     today = datetime(2026, 12, 10, 9, tzinfo=UTC).date()
-    assert IdeaStore(path).reserve(today, False)
-    assert not IdeaStore(path).reserve(today, False)
-    assert IdeaStore(path).reserve(today, True)
-    assert not IdeaStore(path).reserve(today - timedelta(days=1), False)
-    assert IdeaStore(path).reserve(today + timedelta(days=1), False)
+    assert IdeaStore(path).reserve(today, False).taken
+    assert not IdeaStore(path).reserve(today, False).taken
+    assert IdeaStore(path).reserve(today, True).taken
+    assert not IdeaStore(path).reserve(today - timedelta(days=1), False).taken
+    assert IdeaStore(path).reserve(today + timedelta(days=1), False).taken
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_reserve_answers_the_attempt_it_replaced(tmp_path: Path) -> None:
+    store = IdeaStore(tmp_path / "ideas.json")
+    day = date(2026, 12, 12)
+    yesterday = day - timedelta(days=1)
+    assert store.reserve(yesterday, False) == Reservation(True, None)
+    assert store.reserve(day, False) == Reservation(True, yesterday)
+    assert store.reserve(day, False) == Reservation(False, day)
+    assert store.reserve(day, True) == Reservation(True, day)
+
+
+def test_release_gives_back_only_the_day_it_reserved(tmp_path: Path) -> None:
+    """Task 436: a job refused by a restarting engine undoes its own reserve."""
+    store = IdeaStore(tmp_path / "ideas.json")
+    day = date(2026, 12, 12)
+    yesterday, tomorrow = day - timedelta(days=1), day + timedelta(days=1)
+    assert store.reserve(yesterday, False).taken
+    # The refused daily check gives the day back, so it can be taken again.
+    store.release(day, store.reserve(day, False).before)
+    assert store.reserve(day, False) == Reservation(True, yesterday)
+    # A refresh refused after today's check ran leaves the day taken.
+    store.release(day, store.reserve(day, True).before)
+    assert store.reserve(day, False) == Reservation(False, day)
+    # A later day recorded since is not undone.
+    assert store.reserve(tomorrow, False).taken
+    store.release(day, yesterday)
+    assert store.reserve(tomorrow, False) == Reservation(False, tomorrow)
 
 
 def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
@@ -34,12 +62,12 @@ def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
     listed = store.list_open()
     assert len(listed) == 20
     assert {idea.spec.title for idea in listed} == {f"Idea {n}" for n in range(5, 25)}
-    assert not store.reserve(now.date(), False)
+    assert not store.reserve(now.date(), False).taken
     already_open = listed[0]
     store.add([already_open.spec], now, "Europe/Istanbul")
     assert store.list_open() == listed
-    assert store.take(already_open.id) == already_open
-    assert store.take(already_open.id) is None
+    assert store.take(already_open.id, ()) == already_open
+    assert store.take(already_open.id, ()) is None
 
 
 def _chat(title: str, prompt: str) -> ChatIdea:
@@ -59,7 +87,7 @@ def test_a_dismissed_idea_does_not_come_back(tmp_path: Path) -> None:
     tea, weekly = IdeaStore(path).list_open()
     assert IdeaStore(path).dismiss(tea.id) == tea
     assert IdeaStore(path).dismiss(tea.id) is None
-    assert IdeaStore(path).take(weekly.id) == weekly  # Accepted, not dismissed.
+    assert IdeaStore(path).take(weekly.id, ()) == weekly  # Accepted, not dismissed.
 
     # The next day's batch, through a reopened store, words the dismissed
     # prompt with other spacing and case.

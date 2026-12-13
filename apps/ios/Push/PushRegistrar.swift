@@ -13,6 +13,8 @@ enum PushDestination: Equatable {
     case conversation(String)
     /// The profile sheet on its Activity segment.
     case activity
+    /// The profile sheet on its Schedules segment.
+    case schedules
 }
 
 /// The screen a tap on a push's body opens, as a pure function of its kind.
@@ -20,7 +22,8 @@ func pushTapDestination(_ kind: PushKind) -> PushDestination {
     switch kind {
     case .approval: return .approvals
     case .runFinished(let conversationID): return .conversation(conversationID)
-    case .runBlocked: return .activity
+    case .runBlocked, .runFailed: return .activity
+    case .scheduleDisabled: return .schedules
     }
 }
 
@@ -63,6 +66,11 @@ final class PushRegistrar: NSObject {
     /// The category of the local notification saying an Allow or Deny from
     /// a notification did not reach maxd.
     static let failedCategoryID = "APPROVAL_FAILED"
+    /// The categories maxd puts in `aps.category` for a finished and a
+    /// blocked run. Neither has actions: their placeholder hides the
+    /// reply and the usage message on the lock screen.
+    static let finishedCategoryID = "RUN_FINISHED"
+    static let blockedCategoryID = "RUN_BLOCKED"
     /// The table with the push strings the app writes itself.
     static let table = "PushMessages"
     /// Set once the owner has answered the explanation row either way, so
@@ -85,7 +93,10 @@ final class PushRegistrar: NSObject {
         let allow = UNNotificationAction(
             identifier: allowActionID,
             title: String(localized: "Allow"),
-            options: [.authenticationRequired]
+            // Allow opens Max: with an enrolled proof key, maxd asks for
+            // Face ID before it allows (docs/device-proof.md section 4),
+            // and proof prompts come only from the foreground app.
+            options: [.authenticationRequired, .foreground]
         )
         let deny = UNNotificationAction(
             identifier: denyActionID,
@@ -106,7 +117,25 @@ final class PushRegistrar: NSObject {
             hiddenPreviewsBodyPlaceholder: String(localized: "An answer that didn’t reach your Mac", table: table),
             options: [.hiddenPreviewsShowTitle]
         )
-        return [approval, failed]
+        let finishedCategory = UNNotificationCategory(
+            identifier: finishedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(
+                localized: "Max finished a task for you"
+            ),
+            options: []
+        )
+        let blockedCategory = UNNotificationCategory(
+            identifier: blockedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(
+                localized: "Max can’t start right now"
+            ),
+            options: []
+        )
+        return [approval, failed, finishedCategory, blockedCategory]
     }
 
     /// The usable connection to decide approvals and store the token

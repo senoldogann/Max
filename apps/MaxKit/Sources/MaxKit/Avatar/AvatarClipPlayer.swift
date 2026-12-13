@@ -76,28 +76,65 @@ final class AvatarClipPlayers {
     }
 }
 
+/// The player layer settings every avatar clip needs: BGRA output so the clip's alpha
+/// survives decoding, aspect-fit so the whole frame shows, and no backdrop of its own.
+@MainActor
+func configureAvatarPlayerLayer(_ layer: AVPlayerLayer, player: AVPlayer) {
+    layer.pixelBufferAttributes = [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA]
+    layer.videoGravity = .resizeAspect
+    layer.backgroundColor = nil
+    layer.isOpaque = false
+    layer.player = player
+}
+
+/// Reports when a player layer has its first frame, so the still under it can go.
+@MainActor
+final class AvatarLayerReadiness {
+    var onReady: (Bool) -> Void
+    private var observation: NSKeyValueObservation?
+
+    init(onReady: @escaping (Bool) -> Void) {
+        self.onReady = onReady
+    }
+
+    func observe(_ layer: AVPlayerLayer) {
+        observation = layer.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak self] layer, _ in
+            let ready = layer.isReadyForDisplay
+            Task { @MainActor in self?.onReady(ready) }
+        }
+    }
+}
+
 #if os(macOS)
-/// An `AVPlayerLayer` without playback controls, filling its frame.
+/// A transparent `AVPlayerLayer` without playback controls, fitting its frame.
 struct AvatarPlayerLayerView: NSViewRepresentable {
     let player: AVPlayer
+    let onReady: (Bool) -> Void
+
+    func makeCoordinator() -> AvatarLayerReadiness {
+        AvatarLayerReadiness(onReady: onReady)
+    }
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        let layer = AVPlayerLayer(player: player)
-        layer.videoGravity = .resizeAspectFill
+        let layer = AVPlayerLayer()
+        configureAvatarPlayerLayer(layer, player: player)
         view.layer = layer
         view.wantsLayer = true
+        context.coordinator.observe(layer)
         return view
     }
 
     func updateNSView(_ view: NSView, context: Context) {
+        context.coordinator.onReady = onReady
         (view.layer as? AVPlayerLayer)?.player = player
     }
 }
 #else
-/// An `AVPlayerLayer` without playback controls, filling its frame.
+/// A transparent `AVPlayerLayer` without playback controls, fitting its frame.
 struct AvatarPlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
+    let onReady: (Bool) -> Void
 
     final class PlayerView: UIView {
         override static var layerClass: AnyClass { AVPlayerLayer.self }
@@ -110,14 +147,22 @@ struct AvatarPlayerLayerView: UIViewRepresentable {
         }
     }
 
+    func makeCoordinator() -> AvatarLayerReadiness {
+        AvatarLayerReadiness(onReady: onReady)
+    }
+
     func makeUIView(context: Context) -> PlayerView {
         let view = PlayerView()
-        view.playerLayer.videoGravity = .resizeAspectFill
-        view.playerLayer.player = player
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        configureAvatarPlayerLayer(view.playerLayer, player: player)
+        context.coordinator.observe(view.playerLayer)
         return view
     }
 
     func updateUIView(_ view: PlayerView, context: Context) {
+        context.coordinator.onReady = onReady
         view.playerLayer.player = player
     }
 }

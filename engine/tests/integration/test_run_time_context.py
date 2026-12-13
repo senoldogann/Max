@@ -18,6 +18,7 @@ import pytest
 from maxd.api.run_execute import owner_prompt
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
@@ -60,6 +61,7 @@ def _launcher(settings: Settings, provider: _RecordingProvider) -> RunLauncher:
         RUN_LIMITS,
         partial(datetime.fromisoformat, _NOW.isoformat()),
         None,
+        disabled_keep_awake(),
     )
 
 
@@ -98,7 +100,11 @@ def test_chat_and_scheduled_runs_carry_their_zones(
     assert chat_turns[-1].text == "[Current time: 13:04]\nWhat day is it?"
     assert "Today: Thursday, 10 December 2026 (2026-12-10)" in scheduled_prompt
     assert "Time zone: America/New_York (UTC-05:00)" in scheduled_prompt
-    assert scheduled_turns[-1].text == "[Current time: 23:04]\nPlan the day"
+    assert scheduled_turns[-1].text == (
+        "[Current time: 23:04]\n"
+        "[This is a scheduled run firing now; do the task, "
+        "do not set up a schedule.]\nPlan the day"
+    )
     for prompt in (chat_prompt, scheduled_prompt):
         # After the memory section, so the stable part of the prompt comes first.
         assert prompt.index("</memory revision=") < prompt.index("<context>")

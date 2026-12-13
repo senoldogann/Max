@@ -90,7 +90,7 @@ public enum ProblemReportError: Error, Equatable, Sendable {
     case invalidField(String)
 }
 
-/// One problem report, exactly as `docs/architecture.md` ("Problem
+/// One problem report, exactly as `docs/architecture/engine-api.md` ("Problem
 /// reports") and the engine's `ReportBody` specify it.
 ///
 /// Construction validates every limit the engine enforces, and decoding

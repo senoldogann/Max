@@ -1,89 +1,61 @@
 import CoreGraphics
 import Foundation
 
-/// One block of the Markdown chat and memory documents render: a heading, a
-/// paragraph, a list item, a fenced code block or a horizontal rule. The
-/// text inside a heading, paragraph or list item still carries its inline
-/// Markdown; `MarkdownInline` styles that. Code is kept exactly as written.
+/// One block of the Markdown chat and memory documents render. The text
+/// inside a heading, paragraph, list item or table cell still carries its
+/// inline Markdown; `styledInline` styles that. Code is kept exactly as
+/// written.
 enum MarkdownBlock: Equatable {
     case heading(level: Int, text: String)
     case paragraph(String)
     case bullet(text: String, indent: Int)
     case numbered(number: Int, text: String, indent: Int)
-    case code(String)
+    /// A `- [ ]` or `- [x]` item.
+    case task(done: Bool, text: String, indent: Int)
+    /// A fenced block; `language` is the first word after the opening fence.
+    case code(language: String?, text: String)
+    /// The blocks between `>` markers; a quote inside holds its own `.quote`.
+    case quote([MarkdownBlock])
+    case table(MarkdownTable)
     case rule
 }
 
-/// Splits Markdown into blocks, line by line.
+/// Quotes nest at most this deep; deeper `>` markers stay text, so no reply
+/// can make the parser or the renderer recurse without bound.
+let markdownMaxQuoteDepth = 8
+
+/// Splits GitHub-flavoured Markdown into blocks, line by line.
 ///
-/// "- item", "* item" and "• item" are bullets, "1. item" and "1) item"
-/// keep their number, and leading spaces indent a list item one level per
-/// two spaces. An indented line that starts no item continues the item
-/// above it. "# Title" to "###### Title" are headings, a line of three or
-/// more `-`, `*` or `_` is a rule, and the lines between two ``` fences
-/// are one code block (an unclosed fence runs to the end). Blank lines
-/// separate paragraphs. The parser is pure, so the tests cover it without
-/// a view.
+/// "- item", "* item", "+ item" and "• item" are bullets, "- [ ] item" and
+/// "- [x] item" are tasks, "1. item" and "1) item" keep their number. An item
+/// indented past the item above nests one level under it, whatever the
+/// width of the indent; an indented line that starts no item continues the
+/// item above it. "# Title" to "###### Title" are headings, a line of three
+/// or more `-`, `*` or `_` is a rule, lines between two ``` or ~~~ fences
+/// are one code block (an unclosed fence runs to the end), `>` lines are a
+/// quote, and a pipe row over a `---|:---:` delimiter row starts a table.
+/// Blank lines separate paragraphs.
+///
+/// Chat replies differ from CommonMark on purpose: a line under a paragraph
+/// stays a line instead of joining it, so `-` or `===` under text never
+/// turns it into a heading, and "2026. yıl" stays text, not a list from 2026.
+/// Anything unrecognised is a paragraph, so no input fails to render. The
+/// parser is pure, so the tests cover it without a view.
 func markdownBlocks(_ content: String) -> [MarkdownBlock] {
-    var blocks: [MarkdownBlock] = []
-    var paragraph: [String] = []
-    var code: [String]?
-    var canContinueItem = false
+    let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        .map { expandingLeadingTabs(String($0)) }
+    return markdownBlocks(lines: lines, depth: 0)
+}
 
-    func flushParagraph() {
-        if !paragraph.isEmpty {
-            blocks.append(.paragraph(paragraph.joined(separator: "\n")))
-            paragraph = []
-        }
+/// The blocks in `lines`, inside `depth` quotes.
+func markdownBlocks(lines: [String], depth: Int) -> [MarkdownBlock] {
+    var builder = MarkdownBlockBuilder()
+    var index = 0
+    while index < lines.count {
+        index = builder.consume(lines: lines, at: index, depth: depth)
     }
-
-    for line in content.components(separatedBy: .newlines) {
-        let trimmed = line.drop(while: { $0 == " " })
-        let indent = (line.count - trimmed.count) / 2
-        if let open = code {
-            if trimmed.hasPrefix("```") {
-                blocks.append(.code(open.joined(separator: "\n")))
-                code = nil
-            } else {
-                code = open + [line]
-            }
-        } else if trimmed.hasPrefix("```") {
-            flushParagraph()
-            code = []
-            canContinueItem = false
-        } else if trimmed.isEmpty {
-            flushParagraph()
-            canContinueItem = false
-        } else if isMarkdownRule(String(trimmed)) {
-            flushParagraph()
-            blocks.append(.rule)
-            canContinueItem = false
-        } else if let heading = markdownHeading(String(trimmed)) {
-            flushParagraph()
-            blocks.append(heading)
-            canContinueItem = false
-        } else if let bullet = markdownBullet(String(trimmed)) {
-            flushParagraph()
-            blocks.append(.bullet(text: bullet, indent: indent))
-            canContinueItem = true
-        } else if let numbered = markdownNumbered(String(trimmed)) {
-            flushParagraph()
-            blocks.append(.numbered(number: numbered.number, text: numbered.text, indent: indent))
-            canContinueItem = true
-        } else if indent > 0, canContinueItem, let last = blocks.last, paragraph.isEmpty,
-            let continued = continuing(last, with: String(trimmed))
-        {
-            blocks[blocks.count - 1] = continued
-        } else {
-            paragraph.append(line)
-            canContinueItem = false
-        }
-    }
-    flushParagraph()
-    if let open = code {
-        blocks.append(.code(open.joined(separator: "\n")))
-    }
-    return blocks
+    builder.flushParagraph()
+    return builder.blocks
 }
 
 /// The space above `block` when `previous` sits right above it: list items
@@ -92,51 +64,117 @@ func markdownBlocks(_ content: String) -> [MarkdownBlock] {
 /// block is the first one.
 func markdownBlockSpacing(above previous: MarkdownBlock?, block: MarkdownBlock) -> CGFloat {
     guard let previous else { return 0 }
-    switch (previous, block) {
-    case (.bullet, .bullet), (.bullet, .numbered), (.numbered, .bullet), (.numbered, .numbered):
+    if isMarkdownListItem(previous), isMarkdownListItem(block) {
         return 4
-    case (.heading, _):
+    }
+    if case .heading = previous {
         return 6
-    default:
-        return 10
     }
+    return 10
 }
 
-private func isMarkdownRule(_ line: String) -> Bool {
-    let marks = line.filter { $0 != " " }
-    guard marks.count >= 3, let first = marks.first, "-*_".contains(first) else { return false }
-    return marks.allSatisfy { $0 == first }
-}
-
-private func markdownHeading(_ line: String) -> MarkdownBlock? {
-    let level = line.prefix(while: { $0 == "#" }).count
-    guard (1...6).contains(level), line.dropFirst(level).first == " " else { return nil }
-    return .heading(level: level, text: String(line.dropFirst(level + 1)))
-}
-
-private func markdownBullet(_ line: String) -> String? {
-    for marker in ["- ", "* ", "• "] where line.hasPrefix(marker) {
-        return String(line.dropFirst(marker.count))
-    }
-    return nil
-}
-
-private func markdownNumbered(_ line: String) -> (number: Int, text: String)? {
-    let digits = line.prefix(while: \.isNumber)
-    // Three digits at most, so a year opening a sentence stays text.
-    guard !digits.isEmpty, digits.count <= 3, let number = Int(digits) else { return nil }
-    let rest = line.dropFirst(digits.count)
-    guard rest.hasPrefix(". ") || rest.hasPrefix(") ") else { return nil }
-    return (number, String(rest.dropFirst(2)))
-}
-
-private func continuing(_ block: MarkdownBlock, with line: String) -> MarkdownBlock? {
+private func isMarkdownListItem(_ block: MarkdownBlock) -> Bool {
     switch block {
-    case .bullet(let text, let indent):
-        .bullet(text: text + " " + line, indent: indent)
-    case .numbered(let number, let text, let indent):
-        .numbered(number: number, text: text + " " + line, indent: indent)
-    case .heading, .paragraph, .code, .rule:
-        nil
+    case .bullet, .numbered, .task: true
+    case .heading, .paragraph, .code, .quote, .table, .rule: false
     }
+}
+
+/// The parse in progress: the blocks so far, the open paragraph, and the
+/// indents of the list items the next item may nest under.
+private struct MarkdownBlockBuilder {
+    var blocks: [MarkdownBlock] = []
+    var paragraph: [String] = []
+    var listIndents: [Int] = []
+    var canContinueItem = false
+
+    /// Reads the block that starts at `index` and returns the index of the
+    /// first line after it.
+    mutating func consume(lines: [String], at index: Int, depth: Int) -> Int {
+        let line = lines[index]
+        let trimmed = String(line.drop(while: { $0 == " " }))
+        let spaces = line.count - trimmed.count
+        if trimmed.allSatisfy(\.isWhitespace) {
+            flushParagraph()
+            canContinueItem = false
+            return index + 1
+        }
+        if let fence = markdownFence(trimmed) {
+            let code = markdownFencedCode(lines: lines, after: index, fence: fence, indent: spaces)
+            append(.code(language: fence.language, text: code.text))
+            return code.next
+        }
+        if depth < markdownMaxQuoteDepth, trimmed.hasPrefix(">") {
+            let quote = markdownQuoteLines(lines: lines, from: index)
+            append(.quote(markdownBlocks(lines: quote.lines, depth: depth + 1)))
+            return quote.next
+        }
+        if let table = markdownTable(lines: lines, at: index) {
+            append(.table(table.table))
+            return table.next
+        }
+        consumeLine(line, trimmed: trimmed, spaces: spaces)
+        return index + 1
+    }
+
+    mutating func flushParagraph() {
+        guard !paragraph.isEmpty else { return }
+        // Trailing spaces mark a hard break, and every line break in a
+        // chat paragraph already shows as one.
+        let lines = paragraph.map { String($0.reversed().drop(while: { $0 == " " }).reversed()) }
+        blocks.append(.paragraph(lines.joined(separator: "\n")))
+        paragraph = []
+    }
+
+    private mutating func consumeLine(_ line: String, trimmed: String, spaces: Int) {
+        if isMarkdownRule(trimmed) {
+            append(.rule)
+        } else if let heading = markdownHeading(trimmed) {
+            append(heading)
+        } else if let item = markdownListItem(trimmed) {
+            flushParagraph()
+            let nesting = markdownListLevel(indents: listIndents, spaces: spaces)
+            listIndents = nesting.indents
+            blocks.append(item.block(indent: nesting.level))
+            canContinueItem = true
+        } else if spaces > 0, canContinueItem, paragraph.isEmpty, let last = blocks.last,
+            let continued = markdownContinuing(last, with: trimmed)
+        {
+            blocks[blocks.count - 1] = continued
+        } else {
+            paragraph.append(line)
+            canContinueItem = false
+            if spaces == 0 { listIndents = [] }
+        }
+    }
+
+    /// Ends the paragraph and any list, then adds `block`.
+    private mutating func append(_ block: MarkdownBlock) {
+        flushParagraph()
+        blocks.append(block)
+        listIndents = []
+        canContinueItem = false
+    }
+}
+
+/// The list indents after an item indented by `spaces`, and the item's
+/// level: deeper than the item above nests one level, as deep as an
+/// earlier item is its sibling.
+func markdownListLevel(indents: [Int], spaces: Int) -> (indents: [Int], level: Int) {
+    var stack = indents
+    while let last = stack.last, last > spaces {
+        stack.removeLast()
+    }
+    if stack.last != spaces {
+        stack.append(spaces)
+    }
+    return (stack, stack.count - 1)
+}
+
+/// A tab in the indent counts as four spaces, so tab-indented lists nest.
+private func expandingLeadingTabs(_ line: String) -> String {
+    guard line.first == "\t" || line.first == " " else { return line }
+    let indent = line.prefix(while: { $0 == "\t" || $0 == " " })
+    let width = indent.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) }
+    return String(repeating: " ", count: width) + line.dropFirst(indent.count)
 }

@@ -29,9 +29,10 @@ final class ScheduleIntegrationTests: XCTestCase {
             ScheduleSpec(
                 goalID: nil, prompt: prompt, kind: .cron, cron: "0 9 * * 1-5",
                 runAt: nil, timezone: "Europe/Helsinki", needsDesktop: false,
-                approvalMode: .fullAuto, provider: .claudeSubscription,
+                approvalMode: .askRisky, provider: .claudeSubscription,
                 enabled: true
-            )
+            ),
+            proof: nil
         )
         // Removes the schedule when an assertion stops the test before its
         // own delete.

@@ -26,6 +26,19 @@ final class CreateOnSendTests: XCTestCase {
         XCTAssertFalse(RecordingEngine.posts.contains("/v1/conversations"))
     }
 
+    func testAnIdeaFillsTheComposerAndAsksForFocusWithoutSending() async {
+        let session = await makeSession()
+        session.setDraft("Book a table")
+
+        session.insertIntoComposer("Plan the trip")
+
+        XCTAssertEqual(session.draft, "Book a table\nPlan the trip")
+        XCTAssertTrue(session.isComposerFocusRequested)
+        XCTAssertFalse(RecordingEngine.posts.contains("/v1/conversations"))
+        session.composerFocusHandled()
+        XCTAssertFalse(session.isComposerFocusRequested)
+    }
+
     func testFirstSendCreatesTheConversationThenSends() async {
         let session = await makeSession()
         session.setDraft("find a flight")

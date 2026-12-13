@@ -20,6 +20,8 @@ class ToolTarget:
     fields: tuple[str, ...] = ()
     #: What a whole-file memory write changes, for the card.
     change: LineChange | LineCounts | None = field(default=None, repr=False)
+    #: The page was served from a local address though its URL names a public host.
+    local_network: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -47,6 +47,26 @@ final class AvatarTests: XCTestCase {
         }
     }
 
+    func testTheStillShipsInTheBundle() {
+        XCTAssertNotNil(Bundle.module.url(forResource: AvatarMedia.stillImageName, withExtension: "png"))
+    }
+
+    /// The resting elf lands centered in the avatar square at the share asked for, and the clip
+    /// frame around it is larger than the square, so jumps draw past it.
+    func testTheClipFrameCentersTheRestingElf() {
+        let size: CGFloat = 80
+        let frame = AvatarFraming.clipFrame(size: size, elfShare: AvatarFraming.bareElfShare)
+        let scale = frame.side / AvatarFraming.clipSide
+        let elf = AvatarFraming.restingElf
+        let elfCenterX = size / 2 + frame.offset.width + (elf.midX - AvatarFraming.clipSide / 2) * scale
+        let elfCenterY = size / 2 + frame.offset.height + (elf.midY - AvatarFraming.clipSide / 2) * scale
+
+        XCTAssertEqual(elf.height * scale, size * AvatarFraming.bareElfShare, accuracy: 0.001)
+        XCTAssertEqual(elfCenterX, size / 2, accuracy: 0.001)
+        XCTAssertEqual(elfCenterY, size / 2, accuracy: 0.001)
+        XCTAssertGreaterThan(frame.side, size)
+    }
+
     func testPrecedenceFollowsTheMotionDoc() {
         var snapshot = Self.idle
         snapshot.hasInteractiveRun = true

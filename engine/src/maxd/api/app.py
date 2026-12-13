@@ -20,6 +20,7 @@ from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.desktop.keep_awake import system_keep_awake
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
@@ -40,6 +41,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 
 logger = logging.getLogger(__name__)
@@ -101,11 +103,15 @@ def _start_memory_maintenance(
 ) -> None:
     """Let memory changes launch tidy runs that lease tokens from the tidy endpoint only."""
     tidy = RunToolAccess(
-        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}", memory.mcp.tokens, web_search=False
+        f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}",
+        memory.mcp.tokens,
+        web_search=False,
+        policy=PolicyStore(settings.database_path),
     )
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
         latest_tidy_finish(settings.database_path),
+        launcher.refuse_when_closing,
     )
 
 
@@ -145,7 +151,12 @@ def _build_launcher(
     clock: SystemClock,
 ) -> tuple[ApprovalBroker, RunLauncher]:
     access = (
-        RunToolAccess(f"http://127.0.0.1:{settings.port}{MCP_PATH}", mcp.tokens, web_search=True)
+        RunToolAccess(
+            f"http://127.0.0.1:{settings.port}{MCP_PATH}",
+            mcp.tokens,
+            web_search=True,
+            policy=PolicyStore(settings.database_path),
+        )
         if mcp
         else None
     )
@@ -161,6 +172,7 @@ def _build_launcher(
         RUN_LIMITS,
         clock.now,
         browser,
+        system_keep_awake(),
     )
     return approval_broker, launcher
 
@@ -217,6 +229,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        browser.owner_control,
     )
 
 
@@ -257,7 +270,7 @@ def _build_surfaces(
     if memory is not None:
         app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
-    restart = RestartSignal()
+    restart = RestartSignal(parts.launcher.begin_closing)
     app.state.restart_signal = restart
     app.state.token_store = parts.token_store
     app.state.provider = provider

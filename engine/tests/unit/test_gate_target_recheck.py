@@ -2,8 +2,9 @@ from dataclasses import replace
 from pathlib import Path
 
 from maxd.action_identity import ActionIdentity, matches_identity
+from maxd.agent.gate import RiskCategory, classify
 from maxd.agent.tools.gate import ToolTarget
-from maxd.agent.tools.targets import risky_batch
+from maxd.agent.tools.targets import classifier_target, risky_batch
 from support.policy_fixture import PolicyFixture
 
 
@@ -39,3 +40,20 @@ def test_a_risky_step_must_be_sent_alone_only_when_it_would_ask(tmp_path: Path) 
     # A Block is refused by the gate itself, not as a batch.
     fixture.set_policy("payment", "block")
     assert not risky_batch(gate, ask_risky, "browser_act", [safe, payment])
+
+
+def test_typed_text_reaches_the_classifier_bounded_and_unlogged() -> None:
+    target = ToolTarget("", "type", "AXTextArea", app_bundle_id="com.apple.Terminal", text="id\n")
+    gate_target = classifier_target("desktop_act", target)
+
+    assert classify(gate_target).category is RiskCategory.SYSTEM_SETTINGS
+    assert "id\\n" not in repr(gate_target)
+
+    long_text = "x" * 5000 + "\n"
+    bounded = classifier_target(
+        "desktop_act",
+        ToolTarget("", "type", "AXTextArea", app_bundle_id="com.apple.Terminal", text=long_text),
+    )
+    assert len(bounded.typed_text) <= 4000
+    # Truncation keeps the newline, so the commit still pauses.
+    assert classify(bounded).category is RiskCategory.SYSTEM_SETTINGS

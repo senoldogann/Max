@@ -13,11 +13,14 @@ from maxd.notify.payloads import (
     approval_payload,
     blocked_payload,
     cut_on_word,
+    disabled_payload,
+    failed_payload,
     finished_payload,
     soul_changed_payload,
 )
 from maxd.notify.sender import PushOptions, PushSender
 from maxd.providers.base import Done, Error
+from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
 
@@ -82,13 +85,38 @@ class PushNotifier:
             self._start(lambda: blocked_payload(record.id, message, None), PLAIN)
 
     async def run_ended(
-        self, record: Run, event: Done | Error, reply: str, owner_visible: bool
+        self,
+        record: Run,
+        event: Done | Error,
+        reply: str,
+        owner_visible: bool,
+        schedule_failures: int | None = None,
     ) -> None:
-        """Push a blocked run the owner can open, and a scheduled run that finished."""
+        """Push a blocked run the owner can open, and a scheduled run that finished.
+
+        ``schedule_failures`` is the schedule's failure streak after
+        this run, counted by the caller whether or not pushes are on:
+        the first failure after a success pushes once, the rest of
+        the streak stays silent, and the failure that switches the
+        schedule off pushes the final message. A blocked run keeps
+        its own once-per-window push and never feeds the streak.
+        """
         if isinstance(event, Error):
-            if event.code in BLOCKED_CODES and owner_visible and self._claim_window(event.message):
-                message = event.message
-                self._start(lambda: blocked_payload(record.id, message, event.resets_at), PLAIN)
+            if not owner_visible:
+                return
+            if event.code in BLOCKED_CODES:
+                if self._claim_window(event.message):
+                    message = event.message
+                    self._start(lambda: blocked_payload(record.id, message, event.resets_at), PLAIN)
+            elif schedule_failures == 1:
+                title = self._title(record)
+                self._start(lambda: failed_payload(record.id, record.schedule_id, title), PLAIN)
+            elif (
+                schedule_failures is not None
+                and schedule_failures >= MAX_CONSECUTIVE_SCHEDULE_FAILURES
+            ):
+                title = self._title(record)
+                self._start(lambda: disabled_payload(record.id, record.schedule_id, title), PLAIN)
             return
         # A run that finished means the provider answers again: the usage
         # window is over, so the next used-up window pushes again even when

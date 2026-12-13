@@ -46,9 +46,10 @@ final class MainChatTests: XCTestCase {
         XCTAssertEqual(mainChatConversation(from: conversations)?.id, "empty")
     }
 
-    func testAnUnknownOriginThrows() {
+    func testAnUnknownOriginDecodesAsUnknown() throws {
         let json = #"{"id": "c1", "title": null, "created_at": "2026-12-10T09:00:00Z", "origin": "idea", "title_kind": "literal"}"#
-        XCTAssertThrowsError(try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8)))
+        let conversation = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
+        XCTAssertEqual(conversation.origin, .unknown("idea"))
     }
 
     func testAMissingOriginThrows() {
