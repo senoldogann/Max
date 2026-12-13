@@ -41,7 +41,7 @@ pytestmark = [
 _BUNDLE = "com.apple.TextEdit"
 
 _DIALOG_REFUSAL = "Handle the Mac dialog yourself before continuing."
-# The roles and subroles the driver's dialog check refuses on (task 496).
+# The roles and subroles the driver's dialog check refuses on.
 _MODAL_ROLES = frozenset({"AXSheet", "AXDialog"})
 _MODAL_SUBROLES = frozenset({"AXDialog", "AXSystemDialog", "AXFloatingWindow"})
 
@@ -192,7 +192,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
                 },
             )
             if result.is_error and _DIALOG_REFUSAL in result.text:
-                # Task 496: name the dialog in the failure itself. Read at
+                # Name the dialog in the failure itself. Read at
                 # once, with no sleep and no retry, so the window named is
                 # the one the dialog check refused on.
                 diagnostic = _dialog_diagnostic(driver)
