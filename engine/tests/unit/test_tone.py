@@ -23,11 +23,18 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import MemoryContents
-from maxd.providers.base import ChatMessage, TextDelta
+from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.store.approvals import ApprovalStore
 from maxd.store.policy import PolicyStore
-from support.tone import SCENARIOS, ToneScenario, sentence_count, tone_problems
+from support.tone import (
+    SCENARIOS,
+    ToneScenario,
+    reply_text,
+    sentence_count,
+    stream_shape,
+    tone_problems,
+)
 
 
 def _provider(tmp_path: Path, replies: list[str]) -> ScriptedProvider:
@@ -90,3 +97,36 @@ def test_turkish_filler_and_preaching_match_in_any_spelling() -> None:
     assert tone_problems("ELBETTE! Toplam 41.")[0].startswith("filler")
     assert tone_problems("Sağlığın için her zaman erken yatmalısın.")[0].startswith("preaching")
     assert tone_problems("") == ["empty: the reply says nothing"]
+
+
+def test_the_stream_shape_keeps_each_turn_and_the_events_between_apart() -> None:
+    events: list[StreamEvent] = [
+        TextDelta("A note. "),
+        TextDelta("A draft."),
+        ToolCall("call-1", "web_search", '{"query": "x"}'),
+        TextDelta("\n\nDone.", starts_turn=True),
+        TextDelta(" The answer."),
+        Usage(10, 4),
+        Done(),
+    ]
+    assert reply_text(events) == "A note. A draft.\n\nDone. The answer."
+    assert stream_shape(events).splitlines() == [
+        "turn text: 'A note. A draft.'",
+        'tool call: web_search {"query": "x"}',
+        "turn text: '\\n\\nDone. The answer.'",
+        "usage: 10 in, 4 out",
+        "done",
+    ]
+
+
+def test_the_stream_shape_splits_two_turns_with_nothing_between_and_names_an_error() -> None:
+    events: list[StreamEvent] = [
+        TextDelta("One."),
+        TextDelta("\n\nTwo.", starts_turn=True),
+        Error("transient", "the stream broke"),
+    ]
+    assert stream_shape(events).splitlines() == [
+        "turn text: 'One.'",
+        "turn text: '\\n\\nTwo.'",
+        "error: transient: the stream broke",
+    ]

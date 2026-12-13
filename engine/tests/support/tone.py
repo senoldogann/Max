@@ -15,7 +15,10 @@ the half that proves the model follows the prompt.
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
+
+from maxd.providers.base import Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,3 +189,45 @@ def tone_problems(reply: str) -> list[str]:
         if pattern.search(folded)
     )
     return problems
+
+
+def reply_text(events: Sequence[StreamEvent]) -> str:
+    """The reply the owner reads: every piece of text, joined as the chat joins them."""
+    return "".join(event.text for event in events if isinstance(event, TextDelta))
+
+
+def _event_line(event: ToolCall | Usage | Done | Error) -> str:
+    match event:
+        case ToolCall(name=name, arguments_json=arguments):
+            return f"tool call: {name} {arguments}"
+        case Usage(input_tokens=sent, output_tokens=received):
+            return f"usage: {sent} in, {received} out"
+        case Done():
+            return "done"
+        case Error(code=code, message=message):
+            return f"error: {code}: {message}"
+
+
+def stream_shape(events: Sequence[StreamEvent]) -> str:
+    """How a reply was put together: each model turn's text, and every event between.
+
+    The reply is the joined text of all its turns, so a reply that reads wrong can be
+    one bad turn, or two turns joined (a note before a tool call, then the answer).
+    A failure message that carries this shape tells the two apart.
+    """
+    lines: list[str] = []
+    turn = ""
+    for event in events:
+        if isinstance(event, TextDelta):
+            if event.starts_turn and turn:
+                lines.append(f"turn text: {turn!r}")
+                turn = ""
+            turn += event.text
+            continue
+        if turn:
+            lines.append(f"turn text: {turn!r}")
+            turn = ""
+        lines.append(_event_line(event))
+    if turn:
+        lines.append(f"turn text: {turn!r}")
+    return "\n".join(lines)
