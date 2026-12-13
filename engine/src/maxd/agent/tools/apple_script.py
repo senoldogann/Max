@@ -5,7 +5,10 @@ far faster and more reliably than their windows do. A script can do
 anything those apps can, so every call is ``run_commands``: it asks in
 ask_risky, and in every mode while the conversation is tainted. The card
 shows the whole script; a script the card could not show whole is refused
-before the gate (``maxd.desktop.osascript.script_problem``).
+before the gate (``maxd.desktop.osascript.script_problem``). A script that
+names ``do shell script`` or ``doShellScript`` asks in every mode, Full
+Auto included (``maxd.agent.tools.approval_gate``), until the shell
+sandbox of task 321 is on main.
 
 Taint is conditional: the call marks the conversation once the gate allows
 it and before the script runs, because a script's output can carry other
@@ -33,6 +36,7 @@ from maxd.desktop.osascript import (
     ScriptLanguage,
     ScriptRun,
     capped_output,
+    failure_detail,
     failure_message,
     script_problem,
 )
@@ -68,6 +72,13 @@ def script_result(run: ScriptRun) -> str:
     body = text.rstrip("\n") or "(the script returned nothing)"
     note = f"\n(Output cut at {MAX_OUTPUT_BYTES // 1024} KB.)" if cut else ""
     return fence_untrusted(_SOURCE, body, token_hex(8)) + note
+
+
+def script_error(run: ScriptRun) -> str:
+    """osascript's error text, fenced as data: an ``error`` can quote a
+    mail or a note, so it reaches the model the way output does."""
+    detail = failure_detail(run) or "(osascript printed nothing)"
+    return fence_untrusted(_SOURCE, detail, token_hex(8))
 
 
 class AppleScriptTools:
@@ -115,7 +126,9 @@ class AppleScriptTools:
             return ToolResult(WITHHELD, True)
         outcome = await self._runner.run(request.language, request.script, TIMEOUT_SECONDS)
         if outcome.returncode != 0:
-            return ToolResult(failure_message(outcome, TIMEOUT_SECONDS), True)
+            return ToolResult(
+                failure_message(outcome, TIMEOUT_SECONDS, script_error(outcome)), True
+            )
         return ToolResult(script_result(outcome), False)
 
     async def _marked(self, run: RunContext) -> bool:

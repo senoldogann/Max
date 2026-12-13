@@ -24,6 +24,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalRequest
+from maxd.desktop.osascript import runs_shell
 from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.schedules.models import ApprovalMode
@@ -103,8 +104,12 @@ def _never_asks(tool: str) -> bool:
 
 def _always_asks(tool: str, target: ToolTarget) -> bool:
     """A SOUL.md write asks in every mode, Full Auto included (owner
-    decision 2026-12-11). A Block still refuses it; an Allow or the mode
-    cannot relax it below Ask."""
+    decision 2026-12-11), and so does an ``apple_script`` that runs a
+    shell command, until the shell sandbox (task 321) is on main (lead
+    decision, task 324). A Block still refuses either; an Allow or the
+    mode cannot relax it below Ask."""
+    if tool == "apple_script":
+        return runs_shell(dict(target.stored).get("Script", ""))
     return tool == "memory_write" and target.name == "soul"
 
 

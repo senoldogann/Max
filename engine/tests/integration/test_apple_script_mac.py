@@ -10,7 +10,9 @@ and skips when osascript still answers -1743 (not authorized).
 
 import asyncio
 import os
+import subprocess
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -49,6 +51,29 @@ def test_osascript_returns_two_plus_two(tmp_path: Path, language: str, script: s
     result = asyncio.run(_tools(tmp_path).run(_run(), {"script": script, "language": language}))
     assert not result.is_error, result.text
     assert "\n4\n" in result.text
+
+
+def _alive(marker: str) -> bool:
+    found = subprocess.run(
+        ["/usr/bin/pgrep", "-f", marker], capture_output=True, check=False, timeout=5
+    )
+    return found.returncode == 0
+
+
+def test_a_timeout_kills_the_whole_process_group() -> None:
+    # A background child started through do shell script must die with
+    # osascript: the kill goes to the session, not to one pid.
+    marker = f"{100 + uuid.uuid4().int % 900}.{uuid.uuid4().int % 10**6:06d}"
+    script = f'do shell script "/bin/sleep {marker} > /dev/null 2>&1 &"\ndelay 60'
+    started = time.monotonic()
+    outcome = asyncio.run(Osascript().run("AppleScript", script, 1.0))
+    elapsed = time.monotonic() - started
+    assert outcome.returncode is None
+    assert elapsed < 5.0
+    deadline = time.monotonic() + 2.0
+    while _alive(marker) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _alive(marker)
 
 
 @pytest.mark.skipif(

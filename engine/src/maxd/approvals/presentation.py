@@ -31,15 +31,13 @@ from maxd.approvals.types import (
 )
 from maxd.json_types import JsonObject, JsonValue
 from maxd.memory.diff import LineCounts, change_counts
+from maxd.script_limits import SCRIPT_ROW_LIMIT
 
 _MAIL_HOSTS = frozenset(
     {"mail.google.com", "outlook.live.com", "outlook.office.com", "outlook.office365.com"}
 )
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
-#: The longest script row a stored card keeps: ``apple_script`` refuses a
-#: longer script before the gate, so a script row is never cut.
-SCRIPT_ROW_LIMIT = 4_000
 _CATEGORY_LABELS = {
     "web_browsing": "Web browsing",
     "desktop_control": "Mac control",

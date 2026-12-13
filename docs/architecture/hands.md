@@ -115,14 +115,22 @@ calendar stays on EventKit (`calendar_events`).
 
 - **Gate:** every call is `run_commands`. ask_risky asks, Full Auto runs it, and while the conversation is tainted
   it asks in every mode; a Block refuses it.
+- **Shell escape:** a script that contains `do shell script` (AppleScript) or `doShellScript` (JXA), in any case,
+  asks the owner in every mode, Full Auto and an explicit Allow included (`maxd.desktop.osascript.runs_shell`,
+  `approval_gate._always_asks`). Such a command runs outside the `shell_run` sandbox with MaxAgent's grants, so
+  this stays until the sandboxed shell (task 321) is on main. The match is a string check: `run script` of a built
+  string gets past it, and the taint rule is what holds against injection.
 - **Card:** the card shows the language and the whole script, newlines kept. A script over 4,000 characters or
-  with a hidden or control character other than newline and tab is refused before the gate, so the card is never
-  cut and never hides part of what runs.
+  with a hidden or control character other than newline and tab, or a line or paragraph separator (U+2028,
+  U+2029, which JXA reads as a line break), is refused before the gate, so the card is never cut and never hides
+  part of what runs.
 - **Taint:** conditional. The call marks the conversation once the gate allows it, before the script runs, since
   the output can carry other people's words; marking before the gate would make the first script of every chat
   ask in Full Auto. When the mark cannot be stored, the script does not run.
-- **Process:** a new session, killed whole after 30 s. The environment is the daemon's without any `MAX_*`
-  variable. Output is fenced as data and cut at 16 KB; a failure returns osascript's error.
+- **Process:** a new session, killed whole after 30 s. The environment is an allowlist: `PATH`, `HOME`, `LANG`,
+  `LC_*`, `TMPDIR`, `USER` and `SHELL`; nothing else the daemon holds (`MAX_*`, `ANTHROPIC_*`, `CLAUDE_CODE_*`,
+  other keys) reaches the script. Output is fenced as data and cut at 16 KB; a failure returns osascript's error,
+  fenced as data too, with the guidance outside the fence.
 - **TCC:** osascript runs under MaxAgent, so macOS asks once per target app for Automation (System Settings >
   Privacy & Security > Automation), attributed to MaxAgent. The first script for each app needs the owner at
   the Mac to answer; until then osascript waits and the 30 s timeout stops it, and a denied grant comes back as
