@@ -6,11 +6,14 @@
 # UI_TEST_ARTIFACTS_DIR (default ${TMPDIR:-/tmp}/max-ui-artifacts) holds one
 # folder per phase, and the workflow uploads it when the job fails or is
 # cancelled. Nothing here fails a phase: a collection that goes wrong says so,
-# and the phase keeps its own outcome (task 477 round 2, finding 5).
+# and the phase keeps its own outcome.
 #
 # The test maxd's device token is redacted from every kept file, subfolders
-# included, and a result bundle that holds it is deleted whole, so "redacted
-# from everything kept" is true as the run claims (finding 6).
+# included, and a result bundle that holds it is deleted whole. That is a byte
+# search of every kept file, not a proof that the upload holds no token: a
+# result bundle keeps most of its content compressed, so a token inside one is
+# found only after the bundle is unpacked. The test runners never print the
+# token.
 
 phase_artifacts=""
 phase_collected=""
@@ -24,11 +27,11 @@ artifacts_root_dir() {
 # start_phase_artifacts <name>: the folder this phase's run bundles and
 # collected files go to. An earlier run's folder of the same name is dropped,
 # so a kept folder is always this run's. The phase's start time is kept for
-# the app log's window (finding 9).
+# the app log's window, with its zone, in the form `log show` reads.
 start_phase_artifacts() {
   phase_artifacts="$(artifacts_root_dir)/$1"
   phase_collected=""
-  phase_started=$(date '+%Y-%m-%d %H:%M:%S')
+  phase_started=$(date '+%Y-%m-%d %H:%M:%S%z')
   rm -rf "$phase_artifacts"
   if ! mkdir -p "$phase_artifacts"; then
     echo "could not make the artifact folder $phase_artifacts" >&2
@@ -47,7 +50,8 @@ phase_token() {
 # collect_phase_artifacts: keep maxd's log and the app's own log beside the
 # run bundles. A phase that failed calls it before maxd stops; it collects
 # once per phase, and a second call does nothing. It always returns 0: a
-# redaction that fails drops the kept logs and warns (finding 5).
+# redaction that fails drops everything the phase kept except its refusal
+# count, so nothing unsearched is uploaded, and warns.
 collect_phase_artifacts() {
   [ -n "${phase_artifacts:-}" ] || return 0
   [ -z "$phase_collected" ] || return 0
@@ -61,8 +65,14 @@ collect_phase_artifacts() {
   app_diagnostics_to "$phase_artifacts/app-diagnostics.json" ||
     echo "the app left no diagnostics trail to keep" >&2
   if ! redact_token "$phase_artifacts" "$(phase_token)"; then
-    echo "could not redact the device token; dropping the kept logs" >&2
-    rm -f "$phase_artifacts"/*.log "$phase_artifacts"/*.json
+    echo "could not redact the device token; dropping everything kept except launch-refusals" >&2
+    for kept_entry in "$phase_artifacts"/*; do
+      [ -e "$kept_entry" ] || continue
+      if [ "$kept_entry" = "$phase_artifacts/launch-refusals" ]; then
+        continue
+      fi
+      rm -rf "$kept_entry" || true
+    done
   fi
   return 0
 }
@@ -93,25 +103,28 @@ app_diagnostics_to() {
 
 # app_log_to <file>: the app's own unified log, cut to its subsystem and to
 # this phase's start time, so an earlier phase's lines cannot be read as this
-# one's (finding 9). Needs `log` from macOS; without it no file is kept and
-# the collection says so.
+# one's. Needs `log` from macOS; without it no file is kept and the collection
+# says so.
 app_log_to() {
+  app_log_file=$1
+  # The start time holds a space, so it has to reach `log show` as the one
+  # word of `--start` and never as a word of its own: the window is built as
+  # arguments and passed quoted.
   if [ -n "$phase_started" ]; then
-    app_log_window="--start $phase_started"
+    set -- --start "$phase_started"
   else
-    app_log_window="--last ${ARTIFACT_LOG_MINUTES:-30}m"
+    set -- --last "${ARTIFACT_LOG_MINUTES:-30}m"
   fi
   if [ "${run_ios:-0}" -eq 1 ]; then
-    # shellcheck disable=SC2086 # the window is one argument or two words.
-    xcrun simctl spawn "$iphone" log show --style compact $app_log_window \
-      --predicate 'subsystem == "dev.senoldogan.max"' >"$1" 2>&1 || {
-      rm -f "$1"
+    xcrun simctl spawn "$iphone" log show --style compact "$@" \
+      --predicate 'subsystem == "dev.senoldogan.max"' >"$app_log_file" 2>&1 || {
+      rm -f "$app_log_file"
       return 1
     }
   else
-    log show --style compact $app_log_window \
-      --predicate 'subsystem == "dev.senoldogan.max"' >"$1" 2>&1 || {
-      rm -f "$1"
+    log show --style compact "$@" \
+      --predicate 'subsystem == "dev.senoldogan.max"' >"$app_log_file" 2>&1 || {
+      rm -f "$app_log_file"
       return 1
     }
   fi
@@ -120,8 +133,8 @@ app_log_to() {
 # redact_token <folder> <token>: replace the test maxd's device token in every
 # kept file below <folder>. A result bundle is never rewritten: when one holds
 # the token the bundle is deleted whole and the run says how many. The app's
-# trail never carries the token, but a log line could, so the collection
-# proves the upload holds none (finding 6).
+# trail never carries the token, but a log line could; this byte search is
+# what the run can claim, and the README says what it cannot see.
 redact_token() {
   [ -n "$2" ] || return 0
   python3 - "$1" "$2" <<'PY'
@@ -170,7 +183,7 @@ kept_size_kb() {
 
 # drop_bundles_over_bound <phase-name>: when this job's kept folders are over
 # ARTIFACT_MAX_MB (default 300), the result bundles go first, since a refused
-# launch's bundle is the largest member; the run says so (finding 7).
+# launch's bundle is the largest member; the run says so.
 drop_bundles_over_bound() {
   bound_kb=$(( ${ARTIFACT_MAX_MB:-300} * 1024 ))
   root=$(artifacts_root_dir)
@@ -179,7 +192,7 @@ drop_bundles_over_bound() {
   dropped=0
   for bundle in "$root"/*/run.*/result.xcresult; do
     [ -d "$bundle" ] || continue
-    rm -rf "$bundle"
+    rm -rf "$bundle" || true
     dropped=$((dropped + 1))
   done
   echo "=== the kept folders are over ${ARTIFACT_MAX_MB:-300} MB: dropped $dropped result bundle(s), kept the logs" >&2

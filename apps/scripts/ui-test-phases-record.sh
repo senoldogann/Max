@@ -14,13 +14,13 @@ record_phase() {
 
 # Hooks the caller may replace to keep what a phase wrote: the recorder calls
 # them around every phase it runs, and the summary asks the third for the
-# folder of a failed one. By default a phase keeps nothing (task 477).
+# folder of a failed one. By default a phase keeps nothing.
 start_phase_artifacts() { :; }
 finish_phase_artifacts() { :; }
 phase_artifact_note() { :; }
 # The phase record's addition for a phase that had to retry a step, such as
 # the number of refused Simulator launches it cost. A failed phase and a phase
-# that passed after refusals both record it (task 467 round 2, finding 1).
+# that passed after refusals both record it.
 phase_outcome_note() { :; }
 
 # run_recorded_phase <results-file> <blocker> <name> <command...>: run the
@@ -55,7 +55,7 @@ run_recorded_phase() {
   set -e
   if [ "$recorded_status" -eq 0 ]; then
     # The note is read before the folder goes, or a phase that passed after
-    # refused launches would lose its count and look clean (finding 1).
+    # refused launches would lose its count and look clean.
     passed_note=$(phase_outcome_note "$recorded_name")
     finish_phase_artifacts "$recorded_name" passed
     record_phase "$recorded_file" "$recorded_name" passed "${passed_note# }"

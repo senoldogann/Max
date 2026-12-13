@@ -8,8 +8,7 @@
 # <name>. A test that exits before signalling, or never signals in time,
 # fails the phase here instead of passing without the scripted step. The
 # limit grows with the retry budget: a refused Simulator launch costs up to
-# about a minute each, and the retries run inside this wait (round 2,
-# finding 4).
+# about a minute each, and the retries run inside this wait.
 await_signal() {
   signal_file="$data_dir/$1"
   signal_seconds=$((240 + (launch_attempts - 1) * (120 + launch_wait_seconds)))
@@ -22,10 +21,10 @@ await_signal() {
       exit 1
     fi
     if [ "$(date +%s)" -ge "$signal_deadline" ]; then
-      # The phase's note and the xcodebuild child, not just the subshell.
-      remember_refusals "$launch_refusals"
+      # The test run's own process first, then the job it was started in: a
+      # kill of the job alone leaves xcodebuild running.
+      stop_test_process
       kill "$signalled_test" 2>/dev/null || true
-      pkill -TERM -P "$signalled_test" 2>/dev/null || true
       stop_signal_listener
       echo "signalled test did not signal $1 after $signal_seconds s" >&2
       exit 1
@@ -66,9 +65,9 @@ run_signalled_test() {
 # run_two_signal_test <signal1> <command1> <signal2> <command2> <scheme>
 # <destination> <only-testing>: two signals in one test run. The listener
 # serves both names; each signal's command runs when it arrives, then the
-# test is waited for. The recover phases (task 116) kill maxd on the first
+# test is waited for. The recover phases kill maxd on the first
 # signal and restart it on the second, in one xcodebuild invocation: a
-# second invocation cannot rejoin the app (CI on #133).
+# second invocation cannot rejoin the app.
 run_two_signal_test() {
   signal1=$1
   command1=$2
@@ -119,7 +118,7 @@ mac_approvals_expire() {
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalExpireEndsRunAsDenied
 }
 
-# The ideas phase (task 104): a fresh ideas-fixture maxd, because the
+# The ideas phase: a fresh ideas-fixture maxd, because the
 # fixture's scripted turns are consumed in order and taking or hiding an
 # idea mutates the open ideas.
 mac_ideas() {
@@ -130,7 +129,7 @@ mac_ideas() {
   unset TEST_RUNNER_MAX_E2E_IDEAS
 }
 
-# The permissions phase (task 161): the policy is engine state, so the
+# The permissions phase: the policy is engine state, so the
 # test needs a fresh maxd whose revision is 1; it tightens Send to Block
 # and reads the engine's own answer.
 mac_permissions() {
@@ -141,14 +140,14 @@ mac_permissions() {
   unset TEST_RUNNER_MAX_E2E_PERMISSIONS
 }
 
-# The pairing phase (task 103): codes are one-time and the flows change
+# The pairing phase: codes are one-time and the flows change
 # device state, so it cannot share the chat phase's maxd.
 mac_pairing() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacPairingUITests
 }
 
-# The offline phase (task 102, Mac only): prime the cached history
+# The offline phase: prime the cached history
 # against the live maxd, kill maxd here -- the Mac test runner may not be
 # allowed to signal another process -- then relaunch onto the read-only
 # cache.
@@ -168,7 +167,7 @@ mac_offline() {
   unset TEST_RUNNER_MAX_E2E_OFFLINE
 }
 
-# The live-offline phase (task 111, Mac only): one test, one xcodebuild
+# The live-offline phase: one test, one xcodebuild
 # invocation. The test sends one turn against the live maxd, POSTs
 # offline-live-ready to the listener, and this script kills maxd while the
 # same test watches the not-reachable line appear within 10 s.
@@ -192,7 +191,7 @@ start_live_maxd() {
   start_maxd_on "$phase_fixture"
 }
 
-# The recover phases (task 116): one test per platform, one xcodebuild
+# The recover phases: one test per platform, one xcodebuild
 # invocation each, on the chat fixture. The test sends one turn, types an
 # unsent draft, signals the kill, waits for the not-reachable line, signals
 # again, and the script restarts maxd on the same data directory and port;
@@ -225,7 +224,7 @@ start_stopped_maxd() {
   start_maxd_on "$apps_dir/uitests/fixtures/chat-reply.json"
 }
 
-# The stopped phase (task 112, Mac only, last): no maxd at all first, so
+# The stopped phase: no maxd at all first, so
 # it cannot use run_phase. The ports must be free -- a foreign maxd is
 # never killed, the phase refuses -- and the data directory starts empty,
 # so the app has no token and stops on the not-running screen. The test
@@ -275,7 +274,7 @@ ios_ideas() {
   unset TEST_RUNNER_MAX_E2E_IDEAS
 }
 
-# The permissions phase on the Simulator (task 161), on its own fresh maxd.
+# The permissions phase on the Simulator, on its own fresh maxd.
 ios_permissions() {
   TEST_RUNNER_MAX_E2E_PERMISSIONS=1
   export TEST_RUNNER_MAX_E2E_PERMISSIONS

@@ -6,38 +6,34 @@
 #   apps/scripts/run-ui-tests.sh mac      # the Mac suite only
 #   apps/scripts/run-ui-tests.sh ios      # the iOS suite only
 #
-# CI (task 115) runs one platform per job on its own runner, so the wall
-# time is the slower half; no argument runs both, Mac first, so a local run
-# is still one command. Needs Xcode, XcodeGen's Max.xcodeproj, uv, and
-# nothing on 127.0.0.1:8770/8771, or on 8772 for the signal listener. Mac UI
-# tests need Automation Mode (a password prompt on a personal Mac).
+# CI runs one platform per job on its own runner, so the wall time is the
+# slower half; no argument runs both, Mac first. Needs Xcode, XcodeGen's
+# Max.xcodeproj, uv, nothing on 127.0.0.1:8770/8771 and 8772 free for the
+# signal listener. Mac UI tests need Automation Mode, a password prompt.
 #
 # MAX_PORT and MAX_TAILNET_PORT move the test maxd and the apps under test
 # off 8770/8771, so the iOS suite can run beside the owner's maxd.
 # MAX_UI_TEST_SIMULATOR picks the iPhone simulator by udid instead of the
 # newest one. The Mac app under test still uses the owner's Application
-# Support/Max, Caches/Max and login item, so run the Mac suite only on a
-# Mac without an installed Max.
+# Support/Max, Caches/Max and login item: run the Mac suite only on a Mac
+# without an installed Max.
 #
 # The engine environment is built once, before the phases, as its own logged
-# step, and each phase starts maxd with --no-sync. Inside the first phase's
-# readiness wait that build took 27.5 s on a CI runner and the wait gave up
-# on a maxd that was still starting (task 475). Both start waits are deadline
-# checks of MAX_E2E_START_SECONDS (default 90) against the clock.
+# step, and each phase starts maxd with --no-sync. Both start waits are
+# deadline checks of MAX_E2E_START_SECONDS (default 90) against the clock.
 #
 # Each scheme is built once (build-for-testing) into the derived data the
 # workflow uses, the simulator boots next to the iOS build, and every phase
 # runs test-without-building: a fresh maxd and data directory per phase.
 # Every phase runs even after an earlier one failed; a phase whose build or
-# simulator failed is reported as not run. The script ends with a summary
-# of all phases and fails unless every planned phase passed.
+# simulator failed is reported as not run. The script ends with a summary of
+# all phases and fails unless every planned phase passed.
 #
-# A failed phase keeps what explains it: its app log, the test result bundle
-# of each xcodebuild run, and the maxd log of its data directory, in
-# UI_TEST_ARTIFACTS_DIR/<phase> (task 477; see ui-test-failed-artifacts.sh).
-# A passing phase keeps nothing, the run prints each kept folder with its
-# size, and the summary names it. The test maxd's device token is redacted
-# from everything kept before it can be uploaded.
+# A failed phase keeps what explains it (its app log, the test result bundle
+# of each xcodebuild run and the maxd log of its data directory) in
+# UI_TEST_ARTIFACTS_DIR/<phase>; a passing phase keeps nothing, the run prints
+# each kept folder with its size, and the summary names it. The test maxd's
+# device token is redacted from everything kept before it can be uploaded.
 #
 # Mac: chat, approvals 120/30, ideas, permissions, pairing, offline, live,
 # recover, stopped. iOS: chat, approvals 120/30, ideas, permissions, recover.
@@ -47,15 +43,23 @@ apps_dir=$(cd "$(dirname "$0")/.." && pwd)
 MAX_PORT=${MAX_PORT:-8770}
 MAX_TAILNET_PORT=${MAX_TAILNET_PORT:-8771}
 MAX_E2E_START_SECONDS=${MAX_E2E_START_SECONDS:-90}
-# Validated once here, so a value that is not a whole number of seconds is a
-# clear message instead of a shell error inside a phase (round 2, finding 7).
-# A leading zero is refused too: the shell reads 08 as octal and stops.
-case "$MAX_E2E_START_SECONDS" in
-  '' | *[!0-9]* | 0?*)
-    echo "MAX_E2E_START_SECONDS must be a whole number of seconds with no leading zero, not '$MAX_E2E_START_SECONDS'" >&2
-    exit 2
-    ;;
-esac
+# validate_whole_number <name> <value>: refuse a value that is not a whole
+# number, before a phase reads it, instead of a shell error inside a phase. A
+# leading zero is refused too, because the shell reads 08 as octal and stops.
+# `abc` makes an attempt count compare as a number and retry for ever, and
+# `1.5` is a fatal arithmetic error in this shell under `set -e`.
+validate_whole_number() {
+  case "$2" in
+    '' | *[!0-9]* | 0?*)
+      echo "$1 must be a whole number with no leading zero, not '$2'" >&2
+      exit 2
+      ;;
+  esac
+}
+validate_whole_number MAX_E2E_START_SECONDS "$MAX_E2E_START_SECONDS"
+validate_whole_number UI_TEST_LAUNCH_ATTEMPTS "${UI_TEST_LAUNCH_ATTEMPTS:-3}"
+validate_whole_number UI_TEST_LAUNCH_WAIT_SECONDS "${UI_TEST_LAUNCH_WAIT_SECONDS:-15}"
+validate_whole_number ARTIFACT_MAX_MB "${ARTIFACT_MAX_MB:-300}"
 export MAX_E2E_START_SECONDS
 TEST_RUNNER_MAX_PORT=$MAX_PORT
 export MAX_PORT MAX_TAILNET_PORT TEST_RUNNER_MAX_PORT
@@ -80,7 +84,7 @@ with socket.socket() as probe:
 # start_signal_listener <name>...: serve one POST /signal/<name> per name on
 # 127.0.0.1:8772, writing <data-dir>/<name> for each, and exit once every
 # name arrived. The sandboxed Mac runner cannot write into the data
-# directory (CI on #133), so the test signals over HTTP. A name the
+# directory, so the test signals over HTTP. A name the
 # listener was not started for answers 404, so a test signalling the wrong
 # name fails instead of moving the script on. Refuses to start while 8772
 # is taken.
@@ -148,7 +152,7 @@ stop_maxd() {
   fi
   if [ -n "$data_dir" ]; then
     # Print what maxd said before the only copy goes with the data directory:
-    # the job log is where this was read from before (round 2, finding 1).
+    # the job log is where this was read from before.
     if [ -s "$data_dir/maxd.log" ]; then
       echo "=== maxd log of this phase" >&2
       cat "$data_dir/maxd.log" >&2
@@ -188,7 +192,7 @@ trap clean_up EXIT INT TERM
 # phase_cleanup: the EXIT trap of every recorded phase's subshell. A phase
 # that failed keeps what explains it, collected before its maxd log goes with
 # the data directory; a passing phase keeps nothing, so its collection, which
-# costs a log query and a copy, is skipped (round 2, finding 9). It then stops
+# costs a log query and a copy, is skipped. It then stops
 # a test still running in the background and the phase's maxd, so a failed
 # phase leaves nothing behind for the next one.
 phase_cleanup() {
@@ -197,6 +201,7 @@ phase_cleanup() {
     collect_phase_artifacts
   fi
   if [ -n "$signalled_test" ]; then
+    stop_test_process
     kill "$signalled_test" 2>/dev/null || true
     wait "$signalled_test" 2>/dev/null || true
     signalled_test=""
@@ -220,7 +225,7 @@ start_maxd() {
 # start_maxd_on <fixture>: start maxd on the data_dir already set (the
 # stopped phase creates its directory before maxd exists). The outer wait gets
 # 10 s more than the start script's own, so the inner wait, which is closer to
-# maxd, is the one that says why it gave up (round 2, finding 5).
+# maxd, is the one that says why it gave up.
 start_maxd_on() {
   "$apps_dir/scripts/e2e-maxd.sh" "$1" "$data_dir" >"$ready_file" &
   maxd_script=$!
@@ -306,7 +311,7 @@ build_engine
 
 # Build each platform's scheme once, into the derived data the workflow's
 # build steps use, so the phases below only run tests on that build, and
-# no phase compiles or links anything (task 115).
+# no phase compiles or links anything.
 # The Mac app is signed ad hoc: without the keychain access group, which
 # needs a provisioning profile (see project.yml). With it, macOS refuses to
 # launch the app at all. The team is emptied because xcodebuild also reads
@@ -330,9 +335,8 @@ build_ios() {
 
 # ui_test <scheme> <destination> [xcodebuild arguments...]: one test run
 # against the one build, so no invocation compiles or links anything. Each
-# attempt writes its log and its result bundle into its own folder under the
-# phase, and a refused Simulator launch runs the same invocation again
-# (ui-test-launch-retry.sh, task 467).
+# attempt writes its own log and result bundle under the phase, and a refused
+# Simulator launch runs the same invocation again.
 ui_test() {
   ui_scheme=$1
   ui_destination=$2

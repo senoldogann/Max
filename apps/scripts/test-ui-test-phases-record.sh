@@ -4,11 +4,9 @@
 # recorded as failed even though later commands in it would succeed. Also
 # checks ui-test-maxd-wait.sh: a maxd that stays silent gives up after its
 # seconds with the tail of its log, and one that is gone says it exited.
-# Also checks ui-test-failed-artifacts.sh: a failed phase keeps its app log,
-# maxd log and diagnostics with the device token redacted, a passing phase
-# keeps nothing, and the summary names a failed phase's folder.
-# The Simulator launch retry has its own checks in
-# test-ui-test-launch-retry.sh (task 467 round 2, finding 3).
+# The phase artifacts have their own checks in
+# test-ui-test-failed-artifacts.sh, and the Simulator launch retry in
+# test-ui-test-launch-retry.sh.
 # Runs no UI test and starts nothing. Usage: apps/scripts/test-ui-test-phases-record.sh
 set -eu
 
@@ -171,7 +169,7 @@ success_output=$(wait_for_maxd $$ 5 "$work/slow.log" true 2>&1) && success_statu
 check_status "a check that passes makes the wait return 0" "$success_status" 0
 check_empty "a passing wait prints nothing" "$success_output"
 
-# The phase runner's wait has the same success path (re-check 2, finding 3).
+# The phase runner's wait has the same success path.
 outer_success=$(wait_for_start_script $$ 5 "$work/slow.log" true 2>&1) && outer_status=0 || outer_status=$?
 check_status "a check that passes makes the outer wait return 0" "$outer_status" 0
 check_empty "a passing outer wait prints nothing" "$outer_success"
@@ -231,128 +229,11 @@ outer_late=$(wait_for_start_script $$ 1 "$work/slow.log" false 2>&1) || true
 check_text "an outer wait that runs out of time prints the log itself" \
   "$outer_late" "maxd: starting" "printed above"
 
-# What a failed phase keeps (task 477): its app log, the app's diagnostics
-# trail and maxd's log, and never the test maxd's device token. The plain
-# capture functions are replaced here because `log` and the apps exist only
-# on a Mac; everything a run can break stays under test.
-# Round 2, finding 9: the app log starts at the phase's own start time, so an
-# earlier phase's lines cannot be read as this phase's.
-log() { printf '%s\n' "$*" >>"$work/log-args"; }
-phase_started="2026-12-12 10:00:00"
-app_log_to "$work/phase.log"
-check_text "the app log starts at the phase's start time" \
-  "$(cat "$work/log-args")" "--start 2026-12-12 10:00:00" "--last"
-
-UI_TEST_ARTIFACTS_DIR="$work/artifacts"
-export UI_TEST_ARTIFACTS_DIR
-app_log_to() { printf 'GET /v1/policy with token %s\n' "${test_token:-none}" >"$1"; }
-app_diagnostics_to() { printf '{"kind":"http","error_code":"url_-1005"}\n' >"$1"; }
-test_token=token-abc123
-data_dir="$work/phase-data"
-mkdir -p "$data_dir"
-printf 'token-abc123\n' >"$data_dir/local-device-token"
-printf 'maxd: starting\n' >"$data_dir/maxd.log"
-
-check_file() {
-  if [ -f "$2" ]; then
-    echo "ok   $1"
-  else
-    echo "FAIL $1: $2 is missing"
-    failures=$((failures + 1))
-  fi
-}
-
-check_absent() {
-  if [ -e "$2" ]; then
-    echo "FAIL $1: $2 is there"
-    failures=$((failures + 1))
-  else
-    echo "ok   $1"
-  fi
-}
-
-start_phase_artifacts failed-phase
-collect_phase_artifacts
-finish_phase_artifacts failed-phase failed 2>/dev/null
-kept="$work/artifacts/failed-phase"
-check_file "a failed phase keeps maxd's log" "$kept/maxd.log"
-check_file "a failed phase keeps the app's log" "$kept/app.log"
-check_file "a failed phase keeps the app's diagnostics" "$kept/app-diagnostics.json"
-check_text "the kept app log holds no device token" \
-  "$(cat "$kept/app.log")" "[redacted]" "token-abc123"
-
-start_phase_artifacts passed-phase
-collect_phase_artifacts
-finish_phase_artifacts passed-phase passed
-check_absent "a passing phase keeps nothing" "$work/artifacts/passed-phase"
-
-artifacts_summary="$work/artifact-summary"
-printf 'failed-phase\tfailed\tstatus 65\npassed-phase\tpassed\t\n' >"$artifacts_summary"
-check_text "the summary names a failed phase's folder" \
-  "$(summarise_phases "$artifacts_summary" 2 2>&1)" \
-  "; artifacts: $work/artifacts/failed-phase" "artifacts: $work/artifacts/passed-phase"
-
-keeps_a_file() {
-  printf 'run log\n' >"$phase_artifacts/run.log"
-  false
-}
-
-drops_a_file() {
-  printf 'run log\n' >"$phase_artifacts/run.log"
-  true
-}
-
-artifacts_run="$work/artifacts-run"
-: >"$artifacts_run"
-run_recorded_phase "$artifacts_run" "" kept keeps_a_file
-run_recorded_phase "$artifacts_run" "" dropped drops_a_file
-check_file "a failed phase's folder is kept" "$work/artifacts/kept/run.log"
-check_absent "a passing phase's folder is removed" "$work/artifacts/dropped"
-
-# Round 2, finding 6: the redaction walks the subfolders, and a result bundle
-# that holds the token is deleted whole instead of rewritten.
-mkdir -p "$work/deep/run.aaaa/result.xcresult/Data"
-printf 'token-abc123\n' >"$work/deep/run.aaaa/xcodebuild.log"
-printf 'token-abc123\n' >"$work/deep/run.aaaa/result.xcresult/Data/info.txt"
-redact_token "$work/deep" token-abc123 >/dev/null
-check_text "a token in a subfolder is redacted" \
-  "$(cat "$work/deep/run.aaaa/xcodebuild.log")" "[redacted]" "token-abc123"
-check_absent "a result bundle that held the token is deleted" \
-  "$work/deep/run.aaaa/result.xcresult"
-
-# Round 2, finding 7: over the size bound the run drops the result bundles and
-# keeps the logs, and says so. The call goes through the phase's finish, so a
-# finish that forgets the bound fails here.
-mkdir -p "$work/artifacts/big/run.bbbb/result.xcresult"
-printf 'run log\n' >"$work/artifacts/big/run.bbbb/xcodebuild.log"
-ARTIFACT_MAX_MB=0 finish_phase_artifacts big failed 2>"$work/bound.out"
-check_absent "over the size bound the result bundle goes first" \
-  "$work/artifacts/big/run.bbbb/result.xcresult"
-check_file "over the size bound the log is kept" "$work/artifacts/big/run.bbbb/xcodebuild.log"
-check_text "over the size bound the run says so" \
-  "$(cat "$work/bound.out")" "dropped 1 result bundle(s)" "expected a failure"
-
-# Round 2, finding 5: a redaction that fails warns, drops the kept logs and
-# still returns 0, so a passing phase stays passed and a failed phase's
-# cleanup runs to its end. Defined last: nothing below needs the real one.
-redact_token() { return 3; }
-start_phase_artifacts redaction-failed
-: >"$phase_artifacts/app.log"
-: >"$phase_artifacts/app-diagnostics.json"
-collect_output=$(collect_phase_artifacts 2>&1) && collect_status=0 || collect_status=$?
-check_status "a failed redaction does not fail the collection" "$collect_status" 0
-check_absent "a failed redaction drops the kept app log" "$phase_artifacts/app.log"
-check_absent "a failed redaction drops the kept diagnostics" \
-  "$phase_artifacts/app-diagnostics.json"
-check_text "a failed redaction says so" "$collect_output" \
-  "could not redact the device token" "expected a failure"
-phase_artifacts="$(artifacts_root_dir)/kept"
-
 ran=$(wc -l <"$cleanups" | tr -d ' ')
-if [ "$ran" -eq 9 ]; then
+if [ "$ran" -eq 7 ]; then
   echo "ok   every phase that ran ran its cleanup"
 else
-  echo "FAIL cleanup ran $ran times, expected 9"
+  echo "FAIL cleanup ran $ran times, expected 7"
   failures=$((failures + 1))
 fi
 
