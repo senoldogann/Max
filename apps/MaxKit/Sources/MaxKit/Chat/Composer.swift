@@ -9,8 +9,9 @@ public enum ComposerSendRule {
     }
 }
 
-/// The message composer: a capsule with the field, `mic` or send, and stop
-/// while Max replies.
+/// The message composer: one raised surface with the field, `mic` or send, and stop
+/// while Max replies. It is a capsule while the draft is one line, and grows into a
+/// rounded rectangle with the same corners up to five lines.
 ///
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
 /// through the binding, and the closures say what the controls do. While recording, the
@@ -20,13 +21,27 @@ public enum ComposerSendRule {
 /// and the field is empty, a filled stop circle follows the mic; typed text still sends,
 /// and the engine queues it behind the reply.
 ///
-/// The round controls draw at 36 pt inside a 44 pt touch target, so the capsule is 48 pt
+/// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
 /// so its edge shows on the light background too.
 public struct Composer: View {
 
     /// The diameter of the round controls on the right.
     private static let controlSize: CGFloat = 36
+
+    /// The composer's height while the draft is one line: a touch target with 2 pt above
+    /// and below it.
+    private static let oneLineHeight: CGFloat = MaxTheme.Spacing.minTouchTarget + 4
+
+    /// The surface's corners: half the one-line height, so one line draws as a capsule.
+    /// They stay this size as the draft grows. A capsule's corners grow with its height,
+    /// and at four lines they cut the first and the last line off the surface.
+    private static let cornerRadius: CGFloat = oneLineHeight / 2
+
+    /// The room above and below the draft's text. With one line of body text the field
+    /// is as tall as a touch target, so the first line keeps its place as lines are added
+    /// and a long draft never touches the surface's top or bottom edge.
+    private static let fieldVerticalPadding: CGFloat = 11
 
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
@@ -88,13 +103,17 @@ public struct Composer: View {
                 .focused($isFocused)
                 .accessibilityLabel(Text(localized("Message")))
                 .accessibilityIdentifier("chat-composer-field")
+                .padding(.vertical, Self.fieldVerticalPadding)
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
         .padding(.trailing, 2)
         .padding(.vertical, 2)
-        .frame(minHeight: MaxTheme.Spacing.minTouchTarget + 4)
-        .maxRaisedSurface(Capsule(), fill: .surface, border: .separator)
+        .frame(minHeight: Self.oneLineHeight)
+        .maxRaisedSurface(
+            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous),
+            fill: .surface, border: .separator
+        )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
     }

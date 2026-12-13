@@ -4,6 +4,8 @@ from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from maxd.desktop.app_id import NOT_AN_APP, is_app_identifier
+
 _KEYS = {
     "a": 0,
     "s": 1,
@@ -97,7 +99,7 @@ def text_chunks(text: str, capacity: int) -> tuple[tuple[int, str], ...]:
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
-    action: Literal["click", "type", "press", "scroll", "focus"]
+    action: Literal["click", "type", "press", "scroll", "focus", "open"]
     ref: str | None = Field(default=None, pattern=r"^a[1-9][0-9]{0,15}$")
     text: str | None = Field(default=None, min_length=1, max_length=4000)
     key: str | None = Field(default=None, min_length=1, max_length=40)
@@ -112,11 +114,14 @@ class Step(BaseModel):
             "press": {"ref", "key"},
             "scroll": {"ref", "delta"},
             "focus": {"app"},
+            "open": {"app"},
         }[self.action]
         if self.model_fields_set != {"action", *required} or any(
             getattr(self, f) is None for f in required
         ):
             raise ValueError("Provide only the fields for this desktop action.")
+        if self.action == "open" and self.app is not None and not is_app_identifier(self.app):
+            raise ValueError(NOT_AN_APP)
         if self.key is not None:
             chord(self.key)
         if self.delta == 0:

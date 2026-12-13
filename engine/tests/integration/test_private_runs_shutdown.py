@@ -26,9 +26,10 @@ from maxd.ideas.store import IdeaStore, Reservation
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
 from maxd.memory.files import MEMORY_BUDGET_BYTES
+from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
-from maxd.store import connect
+from maxd.store import RunStore, connect
 from maxd.store.goals import GoalStore
 from maxd.store.policy import PolicyStore
 from support.run_stop import (
@@ -210,6 +211,10 @@ def test_a_text_job_whose_commit_cannot_write_ends_with_that_reason(
             # "provider failed" nor "interrupted" would be true.
             assert [event for event in events if event[0] in ("done", "error")] == [
                 ("error", "transient")
+            ]
+            stored = RunStore(settings.database_path).list_events(run_id, 0)
+            assert [event.data["message"] for event in stored if event.type == "error"] == [
+                NOT_SAVED_MESSAGE
             ]
         finally:
             await launcher.close()
