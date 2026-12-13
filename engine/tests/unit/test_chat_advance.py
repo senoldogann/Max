@@ -15,6 +15,10 @@ from maxd.api.chat_advance import ChatAdvances
 from support.waits import HANG_GUARD_SECONDS
 
 
+def _end_failed_start(_run_id: str) -> None:
+    """The run bookkeeping is not under test here."""
+
+
 def _failed(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
     return [record for record in caplog.records if record.getMessage() == "chat_advance_failed"]
 
@@ -25,7 +29,7 @@ def test_a_defect_is_logged_with_its_chat_and_raised(
     def broken(_conversation_id: str) -> None:
         raise sqlite3.ProgrammingError("Incorrect number of bindings supplied")
 
-    advances = ChatAdvances(broken, (0.0,))
+    advances = ChatAdvances(broken, (0.0,), _end_failed_start)
     with (
         caplog.at_level(logging.DEBUG, logger="maxd.api.chat_advance"),
         pytest.raises(sqlite3.ProgrammingError),
@@ -55,7 +59,7 @@ def test_a_defect_on_the_retry_timer_is_logged_with_its_chat(
         loop = asyncio.get_running_loop()
         seen: list[dict[str, object]] = []
         loop.set_exception_handler(lambda _loop, context: seen.append(context))
-        advances = ChatAdvances(flaky_then_broken, (0.0,))
+        advances = ChatAdvances(flaky_then_broken, (0.0,), _end_failed_start)
         advances.advance("chat-2")
         # The retry timer raises; asyncio hands it to the exception handler.
         async with asyncio.timeout(HANG_GUARD_SECONDS):
