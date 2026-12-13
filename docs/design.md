@@ -187,11 +187,13 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
-  yapalım?" in a new chat. Composer is a 48 pt `surface` capsule with the chrome circles' hairline and shadow, `plus`
-  on the left, placeholder "Message" ("Max çevrimdışı" while read-only), `mic` on the right, and while Max replies a
-  36 pt stop circle in the chat accent after the mic; every control has a 44 pt touch target. It sits 8 pt under
-  the transcript and 10 pt above the tab bar in a bottom safe-area bar with no background of its own, so the
-  transcript scrolls under it and softens at the bottom edge the same way it does under the top chrome. While the
+  yapalım?" in a new chat. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
+  13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Max çevrimdışı" while
+  read-only), `mic` on the right, and while Max replies a 36 pt stop circle in the chat accent after the mic; every
+  control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
+  safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
+  the same way it does under the top chrome. While the
   chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
   was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
