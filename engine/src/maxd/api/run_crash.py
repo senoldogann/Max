@@ -23,12 +23,13 @@ class FinalWriteFailed(Exception):
 def crashed_run_event(error: BaseException, stopping: bool) -> Error:
     """The terminal event for a run whose task raised ``error``.
 
-    A final write that failed with nobody stopping the run says the
-    result could not be saved: the run had already ended, unsaved. A
-    task that raised while a stop, the watchdog or a shutdown was
-    ending the run keeps the ``interrupted`` event that crash has
-    always had; this write comes first then, and the ending's own
-    guarded write finds the row already ended. Otherwise nobody
+    A final write that failed says the result could not be saved,
+    whoever was ending the run: it had already ended, unsaved. A task
+    that raised for another reason while a stop, the watchdog or a
+    shutdown was ending the run keeps the ``interrupted`` event that
+    crash has always had. For a stop or the watchdog this write comes
+    first, and the finalization's guarded write finds the row already
+    ended; a shutdown writes no ending of its own. Otherwise nobody
     cancelled the run, so it ends ``transient`` (the diagnostics
     ``failed``, not ``cancelled``) saying maxd could not finish it.
     Restart recovery is not this path and still ends its runs
