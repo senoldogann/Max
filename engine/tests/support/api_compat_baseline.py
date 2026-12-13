@@ -31,15 +31,28 @@ def _git(*args: str) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "LC_ALL": "C"}
     try:
         return subprocess.run(
-            ["git", *args], cwd=REPO, capture_output=True, text=True, check=False, env=env
+            ["git", *args],
+            cwd=REPO,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+            env=env,
         )
-    except (OSError, UnicodeDecodeError) as error:
-        # No git on PATH, or output that is not text: the gate fails
-        # naming the command, and the header hook, which runs before
-        # every test, reports it and does not stop the run (round-5
-        # finding 1).
+    except OSError as error:
+        # No git on PATH: the gate fails naming the command and what
+        # to do, and the header hook, which runs before every test,
+        # reports it and does not stop the run (round-5 finding 1).
         raise AssertionError(
-            f"git {' '.join(args)} could not be run and read ({type(error).__name__}: {error})"
+            f"git {' '.join(args)} could not be run ({type(error).__name__}: {error}); "
+            "install git or put it on PATH, the contract gate reads its "
+            "baseline with git"
+        ) from error
+    except UnicodeDecodeError as error:
+        raise AssertionError(
+            f"git {' '.join(args)} output is not UTF-8 ({error}); "
+            "check the stable tag names and the files at the tag, the "
+            "contract gate reads them as UTF-8 text"
         ) from error
 
 
@@ -112,12 +125,20 @@ def baseline(tag: str) -> tuple[JsonObject, int]:
     )
     try:
         parsed: JsonValue = json.loads(shown.stdout)
-    except json.JSONDecodeError as error:
+    except (ValueError, RecursionError) as error:
+        # ValueError covers JSONDecodeError and an integer past
+        # Python's digit limit; RecursionError a file nested too
+        # deep to parse. Either hand-made input is reported here
+        # instead of stopping pytest with an INTERNALERROR
+        # (task 472 item 3).
         raise AssertionError(
             f"engine/openapi.json at {tag} is not JSON ({error}); "
             "fetch the tags (git fetch --tags) and check the tag"
         ) from error
-    assert isinstance(parsed, dict), f"engine/openapi.json at {tag} is not a JSON object"
+    assert isinstance(parsed, dict), (
+        f"engine/openapi.json at {tag} is not a JSON object; "
+        "fetch the tags (git fetch --tags) and check the tag"
+    )
     schema: JsonObject = parsed
     version = api_version_of(schema)
     if version is None:
