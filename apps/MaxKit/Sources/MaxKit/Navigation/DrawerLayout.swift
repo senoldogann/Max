@@ -45,10 +45,9 @@ public enum DrawerLayout {
         isDrawerOpen ? .isModal : []
     }
 
-    /// Whether the drawer's layer is out of the accessibility tree: always while the drawer is
-    /// closed. The layer spans the screen, because the live screen's corners are in it, and a
-    /// container left in the tree over the live screen answered the accessibility hit test for
-    /// every point of it: XCTest found no control of the live screen hittable (task 301).
+    /// Out of the accessibility tree while the drawer is closed: the layer spans the screen (the
+    /// corners are in it), and a container left there covers the live screen's controls for an
+    /// accessibility hit test (task 301).
     public static func drawerLayerIsHidden(isDrawerOpen: Bool) -> Bool {
         !isDrawerOpen
     }
