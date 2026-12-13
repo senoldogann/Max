@@ -85,53 +85,61 @@ final class MaxIOSReportUITests: XCTestCase {
     /// run 49036206832 the field held "E2E " eight seconds after the type
     /// event, the helper typed the other 43 characters again, and the
     /// first typing's late characters arrived too, so the field held the
-    /// note followed by its own tail. So the field is read back until two
-    /// reads agree (`NoteTyping.step`), the characters the Simulator
-    /// dropped are typed only then, a field that holds something that is
-    /// not the note's start is cleared and typed again, and a field that
-    /// still differs fails here with what it holds.
+    /// note followed by its own tail. So after every typing the field is
+    /// read back until two reads agree (`settledStep`), the characters the
+    /// Simulator dropped are typed only then, a field that holds something
+    /// that is not the note's start is cleared and typed again, and a
+    /// field that still differs, or never stops changing, fails here with
+    /// what it holds.
     @MainActor
     private func typeNote(_ note: String, into field: XCUIElement) {
         field.typeText(note)
-        var before: String? = nil
-        var justTyped = true
-        for _ in 0..<Self.typingRounds {
-            let now = justTyped ? awaitNote(note, in: field) : settledValue(of: field)
-            justTyped = false
-            switch NoteTyping.step(note: note, before: before, now: now) {
+        var correctionsLeft = Self.corrections
+        while true {
+            switch settledStep(for: note, in: field) {
             case .done:
                 return
-            case .wait:
-                // The field is still filling: read it again after a settle
-                // window instead of typing into it.
-                before = now
-            case .typeRest(let rest):
+            case .typeRest(let rest) where correctionsLeft > 0:
+                correctionsLeft -= 1
                 field.typeText(rest)
-                before = nil
-                justTyped = true
-            case .retype(let held):
+            case .retype(let held) where correctionsLeft > 0:
+                correctionsLeft -= 1
                 clear(field, holding: held)
                 field.typeText(note)
-                before = nil
-                justTyped = true
+            case .wait, .typeRest, .retype:
+                // Still changing after every read, or no correction left.
+                let held = field.value as? String ?? ""
+                XCTFail("typed the note '\(note)' but the field holds '\(held)'")
+                return
             }
         }
-        let held = field.value as? String ?? ""
-        XCTFail("typed the note '\(note)' but the field holds '\(held)'")
     }
 
-    /// The field once it holds `note` or has stopped changing, for a read
-    /// that follows a typing: the whole note gets the long bound, then the
-    /// field gets `settleTimeout` to show any change.
+    /// What the field needs after a typing: it is read until it holds the
+    /// note or two reads in a row agree. `.wait` comes back only when the
+    /// field was still changing after `settleReads` reads.
+    @MainActor
+    private func settledStep(for note: String, in field: XCUIElement) -> NoteTypingStep {
+        var before: String? = nil
+        var now = awaitNote(note, in: field)
+        for _ in 0..<Self.settleReads {
+            let step = NoteTyping.step(note: note, before: before, now: now)
+            if step != .wait { return step }
+            before = now
+            now = settledValue(of: field)
+        }
+        return NoteTyping.step(note: note, before: before, now: now)
+    }
+
+    /// What the field holds once it holds `note`, or after
+    /// `completionTimeout` without that: the first read after a typing.
     @MainActor
     private func awaitNote(_ note: String, in field: XCUIElement) -> String {
         let complete = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "value == %@", note), object: field
         )
-        if XCTWaiter.wait(for: [complete], timeout: Self.completionTimeout) == .completed {
-            return field.value as? String ?? ""
-        }
-        return settledValue(of: field)
+        _ = XCTWaiter.wait(for: [complete], timeout: Self.completionTimeout)
+        return field.value as? String ?? ""
     }
 
     /// The field's value after `settleTimeout` without a change. A value
@@ -163,11 +171,16 @@ final class MaxIOSReportUITests: XCTestCase {
     private static let completionTimeout: TimeInterval = 8
 
     /// How long the field's value must stay the same to count as settled.
-    /// The CI run that failed showed a stall of several seconds between two
-    /// deliveries of one typing, so this window is wide enough not to take
-    /// a pause for the end of the typing.
+    /// A pause in one typing's delivery that is longer than this, after
+    /// `completionTimeout`, is taken for its end; what then arrives late
+    /// lands on the correction and is cleared and typed again (`retype`).
     private static let settleTimeout: TimeInterval = 2
 
-    /// How many steps `typeNote` takes: type the rest, or clear and retype.
-    private static let typingRounds = 3
+    /// How many settle windows a field that keeps changing gets after one
+    /// typing before `settledStep` gives up on it.
+    private static let settleReads = 5
+
+    /// How many times `typeNote` corrects the field after the first
+    /// typing: type the rest, or clear and type the note again.
+    private static let corrections = 2
 }
