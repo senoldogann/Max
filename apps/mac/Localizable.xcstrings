@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Open System Settings for sleep" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uyku için Sistem Ayarları’nı aç"
+          }
+        }
+      }
+    },
+    "Power" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güç"
+          }
+        }
+      }
+    },
     "The last engine update failed. Select Try again when you are ready." : {
       "localizations" : {
         "en" : {

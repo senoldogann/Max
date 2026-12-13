@@ -108,14 +108,22 @@ final class ChatCacheTests: XCTestCase {
     func testUnreachableWithCacheShowsHistoryReadOnly() throws {
         let messages = try sampleMessages()
         XCTAssertEqual(
-            resolveChatStart(connection: .unreachable("Connection refused"), cache: .cache(sampleCache())),
-            .readOnly(messages: messages, savedAt: savedAt, error: "Connection refused")
+            resolveChatStart(
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
+                cache: .cache(sampleCache())
+            ),
+            .readOnly(
+                messages: messages, savedAt: savedAt, error: "Connection refused", reason: .noAnswer
+            )
         )
     }
 
     func testUnreachableWithoutCacheKeepsTheError() {
         XCTAssertEqual(
-            resolveChatStart(connection: .unreachable("Connection refused"), cache: .none),
+            resolveChatStart(
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
+                cache: .none
+            ),
             .failed(error: "Connection refused")
         )
     }
@@ -123,7 +131,7 @@ final class ChatCacheTests: XCTestCase {
     func testUnreadableCacheShowsTheCacheError() {
         XCTAssertEqual(
             resolveChatStart(
-                connection: .unreachable("Connection refused"),
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
                 cache: .failed("Chat cache version 2 is not supported.")
             ),
             .failed(error: "Chat cache version 2 is not supported.")
@@ -134,7 +142,10 @@ final class ChatCacheTests: XCTestCase {
         var cache = sampleCache()
         cache.messages[0].id = "not-a-message-id"
         XCTAssertEqual(
-            resolveChatStart(connection: .unreachable("Connection refused"), cache: .cache(cache)),
+            resolveChatStart(
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
+                cache: .cache(cache)
+            ),
             .failed(error: String(localized: "Invalid message id: \("not-a-message-id").", bundle: .module))
         )
     }

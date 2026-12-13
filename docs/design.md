@@ -194,8 +194,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
   safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
   the same way it does under the top chrome. While the
-  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
-  was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
+  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, why it
+  probably is (the phone offline, Tailscale off, the Mac asleep, or the Mac off the network, with the last time it
+  answered), when the chat was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
@@ -350,9 +351,10 @@ The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name
 circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's
 actions sit in a trailing `ellipsis` menu and in its context menu.
 
-The onboarding window is the same grouped form as Setup: background, macOS permissions and dictation, each
+The onboarding window is the same grouped form as Setup: background, macOS permissions, power and dictation, each
 grant with its status and "Open System Settings" only while it is missing. "Done" turns on once Accessibility
-and Screen Recording are granted; "Not now" only closes the window.
+and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
+while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 
 A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
 and the words in `textPrimary` (idle, working with a task count, or not running), a warning row with "Fix" only

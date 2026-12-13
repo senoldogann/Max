@@ -62,7 +62,10 @@ extension ChatSession {
         } catch {
             opened = nil
             connection = isConnectionError(error)
-                ? .unreachable(ownerFacingErrorText(for: error))
+                ? .unreachable(
+                    error: ownerFacingErrorText(for: error),
+                    reason: unreachableReason(for: error)
+                )
                 : .failed(ownerFacingErrorText(for: error))
         }
         connectionState = switch connection {
@@ -91,9 +94,11 @@ extension ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = nil
+            lastUnreachableReason = nil
             reloadFailures = nil
+            markReached(at: .now)
             writeCache()
-        case .readOnly(let messages, let savedAt, let error):
+        case .readOnly(let messages, let savedAt, let error, let reason):
             if let cachedID = cache.conversationID { conversationID = cachedID }
             // The read-only line under the composer says why; the
             // transcript itself carries no second copy of the error.
@@ -104,6 +109,7 @@ extension ChatSession {
             isReadOnly = true
             cacheSavedAt = savedAt
             lastConnectionError = error
+            lastUnreachableReason = reason
         case .failed(let error):
             transcript = failingRun(with: error, in: transcript)
             approvalMode = nil
@@ -111,6 +117,7 @@ extension ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = error
+            lastUnreachableReason = nil
         }
     }
 
@@ -163,7 +170,9 @@ extension ChatSession {
         isReadOnly = false
         cacheSavedAt = nil
         lastConnectionError = nil
+        lastUnreachableReason = nil
         reloadFailures = nil
+        markReached(at: .now)
         writeCache()
         resumeOpenChat()
     }

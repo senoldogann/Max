@@ -2,9 +2,9 @@ import MaxKit
 import SwiftUI
 
 /// What Max needs on this Mac, as the sections of a grouped form: running
-/// in the background, the macOS permissions, and the dictation model. The
-/// welcome window and Settings → Setup both show it, so the two always
-/// agree.
+/// in the background, the macOS permissions, the power settings that keep
+/// it reachable, and the dictation model. The welcome window and
+/// Settings → Setup both show it, so the two always agree.
 ///
 /// The grants are read only once the engine is ready: before that, maxd
 /// has no token to answer with, and its absence is not a failure.
@@ -13,7 +13,11 @@ struct SetupChecklist: View {
     let agent: AgentRegistration
     let engineInstall: EngineInstallSession
     @Environment(\.openURL) private var openURL
+    @Environment(\.locale) private var locale
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
+    /// This Mac's sleep setting, read when the page appears; nil until the
+    /// read answers, so the row never claims a state it has not seen.
+    @State private var sleepSetting: MacSleepSetting?
 
     var body: some View {
         Section {
@@ -28,9 +32,47 @@ struct SetupChecklist: View {
             Text("macOS permissions")
         }
         Section {
+            if let sleepSetting {
+                sleepRow(sleepSetting)
+            }
+        } header: {
+            Text("Power")
+        }
+        .task {
+            sleepSetting = await readMacSleepSetting()
+        }
+        Section {
             dictationRow
         } header: {
             Text("Dictation")
+        }
+    }
+
+    // MARK: - Power
+
+    /// The Mac's sleep setting: a Mac that sleeps cannot answer the iPhone,
+    /// so the row says what the Mac does when idle on power and, while it
+    /// sleeps, offers the pane that stops it.
+    private func sleepRow(_ setting: MacSleepSetting) -> some View {
+        let copy = macSleepRowCopy(setting: setting, locale: locale)
+        return HStack(spacing: 10) {
+            MaxIcon.moon.view(size: 16)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: copy.title)
+                MaxTheme.verbatim(copy.detail, style: .caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 12)
+            if copy.showsSettingsButton, let url = macPowerSettingsURL {
+                Button("Open System Settings") {
+                    openURL(url)
+                }
+                .controlSize(.small)
+                .accessibilityLabel("Open System Settings for sleep")
+            }
         }
     }
 
