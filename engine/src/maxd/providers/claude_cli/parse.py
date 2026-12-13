@@ -325,7 +325,10 @@ class ReplyStream:
     message repeats the text already streamed (a fragment, then the full answer, or the
     whole answer twice); a new message that follows no tool call is such a retry, so its
     deltas emit only the text past what already went out and never start a new turn.
-    A message that follows a tool call is a genuine later turn and starts one.
+    A message whose text departs from what went out (neither is a prefix of the other)
+    is no repeat of it, so it starts a new turn with its whole text: the two are never
+    spliced into one reply. A message that follows a tool call is a genuine later turn
+    and starts one.
     A message that streamed no deltas still yields its whole assistant text, from its
     ``assistant`` line or, failing that, from the ``result`` line.
     """
@@ -379,9 +382,16 @@ class ReplyStream:
 
         Returns the events and how many characters of ``raw`` have now been emitted.
         Text already out is the turn group's emitted text; a retried message repeats it,
-        so only the part past the shared prefix goes out.
+        so only the part past the shared prefix goes out. Text that departs from it
+        (neither is a prefix of the other) is no retry: it starts a new turn with its
+        whole text, so the two wordings are never spliced into one reply.
         """
-        start = max(_common_prefix_len(self._emitted_text, raw), emitted)
+        shared = _common_prefix_len(self._emitted_text, raw)
+        if shared < len(self._emitted_text) and shared < len(raw):
+            self._emitted_text = raw
+            self._starts_turn = True
+            return [TextDelta(text=raw)], len(raw)
+        start = max(shared, emitted)
         if start >= len(raw):
             return [], emitted
         text = raw[start:]
@@ -441,8 +451,11 @@ class ReplyStream:
         # gives us the boundary before the next assistant text.
         if isinstance(event, ToolCall):
             self._tool_call_since_text = True
-            if not self._has_message_starts:
-                self._starts_turn = self._has_text
+            if not self._has_message_starts and self._has_text:
+                self._starts_turn = True
+                self._emitted_text = ""
+                self._buffer = ""
+                self._buffer_emitted = 0
         if not isinstance(event, TextDelta):
             return event
         self._has_text = True
