@@ -8,6 +8,10 @@ import SwiftUI
 ///
 /// A reply that just completed pops in whole: scale and opacity on a short
 /// spring, opacity only under Reduce Motion. History never pops.
+///
+/// A long press on an assistant reply offers the whole reply as text or
+/// Markdown, the share sheet and reading it aloud; the screen owns the
+/// speaking through the session.
 public struct MessageBubble: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,11 +22,23 @@ public struct MessageBubble: View {
 
     private let message: ChatMessage
     private let popsIn: Bool
+    /// Whether a reply is being read aloud right now; the menu's speak
+    /// item stops it instead of starting it.
+    private let isSpeakingReadAloud: Bool
+    private let onToggleReadAloud: (ChatMessage) -> Void
     private let onPopped: () -> Void
 
-    public init(_ message: ChatMessage, popsIn: Bool = false, onPopped: @escaping () -> Void = {}) {
+    public init(
+        _ message: ChatMessage,
+        popsIn: Bool = false,
+        isSpeakingReadAloud: Bool,
+        onToggleReadAloud: @escaping (ChatMessage) -> Void,
+        onPopped: @escaping () -> Void = {}
+    ) {
         self.message = message
         self.popsIn = popsIn
+        self.isSpeakingReadAloud = isSpeakingReadAloud
+        self.onToggleReadAloud = onToggleReadAloud
         self.onPopped = onPopped
     }
 
@@ -62,6 +78,35 @@ public struct MessageBubble: View {
             backgroundColor,
             in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
         )
+        .contextMenu { replyMenu }
+    }
+
+    /// What a long press on a reply offers: the whole reply as plain text
+    /// or as Markdown, the share sheet, and reading it aloud. Only a reply
+    /// with text has the menu; the owner's bubbles keep the system's
+    /// selection editing.
+    @ViewBuilder
+    private var replyMenu: some View {
+        if !message.role.isOwner && !message.text.isEmpty {
+            Button(String(localized: "Copy text", bundle: .module)) {
+                copyToClipboard(spokenText)
+            }
+            Button(String(localized: "Copy Markdown", bundle: .module)) {
+                copyToClipboard(message.text)
+            }
+            ShareLink(item: message.text) {
+                Text(String(localized: "Share", bundle: .module))
+            }
+            if isSpeakingReadAloud {
+                Button(String(localized: "Stop speaking", bundle: .module)) {
+                    onToggleReadAloud(message)
+                }
+            } else {
+                Button(String(localized: "Read Aloud", bundle: .module)) {
+                    onToggleReadAloud(message)
+                }
+            }
+        }
     }
 
     /// Assistant bubbles render Markdown blocks: lists, tasks, quotes,
@@ -127,10 +172,10 @@ public struct MessageBubble: View {
 
 extension MessageBubble: Equatable {
     /// Bubbles compare by what they draw, so a transcript change elsewhere
-    /// skips this body. `onPopped` is left out: the screen builds a new
-    /// closure on every body, and what it does depends only on the
-    /// message's id.
+    /// skips this body. The closures are left out: the screen builds new
+    /// ones on every body, and what they do depends only on the message.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
+            && lhs.isSpeakingReadAloud == rhs.isSpeakingReadAloud
     }
 }

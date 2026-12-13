@@ -264,6 +264,18 @@ public final class ChatSession {
         speechBuffer = ""
     }
 
+    /// Reads a finished reply aloud from its spoken text, sentence by
+    /// sentence, stopping whatever is speaking first. The streaming
+    /// buffer is kept: a reply still arriving resumes its own speech
+    /// with the next chunk.
+    public func readAloud(_ message: ChatMessage, language: String) {
+        speaker.stop()
+        let spoken = MarkdownRenderCache.spokenText(for: message.text)
+        for sentence in speakableSentences(buffer: spoken, isFinal: true).sentences {
+            speaker.enqueue(sentence, language: language)
+        }
+    }
+
     /// Feeds one run event to the speaker: complete sentences as they stream,
     /// the held-back tail when the run ends, silence when it fails.
     func speak(_ event: RunEvent, language: String) {

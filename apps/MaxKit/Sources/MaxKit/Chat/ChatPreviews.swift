@@ -39,7 +39,7 @@ private struct BubblePreview: View {
     var body: some View {
         VStack(spacing: 12) {
             ForEach(ChatPreviewData.conversation) { message in
-                MessageBubble(message)
+                MessageBubble(message, isSpeakingReadAloud: false, onToggleReadAloud: { _ in })
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)
@@ -86,7 +86,7 @@ private struct ChatTranscriptPreview: View {
             VStack(alignment: .leading, spacing: 12) {
                 ChatDateSeparator("Today")
                 ForEach(ChatPreviewData.conversation) { message in
-                    MessageBubble(message)
+                    MessageBubble(message, isSpeakingReadAloud: false, onToggleReadAloud: { _ in })
                 }
                 ActionCard(
                     icon: .chat,

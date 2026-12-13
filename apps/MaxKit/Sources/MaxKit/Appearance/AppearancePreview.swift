@@ -71,11 +71,15 @@ struct AppearancePreview: View {
 
     private var messages: some View {
         VStack(spacing: 8) {
-            MessageBubble(sample(.assistant, "Hi! What shall we do today?"))
-            MessageBubble(sample(.owner, "Let's make Max mine."))
-            MessageBubble(sample(.assistant, "Pick a color and watch this chat change."))
-            MessageBubble(sample(.owner, "That one. Perfect."))
+            sampleBubble(.assistant, "Hi! What shall we do today?")
+            sampleBubble(.owner, "Let's make Max mine.")
+            sampleBubble(.assistant, "Pick a color and watch this chat change.")
+            sampleBubble(.owner, "That one. Perfect.")
         }
+    }
+
+    private func sampleBubble(_ role: ChatMessage.Role, _ key: String.LocalizationValue) -> MessageBubble {
+        MessageBubble(sample(role, key), isSpeakingReadAloud: false, onToggleReadAloud: { _ in })
     }
 
     private func sample(_ role: ChatMessage.Role, _ key: String.LocalizationValue) -> ChatMessage {

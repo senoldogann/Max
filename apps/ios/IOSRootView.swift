@@ -199,6 +199,7 @@ struct IOSRootView: View {
                     isConnected: connection.isConnected,
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
+                    sharesChat: destination == .chat,
                     onMenu: openDrawer,
                     onContext: profileOpener
                 )

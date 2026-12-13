@@ -266,7 +266,12 @@ public struct ChatScreen: View {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
-            MessageBubble(message, popsIn: popsIn(message)) {
+            MessageBubble(
+                message,
+                popsIn: popsIn(message),
+                isSpeakingReadAloud: session.isSpeakingReply,
+                onToggleReadAloud: toggleReadAloud(_:)
+            ) {
                 // Mark it after the pop, so the mark cannot cut it short.
                 Task {
                     try? await Task.sleep(for: .milliseconds(450))
@@ -292,6 +297,20 @@ public struct ChatScreen: View {
                 .disabled(session.isReadOnly || !session.draft.isEmpty)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+        }
+    }
+
+    /// The reply menu's speak item: read this reply aloud, or stop what
+    /// is being read. The language is the dictation language, the same
+    /// one a spoken send's reply is read in.
+    private func toggleReadAloud(_ message: ChatMessage) {
+        if session.isSpeakingReply {
+            session.stopSpeaking()
+        } else {
+            session.readAloud(
+                message,
+                language: storedDictationLocaleIdentifier(defaults: .standard)
+            )
         }
     }
 

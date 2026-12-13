@@ -29,6 +29,10 @@ struct MainScreenChrome: ViewModifier {
     /// the app has no live connection: the profile would only repeat that,
     /// so the circle hides and the avatar is not a button.
     let onContext: (() -> Void)?
+    /// The chat screen's context circle is a menu: share the chat, or
+    /// open the profile it would otherwise open. The avatar still opens
+    /// the profile either way.
+    let sharesChat: Bool
 
     /// Told where the chrome ends, so the report toast floats under it.
     @Environment(ReportToastAnchor.self) private var toastAnchor: ReportToastAnchor?
@@ -61,13 +65,17 @@ struct MainScreenChrome: ViewModifier {
                 .accessibilityIdentifier("chrome-open-menu")
                 Spacer(minLength: MaxTheme.Spacing.screenMargin)
                 if let onContext {
-                    CircleIconButton(
-                        icon: contextIcon,
-                        label: contextLabel,
-                        diameter: MaxTheme.Spacing.chromeButtonSize,
-                        action: onContext
-                    )
-                    .accessibilityIdentifier("chrome-context")
+                    if sharesChat, let chatSession {
+                        chatContextMenu(onOpenProfile: onContext)
+                    } else {
+                        CircleIconButton(
+                            icon: contextIcon,
+                            label: contextLabel,
+                            diameter: MaxTheme.Spacing.chromeButtonSize,
+                            action: onContext
+                        )
+                        .accessibilityIdentifier("chrome-context")
+                    }
                 }
             }
             ChatTopBarIdentity(chatSession: chatSession, isConnected: isConnected, onOpen: onContext)
@@ -75,6 +83,25 @@ struct MainScreenChrome: ViewModifier {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
         .padding(.bottom, MaxTheme.Spacing.chromeBottomPadding)
+    }
+
+    /// The chat's trailing circle as a menu: share the open chat as text,
+    /// or open the profile the plain circle opens.
+    private func chatContextMenu(onOpenProfile: @escaping () -> Void) -> some View {
+        Menu {
+            if let chatSession {
+                ChatShareControl(session: chatSession)
+            }
+            Button(contextLabel) { onOpenProfile() }
+        } label: {
+            CircleIconLabel(icon: contextIcon, diameter: MaxTheme.Spacing.chromeButtonSize)
+                .frame(
+                    minWidth: MaxTheme.Spacing.minTouchTarget,
+                    minHeight: MaxTheme.Spacing.minTouchTarget
+                )
+        }
+        .accessibilityLabel(String(localized: "Chat options"))
+        .accessibilityIdentifier("chrome-context")
     }
 }
 
@@ -116,6 +143,7 @@ extension View {
         isConnected: Bool,
         contextIcon: MaxIcon,
         contextLabel: String,
+        sharesChat: Bool,
         onMenu: @escaping () -> Void,
         onContext: (() -> Void)?
     ) -> some View {
@@ -126,7 +154,8 @@ extension View {
                 contextIcon: contextIcon,
                 contextLabel: contextLabel,
                 onMenu: onMenu,
-                onContext: onContext
+                onContext: onContext,
+                sharesChat: sharesChat
             )
         )
     }
