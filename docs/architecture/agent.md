@@ -12,6 +12,31 @@
   and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
   Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+- **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
+  (tool search; only names load at session start, the model loads a definition with its built-in
+  `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
+  upfront — which is what Max's invocation did, so all 21 definitions rode in every prompt. A run
+  with Max's tools now names `ToolSearch` in `--tools`/`--allowedTools` and pins
+  `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
+  `memory_*` tools, `present_items`, `desktop_look`) carry `_meta: {"anthropic/alwaysLoad": true}`
+  in `tools/list` and load upfront, and the other nine (`desktop_act`, the goal and schedule
+  tools, `calendar_events`, `reminders_list`, `web_fetch`) stay deferred. Handlers do not change,
+  so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
+  tells the model to load a name-only tool's definition before its first call and never guess
+  parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
+  an owner-facing step and the eval harness still scores the first real call. Measured on the
+  prompt surface (`engine/tests/evals/prompt_surface/`): before, one run sent the 8,356-character
+  system prompt plus 21,742 rendered characters of tool definitions (13,781 compact); after, the
+  8,564-character prompt (the lookup rule adds 208) plus the 12,488 rendered characters of core
+  definitions (8,099 compact) load upfront — about 9,000 rendered (5,500 compact, roughly 1,400
+  tokens at four characters per token) characters no longer sent until a deferred tool is needed,
+  against roughly 225 characters of deferred tool names and the CLI's own `ToolSearch` definition,
+  whose size Max does not control. The surface ceiling still counts every definition, because an
+  unsupported model or `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` falls back to loading them all
+  upfront. Evidence: the Claude Code MCP documentation ("Scale with MCP tool search", updated
+  2026-12-11) states the default deferral, the `--tools` exception, `ENABLE_TOOL_SEARCH` and the
+  per-tool `anthropic/alwaysLoad` key; that the owner's CLI (2.1.337) actually defers in a Max run
+  was not verified live, and neither was the live eval suite (it spends the owner's subscription).
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:
