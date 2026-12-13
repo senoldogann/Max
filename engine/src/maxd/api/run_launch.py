@@ -10,7 +10,7 @@ from functools import partial
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.chat_advance import ChatAdvances
-from maxd.api.run_crash import crashed_run_event, end_crashed_run
+from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -109,6 +109,7 @@ class RunLauncher:
         self._stopping_all = 0
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
         self._blocked_logged: set[tuple[str, str]] = set()
+        self._push_tasks: set[asyncio.Task[None]] = set()
 
     def _paused(self) -> bool:
         return self._closing or self._stopping_all > 0
@@ -129,6 +130,8 @@ class RunLauncher:
                 stopping = shutdown_cancelled or run.id in self._stopper.finalizing()
                 event = crashed_run_event(error, stopping)
                 end_crashed_run(self.settings.database_path, run.id, event)
+                if isinstance(error, FinalWriteFailed):
+                    self._count_unsaved_schedule(run, event)
         finally:
             # Whatever the store did above, the tab closes and the queues move.
             # The keep-awake count drops last, after the queues may have
@@ -141,6 +144,43 @@ class RunLauncher:
                     self.advances.advance(run.conversation_id)
             finally:
                 self._keep_awake.run_ended()
+
+    def _count_unsaved_schedule(self, run: Run, event: Error) -> None:
+        """Feed a scheduled run whose final write failed to its streak.
+
+        The run ends ``transient``, a code the streak counts, but the
+        commit that would have counted it is the write that failed, so
+        without this the schedule neither counts the failure nor
+        pushes, and could fail every slot silently. Counting goes
+        through record_schedule_outcome, which logs a store failure
+        instead of raising: the store may be the thing that is
+        failing, and that must not break the done callback's cleanup.
+        The push mirrors _timed_out_schedule; notifier methods only
+        queue a delivery, so the queued task never waits on the
+        network.
+        """
+        if run.schedule_id is None:
+            return
+        schedule_failures = record_schedule_outcome(self.settings.database_path, run, event, False)
+        notify = self._broker.notify
+        if notify is None:
+            return
+        push = asyncio.get_running_loop().create_task(
+            self._push_unsaved_schedule(run, event, schedule_failures)
+        )
+        self._push_tasks.add(push)
+        push.add_done_callback(self._push_tasks.discard)
+
+    async def _push_unsaved_schedule(
+        self, run: Run, event: Error, schedule_failures: int | None
+    ) -> None:
+        notify = self._broker.notify
+        if notify is None:
+            return
+        try:
+            await notify.run_ended(run, event, "", True, schedule_failures)
+        except Exception as error:
+            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
     async def stop(self, run_id: str) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
