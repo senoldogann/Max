@@ -70,11 +70,16 @@ extension IOSRootView {
     }
 
     /// Deletes one side chat; when it was somehow the open one, the
-    /// session opens the newest remaining chat or a new one.
+    /// session opens the newest remaining chat or a new one. The session
+    /// knows the delete is this device's own before it starts, so a 404
+    /// for the chat meanwhile never says another device deleted it.
     private func deleteSideChat(id: String) {
+        chatSession?.deletionStarted(id: id)
         Task {
             if await sideChatList?.delete(id: id) == true {
                 await chatSession?.conversationWasDeleted(id: id)
+            } else {
+                chatSession?.deletionFailed(id: id)
             }
         }
     }
