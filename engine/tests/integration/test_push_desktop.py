@@ -18,6 +18,7 @@ import pytest
 from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.approvals.broker import ApprovalBroker
+from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.desktop.service import DesktopError
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -136,6 +137,7 @@ def _build(
         RUN_LIMITS,
         SystemClock().now,
         None,
+        disabled_keep_awake(),
     )
     return _Fixture(settings, sender, notifier, launcher, schedules)
 

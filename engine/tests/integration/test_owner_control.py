@@ -30,7 +30,7 @@ from maxd.api import create_app_with_browser
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.live.handoff import Holder, holder
 from maxd.settings import Settings
@@ -99,11 +99,19 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def resolve_open(self, app: str) -> ResolvedApp:
+        return ResolvedApp(app, app)
+
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Save"), False)
 
-    def focus(self, app: str) -> None:
+    def focus(self, app: str) -> str:
         self.applied.append("focus")
+        return app
+
+    def open(self, app: str) -> str:
+        self.applied.append("open")
+        return app
 
     def restore_focus(self) -> str | None:
         return None
@@ -116,9 +124,8 @@ class _Driver:
 
 
 def _browser(tmp_path: Path) -> BrowserService:
-    return BrowserService(
-        BrowserConfig(tmp_path / "profile", channel=None, headless=True), None, HANDOFF_KEEP_SECONDS
-    )
+    config = BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True)
+    return BrowserService(config, None, HANDOFF_KEEP_SECONDS)
 
 
 def _add_ref(view: str) -> str:
@@ -162,7 +169,9 @@ def test_owner_control_refuses_actions_until_released_and_looked_again(tmp_path:
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, FullAutoGate())
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         try:
             async with _running(app) as port:
                 opened = await tools.call(RUN, "browser_navigate", {"url": url})
@@ -211,7 +220,9 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, FullAutoGate())
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         try:
             async with _running(app) as port:
                 assert not (await tools.call(RUN, "desktop_look", {})).is_error
@@ -255,7 +266,13 @@ def test_control_taken_while_the_gate_waits_refuses_the_act(tmp_path: Path) -> N
         browser = _browser(tmp_path)
         driver = _Driver()
         desktop = DesktopService(driver)
-        tools = controlled_tools(browser, desktop, _TakeOverWhileAsking(browser))
+        tools = controlled_tools(
+            browser,
+            desktop,
+            _TakeOverWhileAsking(browser),
+            home=tmp_path,
+            data_dir=tmp_path / "data",
+        )
         try:
             assert not (await tools.call(RUN, "desktop_look", {})).is_error
             refused = await tools.call(RUN, "desktop_act", CLICK_A1)

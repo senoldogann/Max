@@ -39,6 +39,7 @@ actor EngineInstaller {
         let lock = try openLock(".engine-install.lock")
         defer { close(lock) }
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw EngineInstallFailure.busy }
+        try discardStaleInstallMarker()
 
         let decision = engineInstallDecision(
             installed: layout.build, bundled: build, pending: layout.isPending, hasExecutable: layout.hasExecutable
@@ -60,6 +61,10 @@ actor EngineInstaller {
             if !retry && layout.failedBuild == build {
                 throw EngineInstallFailure.previousFailure
             }
+        }
+        // A bundle refused before is re-checked against the database without preparing it again.
+        if let refusal = layout.schemaRefusal, refusal.build == build {
+            _ = try guardSchema(build: build, engine: refusal.schema, log: log)
         }
 
         await report(.preparing)
@@ -110,19 +115,28 @@ actor EngineInstaller {
             directory: stage, environment: environment, log: log, timeout: .seconds(300)
         )
         guard sync == 0 else { throw EngineInstallFailure.prepare }
+        // Checked while the running engine is untouched: an older engine never replaces it.
+        let schema = try await bundledSchema(stage: stage, environment: environment, log: log)
+        _ = try guardSchema(build: build, engine: schema, log: log)
         try layout.prepare(stage, build: build)
         let gate = try await holdGate()
         do {
             let lock = try await stopAndLockEngine(log: log)
             defer { close(lock) }
+            // With maxd stopped the version cannot move; the marker records it for a rollback.
+            let databaseVersion = try guardSchema(build: build, engine: schema, log: log)
             let backups = EngineDatabaseBackup(root: layout.root)
             if let backup = try backups.save(oldVersion: layout.build, now: Date()) {
                 try layout.recordDatabaseBackup(backup, in: stage)
             }
             if layout.failedBuild == build { try layout.clearFailedBuild() }
+            try layout.writeInstallMarker(EngineInstallMarker(build: build, databaseVersion: databaseVersion))
             try layout.activate(stage)
             return gate
         } catch {
+            // Not switched: KeepAlive restarts the engine that was running once the gate opens.
+            // A switched tree keeps its marker for the next launch to verify.
+            if !layout.isPending { try? layout.clearInstallMarker() }
             close(gate)
             throw error
         }
@@ -141,26 +155,108 @@ actor EngineInstaller {
            await kickstartAndVerify(build: installed, currentAPI: true, log: log)
         {
             try layout.finish()
+            clearInstallMarker(log: log)
             return
         }
         let databaseBackup = layout.databaseBackup
+        let marker = layout.installMarker.flatMap { $0.build == installed ? $0 : nil }
         do {
             try layout.recordFailedBuild(installed)
         } catch {
-            writeInstallLog("Could not save failed-build receipt (\((error as NSError).code)).", to: log)
+            writeEngineInstallLog("Could not save failed-build receipt (\((error as NSError).code)).", to: log)
         }
         let restored: Bool
         do {
-            restored = try await stopAndRestore(log: log)
+            restored = try await stopAndRestore(marker: marker, databaseBackup: databaseBackup, log: log)
         } catch {
             throw EngineInstallFailure.rollbackFailed(databaseBackup)
         }
+        clearInstallMarker(log: log)
         if restored {
             guard await kickstartAndVerify(build: layout.build, currentAPI: false, log: log)
             else { throw EngineInstallFailure.rollbackFailed(databaseBackup) }
             throw EngineInstallFailure.rolledBack(databaseBackup)
         }
         throw EngineInstallFailure.firstInstallFailed(databaseBackup)
+    }
+
+    /// Runs `maxd --schema-version` in the staged venv: the count comes from the code that would run.
+    private func bundledSchema(stage: URL, environment: [String: String], log: FileHandle) async throws -> Int {
+        let output = Pipe()
+        let status = try await process.run(
+            EngineInstallCommand.maxd(in: stage), EngineInstallCommand.schemaVersion,
+            directory: stage, environment: environment, log: log, timeout: .seconds(60), output: output
+        )
+        let reply = String(decoding: output.fileHandleForReading.readDataToEndOfFile().prefix(64), as: UTF8.self)
+        guard status == 0, let schema = parseEngineSchemaVersion(reply) else {
+            writeEngineInstallLog("Install stopped: the bundled engine did not report its schema (exit \(status)).", to: log)
+            throw EngineInstallFailure.prepare
+        }
+        return schema
+    }
+
+    /// Refuses a bundled engine older than the database and remembers the refusal for this
+    /// build; returns the database version. An unreadable database also stops the install.
+    private func guardSchema(build: String, engine: Int, log: FileHandle) throws -> Int? {
+        let stored: Int?
+        do {
+            stored = try EngineDatabaseSchema.read(database: EngineDatabaseSchema.store(in: layout.root))
+        } catch {
+            writeEngineInstallLog("Install refused: could not read the database schema (\(error)).", to: log)
+            throw EngineInstallFailure.databaseUnreadable
+        }
+        switch engineSchemaDecision(bundled: engine, stored: stored) {
+        case .allowed:
+            if layout.schemaRefusal != nil { try layout.clearSchemaRefusal() }
+            return stored
+        case .refused(let engine, let database):
+            writeEngineInstallLog(engineSchemaRefusalLine(engine: engine, database: database), to: log)
+            do {
+                try layout.recordSchemaRefusal(EngineSchemaRefusal(build: build, schema: engine))
+            } catch {
+                writeEngineInstallLog("Could not save the refusal receipt (\((error as NSError).code)).", to: log)
+            }
+            throw EngineInstallFailure.olderThanDatabase
+        }
+    }
+
+    /// With MaxAgent stopped and the previous tree back: if the failed engine migrated the
+    /// database, the previous one would refuse it at every start, so its backup goes back.
+    private func restoreDatabaseIfMigrated(marker: EngineInstallMarker?, backup: URL?, log: FileHandle) {
+        let live = try? EngineDatabaseSchema.read(database: EngineDatabaseSchema.store(in: layout.root))
+        let hasBackup = backup.map { FileManager.default.fileExists(atPath: $0.path) } ?? false
+        guard let backup, let before = marker?.databaseVersion, let migrated = live,
+              engineDatabaseRestoreNeeded(live: migrated, beforeActivation: before, hasBackup: hasBackup)
+        else { return }
+        do {
+            let replaced = try EngineDatabaseRestore(root: layout.root).restore(backup: backup, now: Date())
+            writeEngineInstallLog(
+                "Restored \(backup.lastPathComponent): the failed engine migrated the database from schema \(before) "
+                    + "to \(migrated); the replaced database is in \(replaced.lastPathComponent).",
+                to: log
+            )
+        } catch {
+            writeEngineInstallLog("Could not restore the database backup (\((error as NSError).code)).", to: log)
+        }
+    }
+
+    /// A marker left by a killed installer either belongs to the pending tree that
+    /// `install` verifies next (which reads it again) or is stale.
+    private func discardStaleInstallMarker() throws {
+        let plan = engineResumePlan(
+            markerPresent: layout.hasInstallMarker, marker: layout.installMarker,
+            installedBuild: layout.build, treePending: layout.isPending
+        )
+        if plan.discardMarker { try layout.clearInstallMarker() }
+    }
+
+    /// After a verdict; a marker that stays behind is discarded as stale at the next launch.
+    private func clearInstallMarker(log: FileHandle) {
+        do {
+            try layout.clearInstallMarker()
+        } catch {
+            writeEngineInstallLog("Could not remove the install marker (\((error as NSError).code)).", to: log)
+        }
     }
 
     private func kickstartAndVerify(build: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
@@ -175,22 +271,24 @@ actor EngineInstaller {
             // throttled job (seen on 2026-12-11: rolled back after 30 s).
             let status = try await launchctl(["kickstart", job], log: log, timeout: .seconds(60))
             guard status == 0 else {
-                writeInstallLog("Health not checked: launchctl kickstart returned \(status).", to: log)
+                writeEngineInstallLog("Health not checked: launchctl kickstart returned \(status).", to: log)
                 return false
             }
         } catch {
-            writeInstallLog("Health not checked: could not kickstart (\((error as NSError).code)).", to: log)
+            writeEngineInstallLog("Health not checked: could not kickstart (\((error as NSError).code)).", to: log)
             return false
         }
-        return await engineIsHealthy(build: build, currentAPI: currentAPI, log: log)
+        return await EngineHealthCheck(root: layout.root).verify(build: build, currentAPI: currentAPI, log: log)
     }
 
-    private func stopAndRestore(log: FileHandle) async throws -> Bool {
+    private func stopAndRestore(marker: EngineInstallMarker?, databaseBackup: URL?, log: FileHandle) async throws -> Bool {
         let gate = try await holdGate()
         defer { close(gate) }
         let lock = try await stopAndLockEngine(log: log)
         defer { close(lock) }
-        return try layout.rollback()
+        guard try layout.rollback() else { return false }
+        restoreDatabaseIfMigrated(marker: marker, backup: databaseBackup, log: log)
+        return true
     }
 
     private func holdGate() async throws -> Int32 {
@@ -228,65 +326,6 @@ actor EngineInstaller {
             close(lock)
             throw error
         }
-    }
-
-    private func engineIsHealthy(build: String?, currentAPI: Bool, log: FileHandle) async -> Bool {
-        let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 1
-        config.timeoutIntervalForResource = 1
-        let session = URLSession(configuration: config)
-        defer { session.invalidateAndCancel() }
-        let deadline = ContinuousClock.now.advanced(by: .seconds(30))
-        var lastError = "no health response"
-        var observed = "version not reported"
-        while ContinuousClock.now.advanced(by: .seconds(2)) <= deadline, !Task.isCancelled {
-            var route = "/v1/health"
-            do {
-                let client = try localClient(session: session)
-                let health = try await client.health()
-                guard health.status == "ok" else {
-                    lastError = "health did not report ok"
-                    try await Task.sleep(for: .milliseconds(250))
-                    continue
-                }
-                route = "/v1/version"
-                let info = try await client.serverInfo()
-                // Log bounded single-line diagnostics without tokens, response bodies or URLs.
-                let actual = String(decoding: info.engineVersion.utf8.prefix(80), as: UTF8.self).debugDescription
-                let reported = info.engineBuild.map { String(decoding: $0.utf8.prefix(80), as: UTF8.self) }
-                observed = "observed version=\(actual) build=\(reported ?? "none") api_version=\(info.apiVersion)"
-                let sameEngine = build.map {
-                    engineReportMatches(expected: $0, engineVersion: info.engineVersion, engineBuild: info.engineBuild)
-                } ?? true
-                if sameEngine && (!currentAPI || info.apiVersion == ClientVersion.current.apiVersion) {
-                    writeInstallLog("Health ok; \(observed).", to: log)
-                    return true
-                }
-                lastError = "engine build or API version did not match"
-            } catch MaxClientError.http(let statusCode, _) {
-                lastError = "\(route) returned HTTP \(statusCode)"
-            } catch {
-                lastError = "\(route) failed (\(type(of: error)), code \((error as NSError).code))"
-            }
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-        writeInstallLog("Health failed: \(lastError); \(observed).", to: log)
-        return false
-    }
-
-    private func writeInstallLog(_ message: String, to log: FileHandle) {
-        do {
-            try log.write(contentsOf: Data((message + "\n").utf8))
-        } catch {
-            Logger(subsystem: "dev.senoldogan.max", category: "engine")
-                .error("Could not write engine install verdict: \(error.localizedDescription, privacy: .private)")
-        }
-    }
-
-    private func localClient(session: URLSession) throws -> MaxClient {
-        guard let url = URL(string: "http://127.0.0.1:8770") else { preconditionFailure("invalid loopback URL") }
-        let token = try LocalDeviceToken.read(dataDirectory: layout.root)
-        return MaxClient(baseURL: url, deviceToken: token, session: session, diagnostics: .shared)
     }
 
     private var job: String { "gui/\(getuid())/dev.senoldogan.max.agent" }
@@ -339,7 +378,7 @@ actor EngineInstaller {
     }
 
     private func isAbandonedStageName(_ name: String) -> Bool {
-        for prefix in [".engine-prepare-", ".max-db-backup-"] where name.hasPrefix(prefix) {
+        for prefix in [".engine-prepare-", ".max-db-backup-", ".max-db-restore-"] where name.hasPrefix(prefix) {
             return UUID(uuidString: String(name.dropFirst(prefix.count))) != nil
         }
         return false

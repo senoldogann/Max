@@ -109,7 +109,8 @@ struct MacRootView: View {
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
                         onOpen: openSideChat,
-                        onRename: renameSideChat
+                        onRename: renameSideChat,
+                        onDelete: deleteSideChat
                     )
                 } header: {
                     MaxTheme.text("Chats", style: .sectionHeader)
@@ -157,6 +158,13 @@ struct MacRootView: View {
         }
     }
 
+    /// Switches to the Chat destination with `text` in the composer for
+    /// the owner to edit and send, from a clicked idea.
+    func composeInChat(_ text: String) {
+        selection = .chat
+        connection.session?.insertIntoComposer(text)
+    }
+
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message.
     private func startNewChat() {
@@ -172,14 +180,33 @@ struct MacRootView: View {
         Task { await sideChatList?.rename(id: id, title: title) }
     }
 
+    /// Deletes one chat; when it was the open one, the session opens the
+    /// newest remaining chat or a new one, and the list reloads so the
+    /// open chat's row is marked again. The session knows the delete is
+    /// this device's own before it starts, so a 404 for the chat meanwhile
+    /// never says another device deleted it.
+    private func deleteSideChat(id: String) {
+        connection.session?.deletionStarted(id: id)
+        Task {
+            if await sideChatList?.delete(id: id) == true {
+                await connection.session?.conversationWasDeleted(id: id)
+                await reloadSideChats()
+            } else {
+                connection.session?.deletionFailed(id: id)
+            }
+        }
+    }
+
     // MARK: - Connection
 
     /// Opens maxd and starts the chat; the chat's first round is the one
     /// version check, and only an agreeing engine gets the other sessions.
     ///
-    /// A second call while one is in flight is a no-op. The draft the chat
-    /// being replaced was holding survives the reconnect: it is read after
-    /// the new connect, so text typed while maxd was coming back is kept too.
+    /// A second call while one is in flight is a no-op. What the chat being
+    /// replaced hands over is `ChatSession.handover()`: read before the
+    /// connect to prepare the new chat's start (an owner on a new chat
+    /// stays on one), and again after it to finish, so text typed while
+    /// maxd was coming back is kept too.
     func connect() async {
         guard !isConnecting else { return }
         isConnecting = true
@@ -191,7 +218,7 @@ struct MacRootView: View {
                 Task { await connect() }
             }
         }
-        let connected = await MacConnection.connect()
+        let connected = await MacConnection.connect(handover: connection.session?.handover())
         guard !Task.isCancelled else {
             // The connect already started this chat; a discarded one must not keep polling.
             connected.session?.stopWatching()
@@ -199,25 +226,30 @@ struct MacRootView: View {
         }
         let next = adoptingHeldLive(connected)
         keepChatLiveBrowser(into: next)
-        if case .ready(_, _, _, _, let client) = next {
+        switch next {
+        case .ready(_, _, _, _, let client):
             activitySession = ActivitySession(client: client, limit: 50)
             feedSession = FeedSession(client: client, limit: 50)
             ideasSession = IdeasSession(client: client)
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
             sideChatList = SideChatList(client: client)
-        } else {
+        case .offline:
+            // maxd is only away: the list sessions are kept, so an open
+            // editor sheet keeps the draft the owner typed while it
+            // restarts (task 304). The next ready connect rebuilds them.
+            break
+        case .starting, .needsUpdate, .unavailable:
             dropSessions()
         }
-        let draft = connection.session?.draft
-        let dictated = connection.session?.draftIsDictated == true
+        let handover = connection.session?.handover()
         connection.session?.stopWatching()
         // The new chat started inside the connect, and its watch runs whether
         // or not Max is frontmost: its poll is loopback, and the scene phase
         // here reads background even with the window on screen.
         connection = next
-        if let draft, !draft.isEmpty {
-            next.session?.restoreDraft(draft, dictated: dictated)
+        if let handover {
+            next.session?.finish(replacing: handover)
         }
         await reloadSideChats()
     }
@@ -235,9 +267,16 @@ struct MacRootView: View {
     /// Moves a live chat that lost maxd to the offline state: the other
     /// destinations show why they have nothing, and the chat keeps its
     /// session, so the draft and the transcript survive the move.
+    ///
+    /// The list sessions are kept too. The schedule editor sheet is
+    /// presented by `SchedulesScreen`, so dropping its session would close
+    /// the sheet and lose the draft the owner typed while maxd restarted
+    /// (task 304). They are rebuilt on the new client when it returns.
     func switchToOffline(session: ChatSession) {
         heldLive = liveModelsToHold()
-        dropSessions()
+        feedSession = nil
+        ideasSession = nil
+        sideChatList = nil
         connection = .offline(session)
     }
 

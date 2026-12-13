@@ -25,4 +25,9 @@ final class DrawerLayoutTests: XCTestCase {
         XCTAssertEqual(DrawerLayout.mainScreenCornerRadius(isDrawerOpen: true), 24)
         XCTAssertEqual(DrawerLayout.mainScreenCornerRadius(isDrawerOpen: false), 0)
     }
+
+    func testDarkModeDimsTheLiveScreenHarderThanLightMode() {
+        XCTAssertEqual(DrawerLayout.scrimOpacity(for: .light), 0.16)
+        XCTAssertEqual(DrawerLayout.scrimOpacity(for: .dark), 0.5)
+    }
 }

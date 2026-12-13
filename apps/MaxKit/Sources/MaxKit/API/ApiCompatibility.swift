@@ -12,7 +12,7 @@ public enum Compatibility: Equatable, Sendable {
 
 /// The API version this build of MaxKit speaks.
 ///
-/// Mirrors `API_VERSION` in `engine/src/maxd/api/app.py`; bump both together
+/// Mirrors `API_VERSION` in `engine/src/maxd/api/auth.py`; bump both together
 /// when the API changes in a way an old client cannot read.
 public struct ClientVersion: Equatable, Sendable {
     public let apiVersion: Int
@@ -21,7 +21,7 @@ public struct ClientVersion: Equatable, Sendable {
         self.apiVersion = apiVersion
     }
 
-    /// The version the engine and the apps ship with together.
+    /// The API version this build of MaxKit speaks.
     public static let current = ClientVersion(apiVersion: 3)
 
     /// The header every protected device request carries, so the engine can

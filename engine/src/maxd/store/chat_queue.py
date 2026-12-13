@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error, event_to_dict
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -61,6 +62,29 @@ def accept_chat_message(
     return run_id
 
 
+def existing_message_run(
+    path: Path, conversation_id: str, text: str, message_id: str | None
+) -> str | None:
+    """The run an earlier send of this message already made, if there was one.
+
+    ``accept_chat_message`` dedupes on the message id; this reads the record
+    first, so the admission line can say a send was replayed, not created.
+    """
+    if message_id is None:
+        return None
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str, str, str, str | None] | None",
+            db.execute(
+                "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
+                (message_id,),
+            ).fetchone(),
+        )
+    if row is None or row[:3] != (conversation_id, text, "user"):
+        return None
+    return row[3]
+
+
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
     """Only the oldest waiting record may claim an idle chat."""
     with closing(connect(path)) as db, db:
@@ -100,7 +124,14 @@ def waiting_chats(path: Path) -> list[str]:
         ]
 
 
-def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -> bool:
+def finish_chat_message(
+    path: Path,
+    run: Run,
+    event: Error | Done,
+    reply: str,
+    items_json: str | None = None,
+    items_schema: int | None = None,
+) -> bool:
     """Commit the transcript, terminal event and status as one outcome."""
     data = event_to_dict(event)
     now = datetime.now(UTC).isoformat()
@@ -116,13 +147,27 @@ def finish_chat_message(path: Path, run: Run, event: Error | Done, reply: str) -
             folded, turkish = search_keys(reply)
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr) VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?)",
-                (uuid4().hex, run.conversation_id, reply, now, run.id, folded, turkish),
+                " search_text, search_text_tr, items_json, items_schema)"
+                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    uuid4().hex,
+                    run.conversation_id,
+                    reply,
+                    now,
+                    run.id,
+                    folded,
+                    turkish,
+                    items_json,
+                    items_schema,
+                ),
             )
         db.execute(
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
             (run.id, data["type"], json.dumps(data), now),
         )
+    # The chat's own end: the one line this run gets, as on every other path,
+    # and before the notify, as in try_end_run.
+    write_run_end(run.id, event, run.created_at, now)
     notify_run_changed(path, run.id)
     return True
 
