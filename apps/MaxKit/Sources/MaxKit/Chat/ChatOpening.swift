@@ -60,6 +60,12 @@ public func fetchChatStart(
     return ChatStartRound(server: await server, opened: await opened)
 }
 
+/// A start that opens a new chat: only the version check, no chat list
+/// and no messages, so no other chat is loaded first.
+public func fetchNewChatStart(calls: ChatOpeningCalls) async -> ChatStartRound {
+    ChatStartRound(server: await capturedResult { try await calls.serverInfo() }, opened: .success(nil))
+}
+
 /// The owner's newest chat with its messages, or nil when there is none.
 /// The list and the cached conversation's messages are fetched together.
 private func fetchMainChat(

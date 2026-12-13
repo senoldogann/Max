@@ -83,6 +83,28 @@ final class ChatDeletedDuringSelectionTests: StaleLoadTestCase {
         XCTAssertEqual(session.posts.map(\.conversationID), ["N"])
     }
 
+    /// B is gone on maxd too, deleted on another device: B leaves with the
+    /// notice, and A, deleted here, leaves as well; the newest remaining
+    /// chat opens.
+    func testASelectionOfAChatGoneElsewhereLeavesTheOpenChatDeletedMeanwhile() async throws {
+        let (session, _) = try makeSession()
+        let (openB, messagesB) = try await deleteAWhileOpeningB(session)
+
+        messagesB.answer(status: 404, body: #"{"detail":"conversation not found"}"#)
+        if await reopenAfterDeleteStarted(session) {
+            try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("C"))]")
+            try await answerOpen("C")
+        }
+        await openB.value
+
+        XCTAssertNotEqual(session.openConversationID, "A", "the deleted chat stayed open")
+        XCTAssertEqual(session.openConversationID, "C")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from C"])
+        XCTAssertEqual(session.notice, .chatDeletedElsewhere)
+        XCTAssertFalse(session.isLoading)
+        await assertComposerSends(session, into: "C")
+    }
+
     /// The owner selects C after the delete, before B answers, and C's open
     /// answers 500: the record of the deleted chat outlives the newer
     /// selection, so the newest remaining chat still opens in A's place and
