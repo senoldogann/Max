@@ -33,6 +33,9 @@ class _CapturingBroker:
         self.requests.append(request)
         return "allowed"
 
+    def take_decision_request(self, run_id: str) -> str | None:
+        return None
+
 
 class _AlwaysRunningStore:
     def is_running(self, run_id: str) -> bool:
