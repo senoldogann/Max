@@ -260,26 +260,35 @@ One support bundle, made by the engine from what is already on disk:
 `maxd-reports export ID --out bundle.zip [--with-note] [--with-screenshot] [--with-install-log]`. A plain
 export needs no database read and carries the last hour; a named report carries the report and the engine
 lines of the requests and runs that report's own HTTP events name (their `request_id`, and the `run_id`
-those requests were admitted as). An existing `--out` is refused, never replaced.
+those requests were admitted as). An existing `--out` is refused, never replaced, and so is an `--out` in a
+folder that does not exist: the message names the folder and no bundle is written. `--with-screenshot` on a
+report whose screenshot file is gone exits 1 with one line, so a bundle never silently lacks the part the
+owner asked for.
 
 **The zip.** `manifest.json` always; `report.json` when a report was named; `engine-lines.jsonl`; `errors.json`
-(the last 50 codes of those same lines, inside the same window, `"<other>"` for a code the engine no longer
-knows); `install.log.tail` only with `--with-install-log` (the last 50 lines of `engine-install.log`, at most
+(the last 50 codes of those same lines, and for a report that is exactly the lines its own window covers, so
+nothing older than the report's first line is in it; `"<other>"` for a code the engine no longer knows);
+`install.log.tail` only with `--with-install-log` (the last 50 lines of `engine-install.log`, at most
 8 KB, cleaned as described below); `screenshot.jpg` only with `--with-screenshot`. The file is mode 0600, its
 temporary name is random and created exclusively, so a file or a link already at that name is refused, and it
 is never written through a link.
 
 **`report.json`.** The report body plus the row fields `status`, `received_at`, `closed_at`,
 `has_screenshot` and `body_sha256`. The screenshot's absolute path is never copied. Every string of the body
-goes through one pattern per field, the manifest's patterns: a route must be a template (`/v1/…`, no `?`),
-`error_code`, `detail` and `reason` must be lowercase tokens, `device_model` an Apple model identifier (or
-`arm64`/`unknown`), `app_build` digits and dots, `conversation_id` a UUID v4, `type` and `coding_path` a
-Swift type name and a decoding path; anything else becomes `"<other>"`.
+goes through one pattern per field, the manifest's patterns: a route must be a template (`/v1/…`, each
+segment a word or `{name}`, so no `?`, no dot and no filled id), `error_code`, `detail` and `reason` must be
+lowercase tokens (`url_-1009` from a transport failure included), `device_model` an Apple model identifier
+(or `arm64`/`unknown`), `app_build` digits and dots, `conversation_id` the id the store made (32 hex digits),
+`screen` a name of one or two labels (`chat.messages`), `type` a Swift type name (`Array<RunEvent>`, or
+empty) and `coding_path` a decoding path (empty, `[2].title`, `events.email`); anything else becomes
+`"<other>"`. A token, a generic type name and a coding path cannot be told from a short name, so a value
+shaped like one passes: those three are bounded, not anonymous.
 
 **`format: 1`.** A reader refuses any other format and ignores keys it does not know. Every manifest string is
 typed and pattern-checked: `report_id` (UUID v4), `app_version` and `engine_version` (digit versions),
 `build_id` and `install_receipt` (a 64-digit hex build id; `install_receipt` is the build id read from the
-install receipt, never the receipt file's text), `os_version`, `api_version` (the engine's, int),
+install receipt, never the receipt file's text), `os_version` (`26.1` from iOS, or the Mac's own
+`Version 26.1 (Build 25B78)`), `api_version` (the engine's, int),
 `created_at`, and `selection` (`kind` is `report` or `last_hour`, with `from` and `to`; a named report uses
 the earliest and latest `at` of its selected lines, and both are null when it selected none). `lines` counts
 what happened: `selected`, `skipped` (not JSON, or no usable `at`) and `dropped` (a kind this format does not
@@ -293,23 +302,34 @@ out even if a newer or damaged writer put it there. The kinds are `run_admitted`
 `provider_call` (`run_id`, `provider`, `model`, `duration_ms`, `status`, `code`, `tokens_in`, `tokens_out`),
 `tool_step` (`run_id`, `tool`, `outcome`, `duration_ms`, `code`), `gate_decision` (`run_id`, `request_id`,
 `tool`, `decision`, `category`, `resolution`, `reason`), `run_finalized` (`run_id`, `status`, `duration_ms`,
-`code`). A route is the matched template, never the filled path; a tool step names the tool, never its
-arguments; a fork the sink does not know is `"<other>"`; a line of a kind the export does not know is
-dropped and counted in the manifest. `maxd.log` and `agent.log` are never read into the bundle.
+`code`). Every kept value is checked against the type its field declares: a closed set (a `Literal`,
+`ErrorCode`, `ApprovalCategory`, `ApprovalResolution`) keeps only a value in it, a number only a number
+(`True` is not one), `None` only where the field allows it, and a string its own pattern (`request_id` a
+UUID, `run_id` and `conversation_id` 32 hex digits, `route` a template, `tool` a registry name, `provider`
+the engine's provider, `model` the settings' model or `custom`). A value that does not fit is written as
+`"<other>"`, so `engine-lines.jsonl` and `errors.json` agree on an unknown code. A route is the matched
+template, never the filled path; a tool step names the tool, never its arguments; a fork the sink does not
+know is `"<other>"`; a line of a kind the export does not know is dropped and counted in the manifest.
+`maxd.log` and `agent.log` are never read into the bundle.
 
 **Never in the bundle, in any field.** Message text, prompts, model output, tool arguments, tokens or keys,
 pairing material, cookie or header values, the report note and `closed_by` (unless the owner adds
 `--with-note`, which puts them in `report.json` only), the screenshot (unless `--with-screenshot`), page text,
 memory or vault text, absolute paths, full URLs or query strings, tailnet host names, IP addresses, device
-names, emails and push tokens. `install.log.tail` is the one member that is free text: it is installer output
-no pattern can type, it leaves only with `--with-install-log`, and it is cleaned by rules before it is
-written (the home folder in its plain, percent-encoded and `file://` spellings becomes `~`, every
-`scheme://…` becomes `<url>`, any other `/Users/<name>` becomes `/Users/<user>`). The owner should read it
-before sending the bundle.
+names, emails and push tokens. The patterns enforce the shapes: a value with an absolute path, a URL, a
+query string, a space or upper case, or a host name with three or more labels cannot pass. A lower-case
+word, a token-shaped value, a generic type name or a coding path can, and the two paragraphs above say which
+fields take them. `install.log.tail` is the one member that is free text: it is installer output no pattern
+can type, it leaves only with `--with-install-log`, and it is cleaned by rules before it is written (the home
+folder in its plain, percent-encoded and `file://` spellings becomes `~`, every `scheme://…` becomes `<url>`,
+any other `/Users/<name>` becomes `/Users/<user>`). Everything else in that log leaves as written, which is
+why the member is opt-in: the owner should read it before sending the bundle.
 
 **Whose report.** The Mac's local device may export any report; the phone only its own. That rule belongs to
 the export route, which opens with the apps step; the two commands above open the database directly, as
-`maxd-reports list` already does. This change adds no route and leaves `openapi.json` unchanged.
+`maxd-reports list` already does. A read-only connection to a stopped engine's database may leave
+`maxd.sqlite3-wal` and `maxd.sqlite3-shm` beside it; the database itself is never changed. This change adds
+no route and leaves `openapi.json` unchanged.
 
 ## Repository layout
 

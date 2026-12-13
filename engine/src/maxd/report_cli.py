@@ -11,9 +11,14 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from maxd.diagnostics.export import BundleRequest, build_bundle
+from maxd.diagnostics.export import (
+    BundleRequest,
+    MissingDestinationFolder,
+    ScreenshotMissing,
+    build_bundle,
+)
 from maxd.settings import Settings
-from maxd.store.reports import ReportCapacity, ReportStatus, ReportStore
+from maxd.store.reports import ReportCapacity, ReportStatus, ReportStore, UnreadableReport
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +100,9 @@ def _export(store: ReportStore, settings: Settings, command: Command, key: UUID)
     except FileExistsError:
         print(f"{command.out} already exists; choose another name.", file=sys.stderr)
         return 1
+    except (ScreenshotMissing, MissingDestinationFolder) as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except (OSError, sqlite3.Error) as error:
         print(f"Could not write {command.out}: {type(error).__name__}: {error}", file=sys.stderr)
         return 1
@@ -138,6 +146,9 @@ def run(argv: list[str], settings: Settings) -> int:
         result = _execute(store, settings, command)
         if result is not None:
             return result
+    except UnreadableReport as error:
+        print(str(error), file=sys.stderr)
+        return 1
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2

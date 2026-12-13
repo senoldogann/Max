@@ -17,6 +17,7 @@ import json
 from maxd.diagnostics.manifest import (
     app_build,
     coding_path,
+    conversation_id,
     device_model,
     identifier,
     os_version,
@@ -77,7 +78,7 @@ def body_view(body: ReportBody, with_note: bool) -> dict[str, object]:
         "device_model": device_model(body.device_model),
         "screen": screen(body.screen),
         "conversation_id": (
-            identifier(body.conversation_id) if body.conversation_id is not None else None
+            conversation_id(body.conversation_id) if body.conversation_id is not None else None
         ),
         "events": [event_view(event) for event in body.events],
         "previous_session_events": [event_view(event) for event in body.previous_session_events],

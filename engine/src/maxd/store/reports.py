@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Literal, cast
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from maxd import __version__
 from maxd.problem_reports import Platform, ReportBody, ReportSubmission
 from maxd.store.db import connect_existing, connect_read_only
@@ -36,6 +38,10 @@ class ReportCapacity(Exception):
         super().__init__("Problem report capacity reached")
         self.open_reports = open_reports
         self.screenshot_bytes = screenshot_bytes
+
+
+class UnreadableReport(Exception):
+    """A stored report body this engine cannot validate; the row stays untouched."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,6 +233,12 @@ class ReportStore:
         if row is None:
             return None
         *_, image = row
+        try:
+            ReportBody.model_validate_json(row[0])
+        except ValidationError:
+            raise UnreadableReport(
+                f"Report {key} was written by another version of Max and cannot be read."
+            ) from None
         path = self.screenshot_path(key)
         return ReportRow(*row[:-1], bool(image), path if image and path.is_file() else None)
 

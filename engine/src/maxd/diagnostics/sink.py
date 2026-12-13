@@ -6,8 +6,7 @@ lines only (see :mod:`maxd.diagnostics.lines`), so what leaves the Mac is a
 closed set of fields.
 
 A failed sink write never fails a run. It is counted, and logged once per
-state change as ``diagnostics_sink_failed`` with its ``errno``; the manifest of
-a later change reports the count.
+state change as ``diagnostics_sink_failed`` with its ``errno``.
 """
 
 import json

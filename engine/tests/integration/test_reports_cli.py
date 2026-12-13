@@ -237,6 +237,26 @@ def test_the_export_reads_the_database_read_only(
     assert out.is_file()
 
 
+def test_a_report_this_engine_cannot_read_exits_1_with_one_line(tmp_path: Path) -> None:
+    store, _device_id = _store(tmp_path)
+    key = uuid4()
+    with closing(connect(store.database_path)) as db, db:
+        db.execute(
+            "INSERT INTO problem_reports (id, platform, body_json, device_id, engine_version,"
+            " received_at, body_sha256, status, screenshot_bytes, has_screenshot)"
+            " VALUES (?, 'ios', ?, 1, '1', '2026-12-12T10:00:00+00:00', ?, 'open', 0, 0)",
+            (str(key), '{"from_a_newer_engine": 1}', "0" * 64),
+        )
+    out = tmp_path / "bundle.zip"
+
+    result = _failed_cli(tmp_path, "export", str(key), "--out", str(out))
+
+    assert result.returncode == 1
+    assert str(key) in result.stderr
+    assert len(result.stderr.strip().splitlines()) == 1
+    assert not out.exists()
+
+
 def test_the_read_only_connection_cannot_write(tmp_path: Path) -> None:
     store, device_id = _store(tmp_path)
     report = _report()

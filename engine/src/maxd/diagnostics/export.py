@@ -16,7 +16,6 @@ import os
 import secrets
 import zipfile
 from dataclasses import asdict, dataclass
-from dataclasses import fields as dataclass_fields
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast, get_args
@@ -25,8 +24,8 @@ from uuid import UUID
 from maxd import __version__
 from maxd.api.auth import API_VERSION
 from maxd.build import InvalidEngineBuild, read_engine_build
+from maxd.diagnostics.engine_line import Line, project
 from maxd.diagnostics.install_log import install_tail
-from maxd.diagnostics.lines import LINES
 from maxd.diagnostics.manifest import (
     OTHER,
     LineCounts,
@@ -38,7 +37,7 @@ from maxd.diagnostics.manifest import (
     version,
 )
 from maxd.diagnostics.report_view import report_member
-from maxd.diagnostics.sink import BACKUP_COUNT, FILE_MODE, SINK_FILE_NAME, kind_name
+from maxd.diagnostics.sink import BACKUP_COUNT, FILE_MODE, SINK_FILE_NAME
 from maxd.problem_reports import HttpEvent, ReportBody
 from maxd.providers.base import ErrorCode
 from maxd.settings import Settings
@@ -53,13 +52,13 @@ RECEIPT_NAME = ".max-version"
 BUILD_ID_NAME = "build-id"
 """The build id of this engine tree, written next to the package."""
 
-type Line = dict[str, object]
-"""One sink line as it was read back: ``at``, ``kind`` and the line's fields."""
 
-LINE_FIELDS: dict[str, frozenset[str]] = {
-    kind_name(kind): frozenset(field.name for field in dataclass_fields(kind)) for kind in LINES
-}
-"""The fields each line kind writes; a field beside them is not copied."""
+class ScreenshotMissing(Exception):
+    """``--with-screenshot`` was asked for, but the report's screenshot file is gone."""
+
+
+class MissingDestinationFolder(Exception):
+    """The folder ``--out`` names does not exist, so no bundle is written there."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -98,18 +97,6 @@ def line_files(directory: Path) -> list[Path]:
     return [directory / name for name in names if (directory / name).is_file()]
 
 
-def project(line: Line) -> Line | None:
-    """``line`` with only the fields its kind names; ``None`` for another kind."""
-    kind = line.get("kind")
-    if not isinstance(kind, str):
-        return None
-    names = LINE_FIELDS.get(kind)
-    if names is None:
-        return None
-    kept = {name: line[name] for name in names if name in line}
-    return {"at": line.get("at"), "kind": kind, **kept}
-
-
 def line_time(line: Line) -> datetime | None:
     """The line's ``at``, or ``None`` when it is missing, naive or not a stamp."""
     value = line.get("at")
@@ -127,7 +114,7 @@ def read_sink(directory: Path) -> SinkLines:
 
     A line that is not a JSON object, or without a usable ``at``, is skipped and
     counted; a line of an unknown kind is dropped and counted. A known kind
-    keeps its own fields only.
+    keeps its own fields only, each value checked against its declared type.
     """
     lines: list[Line] = []
     skipped = 0
@@ -171,13 +158,17 @@ def report_request_ids(row: ReportRow) -> set[str]:
 
 
 def admitted_run_ids(lines: list[Line], request_ids: set[str]) -> set[str]:
-    """The runs whose admission carries one of ``request_ids``."""
+    """The runs whose admission carries one of ``request_ids``.
+
+    ``<other>`` is never a run id: a line whose id this format could not read
+    must not pull in every other line with the same unreadable value.
+    """
     runs: set[str] = set()
     for line in lines:
         if line.get("kind") != "run_admitted" or line.get("request_id") not in request_ids:
             continue
         run = line.get("run_id")
-        if isinstance(run, str):
+        if isinstance(run, str) and run != OTHER:
             runs.add(run)
     return runs
 
@@ -320,10 +311,19 @@ def open_temporary(path: Path) -> int:
 
 
 def write_bundle(destination: Path, members: list[tuple[str, bytes]]) -> None:
-    """Write the zip at ``destination``, mode 0600, never over a file that exists."""
+    """Write the zip at ``destination``, mode 0600, never over a file that exists.
+
+    The folder must already exist: an ``--out`` in a missing folder is refused
+    by name, because a mistyped path must not leave a bundle where nobody
+    looks (round 3, item 7).
+    """
     if destination.exists() or destination.is_symlink():
         raise FileExistsError(f"{destination} exists")
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    parent = destination.parent
+    if not parent.is_dir():
+        raise MissingDestinationFolder(
+            f"{parent} is not a folder; create it and run the export again."
+        )
     temporary = temporary_name(destination)
     descriptor = open_temporary(temporary)
     try:
@@ -360,7 +360,13 @@ def build_bundle(settings: Settings, request: BundleRequest, row: ReportRow | No
     install = install_tail(settings.log_dir) if request.with_install_log else None
     counts = LineCounts(len(selected), sink.skipped, sink.dropped)
     members = _members(build_manifest(selection, body, counts), report, selected, install)
-    if row is not None and request.with_screenshot and row.screenshot_path is not None:
+    if row is not None and request.with_screenshot:
+        if row.screenshot_path is None:
+            key = body.id if body is not None else request.report_key
+            raise ScreenshotMissing(
+                f"The screenshot of report {key} is missing;"
+                " run the export again without --with-screenshot."
+            )
         members.append(("screenshot.jpg", row.screenshot_path.read_bytes()))
     write_bundle(request.destination, members)
     return request.destination

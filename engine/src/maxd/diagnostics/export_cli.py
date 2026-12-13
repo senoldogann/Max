@@ -15,9 +15,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 
-from maxd.diagnostics.export import BundleRequest, build_bundle
+from maxd.diagnostics.export import (
+    BundleRequest,
+    MissingDestinationFolder,
+    ScreenshotMissing,
+    build_bundle,
+)
 from maxd.settings import Settings
-from maxd.store.reports import ReportStore
+from maxd.store.reports import ReportStore, UnreadableReport
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +85,9 @@ def run(argv: list[str], settings: Settings) -> int:
         path = build_bundle(settings, request, row)
     except FileExistsError:
         print(f"{parsed.out} already exists; choose another name.", file=sys.stderr)
+        return 1
+    except (ScreenshotMissing, MissingDestinationFolder, UnreadableReport) as error:
+        print(str(error), file=sys.stderr)
         return 1
     except LookupError as error:
         print(str(error), file=sys.stderr)

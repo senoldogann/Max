@@ -22,6 +22,10 @@ def read_engine_build(path: Path) -> str | None:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
         return None
+    except UnicodeDecodeError:
+        # Bytes that are not UTF-8 are a damaged file, not a traceback at the
+        # caller: the manifest then says ``<other>`` and both commands exit 0.
+        raise InvalidEngineBuild(f"{path} is not UTF-8 text") from None
     build = text.strip()
     if not _BUILD_ID.fullmatch(build):
         raise InvalidEngineBuild(f"{path} must hold a 64-character lowercase hex build id")

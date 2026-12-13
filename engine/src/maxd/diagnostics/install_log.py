@@ -24,9 +24,15 @@ _USER = re.compile(r"/Users/[^/\s]+")
 
 
 def home_spellings() -> tuple[str, ...]:
-    """The home folder as the log writes it: plain, percent-encoded, as a URL."""
+    """The home folder as the log writes it: plain, percent-encoded, as a URL.
+
+    The encoded spelling keeps every slash and escapes only what a path cannot
+    carry (a space becomes ``%20``); that is what a ``file://`` URL holds, where
+    ``quote(home, safe="")`` would write ``%2F…`` and match nothing.
+    """
     home = Path.home()
-    return (str(home), quote(str(home), safe=""), home.as_uri())
+    plain = str(home)
+    return (plain, quote(plain, safe="/"), home.as_uri())
 
 
 def cleaned(text: str, spellings: tuple[str, ...]) -> str:

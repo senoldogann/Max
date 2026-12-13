@@ -143,8 +143,9 @@ def _request_lines(request_id: str, run_id: str, at: datetime) -> list[bytes]:
 def test_a_plain_export_takes_the_last_hour_only(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     request_id = str(uuid4())
-    recent = _request_lines(request_id, "run-1", datetime.now(UTC) - timedelta(minutes=5))
-    old = _request_lines(str(uuid4()), "run-old", datetime.now(UTC) - timedelta(hours=3))
+    run = uuid4().hex
+    recent = _request_lines(request_id, run, datetime.now(UTC) - timedelta(minutes=5))
+    old = _request_lines(str(uuid4()), uuid4().hex, datetime.now(UTC) - timedelta(hours=3))
     _write_sink(settings, [*old, *recent])
 
     request = BundleRequest(tmp_path / "bundle.zip", None, False, False, False)
@@ -157,7 +158,7 @@ def test_a_plain_export_takes_the_last_hour_only(tmp_path: Path) -> None:
         ]
         written_manifest = json.loads(archive.read("manifest.json"))
     assert len(written) == 3
-    assert {line["run_id"] for line in written if "run_id" in line} == {"run-1"}
+    assert {line["run_id"] for line in written if "run_id" in line} == {run}
     assert written_manifest["format"] == 1
     assert written_manifest["selection"]["kind"] == "last_hour"
     assert written_manifest["report_id"] == "<other>"
@@ -167,16 +168,17 @@ def test_a_plain_export_takes_the_last_hour_only(tmp_path: Path) -> None:
 def test_the_report_selects_its_requests_and_their_runs(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
     request_id = uuid4()
+    run = uuid4().hex
     at = datetime.now(UTC) - timedelta(minutes=5)
-    lines = _request_lines(str(request_id), "run-1", at)
-    lines += _request_lines(str(uuid4()), "run-2", at)
+    lines = _request_lines(str(request_id), run, at)
+    lines += _request_lines(str(uuid4()), uuid4().hex, at)
     _write_sink(settings, lines)
 
     row = _row(request_id, None)
     selected = select_for_report(read_sink(settings.log_dir).lines, report_request_ids(row))
 
     assert [line["kind"] for line in selected] == ["run_admitted", "tool_step", "request_answered"]
-    assert {line["run_id"] for line in selected if "run_id" in line} == {"run-1"}
+    assert {line["run_id"] for line in selected if "run_id" in line} == {run}
     assert selected[-1]["request_id"] == str(request_id)
 
 
@@ -322,8 +324,8 @@ def test_the_counts_name_what_the_report_selected(tmp_path: Path) -> None:
     _write_sink(
         settings,
         [
-            *_request_lines(str(request_id), "run-1", at),
-            *_request_lines(str(uuid4()), "run-2", at),
+            *_request_lines(str(request_id), uuid4().hex, at),
+            *_request_lines(str(uuid4()), uuid4().hex, at),
             _line(at, {"kind": "unknown_kind"}),
         ],
     )
@@ -343,8 +345,9 @@ def test_a_sink_written_report_selects_its_run(tmp_path: Path) -> None:
     clock = lambda: datetime.now(UTC)  # noqa: E731
     sink = DiagnosticsSink(settings.log_dir, clock)
     request_id = str(uuid4())
-    sink.write(RunAdmitted(request_id, "run-1", "created"))
-    sink.write(ToolStep("run-1", "web_fetch", "ok", 1.0, None))
+    run = uuid4().hex
+    sink.write(RunAdmitted(request_id, run, "created"))
+    sink.write(ToolStep(run, "web_fetch", "ok", 1.0, None))
     sink.write(
         RequestAnswered(
             request_id, "POST", "/v1/conversations/{conversation_id}/messages", 200, 3.0, None
