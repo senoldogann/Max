@@ -9,6 +9,7 @@ bare Chromium page, where each page shape is exact.
 
 import asyncio
 from pathlib import Path
+
 import pytest
 from playwright.async_api import ElementHandle, FilePayload, async_playwright
 
@@ -32,12 +33,18 @@ def _no_refusal() -> None:
 _NO_REFUSAL: UploadRefusal = _no_refusal
 
 # The ordinary upload widget: the change listener keeps the files,
-# then replaces the input with a fresh one.
+# then replaces the input with a fresh one. The fresh input is built
+# from the old one's attributes, not cloned: Chromium's clone of a
+# file input carries the files along.
 _WIDGET = """() => {
   const input = document.querySelector('input[type=file]');
   input.addEventListener('change', () => {
     window.got = [...input.files].map((f) => f.name + ':' + f.size).join(',');
-    input.replaceWith(input.cloneNode());
+    const fresh = document.createElement('input');
+    for (const attribute of input.attributes) {
+      fresh.setAttribute(attribute.name, attribute.value);
+    }
+    input.replaceWith(fresh);
   });
 }"""
 

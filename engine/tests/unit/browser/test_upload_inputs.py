@@ -55,7 +55,7 @@ class _Record:
 
     def __init__(
         self,
-        reading: bool | None | Exception,
+        reading: bool | Exception | None,
         hang: str | None,
         order: list[str],
     ) -> None:
@@ -79,7 +79,7 @@ class _Record:
         self.disposed = True
 
 
-def _record(reading: bool | None | Exception) -> _Record:
+def _record(reading: bool | Exception | None) -> _Record:
     return _Record(reading, None, [])
 
 
