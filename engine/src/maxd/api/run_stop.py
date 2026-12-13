@@ -135,7 +135,7 @@ class RunStopper:
 
         A run left ``running`` with no task blocks its queue until a
         restart, so a transient store error gets one more try, at once
-        and with no backoff, as ``interrupt_crashed_run`` does. A second
+        and with no backoff, as ``end_crashed_run`` does. A second
         failure raises: the caller sees it, the failure is logged, and
         a later stop retries the whole finalization.
 

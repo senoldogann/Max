@@ -8,13 +8,22 @@ written now where the terminal event is committed, so all four are covered.
 import asyncio
 import json
 import logging
+import sqlite3
 from pathlib import Path
 
-from maxd.api.run_execute import interrupt_crashed_run
+import pytest
+
+from maxd.api import run_launch
+from maxd.api.run_execute import FinalWriteFailed, crashed_run_event, end_crashed_run
+from maxd.approvals.broker import ApprovalBroker
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
+from maxd.json_types import JsonObject
+from maxd.providers.base import Done, Error
 from maxd.recovery import recover_interrupted_runs
-from maxd.store import ConversationStore, RunStore
+from maxd.run_error_detail import CRASHED_MESSAGE, INTERRUPTED_MESSAGE, NOT_SAVED_MESSAGE
+from maxd.settings import Settings
+from maxd.store import ConversationStore, Run, RunStore
 from support.run_stop import HeldProvider, stop_launcher, stop_limits, stop_settings
 from support.waits import HANG_GUARD_SECONDS
 
@@ -89,7 +98,7 @@ def test_a_timed_out_run_writes_one_timed_out_line(tmp_path: Path) -> None:
     assert line["code"] == "timed_out"
 
 
-def test_a_crashed_run_writes_one_cancelled_line(tmp_path: Path) -> None:
+def test_a_crashed_run_writes_one_failed_line(tmp_path: Path) -> None:
     settings = stop_settings(tmp_path)
     runs = RunStore(settings.database_path)
     chat = ConversationStore(settings.database_path).create_conversation("chat")
@@ -97,13 +106,130 @@ def test_a_crashed_run_writes_one_cancelled_line(tmp_path: Path) -> None:
     log_dir = tmp_path / "logs"
     set_sink(DiagnosticsSink(log_dir, utc_now))
     try:
-        interrupt_crashed_run(settings.database_path, crashing.id)
+        end_crashed_run(settings.database_path, crashing.id, Error("transient", CRASHED_MESSAGE))
     finally:
         set_sink(None)
     [line] = [item for item in _lines(log_dir) if item["kind"] == "run_finalized"]
     assert line["run_id"] == crashing.id
-    assert line["status"] == "cancelled"
-    assert line["code"] == "interrupted"
+    assert line["status"] == "failed"
+    assert line["code"] == "transient"
+
+
+def test_the_crash_event_says_what_ended_the_run() -> None:
+    # A stop, watchdog or shutdown already ending the run keeps the
+    # interrupted backup; a failed final write is never a cancellation,
+    # and neither is any other crash nobody asked for.
+    assert crashed_run_event(RuntimeError("boom"), True) == Error(
+        "interrupted", INTERRUPTED_MESSAGE
+    )
+    assert crashed_run_event(FinalWriteFailed(), True) == Error("transient", NOT_SAVED_MESSAGE)
+    assert crashed_run_event(RuntimeError("boom"), False) == Error("transient", CRASHED_MESSAGE)
+
+
+def _terminal(settings: Settings, run_id: str) -> list[JsonObject]:
+    events = RunStore(settings.database_path).list_events(run_id, 0)
+    return [event.data for event in events if event.type in ("done", "error")]
+
+
+async def _until_terminal(settings: Settings, run_id: str) -> None:
+    store = RunStore(settings.database_path)
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while (run := store.get_run(run_id)) is None or run.status not in ("done", "error"):
+            await asyncio.sleep(0.02)
+
+
+def test_a_final_write_failure_ends_failed_not_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Nobody stopped the run, so its end must not read as a cancellation.
+
+    The shielded commit of the finished reply raises once, as a disk
+    error in the final write does; the crash path then ends the row.
+    """
+    settings = stop_settings(tmp_path)
+    finish = run_launch.finish_chat_message
+    attempts = 0
+
+    def failing_finish(
+        path: Path,
+        run: Run,
+        event: Error | Done,
+        reply: str,
+        items_json: str | None = None,
+        items_schema: int | None = None,
+    ) -> bool:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise sqlite3.OperationalError("disk I/O error")
+        return finish(path, run, event, reply, items_json, items_schema)
+
+    monkeypatch.setattr(run_launch, "finish_chat_message", failing_finish)
+    provider = HeldProvider(set(), False, False)
+    launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+    log_dir = tmp_path / "logs"
+    set_sink(DiagnosticsSink(log_dir, utc_now))
+    try:
+
+        async def scenario() -> str:
+            chat = ConversationStore(settings.database_path).create_conversation("chat")
+            run_id = launcher.interactive(chat.id, "first", None)
+            assert run_id is not None
+            await _until_terminal(settings, run_id)
+            return run_id
+
+        try:
+            run_id = asyncio.run(scenario())
+        finally:
+            asyncio.run(launcher.close())
+    finally:
+        set_sink(None)
+    assert attempts == 1
+    assert _terminal(settings, run_id) == [
+        {"type": "error", "code": "transient", "message": NOT_SAVED_MESSAGE}
+    ]
+    [line] = [item for item in _lines(log_dir) if item["kind"] == "run_finalized"]
+    assert line["run_id"] == run_id
+    assert line["status"] == "failed"
+    assert line["code"] == "transient"
+
+
+def test_a_task_crash_outside_the_final_write_ends_failed_not_cancelled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A crash that is not the final write still is nobody's cancellation."""
+    settings = stop_settings(tmp_path)
+
+    def broken_end_run(_broker: ApprovalBroker, _run_id: str) -> None:
+        raise RuntimeError("broker cleanup failed")
+
+    monkeypatch.setattr(ApprovalBroker, "end_run", broken_end_run)
+    provider = HeldProvider(set(), False, False)
+    launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+    log_dir = tmp_path / "logs"
+    set_sink(DiagnosticsSink(log_dir, utc_now))
+    try:
+
+        async def scenario() -> str:
+            chat = ConversationStore(settings.database_path).create_conversation("chat")
+            run_id = launcher.interactive(chat.id, "first", None)
+            assert run_id is not None
+            await _until_terminal(settings, run_id)
+            return run_id
+
+        try:
+            run_id = asyncio.run(scenario())
+        finally:
+            asyncio.run(launcher.close())
+    finally:
+        set_sink(None)
+    assert _terminal(settings, run_id) == [
+        {"type": "error", "code": "transient", "message": CRASHED_MESSAGE}
+    ]
+    [line] = [item for item in _lines(log_dir) if item["kind"] == "run_finalized"]
+    assert line["run_id"] == run_id
+    assert line["status"] == "failed"
+    assert line["code"] == "transient"
 
 
 def test_restart_recovery_writes_one_cancelled_line(tmp_path: Path) -> None:

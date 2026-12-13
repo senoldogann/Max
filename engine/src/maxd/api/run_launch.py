@@ -14,9 +14,10 @@ from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
     StartFailure,
+    crashed_run_event,
+    end_crashed_run,
     execute_run,
     finish_existing_run,
-    interrupt_crashed_run,
     keep_event,
     owner_prompt,
     record_schedule_outcome,
@@ -115,6 +116,7 @@ class RunLauncher:
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         self.tasks.discard(task)
+        shutdown_cancelled = task in self._shutdown_cancelled
         self._shutdown_cancelled.discard(task)
         if self._run_tasks.get(run.id) is task:
             del self._run_tasks[run.id]
@@ -122,7 +124,12 @@ class RunLauncher:
         try:
             if not task.cancelled() and (error := task.exception()) is not None:
                 logger.error("run_task_failed", extra={"run_id": run.id}, exc_info=error)
-                interrupt_crashed_run(self.settings.database_path, run.id)
+                # A stop or watchdog finalization in flight, or a shutdown
+                # cancel, is already ending this run; anything else is a
+                # crash nobody asked for, and its event says which kind.
+                stopping = shutdown_cancelled or run.id in self._stopper.finalizing()
+                event = crashed_run_event(error, stopping)
+                end_crashed_run(self.settings.database_path, run.id, event)
         finally:
             # Whatever the store did above, the tab closes and the queues move.
             # The keep-awake count drops last, after the queues may have
