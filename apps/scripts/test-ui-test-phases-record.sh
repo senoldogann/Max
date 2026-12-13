@@ -1,11 +1,15 @@
 #!/bin/sh
 # Checks ui-test-phases-record.sh: a failed, unrun, unrecorded or misnamed
 # phase must fail the summary, and a phase that fails part-way must be
-# recorded as failed even though later commands in it would succeed.
+# recorded as failed even though later commands in it would succeed. Also
+# checks ui-test-maxd-wait.sh: a maxd that stays silent gives up after its
+# seconds with the tail of its log, and one that is gone says it exited.
 # Runs no UI test and starts nothing. Usage: apps/scripts/test-ui-test-phases-record.sh
 set -eu
 
-. "$(cd "$(dirname "$0")" && pwd)/ui-test-phases-record.sh"
+scripts_dir=$(cd "$(dirname "$0")" && pwd)
+. "$scripts_dir/ui-test-phases-record.sh"
+. "$scripts_dir/ui-test-maxd-wait.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ui-phases-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -97,6 +101,128 @@ check "an outcome other than exactly 'passed' fails" fail "$odd" 2
 twice="$work/twice"
 printf 'one\tpassed\t\none\tpassed\t\n' >"$twice"
 check "one phase recorded twice does not stand in for another" fail "$twice" 2
+
+# The start wait: a maxd that never answers must fail on its deadline with
+# the wait message and the tail of its log, and a maxd that is gone must say
+# it exited, never that the wait gave up.
+check_text() {
+  case_description=$1
+  case_output=$2
+  case_wanted=$3
+  case_unwanted=$4
+  if printf '%s' "$case_output" | grep -F -q "$case_wanted" &&
+    ! printf '%s' "$case_output" | grep -F -q "$case_unwanted"; then
+    echo "ok   $case_description"
+  else
+    echo "FAIL $case_description: output was: $case_output"
+    failures=$((failures + 1))
+  fi
+}
+
+check_status() {
+  if [ "$2" -eq "$3" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: status $2, expected $3"
+    failures=$((failures + 1))
+  fi
+}
+
+printf 'maxd: starting\n' >"$work/slow.log"
+slow_output=$(wait_for_maxd $$ 1 "$work/slow.log" false 2>&1) && slow_status=0 || slow_status=$?
+check_status "a maxd that never answers fails the wait" "$slow_status" 1
+check_text "the wait says the runner gave up and after how many seconds" \
+  "$slow_output" "gave up waiting for maxd after 1 s" "exited"
+check_text "the wait prints the tail of maxd's log" \
+  "$slow_output" "maxd: starting" "exited"
+
+(exit 0) &
+gone_pid=$!
+wait "$gone_pid" || true
+: >"$work/gone.log"
+gone_output=$(wait_for_maxd "$gone_pid" 5 "$work/gone.log" false 2>&1) && gone_status=0 || gone_status=$?
+check_status "a maxd that is gone fails the wait" "$gone_status" 1
+check_text "a maxd that is gone is said to have exited" \
+  "$gone_output" "e2e maxd exited before it was ready" "gave up"
+check_text "an empty log is named as empty" \
+  "$gone_output" "maxd printed nothing" "gave up"
+
+# Round 2, finding 3: the success path, a check slower than the sleep step,
+# and a failing check that must use its whole deadline. Without these a
+# deadline that counts sleeps, a success branch that returns 1 and a check
+# that never runs all pass the rest of this file.
+check_empty() {
+  if [ -z "$2" ]; then
+    echo "ok   $1"
+  else
+    echo "FAIL $1: printed: $2"
+    failures=$((failures + 1))
+  fi
+}
+
+success_output=$(wait_for_maxd $$ 5 "$work/slow.log" true 2>&1) && success_status=0 || success_status=$?
+check_status "a check that passes makes the wait return 0" "$success_status" 0
+check_empty "a passing wait prints nothing" "$success_output"
+
+# The phase runner's wait has the same success path (re-check 2, finding 3).
+outer_success=$(wait_for_start_script $$ 5 "$work/slow.log" true 2>&1) && outer_status=0 || outer_status=$?
+check_status "a check that passes makes the outer wait return 0" "$outer_status" 0
+check_empty "a passing outer wait prints nothing" "$outer_success"
+
+sleeping_check() {
+  sleep 1
+  false
+}
+
+slow_start=$(date +%s)
+slower_output=$(wait_for_maxd $$ 2 "$work/slow.log" sleeping_check 2>&1) && slower_status=0 || slower_status=$?
+slow_elapsed=$(($(date +%s) - slow_start))
+check_status "a check that overruns the deadline still fails the wait" "$slower_status" 1
+if [ "$slow_elapsed" -le 4 ]; then
+  echo "ok   a slow check still gives up by the clock (${slow_elapsed} s)"
+else
+  echo "FAIL a slow check gave up after $slow_elapsed s, expected 4 or fewer: $slower_output"
+  failures=$((failures + 1))
+fi
+
+# 3 s, and at least 2 of them spent waiting: a wait that ignores its seconds
+# argument and always uses one second ends inside 1 s and is caught here.
+deadline_start=$(date +%s)
+wait_for_maxd $$ 3 "$work/slow.log" false >/dev/null 2>&1 || true
+deadline_elapsed=$(($(date +%s) - deadline_start))
+if [ "$deadline_elapsed" -ge 2 ]; then
+  echo "ok   a failing check uses its seconds (${deadline_elapsed} s)"
+else
+  echo "FAIL a failing check returned after $deadline_elapsed s, expected 2 or more"
+  failures=$((failures + 1))
+fi
+
+# Finding 4: a log that was never written is named as missing, not as empty,
+# and the outer wait leaves the tail to the start script that printed it.
+missing_output=$(wait_for_maxd $$ 1 "$work/missing.log" false 2>&1) && missing_status=0 || missing_status=$?
+check_status "a wait with no log still fails" "$missing_status" 1
+check_text "a log that was never written is named as missing" \
+  "$missing_output" "was never written" "is empty"
+
+# The outer wait runs in this shell, not in a substitution, as the phases run
+# it: whatever it leaves set is still set for the start script's wait after
+# it, here and in a child.
+wait_for_start_script "$gone_pid" 5 "$work/slow.log" false >"$work/outer.out" 2>&1 || true
+check_text "the outer wait leaves maxd's log to the start script" \
+  "$(cat "$work/outer.out")" "printed above" "last lines of"
+
+after_output=$(wait_for_maxd "$gone_pid" 5 "$work/slow.log" false 2>&1) || true
+check_text "the start script's wait after an outer wait still prints the log" \
+  "$after_output" "maxd: starting" "printed above"
+
+child_output=$(sh -c '. "$1"; wait_for_maxd "$2" 5 "$3" false' sh \
+  "$scripts_dir/ui-test-maxd-wait.sh" "$gone_pid" "$work/slow.log" 2>&1) || true
+check_text "a start script started after an outer wait still prints the log" \
+  "$child_output" "maxd: starting" "printed above"
+
+outer_late=$(wait_for_start_script $$ 1 "$work/slow.log" false 2>&1) || true
+check_text "an outer wait that runs out of time prints the log itself" \
+  "$outer_late" "maxd: starting" "printed above"
 
 ran=$(wc -l <"$cleanups" | tr -d ' ')
 if [ "$ran" -eq 7 ]; then
