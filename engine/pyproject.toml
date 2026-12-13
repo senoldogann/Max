@@ -65,6 +65,7 @@ include = [
     "scripts/upgrade_ideas.py",
     "scripts/upgrade_json.py",
     "scripts/upgrade_manifest.py",
+    "scripts/probe_scratch.py",
     "scripts/run_probe_pairs.py",
 ]
 # src is listed because setting extraPaths drops its implicit default; tests/ lets tests

@@ -21,7 +21,11 @@ from the two API versions the workflow read from the contract
 machinery, never from the verdict, so a planted wrong side in
 either message turns the job red. Nothing imports maxd; the token
 is read from the engine's data directory, passed to the probe by
-file path, and never printed.
+file path, and never printed. Every engine runs on the given
+scratch port pair with a fresh data directory under the work
+directory and no inherited MAX_* variable; the run refuses to start
+on the owner's ports (8770/8771), inside the owner's data directory,
+or on a port something already serves (probe_scratch.py).
 """
 
 import argparse
@@ -36,6 +40,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
+
+from probe_scratch import engine_env, listening_ports, scratch_violations
 
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 type JsonObject = dict[str, Json]
@@ -217,17 +223,13 @@ class Engine:
         self.token_file = work / "data" / "local-device-token"
         script = work / "script.json"
         script.write_text(json.dumps(provider_script()))
-        env = {
-            **os.environ,
-            "TZ": "UTC",
-            "MAX_DATA_DIR": str(work / "data"),
-            "MAX_LOG_DIR": str(work / "logs"),
-            "MAX_PORT": str(port),
-            "MAX_TAILNET_PORT": str(tailnet_port),
-            "MAX_TEST_MODE": "1",
-            "MAX_PROVIDER": "scripted",
-            "MAX_SCRIPTED_PROVIDER_FILE": str(script),
-        }
+        env = engine_env(os.environ, work, port, tailnet_port, script)
+        busy = listening_ports([port, tailnet_port])
+        if busy:
+            raise RuntimeError(
+                f"port(s) {busy} already accept connections; the probe boots its own engine "
+                "and never talks to one it did not start, so pick free ports"
+            )
         log = (work / "daemon.log").open("ab")
         self.process = subprocess.Popen(
             ["uv", "run", "--project", str(side.engine_dir), "maxd"],
@@ -374,6 +376,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--work-dir", type=Path, required=True)
     parser.add_argument("--port", type=int, required=True)
     args = parser.parse_args(argv)
+    problems = scratch_violations(args.work_dir, args.port, args.port + 1, Path.home())
+    if problems:
+        raise SystemExit("refusing to start, not a scratch setup: " + "; ".join(problems))
     baseline = Side("baseline", args.baseline_api, args.baseline_probe, args.baseline_engine_dir)
     head = Side("head", args.head_api, args.head_probe, args.head_engine_dir)
     args.work_dir.mkdir(parents=True, exist_ok=True)

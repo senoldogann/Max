@@ -31,6 +31,10 @@ struct MaxProbe {
 }
 
 private struct Probe {
+    /// The owner's engine and its tailnet listener: a probe only ever
+    /// runs against the scratch engine the driver booted.
+    private static let ownerPorts: Set<Int> = [8770, 8771]
+
     let baseURL: URL?
     let tokenFile: String?
 
@@ -64,6 +68,11 @@ private struct Probe {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !token.isEmpty else {
                 throw ProbeFailure("the token file is empty")
+            }
+            guard !Probe.ownerPorts.contains(baseURL.port ?? 0) else {
+                throw ProbeFailure(
+                    "refusing \(baseURL): ports 8770 and 8771 belong to the owner's engine"
+                )
             }
             let client = MaxClient(
                 baseURL: baseURL,
@@ -138,7 +147,15 @@ private struct Probe {
                 // the engine refused this build mid-session. The side
                 // still comes from the two versions, never assumed.
                 let server = VersionOut(apiVersion: engineAPI, engineVersion: "")
-                let side = updateSide(compatibility(server: server, client: .current)) ?? .app
+                guard let side = updateSide(compatibility(server: server, client: .current)) else {
+                    fail(
+                        step: step, engineAPI: engineAPI,
+                        error: ProbeFailure(
+                            "the engine answered 426 although both sides speak API "
+                                + "\(engineAPI): \(body)"
+                        )
+                    )
+                }
                 printVerdict([
                     "verdict": "update-needed",
                     "side": side == .app ? "app" : "mac",
