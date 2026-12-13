@@ -20,6 +20,10 @@ struct MaxMacApp: App {
     /// The background agent's registration; onboarding and the menu bar read it.
     @State private var engineInstall = EngineInstallSession()
     @State private var agentRegistration = AgentRegistration(defaults: .standard)
+    /// Max.app's own login item: registered on the first launch (on by
+    /// default), so the menu bar item and the approval and pairing notices
+    /// come back after a restart. Setup and Settings show its switch.
+    @State private var loginItem: LoginItemRegistration
     /// The device's appearance settings, injected into every scene so
     /// the main window, Settings and the menu bar recolor together.
     @State private var appearance = AppearanceSettingsStore()
@@ -35,6 +39,9 @@ struct MaxMacApp: App {
         let pairingNotifier = PairingNotifier()
         pairingNotifier.start()
         _pairingNotifier = State(initialValue: pairingNotifier)
+        let loginItem = LoginItemRegistration(defaults: .standard)
+        loginItem.registerOnLaunch()
+        _loginItem = State(initialValue: loginItem)
     }
 
     var body: some Scene {
@@ -56,6 +63,7 @@ struct MaxMacApp: App {
                 .task { engineInstall.startIfNeeded(agent: agentRegistration) }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     agentRegistration.refresh()
+                    loginItem.refresh()
                     engineInstall.startIfNeeded(agent: agentRegistration)
                 }
                 // No window-wide tint: the chat reads the theme accent itself,
@@ -82,7 +90,10 @@ struct MaxMacApp: App {
         // accent: the chat theme's accent is for the chat, and with the ink
         // theme in dark mode it would put white labels on near-white.
         Window("Welcome to Max", id: "onboarding") {
-            MacOnboardingView(session: onboardingSession, agent: agentRegistration, engineInstall: engineInstall)
+            MacOnboardingView(
+                session: onboardingSession, agent: agentRegistration, loginItem: loginItem,
+                engineInstall: engineInstall
+            )
                 .appearanceSettings(appearance)
                 .preferredColorScheme(colorScheme(for: appearance.settings.mode))
         }
@@ -101,8 +112,8 @@ struct MaxMacApp: App {
 
         Settings {
             MacSettingsView(
-                onboarding: onboardingSession, agent: agentRegistration, engineInstall: engineInstall,
-                reportCenter: reportCenter
+                onboarding: onboardingSession, agent: agentRegistration, loginItem: loginItem,
+                engineInstall: engineInstall, reportCenter: reportCenter
             )
             .appearanceSettings(appearance)
             .preferredColorScheme(colorScheme(for: appearance.settings.mode))
