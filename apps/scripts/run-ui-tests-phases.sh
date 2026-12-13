@@ -5,11 +5,15 @@
 # run_phase, record_phase, and friends).
 
 # await_signal <name>: wait for the signal file the listener writes for
-# <name>. A test that exits before signalling, or never signals within
-# 240 s, fails the phase here instead of passing without the scripted step.
+# <name>. A test that exits before signalling, or never signals in time,
+# fails the phase here instead of passing without the scripted step. The
+# limit grows with the retry budget: a refused Simulator launch costs up to
+# about a minute each, and the retries run inside this wait (round 2,
+# finding 4).
 await_signal() {
   signal_file="$data_dir/$1"
-  attempt=0
+  signal_seconds=$((240 + (launch_attempts - 1) * (120 + launch_wait_seconds)))
+  signal_deadline=$(($(date +%s) + signal_seconds))
   while [ ! -e "$signal_file" ]; do
     if ! kill -0 "$signalled_test" 2>/dev/null; then
       wait "$signalled_test" || true
@@ -17,11 +21,13 @@ await_signal() {
       echo "signalled test exited before signalling $1" >&2
       exit 1
     fi
-    attempt=$((attempt + 1))
-    if [ "$attempt" -gt 480 ]; then
+    if [ "$(date +%s)" -ge "$signal_deadline" ]; then
+      # The phase's note and the xcodebuild child, not just the subshell.
+      remember_refusals "$launch_refusals"
       kill "$signalled_test" 2>/dev/null || true
+      pkill -TERM -P "$signalled_test" 2>/dev/null || true
       stop_signal_listener
-      echo "signalled test did not signal $1 after 240 s" >&2
+      echo "signalled test did not signal $1 after $signal_seconds s" >&2
       exit 1
     fi
     sleep 0.5

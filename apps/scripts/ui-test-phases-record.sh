@@ -18,6 +18,10 @@ record_phase() {
 start_phase_artifacts() { :; }
 finish_phase_artifacts() { :; }
 phase_artifact_note() { :; }
+# The phase record's addition for a phase that had to retry a step, such as
+# the number of refused Simulator launches it cost. A failed phase and a phase
+# that passed after refusals both record it (task 467 round 2, finding 1).
+phase_outcome_note() { :; }
 
 # run_recorded_phase <results-file> <blocker> <name> <command...>: run the
 # command in a subshell with `set -e` and the caller's `phase_cleanup` as
@@ -42,18 +46,24 @@ run_recorded_phase() {
   (
     set -e
     trap phase_cleanup EXIT
+    # The phase's name, for the messages a phase prints about itself.
+    phase_name=$recorded_name
     start_phase_artifacts "$recorded_name"
     "$@"
   )
   recorded_status=$?
   set -e
   if [ "$recorded_status" -eq 0 ]; then
+    # The note is read before the folder goes, or a phase that passed after
+    # refused launches would lose its count and look clean (finding 1).
+    passed_note=$(phase_outcome_note "$recorded_name")
     finish_phase_artifacts "$recorded_name" passed
-    record_phase "$recorded_file" "$recorded_name" passed ""
+    record_phase "$recorded_file" "$recorded_name" passed "${passed_note# }"
   else
     echo "=== UI test phase $recorded_name failed with status $recorded_status" >&2
     finish_phase_artifacts "$recorded_name" failed
-    record_phase "$recorded_file" "$recorded_name" failed "status $recorded_status"
+    record_phase "$recorded_file" "$recorded_name" failed \
+      "status $recorded_status$(phase_outcome_note "$recorded_name")"
   fi
 }
 
