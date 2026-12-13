@@ -66,6 +66,7 @@ struct MacNotRunningScreen: View {
                 icon: .plug, title: "Max is not running", failure: problem.text,
                 action: MaxStateAction(title: "Try again", isRunning: isRetrying, perform: onTryAgain)
             )
+            .accessibilityIdentifier("engine-not-running")
         }
     }
 }

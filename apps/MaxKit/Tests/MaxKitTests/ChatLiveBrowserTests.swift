@@ -246,6 +246,7 @@ final class ChatLiveBrowserTests: XCTestCase {
             "desktop_act": .usedMac,
             "goal_list": .readGoals,
             "goal_update_progress": .updatedGoals,
+            "memory_recall": .readMemory,
             "memory_write": .updatedMemory,
             "memory_append": .updatedMemory,
         ]

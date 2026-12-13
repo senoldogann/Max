@@ -16,7 +16,8 @@ from maxd.problem_reports import ReportBody, ReportSubmission
 from maxd.report_cli import run
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
-from maxd.store.db import MIGRATIONS, connect, initialize_database
+from maxd.store.db import connect, initialize_database
+from maxd.store.migrations import MIGRATIONS
 from maxd.store.reports import ReportCapacity, ReportRateLimited, ReportStore
 
 

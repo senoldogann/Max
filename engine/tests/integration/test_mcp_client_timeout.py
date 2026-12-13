@@ -34,8 +34,14 @@ from support.waits import HANG_GUARD_SECONDS
 
 
 def _bare_read_timeout() -> float:
-    """What a bare ``httpx.AsyncClient`` waits between reads (5 s in httpx today)."""
-    read = httpx.Timeout(httpx.AsyncClient().timeout).read
+    """What a bare ``httpx.AsyncClient`` waits between reads (5 s in httpx today).
+
+    ``trust_env=False`` only keeps the environment's proxy settings out of
+    the construction (Task 300: a ``NO_PROXY`` with a ``::1`` entry makes
+    httpx raise ``InvalidURL`` before any request); the timeout defaults
+    being measured are the same either way.
+    """
+    read = httpx.Timeout(httpx.AsyncClient(trust_env=False).timeout).read
     assert read is not None
     return read
 

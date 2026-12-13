@@ -3,8 +3,7 @@
 Two chats browsing at once each get their own tab from the same context, and
 a run can only reach the tabs it owns. A tab the run's own action opens
 becomes its current tab (see ``RunPages``). Actions stay serialized on one
-lock: one browser process, one Chrome profile. No page gets clipboard
-access: long text is inserted as one input event, never pasted.
+lock: one browser, one profile. No clipboard access: text is one input event.
 """
 
 import asyncio
@@ -25,7 +24,7 @@ from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
-from maxd.browser.driver.read import close_pages, read_snapshot
+from maxd.browser.driver.read import close_pages, open_background_page, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import (
@@ -38,12 +37,11 @@ from maxd.browser.driver.types import (
     RawSnapshot,
     Step,
 )
+from maxd.browser.failures import closed_page_result
 from maxd.local_network import is_engine_url
 
-#: Shutdown budget (task 198): closing the context and stopping the driver are
-#: each bounded, so a wedged Chrome cannot hold maxd's exit hostage. Playwright's
-#: stop kills the browser, so no Chrome keeps the profile; a clean close took
-#: 0.8-2.8 s on the owner's Mac with three tabs and a screencast.
+#: Shutdown budget (task 198): context close and driver stop are each bounded,
+#: so a wedged Chrome cannot hold maxd's exit hostage (clean close: 0.8-2.8 s).
 CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
 DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
@@ -115,6 +113,13 @@ class ChromeSession:
     def page_of(self, run_id: str) -> Page | None:
         """The run's page, for callers that may look but not act."""
         return self._pages.get(run_id)
+
+    def live_page(self, run_id: str | None) -> Page | None:
+        """The run's current tab for the live view (``None``: the newest run); never opens one."""
+        target = run_id if run_id is not None else self.active_run()
+        if target is None:
+            return None
+        return self._current(target)
 
     async def start(self) -> None:
         """Start Chrome and its profile; pages wait for the first action."""
@@ -239,7 +244,7 @@ class ChromeSession:
             return startup
         context = self._context
         assert context is not None
-        return await context.new_page()
+        return await open_background_page(context, self._config.action_timeout_ms)
 
     async def navigate(self, run_id: str, url: str) -> str:
         """Go to ``url``, settle, and return the final URL."""
@@ -290,9 +295,11 @@ class ChromeSession:
         return await self.act_checked(run_id, steps, None, None, None)
 
     async def current_url(self, run_id: str) -> str:
-        """The URL of the run's page; it never opens a tab or starts Chrome."""
+        """The URL of the run's page; no live page is the closed result."""
         async with self._lock:
-            return self._require_page(run_id).url
+            if (page := self._current(run_id)) is None:
+                raise closed_page_result()
+            return page.url
 
     async def served_from(self, run_id: str) -> str | None:
         """The address the run's page was served from; it never opens a tab."""

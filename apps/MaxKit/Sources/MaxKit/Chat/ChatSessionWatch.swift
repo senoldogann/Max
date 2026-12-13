@@ -24,9 +24,10 @@ extension ChatSession {
     /// stream takes too long to notice on its own, because it retries for
     /// about eight seconds first, and the public health route answers
     /// unpaired devices too, so it is never polled. Later calls are no-ops,
-    /// so opening another chat never starts a second watch.
+    /// so opening another chat never starts a second watch, and so is any
+    /// call on a discarded session.
     public func startWatching() {
-        guard watchTask == nil else { return }
+        guard watchTask == nil, !isDiscarded else { return }
         acceptsPosts = true
         watchTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -39,9 +40,13 @@ extension ChatSession {
         }
     }
 
-    /// Stops the connection watch. The roots call this before replacing the
-    /// session, so a discarded session polls no more.
+    /// Stops the connection watch and discards the session. Every caller,
+    /// the roots and `MacConnection`, calls this on a session it is
+    /// replacing or dropping: it never polls, follows a reply or posts
+    /// again, and a load still in flight applies nothing, even one that
+    /// would otherwise start a new chat or its watch.
     public func stopWatching() {
+        isDiscarded = true
         watchTask?.cancel()
         watchTask = nil
         acceptsPosts = false
@@ -107,7 +112,8 @@ extension ChatSession {
     /// Coming back reloads the conversation first, so a reload that fails
     /// keeps the chat read-only and the next poll retries the return; a run
     /// that is still streaming is left alone, because its own stream
-    /// carries the rest. `saveCache` says whether the transcript on screen
+    /// carries the rest. See `returnLive()` for a chat that is gone or
+    /// keeps failing. `saveCache` says whether the transcript on screen
     /// may be saved: a send whose message never reached maxd passes false,
     /// so the unsent message is never stored as history.
     func applyConnectionSignal(
@@ -118,32 +124,9 @@ extension ChatSession {
         guard next != previous else { return }
         switch next {
         case .live:
-            var reloaded = false
-            if !transcript.isRunning, let id = conversationID {
-                do {
-                    let stored = try await client.messages(conversationID: id)
-                    transcript = .idle(messages: try stored.map(chatMessage(from:)))
-                    restorePendingBubbles()
-                    reloaded = true
-                } catch {
-                    chatCacheLogger.warning(
-                        "Couldn't reload the chat after maxd came back: \(error.localizedDescription, privacy: .public)"
-                    )
-                    return
-                }
-            }
-            connectionState = .live
-            isConnected = true
-            isReadOnly = false
-            cacheSavedAt = nil
-            lastConnectionError = nil
-            consecutiveFailures = 0
-            if reloaded {
-                writeCache()
-            }
-            followQueuedReplies()
-            flushPendingPosts()
+            guard await returnLive() else { return }
         case .lost:
+            reloadFailures = nil
             connectionState = .lost
             isConnected = false
             isReadOnly = true
@@ -181,6 +164,114 @@ extension ChatSession {
         )
     }
 
+    /// The return from a lost engine: the reload, then the flags. A chat
+    /// that is gone is left with the notice, then the session goes live;
+    /// it is never loaded again. A chat whose reload keeps failing with an
+    /// answer from maxd stops the retries after `reloadAttemptLimit`
+    /// attempts and goes live as it is: the roots then replace the session
+    /// and its start shows the failure the normal way.
+    /// Only one return runs at a time: a second one while the first is
+    /// still leaving a chat waits for the next poll. Returns false when the
+    /// return is abandoned and nothing changed.
+    private func returnLive() async -> Bool {
+        guard !isReturningLive else { return false }
+        isReturningLive = true
+        defer { isReturningLive = false }
+        let reload = await reloadAfterReconnect()
+        switch reload {
+        case .abandoned:
+            return false
+        case .gone(let id):
+            // Leave first: the roots replace the session once it turns
+            // connected, so it turns connected only with the chat left.
+            await leaveDeletedChat(id: id)
+            becomeLive()
+        case .gaveUp:
+            reloadFailures = nil
+            becomeLive()
+            followQueuedReplies()
+            flushPendingPosts()
+        case .reloaded:
+            reloadFailures = nil
+            becomeLive()
+            writeCache()
+            followQueuedReplies()
+            flushPendingPosts()
+        case .kept:
+            becomeLive()
+            followQueuedReplies()
+            flushPendingPosts()
+        }
+        return true
+    }
+
+    /// The flags of a chat that reaches maxd again.
+    private func becomeLive() {
+        connectionState = .live
+        isConnected = true
+        isReadOnly = false
+        cacheSavedAt = nil
+        lastConnectionError = nil
+        consecutiveFailures = 0
+    }
+
+    /// The reload coming back from a lost engine needs: the open chat's
+    /// stored messages in place of what it showed, with its pending bubbles
+    /// restored. A running transcript is left alone, before the fetch and
+    /// after it, because its own stream carries the rest. A fetch that ends
+    /// after another chat was selected abandons the return and changes
+    /// nothing: a newer selection's own load sets the screen, the flags and
+    /// the cache. A fetch that fails is sorted by `reloadFailed(_:id:)`.
+    private func reloadAfterReconnect() async -> ReconnectReload {
+        guard !transcript.isRunning, let id = conversationID else { return .kept }
+        let ticket = continuingTicket()
+        let stored: [ChatMessage]
+        do {
+            stored = try await client.messages(conversationID: id).map(chatMessage(from:))
+        } catch {
+            guard applies(ticket) else {
+                dropStaleLoad("reload after reconnect", failure: error)
+                return .abandoned
+            }
+            chatCacheLogger.warning(
+                "Couldn't reload the chat after maxd came back: \(ownerFacingErrorText(for: error), privacy: .public)"
+            )
+            return await reloadFailed(error, id: id)
+        }
+        guard applies(ticket) else {
+            dropStaleLoad("reload after reconnect", failure: nil)
+            return .abandoned
+        }
+        guard !transcript.isRunning else { return .kept }
+        transcript = .idle(messages: stored)
+        restorePendingBubbles()
+        return .reloaded
+    }
+
+    /// What a failed reload of the open chat does: a gone chat is left, a
+    /// transient failure is retried on the next poll, a rejected token or
+    /// another API version takes its own connection state, and any other
+    /// answer is retried until `reloadAttemptLimit` failures in a row.
+    private func reloadFailed(_ error: any Error, id: String) async -> ReconnectReload {
+        switch chatLoadFailure(for: error) {
+        case .gone:
+            return .gone(id)
+        case .transient:
+            return .abandoned
+        case .unauthorized:
+            await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
+            return .abandoned
+        case .updateNeeded:
+            await applyConnectionSignal(.updateNeeded(.app), error: error, saveCache: true)
+            return .abandoned
+        case .persistent:
+            let failures = countingReloadFailure(reloadFailures, conversationID: id)
+            reloadFailures = failures
+            guard failures.count >= Self.reloadAttemptLimit else { return .abandoned }
+            return .gaveUp
+        }
+    }
+
     /// The fixed reason a connection transition records for one signal.
     private static func connectionReason(_ signal: ConnectionSignal) -> String {
         switch signal {
@@ -190,4 +281,19 @@ extension ChatSession {
         case .updateNeeded: return "update_needed"
         }
     }
+}
+
+/// What the reload on a return from a lost engine did.
+private enum ReconnectReload: Equatable {
+    /// The stored messages replaced the transcript; the cache follows.
+    case reloaded
+    /// The transcript stayed: nothing to reload, or a reply is running.
+    case kept
+    /// The return is not applied: the fetch failed, or it is stale.
+    case abandoned
+    /// maxd no longer has the open chat.
+    case gone(String)
+    /// The reload failed `reloadAttemptLimit` times in a row with an
+    /// answer from maxd: the return goes ahead without it.
+    case gaveUp
 }

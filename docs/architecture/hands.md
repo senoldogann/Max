@@ -1,0 +1,144 @@
+# Hands: shell, files and apps (planned)
+
+Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323), which has landed.
+
+Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
+and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
+tools. Each is a thin adapter over pure policy, and each goes through Max's own approval gate.
+
+The tools are ported from the owner's earlier project Dot (github.com/senoldogann/Dot, commit f220a1e) and adapted
+to Max's rules. The Claude Code CLI's own Bash, Read, Write and Edit stay off. The CLI child holds
+`MAX_LOCAL_MCP_TOKEN`, so CLI Bash could call Max's MCP directly. CLI tools also bypass taint and the per-call
+sandbox, and they would give hands to only one provider.
+
+The design was reviewed by an independent red team on 2026-12-12. Every change below comes from that review.
+
+## Taint (task 319)
+
+A conversation is **tainted** once untrusted text has entered it.
+
+- **Sources:**
+  - every `browser_*` tool, `web_search` and `web_fetch`;
+  - `desktop_look` text;
+  - `file_read` outside the Max workspace;
+  - memory written while the conversation is tainted.
+- **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
+- **Effect:**
+  - every shell command outside the allowlist asks, even in full_auto;
+  - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
+  - memory writes ask.
+  - uploading a file the run did not download itself always asks, even in full_auto: the upload
+    happens after the run read a web page, so the instruction may have come from the page, and a
+    file that leaves the Mac cannot be taken back (task 327).
+
+## The `run_commands` permission category (task 320)
+
+The policy table gains a `run_commands` category, with the default "inherit".
+
+- In ask_risky it asks (`_ASK_RISKY_ASKS`).
+- Reads resolve to no category, so they never ask.
+- The approvals category CHECK is rebuilt.
+- The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
+- Deletes still use `delete`, and network sends use `send`.
+
+## `shell_run`, `shell_poll`, `shell_kill` (task 321)
+
+**Spawn.** Commands run in `/bin/zsh -c` under `sandbox-exec`, started by a small C helper that calls
+`responsibility_spawnattrs_setdisclaim`. Children therefore never inherit MaxAgent's Accessibility, Screen Recording,
+Automation or folder grants. Without this, an injected `osascript -l JavaScript` could click Allow on Max's own
+approval card.
+
+**Process.**
+- stdin is /dev/null and stderr is merged into stdout.
+- Each command gets a new session, and the whole process group is killed on timeout or cancel.
+- A synchronous run lasts at most about 100 s, which fits inside the 720 s MCP tool timeout after a late approval.
+  Longer work is a background job, followed with `shell_poll` and stopped with `shell_kill`.
+- `live()` is re-checked just before the spawn.
+
+**Output.** It keeps the head and the tail (64 KiB + 192 KiB) with an omitted marker. It is fenced as untrusted
+data and masked against known secrets.
+
+**Environment.** It is the login environment, filtered:
+- every `MAX_*` variable is dropped by prefix;
+- secret-looking names are dropped by Dot's name filter;
+- fixed values are set: `TERM=dumb`, `PAGER=cat` and `GIT_TERMINAL_PROMPT=0`.
+
+**Sandbox profile.** Its builder is pure. It denies:
+- the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
+- the private key files in `~/.ssh` (the agent socket stays open);
+- browser profiles and the Mail and Messages stores;
+- Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
+- exec of `/usr/bin/security`.
+
+**Classification.**
+- Only a single simple command, with no `$ \ ; | & < >` or newline, from a trimmed allowlist with per-command flag
+  denylists, runs without asking. `awk`, `less`, `more` and `printenv` are not on the list.
+- Everything else is `run_commands`.
+- Delete patterns map to `delete`, and network senders map to `send`.
+- `osascript` always asks. `sudo` is refused; the owner runs it.
+
+Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, and the classification only labels
+the approval card.
+
+## File tools (task 322)
+
+The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.
+
+**Paths.**
+- Each path is resolved with realpath, then firmlinks, then a case-folded containment check.
+- Every component is opened with `O_NOFOLLOW` through `dir_fd`, so a link added after approval is refused.
+- Writes are atomic: a temp file beside the target, then `os.replace`.
+
+**Roots.**
+- Only the Max workspace is free.
+- Reads elsewhere in home are allowed but taint the conversation. They use a path that never hangs on a TCC prompt.
+- Writes outside the workspace are `run_commands`.
+- Always refused: the data dir, `/Applications/Max.app`, LaunchAgents, Keychains, the `~/.ssh` private keys and
+  system paths.
+- A file with `st_nlink > 1` in a refused root is refused.
+
+**Delete and undo.**
+- `file_trash` moves to the Trash (`trashItemAtURL`) and is `delete`. There is no hard delete.
+- Overwrites and edits keep the previous content in a 24 h undo journal.
+
+**Limits.** Reads stop at 2,000 lines and 2,000 characters per line, lists at 300 entries, and writes at 10 MiB.
+
+## `app_open` and a reliable focus (task 323)
+
+Landed as a `desktop_act` step, `{"action": "open", "app": …}`, not a separate tool. Like focus, it runs on its own,
+never in a batch, and the owner's front app comes back after it.
+
+**Arguments.** The `open` step takes an app identifier only, never a document or a URL, because
+`open -a Mail file.eml` would be a path to sending.
+
+**Resolve first.** The selector is a bundle ID or an app name; both resolve to one installed app bundle
+before anything launches, because Launch Services resolves case-insensitively and by name, so the raw
+string must not be what the refusals run on. A bundle ID resolves through
+`NSWorkspace.URLsForApplicationsWithBundleIdentifier_` (every installed copy), a name through a scan of
+the allowed folders with `fullPathForApplication_` for a localized name. The bundle's real
+`CFBundleIdentifier` and type come from its Info.plist. Only regular apps (not background agents or
+UI-element helpers) in `/Applications`, `/System/Applications` or `~/Applications` may open (Finder alone at
+its exact `/System/Library/CoreServices/Finder.app` path); a copy elsewhere (a DerivedData debug build, say) is refused with where it
+was found, and a name matching several apps lists their bundle IDs. Every refusal — Max itself, the
+password managers, the screen saver and the other system agents — and the permission gate run on the
+resolved ID, case-folded, before the launch.
+
+**Launch.** `/usr/bin/open -g <resolved path>`, in the background, with a retry on -600, then the checked
+activation; the owner's front app is recorded before launching and given back on every failure after
+the launch started. The running list comes from `lsappinfo`, because NSWorkspace goes stale without a
+run loop. One `lsappinfo` call times out at about 5 s, one `open` at about 10 s, and a launched app
+that disappears fails at a liveness check instead of the settle deadline.
+
+**Activate.** `AXFrontmost` plus `AXRaise` on the main window, verified by the frontmost pid. If that fails, Max opens
+the app's exact bundle path again through Launch Services, only while its pid is still running: an app
+that quit meanwhile is never relaunched, and a restore never relaunches the owner's previous app.
+
+**Focus.** `MacDriver.focus` uses the same path, because `activateWithOptions_` from MaxAgent is refused in most
+tries on macOS 26 (task 314).
+
+**Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
+
+## Activity
+
+Every call is one Activity row, with the command or path and its status. Command output and file contents never go
+into Activity, only their lengths.

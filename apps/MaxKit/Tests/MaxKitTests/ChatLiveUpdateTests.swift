@@ -136,7 +136,7 @@ final class ChatLiveUpdateTests: XCTestCase {
         XCTAssertEqual(session.transcript.messages.map(\.text), ["while you were away"])
     }
 
-    func testDeletedChatBecomesANewChatThatSaysSo() async {
+    func testDeletedChatLeavesThroughTheDeletedElsewherePath() async {
         let session = await makeSession(servesChange: true)
         ChangeEngine.changeStatus = 404
 
@@ -145,10 +145,8 @@ final class ChatLiveUpdateTests: XCTestCase {
         XCTAssertNil(session.openConversationID)
         XCTAssertFalse(session.isReadOnly)
         XCTAssertTrue(session.transcript.messages.isEmpty)
-        XCTAssertEqual(
-            session.transcript.failure,
-            String(localized: "This chat was deleted on another device.", bundle: .module)
-        )
+        XCTAssertNil(session.transcript.failure)
+        XCTAssertEqual(session.notice, .chatDeletedElsewhere)
         let polls = ChangeEngine.count(suffix: "/change")
         await session.pollChangeOnce()
         XCTAssertEqual(ChangeEngine.count(suffix: "/change"), polls)
@@ -273,6 +271,8 @@ private final class ChangeEngine: URLProtocol {
                     + #""conversation_change":\#(servesChange)}"#
             )
         case "/v1/conversations":
+            // A deleted chat is no longer listed.
+            guard changeStatus == 200 else { return (200, "[]") }
             return (
                 200,
                 """

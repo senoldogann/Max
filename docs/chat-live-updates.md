@@ -4,7 +4,7 @@ Status: implemented as Option B, the design the lead approved. The
 decisions taken at review: the derived token (no writer changes, no
 migration); a dedicated `GET /v1/conversations/{id}/change` route
 returning `{change_token}`, 404 for a deleted chat, which the client
-stops polling and shows as the deleted state;
+leaves through the deleted-elsewhere path (`leaveDeletedChat`);
 `setForegroundActive(true)` triggers one immediate poll, which also
 fixes iOS not refreshing a chat on return to the foreground; baseline
 discipline and the dirty flag during the device's own run, as below;
@@ -27,8 +27,10 @@ As built, three details differ from the options below:
   (the new baseline) and the messages once, and replaces the transcript
   only when the stored chat holds a message the screen lacks. A reload
   after every own reply would swap the streamed bubbles for their
-  stored copies. A deleted chat (404) becomes an empty new chat that
-  says it was deleted on another device; the composer stays usable.
+  stored copies. A deleted chat (404 `conversation not found`) leaves
+  through `leaveDeletedChat` (PR #325): unsent text is recovered, the
+  notice says it was deleted on another device, and the newest remaining
+  chat or a new one opens.
 
 ## Problem
 
@@ -159,8 +161,8 @@ Client details B must get right:
 - No conversation open (list screen): no token poll. Live list updates
   are out of scope for this task.
 - A 404 from the token route means the chat was deleted elsewhere:
-  stop polling it and surface the existing deleted/empty state rather
-  than treating it as a connection failure.
+  leave it through `leaveDeletedChat` rather than treating it as a
+  connection failure.
 
 ## Comparison
 

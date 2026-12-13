@@ -1,8 +1,11 @@
 """Adapter that seeds the Max Chrome profile with the owner's cookies.
 
-The cookie files are copied as files and never decrypted: Max's profile
-runs under the same macOS Keychain key (``Chrome Safe Storage``) as the
-owner's Chrome, so Chrome can read the copies as they are. Chrome must be
+The cookie files are copied as files and never decrypted: Max's Chrome
+is launched without Playwright's ``--use-mock-keychain`` and
+``--password-store=basic`` default switches (see
+``browser/driver/launch.py``), so Max's profile runs under the same real
+macOS Keychain key (``Chrome Safe Storage``) as the owner's Chrome and
+Chrome can read the copies as they are. Chrome must be
 quit for the copy, which the ``SingletonLock`` symlink in the source user
 data directory proves or disproves. Cookie contents are never logged; the
 report carries file names and byte sizes only.

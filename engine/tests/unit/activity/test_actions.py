@@ -26,10 +26,17 @@ EXPECTED_TOOLS = {
     "desktop_look",
     "desktop_act",
     "goal_list",
+    "goal_create",
     "goal_update_progress",
+    "schedule_list",
+    "schedule_create",
+    "memory_recall",
     "memory_write",
     "memory_append",
     "present_items",
+    "calendar_events",
+    "reminders_list",
+    "web_fetch",
 }
 
 #: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.

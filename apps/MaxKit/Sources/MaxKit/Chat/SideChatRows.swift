@@ -49,7 +49,10 @@ public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -
     let title = engineConversationTitle(kind: conversation.titleKind, locale: locale)
         ?? literal ?? fallbackTitle(for: conversation.origin, locale: locale)
     let kind = conversation.previewKind
-    let preview = (kind?.text(locale: locale) ?? conversation.preview).flatMap(oneLineText)
+    // An unknown kind has no words of its own, so the stored preview
+    // reads instead of an empty line.
+    let kindText = (kind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
+    let preview = (kindText ?? conversation.preview).flatMap(oneLineText)
     return DrawerSideChat(
         id: conversation.id,
         title: title,
@@ -59,12 +62,13 @@ public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -
 }
 
 /// The title for a conversation with neither a display title nor a stored
-/// one: a scheduled run reads as scheduled work, a chat as a new chat.
+/// one: a scheduled run reads as scheduled work, a chat as a new chat, and
+/// an origin this build does not know as a new chat.
 private func fallbackTitle(for origin: ConversationOrigin, locale: Locale) -> String {
     switch origin {
     case .scheduled:
         return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
-    case .chat:
+    case .chat, .unknown:
         return String(localized: LocalizedStringResource("New chat", locale: locale, bundle: .module))
     }
 }

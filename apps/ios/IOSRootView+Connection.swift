@@ -47,10 +47,14 @@ extension IOSRootView {
                 return
             }
         }
-        // The connection is usable: flush the problem-report outbox.
-        // This runs on launch and on every reconnect that reaches a
-        // usable connection, which is when queued reports can leave.
-        Task { await reportCenter.flush(client: client) }
+        // The connection is usable: reports leave with this client from
+        // now on, and the queued ones flush. This runs on launch and on
+        // every reconnect that reaches a usable connection; going
+        // offline or unavailable takes the client back. The client is
+        // handed over here and not inside the task, so a reconnect that
+        // loses the connection before the task runs still takes it back.
+        reportCenter.connectionUsable(client: client)
+        Task { await reportCenter.flushQueued() }
     }
 
     /// Retries once when the app comes back to the foreground in the
@@ -83,11 +87,13 @@ extension IOSRootView {
     /// it replaced was holding. After a rejection, a candidate token that
     /// is the very token maxd just rejected stops as unavailable with no new
     /// session, instead of looping through reconnects maxd keeps
-    /// rejecting. Returns whether the attempt ended unavailable, so a
+    /// rejecting. What the replaced chat hands over (its draft, its notice,
+    /// whether the owner was on a new chat) is `ChatSession.handover()`,
+    /// prepared before the new chat starts and finished after. Returns
+    /// whether the attempt ended unavailable, so a
     /// queued request cannot resurrect the sessions it dropped.
     private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
-        let draft = chatSession?.draft
-        let dictated = chatSession?.draftIsDictated == true
+        let handover = chatSession?.handover()
         chatSession?.stopWatching()
         switch IOSConnection.connect() {
         case .connected(let client, let token):
@@ -102,6 +108,9 @@ extension IOSRootView {
             }
             currentToken = token
             let sessions = IOSSessions.make(client: client)
+            if let handover {
+                sessions.chat?.prepare(replacing: handover)
+            }
             chatSession = sessions.chat
             sideChatList = sessions.sideChats
             goalsSession = sessions.goals
@@ -125,20 +134,30 @@ extension IOSRootView {
         if case .unavailable = connection {
             return true
         }
-        if let draft, !draft.isEmpty {
-            chatSession?.restoreDraft(draft, dictated: dictated)
+        if let handover {
+            chatSession?.finish(replacing: handover)
         }
+        // The drawer may still be open across the reconnect, and it now
+        // reads a fresh, empty list: fill it instead of making the owner
+        // close and open the drawer.
+        await reloadDrawerIfOpen()
         return false
     }
 
     /// Moves a live chat that lost maxd to the offline state: the other tabs
     /// show why they have nothing, and the chat keeps its session, so the
     /// draft and the transcript survive the move.
+    ///
+    /// The side chat list is kept too. It holds the outcome of work that
+    /// was in flight when the connection dropped, such as a delete that
+    /// failed: that error lands on the list the drawer still reads, instead
+    /// of on an object nothing shows any more. The drawer hides the rows
+    /// itself while the Mac is out of reach.
     func switchToOffline(session: ChatSession, reason: String) {
-        sideChatList = nil
         goalsSession = nil
         feedSession = nil
         ideasSession = nil
+        reportCenter.connectionLost()
         connection = .offline(session, reason)
     }
 
@@ -155,6 +174,7 @@ extension IOSRootView {
         goalsSession = nil
         feedSession = nil
         ideasSession = nil
+        reportCenter.connectionLost()
         connection = .unavailable(reason, transition)
     }
 }

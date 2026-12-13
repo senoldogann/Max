@@ -21,6 +21,14 @@ from maxd.settings import ProviderName
 #: edit a recorded one.
 _FINGERPRINTS: dict[int, str] = {
     1: "6a326270bd06dcd4aad915efccf9711a0ec325adbccdc5595dc18a649796bc4a",
+    2: "19b7e707bea5a869fb303060b5262f3064dc3e5e858f6db92df0b44bb12c8a82",
+    3: "5a7ff52656042e5571cfb4fad66ad5b91d98b38b2b026f15f8b3d4360f53a053",
+    4: "d5ba748f5fd5f260dac329a068489b35dd28e24934c8307a82a54f338c0256a6",
+    5: "30ddad74c8ac0d53f922cbb3c64dced05542e0af5adb3f5668a3dbf3cde8c4b9",
+    6: "d04e199c7780d9246eda8c92bce4e138032c577c321b23c6d4cd4c9ec2920058",
+    7: "6e033ec7da35075e22a2c61d116c7a6cbee05f8d1b844452c15d1b188484d677",
+    8: "6b09aed2a47734715533b4c2833d9e68dded9979abb7cdedf3cb4805f0bcfc0f",
+    9: "0fa864f3cf0c356498a3a4f0ea6c8e7508daf49780b993f9be4b6017bbac7037",
 }
 
 

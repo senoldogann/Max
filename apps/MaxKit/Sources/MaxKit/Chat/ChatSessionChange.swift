@@ -62,8 +62,8 @@ extension ChatSession {
         do {
             return try await client.conversationChange(id: id).changeToken
         } catch {
-            if isNotFound(error) {
-                leaveDeletedConversation(id)
+            if chatLoadFailure(for: error) == .gone {
+                await leaveDeletedConversation(id)
             } else {
                 chatCacheLogger.warning(
                     "Couldn't read the chat's change token: \(ownerFacingErrorText(for: error), privacy: .public)"
@@ -87,8 +87,8 @@ extension ChatSession {
             return stored
         } catch {
             changeBaseline = nil
-            if isNotFound(error) {
-                leaveDeletedConversation(id)
+            if chatLoadFailure(for: error) == .gone {
+                await leaveDeletedConversation(id)
             } else {
                 chatCacheLogger.warning(
                     "Couldn't reload the chat after it changed elsewhere: \(ownerFacingErrorText(for: error), privacy: .public)"
@@ -111,21 +111,14 @@ extension ChatSession {
         followQueuedReplies()
     }
 
-    /// The open chat no longer exists on maxd: the session leaves it for an
-    /// empty new chat that says so. The composer stays usable, and the
-    /// first send creates a new conversation, as in any new chat.
-    private func leaveDeletedConversation(_ id: String) {
+    /// The open chat no longer exists on maxd: it leaves the way every other
+    /// deleted-elsewhere chat does (`leaveDeletedChat(id:)`): unsent text is
+    /// recovered, the notice says why, and the newest remaining chat or a
+    /// new one opens. The baseline is dropped so the next chat starts fresh.
+    private func leaveDeletedConversation(_ id: String) async {
         guard conversationID == id else { return }
-        detachReply()
-        stopSpeaking()
-        conversationID = nil
-        approvalMode = nil
-        approvalModeError = nil
         changeBaseline = nil
-        transcript = .idle(messages: [])
-        transcript.failure = String(
-            localized: "This chat was deleted on another device.", bundle: .module
-        )
+        await leaveDeletedChat(id: id)
     }
 }
 
@@ -156,12 +149,4 @@ func showsReply(toRun runID: String, in shown: [ChatMessage]) -> Bool {
     let rest = shown[(owner + 1)...]
     let end = rest.firstIndex(where: { $0.role == .owner }) ?? shown.endIndex
     return shown[(owner + 1)..<end].contains { $0.role == .assistant }
-}
-
-/// Whether maxd answered 404: the chat the request asked about is gone.
-private func isNotFound(_ error: Error) -> Bool {
-    guard let clientError = error as? MaxClientError,
-        case .http(let statusCode, _) = clientError
-    else { return false }
-    return statusCode == 404
 }

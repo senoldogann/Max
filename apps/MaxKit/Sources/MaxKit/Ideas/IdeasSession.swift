@@ -1,8 +1,10 @@
 import Foundation
 import Observation
 
-/// The Ideas screen's suggestions: loads them, accepts or dismisses one,
-/// and asks Max for new ones.
+/// The Ideas screen's suggestions: loads them, dismisses one, and asks
+/// Max for new ones. Tapping an idea puts it in the chat composer and
+/// dismisses it here, so it is not offered again; nothing runs until the
+/// owner sends it.
 ///
 /// A thin adapter over `MaxClient`: the row words are the pure
 /// `ideaRowModel` function.
@@ -15,11 +17,11 @@ public final class IdeasSession {
     public private(set) var isLoading = false
     /// True while a refresh run is being followed to its end.
     public private(set) var isRefreshing = false
-    /// The idea an accept or dismiss is in flight for, or nil.
+    /// The idea a dismiss is in flight for, or nil.
     public private(set) var actingIdeaID: String?
     /// Why the last fetch failed, or nil.
     public private(set) var failure: String?
-    /// Why the last accept, dismiss or refresh failed, or nil. Kept apart
+    /// Why the last dismiss or refresh failed, or nil. Kept apart
     /// from `failure` so a failed action never reads as a list that could
     /// not load.
     public private(set) var actionFailure: String?
@@ -70,25 +72,6 @@ public final class IdeasSession {
             loadedAt: loadedAt, now: now, maxAge: screenFreshnessInterval
         ) else { return }
         await load()
-    }
-
-    /// Accepts one idea and removes its row. Returns what was created, or
-    /// nil when maxd refused; its message lands in `actionFailure` and the
-    /// row stays.
-    public func accept(_ idea: Idea) async -> AcceptedIdea? {
-        guard actingIdeaID == nil else { return nil }
-        actingIdeaID = idea.id
-        actionFailure = nil
-        do {
-            let accepted = try await client.acceptIdea(id: idea.id)
-            ideas.removeAll { $0.id == idea.id }
-            actingIdeaID = nil
-            return accepted
-        } catch {
-            actionFailure = ownerFacingErrorText(for: error)
-            actingIdeaID = nil
-            return nil
-        }
     }
 
     /// Dismisses one idea and removes its row. Returns true when it was

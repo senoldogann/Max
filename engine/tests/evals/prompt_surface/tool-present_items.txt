@@ -1,0 +1,73 @@
+{
+  "name": "present_items",
+  "description": "Show research results as cards inside the reply: image, title, source or store, price and a link. Use it for a list of results instead of repeating the links in prose. Call it only after the results are in hand: if another tool call is still running in the same step, the call is refused. One call carries 1 to 8 cards; a reply holds at most 20.",
+  "input_schema": {
+    "$defs": {
+      "_CardIn": {
+        "additionalProperties": false,
+        "properties": {
+          "title": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title",
+            "type": "string"
+          },
+          "subtitle": {
+            "default": "",
+            "maxLength": 160,
+            "title": "Subtitle",
+            "type": "string"
+          },
+          "price": {
+            "default": "",
+            "maxLength": 24,
+            "title": "Price",
+            "type": "string"
+          },
+          "url": {
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          },
+          "image_url": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Image Url"
+          }
+        },
+        "required": [
+          "title",
+          "url"
+        ],
+        "title": "_CardIn",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "items": {
+        "items": {
+          "$ref": "#/$defs/_CardIn"
+        },
+        "maxItems": 8,
+        "minItems": 1,
+        "title": "Items",
+        "type": "array"
+      }
+    },
+    "required": [
+      "items"
+    ],
+    "title": "_PresentItems",
+    "type": "object"
+  }
+}

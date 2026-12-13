@@ -5,6 +5,8 @@ from typing import cast
 from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     APPROVAL_CATEGORY,
+    BLOCKED_CATEGORY,
+    FINISHED_CATEGORY,
     MAX_PAYLOAD_BYTES,
     approval_payload,
     blocked_payload,
@@ -69,19 +71,20 @@ def test_a_finished_run_matches_the_contract_exactly() -> None:
         "aps": {
             "alert": {"title": "Check the inbox", "body": "Checked 3 messages."},
             "sound": "default",
+            "category": FINISHED_CATEGORY,
         },
         "kind": "run_finished",
         "run_id": "run-1",
         "conversation_id": "conv-1",
     }
     assert set(payload) == {"aps", "kind", "run_id", "conversation_id"}
-    assert "category" not in _aps(payload)
     assert set(_alert(payload)) == {"title", "body"}
 
 
 def test_a_finished_run_without_a_prompt_or_reply_uses_localized_fallbacks() -> None:
     payload = finished_payload("run-1", "conv-1", None, None)
     assert _alert(payload) == {"title-loc-key": "Scheduled work", "body-loc-key": "Finished."}
+    assert _aps(payload)["category"] == FINISHED_CATEGORY
     assert payload["kind"] == "run_finished"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
@@ -100,18 +103,19 @@ def test_a_blocked_run_matches_the_contract_exactly() -> None:
                 "body": "The five-hour limit is used up.",
             },
             "sound": "default",
+            "category": BLOCKED_CATEGORY,
         },
         "kind": "run_blocked",
         "run_id": "run-1",
     }
     assert set(payload) == {"aps", "kind", "run_id"}
-    assert "category" not in _aps(payload)
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
 
 def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
     payload = blocked_payload("run-1", "The five-hour limit is used up.", 1796883000)
     assert payload["resets_at"] == 1796883000
+    assert _aps(payload)["category"] == BLOCKED_CATEGORY
     assert _alert(payload)["body"] == "The five-hour limit is used up."
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 

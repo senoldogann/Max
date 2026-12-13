@@ -1,7 +1,8 @@
 # Max
 
-Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the contract) and `docs/design.md`
-(the design language) before any change. Setup, test, lint and run commands are added here as each part lands.
+Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` and the
+`docs/architecture/` files it links (the contract) and `docs/design.md` (the design language) before
+any change. Setup, test, lint and run commands are added here as each part lands.
 
 ## Workflow
 
@@ -22,7 +23,8 @@ Personal AI assistant for macOS and iOS only. Read `docs/architecture.md` (the c
   install; change them only in a PR that says why.
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
-- Speed budgets in `docs/architecture.md` are acceptance criteria for browser and desktop PRs.
+- Speed budgets in `docs/architecture/browser.md` and `docs/architecture/desktop.md` are acceptance
+  criteria for browser and desktop PRs.
 
 ## Engine
 
@@ -32,6 +34,21 @@ From `engine/`:
 - Test: `uv run pytest`
 - Lint and format check: `uv run ruff check .` and `uv run ruff format --check .`
 - Type check: `uv run basedpyright`
+- OpenAPI contract: `engine/openapi.json` is committed; after a wire change run
+  `uv run python scripts/generate_openapi.py` and commit the result. A breaking removal (path, field or
+  enum value) also needs a line in `engine/accepted-breaking-changes.md` (`- removed … — reason`);
+  regenerating alone does not accept it, and the tests fail otherwise.
+- Prompt surface: `engine/tests/evals/prompt_surface/` holds one file per system prompt and per served
+  tool's schema; after changing a prompt template, SOUL.md or MEMORY.md template, or a tool's description or
+  schema, run `uv run python scripts/generate_prompt_surface.py` from `engine/` and commit the result. On a
+  merge conflict in the snapshot, take either side and re-run the generate command. Its size ceiling
+  (`SURFACE_CEILING_CHARS` in `tests/support/evals/surface.py`, the characters one run sends) is raised only
+  in a PR that says why.
+- Agent evals: the tool cases in `tests/support/evals/cases.py` run through the real provider only with
+  `MAX_RUN_EVALS_LIVE=1 uv run pytest -m live tests/evals` (the marker alone never spends the owner's
+  subscription; also skipped without the Claude Code CLI). Each case runs three times and must pass two; the
+  first tool call is scored and never executed. The replace-or-append system-prompt comparison is in the same
+  file; run it with `-s` to read the per-case, per-mode report.
 - Run: on the Mac, maxd runs under MaxAgent, the LaunchAgent Max.app registers
   (`dev.senoldogan.max.agent`); restart it with
   `launchctl kickstart -k gui/$UID/dev.senoldogan.max.agent`. MaxAgent starts exactly
@@ -50,7 +67,13 @@ From `engine/`:
     `~/Library/Application Support/Max`, override with `MAX_DATA_DIR`), but macOS then attaches the
     grants to the terminal, so desktop work needs the agent.
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
+  - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
+    empty the vault is unavailable, with no fallback and no cached values.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
+- Every fix comes with a regression test that fails before the fix.
+- The test docstring says where the bug was found.
+- UI tests assert on accessibility identifiers and state, never on visible words, because the apps
+  are localized.
 - Tests never bind a port, close the socket and let a server bind the number again (hand the bound socket
   over), and never assert an upper bound on real time: wait on events under `support.waits.HANG_GUARD_SECONDS`,
   and check bounds on `support.virtual_clock`.
@@ -63,6 +86,10 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
 - MaxKit tests: `cd MaxKit && swift test`
 - Build the iOS app without signing:
   `xcodebuild -project Max.xcodeproj -scheme MaxIOS -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
+- Build the iOS app for a real iPhone without signing. Parts of MaxKit are compiled only for macOS and the
+  Simulator (`#if os(macOS) || targetEnvironment(simulator)`), so code can build for the Simulator and
+  still fail for a device:
+  `xcodebuild -project Max.xcodeproj -scheme MaxIOS -destination 'generic/platform=iOS' -configuration Debug CODE_SIGNING_ALLOWED=NO build`
 - Build the Mac app without signing (this also builds MaxAgent, the C launcher in `agent/`, and embeds
   it at `Contents/Library/LoginItems/MaxAgent.app` with its LaunchAgent plist in
   `Contents/Library/LaunchAgents/`):
@@ -77,7 +104,20 @@ From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
   Max never installs an engine that knows fewer migrations (`maxd --schema-version`) than the database's
   `PRAGMA user_version`; the refusal is logged in `engine-install.log` and the running engine stays.
   After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
-  engine without starting the owner's daemon or using a real provider.
+  engine without starting the owner's daemon or using a real provider. Before a release, also run
+  `apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/OLD-checkout /path/to/NEW.app` from NEW's
+  checkout. OLD is built from a `stable-YYYYMMDD` tag's own checkout (normally the newest; a build installed on the
+  owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only `stable-20261211` and
+  later are supported as OLD. OLD is installed by its own installer code compiled from that checkout, seeded
+  with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
+  field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
+  the values in `settings.json`, both memory files, and the problem report's stored row and screenshot file.
+  What the smoke cannot cover prints as a `skip -` line instead of passing silently: attachments, push
+  tokens and `push_environment`, vault entries, runs and run events, policy challenges, and the derived
+  fields it ignores by name (device `last_seen_at`/`current`, schedule `blocked`, env/default settings). It
+  needs Internet access (the first install downloads the
+  pinned Python and locked dependencies) and `swiftc` from Xcode. `UPGRADE_SMOKE_KEEP=1` keeps the scratch
+  directory for debugging (task 364).
 - CI runs all of the above: `.github/workflows/apps.yml` on a macOS runner.
 
 To start with OpenCode Go instead of the default `claude-subscription`, set `MAX_PROVIDER=opencode-go`.

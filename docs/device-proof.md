@@ -41,7 +41,7 @@ device-proof/v1
 {nonce}
 ```
 
-- `device_id`: the integer device id, decimal (`devices.id INTEGER PRIMARY KEY` in `store/db.py`; `Device.id: int` in `store/tokens.py`).
+- `device_id`: the integer device id, decimal (`devices.id INTEGER PRIMARY KEY` in `store/migrations.py`; `Device.id: int` in `store/tokens.py`).
 - `target`: `policy:{category}` | `conversation:{id}` | `schedule:{id}` | `schedule:new:<sha256 of the canonical spec>` | `schedule:{id}:<sha256 of the canonical edit spec>` (section 4) | `approval:{id}`.
 - `old`, `new`: the choice strings (`inherit`/`allow`/`ask`/`block`) for policy; the approval mode (`ask_risky`/`full_auto`) for the mode routes; `none` to `full_auto` for a schedule create; `pending` to `allowed` for approving.
 - `revision`: the policy revision, decimal, for purpose `policy`; the literal `none` otherwise.
@@ -103,7 +103,7 @@ Engine (`engine/src/maxd/`):
 - `api/pairing.py`: `ExchangeBody` carries an optional `proof_public_key` (DER SPKI, base64url without padding); `register_exchange` passes it to `Pairing.exchange`; revoking a device also clears the proof key.
 - `pairing/state.py`: `Pairing.exchange` holds the key on the pending row; `decide(allow=True)` writes it; deny and expiry discard it.
 - `store/tokens.py`: the `devices` table has `proof_public_key`; `DeviceTokenStore.revoke` clears it.
-- `store/db.py`: one migration adds the column above plus a `policy_challenges` table (`challenge_id`, `device_id`, `nonce`, `expires_at`, `consumed_at`).
+- `store/migrations.py`: one migration adds the column above plus a `policy_challenges` table (`challenge_id`, `device_id`, `nonce`, `expires_at`, `consumed_at`).
 - `api/policy.py` and `store/policy.py`: POST /v1/policy/challenges; PATCH /v1/policy/categories/{id} takes the `proof` field and runs the verify-and-consume step in the same transaction as the revision bump.
 - `api/conversations.py`: `update_conversation` requires proof when `approval_mode` goes `ask_risky` to `full_auto`.
 - `api/goals.py`: `update_schedule` requires proof when `approval_mode` goes `ask_risky` to `full_auto` or a content edit lands on a Full Auto schedule, and `create_schedule` requires it for a schedule created in `full_auto`. Which proof a patch needs is decided in `store/schedule_proof.py`.
