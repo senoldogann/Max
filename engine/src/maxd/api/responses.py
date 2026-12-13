@@ -106,13 +106,20 @@ class VersionOut(BaseModel):
     """The engine and API versions.
 
     ``engine_build`` identifies the exact installed engine source; it is null in a
-    development checkout, which has no build id.
+    development checkout, which has no build id. ``push_available`` is whether
+    this Mac is configured for APNs (key id, team id and topic set); the key
+    itself is checked once at startup, and a bad key still logs
+    ``push_disabled``. The apps ask for notification permission only when it
+    is true, so a Mac that sends no pushes says so instead of asking. The
+    engine always sends it; the field carries a schema default only so that
+    adding it is compatible with an app built against an engine without it.
     """
 
     api_version: int
     engine_version: str
     engine_build: str | None
     chat_queue: bool
+    push_available: bool = False
 
 
 class HealthOut(BaseModel):

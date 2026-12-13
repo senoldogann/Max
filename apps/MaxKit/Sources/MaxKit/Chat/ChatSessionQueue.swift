@@ -8,7 +8,16 @@ extension ChatSession {
             return
         }
         let scope = await client.pendingChatScope()
+        let legacyScope = await client.legacyPendingChatScope()
         guard !loadedPendingPosts else { return }
+        do {
+            try migrateLegacyPendingChatScope(root: directory, legacyScope: legacyScope, currentScope: scope)
+        } catch {
+            // The files not moved yet stay where they are; the next launch tries again.
+            chatCacheLogger.warning(
+                "legacy_journal_move_failed error=\(String(describing: error), privacy: .public) legacy_scope=\(legacyScope, privacy: .public) scope=\(scope, privacy: .public)"
+            )
+        }
         let store = PendingChatStore(directory: directory.appendingPathComponent(scope, isDirectory: true))
         pendingStore = store
         do {
