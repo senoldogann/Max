@@ -230,7 +230,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
-        AttachmentStore(settings.database_path, settings.data_dir / "attachments"),
+        AttachmentStore(settings.database_path, settings.attachments_dir),
         browser.owner_control,
     )
 

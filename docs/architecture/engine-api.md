@@ -154,10 +154,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `text` may then be empty, and unknown body fields are refused. Message responses gain `attachments`
   (`id`, `kind`, `name`, `byte_size`, `width`, `height`), empty when there are none. The run's prompt carries
   the files: the Claude CLI gets base64 image and document blocks through `--input-format stream-json`, and a
-  text file goes in as nonce-fenced untrusted text for every provider; earlier turns' files are resent
-  newest first within a 20 MiB budget and become a fence naming the file beyond it. `GET /v1/version` lists
-  `attachments` in `features`, and the apps hide the attach button when it is missing: an older engine would
-  otherwise answer without the file.
+  text file goes in as nonce-fenced untrusted text for every provider. Only the answered message's files are
+  sent; an earlier message's files become a fence naming each file and its id. A message's files together
+  stay within 20 MiB and 100 PDF pages, else `413`. `GET /v1/version` lists `attachments` in `features`,
+  with the limits in `attachment_limits`, and the apps hide the attach button when the feature is missing:
+  an older engine would otherwise answer without the file.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas

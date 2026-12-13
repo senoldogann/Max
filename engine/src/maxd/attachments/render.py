@@ -60,13 +60,45 @@ def text_section(body: str, nonce: str) -> str:
     return f'<max_text nonce="{nonce}">\n{body}\n</max_text nonce="{nonce}">'
 
 
-def stub_section(attachment: PromptAttachment) -> str:
-    """What the prompt says about a file this run does not resend."""
+class UnreadableAttachment(ValueError):
+    """A provider whose request is plain text was handed an image or a PDF.
+
+    The message call refuses those on such a provider before a run starts, so
+    this is reached only when the provider changed while the run waited.
+    """
+
+    def __init__(self, attachment: PromptAttachment) -> None:
+        super().__init__(
+            f"This provider cannot read {_KIND_PHRASES[attachment.kind]} "
+            f"({attachment.name}). Switch Max to claude-subscription and send it again."
+        )
+        self.attachment = attachment
+
+
+def earlier_stub(attachment: PromptAttachment) -> str:
+    """What the prompt says about a file an earlier message carried.
+
+    Only the newest message's files are sent: an earlier file's content went
+    with its own message's run and is not sent again.
+    """
     return (
-        f"Its content is not included in this run: it came from an earlier message and the "
-        f"per-run size budget is used up ({attachment.byte_size} bytes). Say so if the owner "
-        "asks about this file."
+        f"This file (attachment id {attachment.id}, {attachment.byte_size} bytes) was sent with "
+        "an earlier message, and its content is not included again. If the owner asks about "
+        "it, say you cannot see its content now and ask them to attach it again."
     )
+
+
+def missing_stub(attachment: PromptAttachment) -> str:
+    """What the prompt says about a file of this message that is no longer stored."""
+    return (
+        f"This file (attachment id {attachment.id}, {attachment.byte_size} bytes) is no longer "
+        "stored, so its content is not included. Tell the owner and ask them to attach it again."
+    )
+
+
+def stub_section(attachment: PromptAttachment, turn: Turn) -> str:
+    """The stub for a file whose content this run does not carry."""
+    return earlier_stub(attachment) if turn == EARLIER else missing_stub(attachment)
 
 
 def turn_with_files(
@@ -75,8 +107,10 @@ def turn_with_files(
     """One turn's text with its files in front of it, fenced.
 
     A provider whose request carries plain text only (OpenCode Go) puts a text
-    file here; an image or a PDF never reaches it, because the message call
-    refuses those on that provider.
+    file here. An earlier message's image or PDF arrives as a stub; one of the
+    newest message's raises :class:`UnreadableAttachment`, because the message
+    call refuses those on that provider and only a provider switch while the
+    run waited gets one here.
     """
     if not attachments:
         return text
@@ -84,7 +118,9 @@ def turn_with_files(
     for index, attachment in enumerate(attachments, start=1):
         sections.append(fence_open(attachment, index, len(attachments), turn, nonce))
         if attachment.data is None:
-            sections.append(stub_section(attachment))
+            sections.append(stub_section(attachment, turn))
+        elif attachment.kind != "text":
+            raise UnreadableAttachment(attachment)
         else:
             sections.append(text_section(attachment.data.decode("utf-8-sig"), nonce))
         sections.append(fence_close(index, nonce))

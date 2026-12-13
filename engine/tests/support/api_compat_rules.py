@@ -174,20 +174,29 @@ _BOUND_KEYS: tuple[str, ...] = ("minLength", "maxLength", "minItems", "maxItems"
 #: Bounds where a smaller value is the wider one.
 _LOWER_BOUNDS = frozenset({"minLength", "minItems"})
 
+#: Request fields whose wider bound the new app sends only behind a
+#: ``GET /v1/version`` feature, so an old engine never receives it. Today only
+#: the empty ``text`` beside ``attachment_ids``, guarded by ``attachments``
+#: (docs/composer-attachments.md). It goes with ``GUARDED_ROUTES`` in
+#: support.api_compat when the generic capability list replaces both.
+GUARDED_REQUEST_BOUNDS = frozenset(
+    {"POST /v1/conversations/{conversation_id}/messages request.text"}
+)
+
 
 def bounds(
     where: str, direction: Direction, base: JsonObject, head: JsonObject
 ) -> list[Difference]:
     """A request's length or count bound moving.
 
-    A wider request bound is how an additive feature arrives: an empty
-    ``text`` beside ``attachment_ids`` (composer attachments) sends nothing
-    the older app ever sends, and the newer app sends it only after
-    ``GET /v1/version`` listed the feature, so an older engine refuses it
-    loudly with 422 rather than answering without the file. A narrower
-    bound refuses values the older app already sends, and is breaking for
-    it. A response bound stays unclassified: this rule reasons about what a
-    client may send, and nothing has needed the other direction yet.
+    A wider request bound accepts everything the older app sends, so it is
+    compatible for that pair. For the newer app it is breaking: an older
+    engine answers the wider value with 422. The one exception is a field in
+    :data:`GUARDED_REQUEST_BOUNDS`, which the newer app sends only after the
+    version answer listed the feature that widened it. A narrower bound
+    refuses values the older app already sends, and is breaking for it. A
+    response bound stays unclassified: this rule reasons about what a client
+    may send, and nothing has needed the other direction yet.
     """
     differences: list[Difference] = []
     for key in _BOUND_KEYS:
@@ -202,11 +211,14 @@ def bounds(
             differences += both("unclassified", "unclassified", f"{where}: {key} changed")
             continue
         wider = head_value <= base_value if key in _LOWER_BOUNDS else head_value >= base_value
-        differences += (
-            both("compatible", "compatible", f"{where}: {key} widened")
-            if wider
-            else both("breaking", "compatible", f"{where}: {key} narrowed")
-        )
+        if not wider:
+            differences += both("breaking", "compatible", f"{where}: {key} narrowed")
+        elif where in GUARDED_REQUEST_BOUNDS:
+            differences += both(
+                "compatible", "compatible", f"{where}: {key} widened (capability-guarded)"
+            )
+        else:
+            differences += both("compatible", "breaking", f"{where}: {key} widened")
     return differences
 
 
@@ -223,6 +235,12 @@ def additional_forbidden(
     back to its unclassified answer, which is where a free-form map belongs: a
     dict field's arbitrary keys are a client's data, and refusing them breaks
     what the older app sends.
+
+    The old-app verdict rests on one assumption: no shipped app sends a field
+    the engine ignores. While that holds, refusing unknown fields refuses
+    nothing an older app sends. A shipped app that starts sending an extra
+    field (a typo, a field an older engine dropped) makes this rule wrong for
+    that body, and the rule must then compare the fields that app sends.
     """
     if direction != "request":
         return None

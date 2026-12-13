@@ -7,80 +7,25 @@ id with 422 and starts no run; the run's prompt carries the file
 """
 
 import time
-from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import cast
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import httpx
-from fastapi.testclient import TestClient
 
-from maxd.api import create_app
-from maxd.attachments.names import encode_header_name
-from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.providers.claude_cli.input import build_input
 from maxd.settings import Settings
-from maxd.store import DeviceTokenStore, RunStore, connect
+from maxd.store import RunStore, connect
 from maxd.store.attachments import AttachmentStore
 from support.attachments import jpeg, pdf, png, text_file
-from support.waits import HANG_GUARD_SECONDS
-
-
-class RecordingProvider:
-    """Answers ``Done`` and keeps the history of every call."""
-
-    def __init__(self) -> None:
-        self.calls: list[list[ChatMessage]] = []
-
-    async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
-    ) -> AsyncIterator[StreamEvent]:
-        del system_prompt, mcp
-        self.calls.append(list(messages))
-        yield Done()
+from support.attachments_api import RecordingProvider, client_for
+from support.attachments_api import conversation as _conversation
+from support.attachments_api import upload as _upload
+from support.attachments_api import wait_finished as _wait_finished
 
 
 def _client(tmp_path: Path, provider: RecordingProvider) -> tuple[Settings, httpx.Client]:
     settings = Settings(data_dir=tmp_path)
-    app = create_app(settings, provider)
-    token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    client = cast(
-        httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
-    )
-    return settings, client
-
-
-def _conversation(client: httpx.Client) -> str:
-    created = client.post("/v1/conversations", json={})
-    assert created.status_code == 201
-    return str(created.json()["id"])
-
-
-def _upload(
-    client: httpx.Client, conversation: str, data: bytes, name: str, key: UUID | None = None
-) -> str:
-    attachment = str(key or uuid4())
-    response = client.put(
-        f"/v1/attachments/{attachment}",
-        content=data,
-        headers={
-            "X-Max-Conversation-Id": conversation,
-            "X-Max-Filename": encode_header_name(name),
-        },
-    )
-    assert response.status_code == 201, response.text
-    return attachment
-
-
-def _wait_finished(settings: Settings, run_id: str) -> None:
-    deadline = time.monotonic() + HANG_GUARD_SECONDS
-    while time.monotonic() < deadline:
-        run = RunStore(settings.database_path).get_run(run_id)
-        if run is not None and run.status in ("done", "error"):
-            return
-        time.sleep(0.02)
-    raise AssertionError(f"run {run_id} did not finish")
+    return settings, client_for(settings, provider)
 
 
 def test_a_message_with_a_photo_reaches_the_run_as_an_image_block(tmp_path: Path) -> None:
@@ -190,12 +135,7 @@ def test_every_unclaimable_id_answers_422_and_starts_no_run(tmp_path: Path) -> N
 def test_a_provider_that_cannot_read_the_file_refuses_it_by_name(tmp_path: Path) -> None:
     provider = RecordingProvider()
     settings = Settings(data_dir=tmp_path, provider="opencode-go")
-    app = create_app(settings, provider)
-    token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    client = cast(
-        httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
-    )
+    client = client_for(settings, provider)
     with client:
         conversation = _conversation(client)
         photo = _upload(client, conversation, png(4, 4, metadata=False), "photo.png")

@@ -69,14 +69,21 @@ The owner set 5 files and 20 MB; the rest follows from the spike and the existin
 | Attachments per message | 5 |
 | Image longest edge after conversion | 2048 px |
 | Image size after conversion | 5 MiB each |
-| PDF size | 20 MiB each, with a page-count check |
-| Total per message before encoding | 20 MiB, counting attachments resent from earlier turns |
+| PDF size | 20 MiB each, at most 100 pages |
+| Total per message before encoding | 20 MiB of stored files, and at most 100 PDF pages together |
 | Image types | JPEG, PNG, HEIC, converted to JPEG on the client |
 | Text types | plain text, Markdown, CSV, JSON: valid UTF-8 and an allow-listed extension |
 | Everything else | rejected with "This file type is not supported." |
 
+- The engine publishes these limits in `GET /v1/version` as `attachment_limits`, beside the `attachments`
+  feature, built from `engine/src/maxd/attachments/limits.py`. The apps read them from there.
+- The per-message totals are checked when the message is sent, before anything is stored, and again in the
+  claim transaction. Over a total answers `413` with `attachment_message_too_large` (`limit_bytes`, `bytes`)
+  or `attachment_message_too_many_pages` (`limit_pages`, `pages`).
 - Images are re-encoded to a 2048 px longest edge, and EXIF and GPS are stripped on the client and again
-  in the engine: a photo never carries the owner's location into a prompt.
+  in the engine: a photo never carries the owner's location into a prompt. The engine's strip is a
+  whitelist: it keeps only the segments that describe the pixels and drops everything after the image's
+  end. EXIF orientation goes with it, so the client bakes the rotation into the pixels.
 - Text files go in as fenced untrusted text for every provider, never as bytes.
 - The client checks size and count before upload; the engine checks again and is the authority. `413`
   carries the real limit, `507` means the disk quota, `429` the rate limit.
@@ -133,7 +140,9 @@ The sweep and `DELETE` are conditional on `message_id IS NULL`, and the file is 
 - There is no conversation delete route, so retention is "lives with the engine data": an attachment
   lives as long as the engine's data directory. Chat deletion, and deletion with it, is a separate task.
 - An upload no message claims within 24 hours is deleted by the timer sweep, with its row. The same pass
-  deletes a row whose file is gone and a file whose row is gone.
+  deletes an unclaimed row whose file is gone and a file whose row is gone. A claimed row is never deleted:
+  after a restore without the directory, the message still lists its file, `GET` answers `404` and a run
+  sends a stub.
 
 ## Model input
 
@@ -161,10 +170,16 @@ provider that cannot take a file fails the run with a clear error that names it.
 
 ### Earlier turns
 
-The CLI keeps no session, so the history is rebuilt on every run. Earlier attachments are resent newest
-first within the per-run budget; older ones become a fenced text stub that names the file. Resending costs
-tokens on every turn, and the note should be read as a deliberate cost: it is what makes a follow-up
-question about an earlier image work.
+The CLI keeps no session, so the history is rebuilt on every run. A run sends the content of its own
+message's files only. Every earlier message's file becomes a fenced text stub naming the file, its kind,
+size and attachment id, and saying its content is not included again. Resending would spend the owner's
+tokens on every turn, up to hundreds of thousands for a long PDF, and could overflow the context window
+because of a file from several turns ago.
+
+Earlier turns are reached by a `read_attachment(id)` tool, limited to the run's own conversation, which
+returns the file as a content block when the model needs it. That tool is the next step (task 248, step
+2) and is not built yet: until it lands, a follow-up about an earlier photo sees only the stub, and the
+model says it cannot see the file again.
 
 ## Privacy
 
@@ -246,13 +261,15 @@ Engine integration, on the real app and SQLite:
 - `413`, `507` and `429` behave as described, and an oversized body is not read;
 - `PUT` repeats idempotently: 201, then 200, then 409 for other bytes;
 - `DELETE` cancels a pending upload, answers `409` for a claimed one, and the sweep touches no claimed row;
+- a message over the per-message byte or page total answers `413` and stores nothing, and a retry of a
+  stored message with the same `attachment_ids` replays it;
 - `GET` returns the exact bytes, the stored type and `nosniff`, and requires a device token.
 
 Live, through maxd's own routes (upload, message, run) with a real provider, and an exact answer:
 
 - a generated image with a known colour and word, and the answer names them;
 - a generated PDF with a known sentence, and the answer quotes it;
-- a follow-up about an earlier turn's image, which proves resending works;
+- a follow-up about an earlier turn's image, once `read_attachment` lands;
 - an over-limit file, which fails before any run.
 
 The UI end-to-end test runs on the scripted provider, so it proves the flow and the chips, not that a

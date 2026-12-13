@@ -457,7 +457,7 @@ class RunLauncher:
     def _start_queued_chat(self, run: Run) -> None:
         history = chat_history(
             self.settings.database_path,
-            self.settings.data_dir / "attachments",
+            self.settings.attachments_dir,
             run.conversation_id,
             run.id,
         )

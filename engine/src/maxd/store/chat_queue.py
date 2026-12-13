@@ -112,6 +112,15 @@ def existing_message_run(
     return row[3]
 
 
+def message_id_taken(path: Path, message_id: str | None) -> bool:
+    """Whether a message with this client id is already stored, in any chat."""
+    if message_id is None:
+        return False
+    with closing(connect(path)) as db:
+        row = db.execute("SELECT 1 FROM messages WHERE id = ?", (message_id,)).fetchone()
+    return row is not None
+
+
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
     """Only the oldest waiting record may claim an idle chat."""
     with closing(connect(path)) as db, db:

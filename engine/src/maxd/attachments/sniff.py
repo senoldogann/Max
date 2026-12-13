@@ -14,6 +14,11 @@ JPEG_SIGNATURE = b"\xff\xd8\xff"
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 PDF_SIGNATURE = b"%PDF-"
 
+#: The image types the engine stores, in the order the limits list them.
+JPEG_MEDIA_TYPE = "image/jpeg"
+PNG_MEDIA_TYPE = "image/png"
+IMAGE_MEDIA_TYPES = (JPEG_MEDIA_TYPE, PNG_MEDIA_TYPE)
+
 #: The text files Max accepts, by lowercased suffix, and what each is stored as.
 TEXT_MEDIA_TYPES: dict[str, str] = {
     ".txt": "text/plain",
@@ -75,9 +80,9 @@ def text_body(data: bytes) -> str | None:
 def media_type(data: bytes, name: str) -> str:
     """The stored media type of bytes already accepted by :func:`sniff_kind`."""
     if data.startswith(JPEG_SIGNATURE):
-        return "image/jpeg"
+        return JPEG_MEDIA_TYPE
     if data.startswith(PNG_SIGNATURE):
-        return "image/png"
+        return PNG_MEDIA_TYPE
     if data.startswith(PDF_SIGNATURE):
         return "application/pdf"
     text_type = text_media_type(name)

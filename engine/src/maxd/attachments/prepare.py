@@ -17,10 +17,12 @@ from maxd.attachments.limits import (
 from maxd.attachments.pdf import pdf_page_count
 from maxd.attachments.records import PreparedAttachment
 from maxd.attachments.sniff import (
-    UnsupportedAttachment,
+    JPEG_SIGNATURE,
+    PDF_SIGNATURE,
+    PNG_SIGNATURE,
     media_type,
     sniff_kind,
-    text_body,
+    text_media_type,
 )
 
 
@@ -55,10 +57,12 @@ def prepare(
     key: str, conversation_id: str, name: str, raw: bytes, raw_sha256: str
 ) -> PreparedAttachment:
     """The validated upload, with an image's metadata stripped out."""
+    _refuse_oversized_text(raw, name)
     kind = sniff_kind(raw, name)
     stored_type = media_type(raw, name)
     width: int | None = None
     height: int | None = None
+    page_count: int | None = None
     data = raw
     match kind:
         case "image":
@@ -69,14 +73,12 @@ def prepare(
             if len(data) > MAX_IMAGE_BYTES:
                 raise TooLarge(MAX_IMAGE_BYTES)
         case "pdf":
-            pages = pdf_page_count(raw)
-            if pages > MAX_PDF_PAGES:
-                raise TooManyPages(pages, MAX_PDF_PAGES)
+            page_count = pdf_page_count(raw)
+            if page_count > MAX_PDF_PAGES:
+                raise TooManyPages(page_count, MAX_PDF_PAGES)
         case "text":
-            if len(raw) > MAX_TEXT_BYTES:
-                raise TooLarge(MAX_TEXT_BYTES)
-            if text_body(raw) is None:
-                raise UnsupportedAttachment("This file type is not supported.")
+            # The size was checked before sniff_kind decoded the text.
+            pass
     return PreparedAttachment(
         key=key,
         conversation_id=conversation_id,
@@ -85,6 +87,18 @@ def prepare(
         media_type=stored_type,
         width=width,
         height=height,
+        page_count=page_count,
         raw_sha256=raw_sha256,
         data=data,
     )
+
+
+def _refuse_oversized_text(raw: bytes, name: str) -> None:
+    """A would-be text file over its limit is refused before it is decoded.
+
+    Decoding up to the 20 MiB upload limit only to refuse at 5 MiB wastes the
+    work, so the size is checked first for anything that can only be text.
+    """
+    signed = raw.startswith((JPEG_SIGNATURE, PNG_SIGNATURE, PDF_SIGNATURE))
+    if not signed and text_media_type(name) is not None and len(raw) > MAX_TEXT_BYTES:
+        raise TooLarge(MAX_TEXT_BYTES)

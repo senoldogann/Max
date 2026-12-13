@@ -18,15 +18,15 @@ _NONCE = "0123456789abcdef"
 
 
 def _image() -> PromptAttachment:
-    return PromptAttachment("image", "photo.jpg", "image/jpeg", 4, b"\xff\xd8\xff\xd9")
+    return PromptAttachment("a1", "image", "photo.jpg", "image/jpeg", 4, b"\xff\xd8\xff\xd9")
 
 
 def _pdf() -> PromptAttachment:
-    return PromptAttachment("pdf", "report.pdf", "application/pdf", 8, b"%PDF-1.4")
+    return PromptAttachment("a2", "pdf", "report.pdf", "application/pdf", 8, b"%PDF-1.4")
 
 
 def _text() -> PromptAttachment:
-    return PromptAttachment("text", "notes.md", "text/markdown", 5, b"# one")
+    return PromptAttachment("a3", "text", "notes.md", "text/markdown", 5, b"# one")
 
 
 def _content(input_line: str) -> list[JsonObject]:
@@ -111,11 +111,27 @@ def test_a_text_file_is_fenced_text_and_never_bytes() -> None:
     assert body.endswith(f'</max_text nonce="{_NONCE}">')
 
 
-def test_a_file_left_out_of_the_budget_becomes_a_stub() -> None:
-    stub = PromptAttachment("image", "old.jpg", "image/jpeg", 999, None)
-    blocks = _content(build_input([ChatMessage("user", "Again?", (stub,))], _NONCE).stdin)
+def test_an_earlier_messages_file_is_a_stub_naming_its_id() -> None:
+    """Only the newest message's files are sent; an earlier one is named, not resent."""
+    stub = PromptAttachment("old-id", "image", "old.jpg", "image/jpeg", 999, None)
+    messages = [
+        ChatMessage("user", "Look", (stub,)),
+        ChatMessage("assistant", "Seen"),
+        ChatMessage("user", "Again?"),
+    ]
+    blocks = _content(build_input(messages, _NONCE).stdin)
     assert [block["type"] for block in blocks] == ["text", "text", "text", "text"]
-    assert "not included in this run" in cast(str, blocks[1]["text"])
+    stub_text = cast(str, blocks[1]["text"])
+    assert "attachment id old-id" in stub_text
+    assert "sent with an earlier message" in stub_text
+    assert "image" not in [block["type"] for block in blocks]
+
+
+def test_a_missing_file_of_the_newest_message_is_a_stub_that_says_so() -> None:
+    gone = PromptAttachment("gone-id", "image", "gone.jpg", "image/jpeg", 999, None)
+    blocks = _content(build_input([ChatMessage("user", "Again?", (gone,))], _NONCE).stdin)
+    stub_text = cast(str, blocks[1]["text"])
+    assert "attachment id gone-id" in stub_text and "no longer stored" in stub_text
     assert "image" not in [block["type"] for block in blocks]
 
 

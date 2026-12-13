@@ -62,8 +62,8 @@ ERROR_CODES: tuple[str, ...] = (
 class ChatMessage:
     """One turn of conversation history handed to a provider.
 
-    ``attachments`` holds the files this turn carried: the content the run
-    resends, or a stub when the per-run budget left it out.
+    ``attachments`` holds the files this turn carried: their content for the
+    message the run answers, a stub naming each file for an earlier message.
     """
 
     role: str

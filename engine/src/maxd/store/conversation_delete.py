@@ -1,6 +1,7 @@
 """Deleting a conversation and everything that belongs to it."""
 
 import logging
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import Literal, cast
@@ -31,7 +32,15 @@ _DELETES: tuple[str, ...] = (
 )
 
 
-def delete_conversation(database_path: Path, conversation_id: str) -> DeleteConversationResult:
+def _ids(connection: sqlite3.Connection, query: str, conversation_id: str) -> list[str]:
+    """The first column of ``query``'s rows for one conversation."""
+    rows = cast("list[tuple[str]]", connection.execute(query, (conversation_id,)).fetchall())
+    return [row[0] for row in rows]
+
+
+def delete_conversation(
+    database_path: Path, attachments_root: Path, conversation_id: str
+) -> DeleteConversationResult:
     """Delete a conversation in one transaction: its approvals, run
     events, messages and runs go with it, so no row is left referencing
     the chat or its runs.
@@ -60,30 +69,16 @@ def delete_conversation(database_path: Path, conversation_id: str) -> DeleteConv
         ).fetchone()
         if active is not None:
             return "active"
-        run_ids = [
-            row[0]
-            for row in cast(
-                "list[tuple[str]]",
-                connection.execute(
-                    "SELECT id FROM runs WHERE conversation_id = ?", (conversation_id,)
-                ).fetchall(),
-            )
-        ]
-        attachment_ids = [
-            row[0]
-            for row in cast(
-                "list[tuple[str]]",
-                connection.execute(
-                    "SELECT id FROM attachments WHERE conversation_id = ?", (conversation_id,)
-                ).fetchall(),
-            )
-        ]
+        run_ids = _ids(connection, "SELECT id FROM runs WHERE conversation_id = ?", conversation_id)
+        attachment_ids = _ids(
+            connection, "SELECT id FROM attachments WHERE conversation_id = ?", conversation_id
+        )
         for statement in _DELETES:
             connection.execute(statement, (conversation_id,))
     for run_id in run_ids:
         notify_run_changed(database_path, run_id)
     for attachment_id in attachment_ids:
-        (database_path.parent / "attachments" / attachment_id).unlink(missing_ok=True)
+        (attachments_root / attachment_id).unlink(missing_ok=True)
     logger.info(
         "conversation_deleted",
         extra={"conversation_id": conversation_id, "runs": len(run_ids)},

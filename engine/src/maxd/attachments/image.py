@@ -1,17 +1,40 @@
 """An image's dimensions and the metadata strip that keeps a location private.
 
-No image decoder runs in the engine: a JPEG's metadata lives in APP1 (Exif,
-which carries GPS, and XMP), APP13 (IPTC/Photoshop) and COM segments, and a
-PNG's in its ``eXIf`` and text chunks. Rewriting the file without those
-segments removes every byte that could describe where the photo was taken,
-and leaves the compressed pixels untouched. The client does the same before
-it uploads; the engine repeats it because it is the authority.
+No image decoder runs in the engine. The strip is a whitelist: the file is
+rewritten with only the segments that describe the pixels, and everything
+else goes, whatever it is called. For a JPEG that keeps JFIF, an ICC colour
+profile, Adobe's colour transform, the tables, the frame, the scans and the
+end marker; Exif, XMP, IPTC, MPF, C2PA/JUMBF, vendor segments, comments and
+every byte after the end marker (an appended second JPEG, a motion-photo
+video) are dropped. For a PNG it keeps the critical chunks, colour and
+transparency chunks, and the APNG frame chunks, and stops at ``IEND``. The
+compressed pixels are untouched. The client strips before it uploads; the
+engine repeats it because it is the authority.
+
+EXIF orientation goes with the Exif segment, so a client must bake the
+rotation into the pixels before it uploads.
 """
 
 from maxd.attachments.sniff import JPEG_SIGNATURE, PNG_SIGNATURE, UnsupportedAttachment
 
-#: JPEG segments that carry metadata: APP1 (Exif, XMP), APP13 (IPTC), COM.
-_JPEG_METADATA = frozenset({0xE1, 0xED, 0xFE})
+#: JPEG segments kept whatever they hold: Huffman and arithmetic tables, the
+#: quantisation tables, the restart interval, a scan, the line count and the
+#: end of the image.
+_JPEG_TABLES = frozenset({0xC4, 0xCC, 0xDB, 0xDD, 0xDA, 0xDC, 0xD9})
+
+#: Application segments kept only with the identifier that makes them pixel
+#: data: APP0 JFIF, APP2 ICC profile, APP14 Adobe colour transform.
+_JPEG_APP_IDENTIFIERS: dict[int, bytes] = {
+    0xE0: b"JFIF\x00",
+    0xE2: b"ICC_PROFILE\x00",
+    0xEE: b"Adobe",
+}
+
+#: The longest identifier above, read from a segment's payload.
+_JPEG_IDENTIFIER_BYTES = 12
+
+#: The end of a JPEG's image.
+_JPEG_EOI = 0xD9
 
 #: Markers that stand alone, with no length field.
 _JPEG_STANDALONE = frozenset({0x01, 0xD8, 0xD9})
@@ -21,8 +44,13 @@ _JPEG_FRAME = frozenset(
     {0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7} | {0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF}
 )
 
-#: PNG chunks that carry metadata; every other chunk is copied as it came.
-_PNG_METADATA = frozenset({b"eXIf", b"tEXt", b"iTXt", b"zTXt", b"tIME"})
+#: PNG chunks kept: the critical ones, colour and transparency, and the APNG
+#: frame chunks. Every other chunk is dropped, metadata or not.
+_PNG_KEPT = frozenset(
+    {b"IHDR", b"PLTE", b"IDAT", b"IEND"}
+    | {b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"sBIT", b"bKGD", b"pHYs"}
+    | {b"acTL", b"fcTL", b"fdAT"}
+)
 
 
 def image_size(data: bytes) -> tuple[int, int]:
@@ -54,7 +82,8 @@ def _jpeg_segments(data: bytes) -> list[tuple[int, int, int]]:
     """Every segment as ``(marker, start, next index)``, scans included.
 
     A start-of-scan's range covers the entropy-coded data that follows it,
-    up to the next real marker, so the ranges are contiguous.
+    up to the next real marker, so the ranges are contiguous. The walk ends
+    at the first end-of-image marker; what follows it is never read.
     """
     segments: list[tuple[int, int, int]] = []
     index = 2
@@ -67,6 +96,8 @@ def _jpeg_segments(data: bytes) -> list[tuple[int, int, int]]:
             continue
         if marker in _JPEG_STANDALONE:
             segments.append((marker, index, index + 2))
+            if marker == _JPEG_EOI:
+                break
             index += 2
             continue
         if index + 4 > len(data):
@@ -77,8 +108,6 @@ def _jpeg_segments(data: bytes) -> list[tuple[int, int, int]]:
             raise UnsupportedAttachment("The JPEG is malformed.")
         following = _scan_end(data, end) if marker == 0xDA else end
         segments.append((marker, index, following))
-        if marker == 0xD9:
-            break
         index = following
     return segments
 
@@ -104,18 +133,28 @@ def _jpeg_size(data: bytes) -> tuple[int, int]:
     raise UnsupportedAttachment("The JPEG holds no frame header.")
 
 
+def _jpeg_keeps(marker: int, payload: bytes) -> bool:
+    """Whether a segment describes the pixels; ``payload`` is its first bytes."""
+    if marker in _JPEG_TABLES or marker in _JPEG_FRAME:
+        return True
+    identifier = _JPEG_APP_IDENTIFIERS.get(marker)
+    return identifier is not None and payload.startswith(identifier)
+
+
 def _jpeg_without_metadata(data: bytes) -> bytes:
+    """The start marker and every kept segment up to the first end marker.
+
+    A walk that does not reach the end marker is refused: copying an unread
+    tail would copy whatever it holds.
+    """
+    segments = _jpeg_segments(data)
+    if not segments or segments[-1][0] != _JPEG_EOI:
+        raise UnsupportedAttachment("The JPEG is malformed.")
     kept = bytearray(data[:2])
-    index = 2
-    for marker, start, following in _jpeg_segments(data):
-        if start != index:
-            break
-        if marker not in _JPEG_METADATA:
-            kept += data[index:following]
-        index = following
-        if marker == 0xD9:
-            break
-    kept += data[index:]
+    for marker, start, following in segments:
+        payload = data[start + 4 : start + 4 + _JPEG_IDENTIFIER_BYTES]
+        if _jpeg_keeps(marker, payload):
+            kept += data[start:following]
     return bytes(kept)
 
 
@@ -146,13 +185,15 @@ def _png_size(data: bytes) -> tuple[int, int]:
 
 
 def _png_without_metadata(data: bytes) -> bytes:
+    """The signature and every kept chunk up to ``IEND``; nothing after it.
+
+    A file without ``IEND`` is refused rather than copied to its end.
+    """
+    chunks = _png_chunks(data)
+    if not chunks or chunks[-1][0] != b"IEND":
+        raise UnsupportedAttachment("The PNG is malformed.")
     kept = bytearray(PNG_SIGNATURE)
-    index = len(PNG_SIGNATURE)
-    for kind, start, _body, end in _png_chunks(data):
-        if kind not in _PNG_METADATA:
+    for kind, start, _body, end in chunks:
+        if kind in _PNG_KEPT:
             kept += data[start:end]
-        index = end
-        if kind == b"IEND":
-            break
-    kept += data[index:]
     return bytes(kept)

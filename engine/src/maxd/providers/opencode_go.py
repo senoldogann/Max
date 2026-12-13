@@ -9,7 +9,13 @@ from datetime import datetime
 
 import httpx
 
-from maxd.attachments.render import EARLIER, LATEST, new_nonce, turn_with_files
+from maxd.attachments.render import (
+    EARLIER,
+    LATEST,
+    UnreadableAttachment,
+    new_nonce,
+    turn_with_files,
+)
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -53,10 +59,14 @@ class OpenCodeGo:
             yield Error("auth", "OpenCode Go API key is not configured.")
             return
         nonce = new_nonce()
-        chat_messages = [
-            {"role": message.role, "content": _content(message, position, len(messages), nonce)}
-            for position, message in enumerate(messages)
-        ]
+        try:
+            chat_messages = [
+                {"role": message.role, "content": _content(message, position, len(messages), nonce)}
+                for position, message in enumerate(messages)
+            ]
+        except UnreadableAttachment as error:
+            yield Error("unavailable", str(error))
+            return
         if system_prompt:
             chat_messages.insert(0, {"role": "system", "content": system_prompt})
         payload: dict[str, object] = {"model": self._model, "messages": chat_messages}
@@ -82,8 +92,9 @@ def _content(message: ChatMessage, position: int, count: int, nonce: str) -> str
     """One turn's text, with any text file it carried fenced in front of it.
 
     OpenCode Go's chat request carries text only, so a text attachment travels
-    as fenced untrusted text; an image or a PDF never reaches this provider,
-    because the message call refuses those before a run starts.
+    as fenced untrusted text. An earlier message's image or PDF is a stub that
+    names it; the newest message's never reaches this provider, because the
+    message call refuses those before a run starts.
     """
     turn = LATEST if position == count - 1 else EARLIER
     return turn_with_files(message.text, message.attachments, turn, nonce)

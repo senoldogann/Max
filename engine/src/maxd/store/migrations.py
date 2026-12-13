@@ -355,7 +355,8 @@ MIGRATIONS: tuple[str, ...] = (
     # data dir. message_id is null until the message that carries the file is
     # inserted, in that message's own transaction. Additive only: no existing
     # table changes shape. The size bound is the largest single file any kind
-    # allows (20 MiB), and an image always carries both dimensions.
+    # allows (20 MiB), an image always carries both dimensions, and a PDF its
+    # page count, so a message's page total is checked without reading files.
     """
     CREATE TABLE attachments (
         id TEXT PRIMARY KEY NOT NULL,
@@ -368,9 +369,11 @@ MIGRATIONS: tuple[str, ...] = (
         sha256 TEXT NOT NULL,
         width INTEGER CHECK (width IS NULL OR width > 0),
         height INTEGER CHECK (height IS NULL OR height > 0),
+        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
         created_at TEXT NOT NULL,
         CHECK ((kind = 'image') = (width IS NOT NULL)),
-        CHECK ((kind = 'image') = (height IS NOT NULL))
+        CHECK ((kind = 'image') = (height IS NOT NULL)),
+        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
     );
     CREATE INDEX attachments_message ON attachments(message_id);
     CREATE INDEX attachments_conversation ON attachments(conversation_id);

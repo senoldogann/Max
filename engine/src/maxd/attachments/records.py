@@ -21,6 +21,8 @@ class AttachmentRecord:
     sha256: str
     width: int | None
     height: int | None
+    #: A PDF's page count; null for every other kind.
+    page_count: int | None
     created_at: str
 
 
@@ -35,6 +37,7 @@ class PreparedAttachment:
     media_type: str
     width: int | None
     height: int | None
+    page_count: int | None
     #: The bytes as received, hashed for the replay check.
     raw_sha256: str
     #: What is stored: the same bytes, or an image with its metadata removed.
@@ -45,12 +48,13 @@ class PreparedAttachment:
 class PromptAttachment:
     """One attachment as a provider call sees it.
 
-    ``data`` is null when this run does not resend the content: an earlier
-    turn's file out of the per-run budget, or a row whose file the sweep has
-    not yet removed. The prompt then carries a fenced stub naming the file
-    instead of the blocks, so the model knows it existed.
+    ``data`` is null when this run does not send the content: a file from an
+    earlier message, whose content went with that message's run, or a row
+    whose file is gone. The prompt then carries a fenced stub naming the file
+    and its id instead of the blocks, so the model knows it existed.
     """
 
+    id: str
     kind: AttachmentKind
     name: str
     media_type: str

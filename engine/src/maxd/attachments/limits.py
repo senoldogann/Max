@@ -19,8 +19,13 @@ MAX_TEXT_BYTES = 5 * 1024 * 1024
 #: The most bytes one upload may stream in, whatever its kind turns out to be.
 MAX_UPLOAD_BYTES = MAX_PDF_BYTES
 
-#: The bytes of attachment content one run sends, earlier turns included.
-MAX_PROMPT_BYTES = 20 * 1024 * 1024
+#: The stored bytes of every file one message carries, together. A run sends
+#: only its own message's files, so this also bounds what one run sends.
+MAX_MESSAGE_BYTES = 20 * 1024 * 1024
+
+#: The PDF pages one message carries, together: the provider reads at most
+#: this many in one request, so two files that each pass alone can fail together.
+MAX_MESSAGE_PDF_PAGES = MAX_PDF_PAGES
 
 #: The stored attachments one data dir keeps; over it an upload answers 507.
 MAX_STORED_BYTES = 2 * 1024 * 1024 * 1024

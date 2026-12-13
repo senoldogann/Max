@@ -37,7 +37,7 @@ class StagedUpload:
         private_directory(root, "attachments")
         handle, name = tempfile.mkstemp(prefix=".attachment-", suffix=".tmp", dir=root)
         os.fchmod(handle, 0o600)
-        self._file = os.fdopen(handle, "wb")
+        self._file = os.fdopen(handle, "w+b")
         self._path = Path(name)
         self._limit = limit
         self._hash = hashlib.sha256()
@@ -61,11 +61,18 @@ class StagedUpload:
         return self._hash.hexdigest()
 
     def finish(self) -> bytes:
-        """Sync the staged file, then read it back for validation."""
+        """Sync the staged file, then read it back for validation.
+
+        The bytes are read through the descriptor that wrote them, never by
+        path: a client stalled past :data:`ABANDONED_STAGE_SECONDS` may have
+        had the sweep unlink its stage, and the open file still holds them.
+        """
         self._file.flush()
         os.fsync(self._file.fileno())
+        self._file.seek(0)
+        data = self._file.read()
         self._file.close()
-        return self._path.read_bytes()
+        return data
 
     def discard(self) -> None:
         """Drop the staged file, whether or not it was finished."""
@@ -98,9 +105,12 @@ def publish_bytes(root: Path, data: bytes) -> Path:
 def remove_orphans(root: Path, known_ids: set[str], now: float) -> int:
     """Delete stored files no row names, and stages a crash left behind.
 
-    Called inside the store's writer transaction: no writer is staging,
-    publishing or unlinking at the same time, so a fresh stage belongs to
-    this call's own upload and an id without a row is really gone.
+    Called inside the store's writer transaction, so no writer publishes or
+    unlinks a stored file at the same time and an id without a row is really
+    gone. Uploads stage outside that lock: a stage untouched for
+    :data:`ABANDONED_STAGE_SECONDS` is deleted even if a stalled client still
+    holds it open, and that upload reads its bytes back through its own
+    descriptor (:meth:`StagedUpload.finish`).
     """
     if not root.is_dir():
         return 0

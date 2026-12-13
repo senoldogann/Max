@@ -156,7 +156,9 @@ def register_conversations(
         },
     )
     def delete_conversation(conversation_id: str) -> Response:
-        result = delete_conversation_rows(conversations.database_path, conversation_id)
+        result = delete_conversation_rows(
+            conversations.database_path, attachments.root, conversation_id
+        )
         if result == "missing":
             raise HTTPException(status_code=404, detail="conversation not found")
         if result == "active":

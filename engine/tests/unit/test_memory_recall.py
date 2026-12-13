@@ -116,7 +116,7 @@ def test_recall_never_returns_a_deleted_chat(tmp_path: Path) -> None:
     initialize_database(db)
     conversation_id = _chat(db, "Gone", ["silinecek kelime"])
     assert "Gone" in _recall(db, "silinecek")
-    delete_conversation(db, conversation_id)
+    delete_conversation(db, db.parent / "attachments", conversation_id)
     assert _recall(db, "silinecek") == "No past conversation matched."
 
 

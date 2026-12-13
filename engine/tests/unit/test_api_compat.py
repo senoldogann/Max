@@ -331,13 +331,31 @@ def test_noise_keys_and_set_order_are_not_differences() -> None:
     assert classify(base, head, NO_OPEN) == []
 
 
-def test_a_widened_request_bound_is_how_an_additive_feature_arrives() -> None:
+def _message_post(text_bound: int) -> JsonObject:
+    """The messages POST, whose ``text`` bound the attachments feature widens."""
+    body = required({"text": {"type": "string", "minLength": text_bound}})
+    path = "/v1/conversations/{conversation_id}/messages"
+    return schema({path: {"post": operation({"type": "object"}, body, None)}}, {})
+
+
+def test_a_widened_request_bound_behind_a_feature_is_compatible() -> None:
     """``text`` may become empty beside ``attachment_ids``: the older app never
     sends the wider shape, and the newer app sends it only after the version
     answer listed the feature (docs/composer-attachments.md)."""
-    base = post(required({"text": {"type": "string", "minLength": 1}}))
-    head = post(required({"text": {"type": "string", "minLength": 0}}))
-    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
+    assert both(_message_post(1), _message_post(0)) == {
+        OLD_APP: {"compatible"},
+        NEW_APP: {"compatible"},
+    }
+    narrowed = both(_message_post(0), _message_post(1))
+    assert narrowed == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
+
+
+def test_a_widened_request_bound_on_any_other_route_breaks_the_new_app() -> None:
+    """Review M4: an old engine answers the wider value with 422, so the
+    exemption holds only for the guarded field."""
+    base = post(required({"text": {"type": "string", "minLength": 1, "maxLength": 10}}))
+    head = post(required({"text": {"type": "string", "minLength": 0, "maxLength": 20}}))
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"breaking"}}
     narrowed = both(head, base)
     assert narrowed == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
 

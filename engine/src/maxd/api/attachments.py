@@ -124,6 +124,55 @@ def _download(record_name: str, media_type: str, data: bytes) -> Response:
     )
 
 
+async def _store_upload(
+    store: AttachmentStore, request: Request, attachment_id: str, device_id: int
+) -> Response:
+    """Admit, stream, validate and store one upload; the PUT route's whole job."""
+    # No declared body: FastAPI would read it before the dependencies.
+    key = _attachment_key(attachment_id)
+    conversation_id = _conversation_id(request)
+    name = _name(request)
+    try:
+        await run_in_threadpool(
+            store.admit, str(key), conversation_id, device_id, datetime.now(UTC)
+        )
+    except ConversationMissing:
+        raise HTTPException(404, "conversation not found") from None
+    except AttachmentRateLimited:
+        raise HTTPException(429, _RATE_LIMIT) from None
+    except AttachmentCapacity as error:
+        raise _capacity_error(error) from None
+    upload = StagedUpload(store.root, MAX_UPLOAD_BYTES)
+    try:
+        raw = await _staged_body(request, upload)
+    finally:
+        upload.discard()
+    try:
+        prepared = await run_in_threadpool(
+            prepare, str(key), conversation_id, name, raw, upload.sha256
+        )
+    except (UnsupportedAttachment, TooLarge, TooManyPages, ImageTooLarge) as error:
+        raise _refused(error) from None
+    try:
+        result = await run_in_threadpool(store.create, prepared, datetime.now(UTC))
+    except AttachmentCapacity as error:
+        raise _capacity_error(error) from None
+    except ConversationMissing:
+        raise HTTPException(404, "conversation not found") from None
+    if result == "conflict":
+        return Response(status_code=409)
+    if result == "created":
+        _LOG.info(
+            "attachment_received",
+            extra={
+                "attachment_id": str(key),
+                "kind": prepared.kind,
+                "byte_size": len(prepared.data),
+            },
+        )
+    return JSONResponse({"id": str(key)}, status_code=201 if result == "created" else 200)
+
+
 def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
     """Register the upload, read and delete routes on a protected router."""
 
@@ -133,49 +182,7 @@ def register_attachments(router: APIRouter, store: AttachmentStore) -> None:
         attachment_id: str,
         device_id: Annotated[int, Depends(require_device_token)],
     ) -> Response:
-        # No declared body: FastAPI would read it before the dependencies.
-        key = _attachment_key(attachment_id)
-        conversation_id = _conversation_id(request)
-        name = _name(request)
-        try:
-            await run_in_threadpool(
-                store.admit, str(key), conversation_id, device_id, datetime.now(UTC)
-            )
-        except ConversationMissing:
-            raise HTTPException(404, "conversation not found") from None
-        except AttachmentRateLimited:
-            raise HTTPException(429, _RATE_LIMIT) from None
-        except AttachmentCapacity as error:
-            raise _capacity_error(error) from None
-        upload = StagedUpload(store.root, MAX_UPLOAD_BYTES)
-        try:
-            raw = await _staged_body(request, upload)
-        finally:
-            upload.discard()
-        try:
-            prepared = await run_in_threadpool(
-                prepare, str(key), conversation_id, name, raw, upload.sha256
-            )
-        except (UnsupportedAttachment, TooLarge, TooManyPages, ImageTooLarge) as error:
-            raise _refused(error) from None
-        try:
-            result = await run_in_threadpool(store.create, prepared, device_id, datetime.now(UTC))
-        except AttachmentCapacity as error:
-            raise _capacity_error(error) from None
-        except AttachmentRateLimited:
-            raise HTTPException(429, _RATE_LIMIT) from None
-        if result == "conflict":
-            return Response(status_code=409)
-        if result == "created":
-            _LOG.info(
-                "attachment_received",
-                extra={
-                    "attachment_id": str(key),
-                    "kind": prepared.kind,
-                    "byte_size": len(prepared.data),
-                },
-            )
-        return JSONResponse({"id": str(key)}, status_code=201 if result == "created" else 200)
+        return await _store_upload(store, request, attachment_id, device_id)
 
     @router.get("/v1/attachments/{attachment_id}")
     def get_attachment(attachment_id: str) -> Response:

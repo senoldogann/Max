@@ -2711,6 +2711,76 @@
           "generic"
         ]
       },
+      "AttachmentLimitsOut": {
+        "properties": {
+          "max_per_message": {
+            "type": "integer",
+            "title": "Max Per Message"
+          },
+          "max_message_bytes": {
+            "type": "integer",
+            "title": "Max Message Bytes"
+          },
+          "max_message_pdf_pages": {
+            "type": "integer",
+            "title": "Max Message Pdf Pages"
+          },
+          "max_upload_bytes": {
+            "type": "integer",
+            "title": "Max Upload Bytes"
+          },
+          "image_max_edge_px": {
+            "type": "integer",
+            "title": "Image Max Edge Px"
+          },
+          "image_max_bytes": {
+            "type": "integer",
+            "title": "Image Max Bytes"
+          },
+          "image_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Image Media Types"
+          },
+          "pdf_max_bytes": {
+            "type": "integer",
+            "title": "Pdf Max Bytes"
+          },
+          "pdf_max_pages": {
+            "type": "integer",
+            "title": "Pdf Max Pages"
+          },
+          "text_max_bytes": {
+            "type": "integer",
+            "title": "Text Max Bytes"
+          },
+          "text_suffixes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Text Suffixes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_per_message",
+          "max_message_bytes",
+          "max_message_pdf_pages",
+          "max_upload_bytes",
+          "image_max_edge_px",
+          "image_max_bytes",
+          "image_media_types",
+          "pdf_max_bytes",
+          "pdf_max_pages",
+          "text_max_bytes",
+          "text_suffixes"
+        ],
+        "title": "AttachmentLimitsOut",
+        "description": "The composer attachment limits this engine enforces.\n\nThe apps read these instead of keeping their own copy, so a limit changes\nwith the engine alone (docs/composer-attachments.md, \"Limits\"). Sizes are\nbytes; ``text_suffixes`` are lowercased with their dot."
+      },
       "AutomationGrant": {
         "type": "string",
         "enum": [
@@ -5121,6 +5191,16 @@
             },
             "type": "array",
             "title": "Features"
+          },
+          "attachment_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -5131,7 +5211,7 @@
           "chat_queue"
         ],
         "title": "VersionOut",
-        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``features`` lists the optional\nroute families this engine serves; an app hides a feature whose name is\nmissing, because an older engine would ignore its fields."
+        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``features`` lists the optional\nroute families this engine serves; an app hides a feature whose name is\nmissing, because an older engine would ignore its fields.\n``attachment_limits`` is set when ``features`` lists ``attachments``."
       }
     }
   }

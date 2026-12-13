@@ -19,6 +19,12 @@ from maxd.api.goals import register_goals, register_schedules
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
+from maxd.api.message_attachments import (
+    UNAVAILABLE,
+    attachment_limits,
+    refuse_unsendable,
+    too_large_for_one_message,
+)
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permissions
@@ -37,7 +43,7 @@ from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.attachments.limits import MAX_PER_MESSAGE
-from maxd.attachments.support import attachment_rejection
+from maxd.attachments.message_limits import MessageTooLarge, MessageTooManyPages
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.diagnostics.current import request_id_of, write_line
 from maxd.diagnostics.lines import AdmitOutcome, RunAdmitted
@@ -46,7 +52,7 @@ from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
-from maxd.store.chat_queue import MessageIDConflict, existing_message_run
+from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
 from maxd.store.policy import PolicyStore
 
 # One message is at most this many characters; over it the route answers 422.
@@ -118,42 +124,26 @@ def _admitted_line(
     write_line(RunAdmitted(request_id, run_id, outcome))
 
 
-def _attachments_problem(
-    store: AttachmentStore, launcher: RunLauncher, message: MessageInput
-) -> None:
-    """Refuse attachments this chat cannot claim or this provider cannot read.
-
-    Both checks run before the run is created, so a refused message starts
-    nothing and stores nothing. The claim itself is checked again inside the
-    message's own transaction.
-    """
-    if not message.attachment_ids:
-        return
-    try:
-        records = store.claimable(message.conversation_id, message.attachment_ids)
-    except AttachmentUnavailable:
-        raise HTTPException(status_code=422, detail="This attachment is not available.") from None
-    rejection = attachment_rejection(launcher.settings.provider, [row.kind for row in records])
-    if rejection is not None:
-        raise HTTPException(status_code=422, detail=rejection)
-
-
 def _admit_message(
     launcher: RunLauncher,
     attachments: AttachmentStore,
     message: MessageInput,
     request_id: str | None,
 ) -> CreatedRun:
-    _attachments_problem(attachments, launcher, message)
+    message_hex = message.message_id.hex if message.message_id else None
+    database_path = launcher.settings.database_path
+    # A retry of a stored message finds its files already claimed by it: the
+    # claim transaction decides replay or conflict, so the pre-check is skipped.
+    if not message_id_taken(database_path, message_hex):
+        refuse_unsendable(
+            attachments,
+            launcher.settings.provider,
+            message.conversation_id,
+            message.attachment_ids,
+        )
     try:
-        message_hex = message.message_id.hex if message.message_id else None
         replayed = (
-            existing_message_run(
-                launcher.settings.database_path,
-                message.conversation_id,
-                message.text,
-                message_hex,
-            )
+            existing_message_run(database_path, message.conversation_id, message.text, message_hex)
             is not None
         )
         run_id = launcher.interactive(
@@ -164,7 +154,9 @@ def _admit_message(
     except MessageIDConflict:
         raise HTTPException(status_code=409, detail="message id already used") from None
     except AttachmentUnavailable:
-        raise HTTPException(status_code=422, detail="This attachment is not available.") from None
+        raise HTTPException(status_code=422, detail=UNAVAILABLE) from None
+    except (MessageTooLarge, MessageTooManyPages) as error:
+        raise too_large_for_one_message(error) from None
     if run_id is None:
         raise HTTPException(status_code=404, detail="conversation not found")
     run = RunStore(launcher.settings.database_path).get_run(run_id)
@@ -252,6 +244,7 @@ def _version_router() -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             features=["attachments"],
+            attachment_limits=attachment_limits(),
         )
 
     return versioned

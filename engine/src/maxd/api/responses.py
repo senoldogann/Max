@@ -120,6 +120,27 @@ class StoppedRunsOut(BaseModel):
     stopped: list[str]
 
 
+class AttachmentLimitsOut(BaseModel):
+    """The composer attachment limits this engine enforces.
+
+    The apps read these instead of keeping their own copy, so a limit changes
+    with the engine alone (docs/composer-attachments.md, "Limits"). Sizes are
+    bytes; ``text_suffixes`` are lowercased with their dot.
+    """
+
+    max_per_message: int
+    max_message_bytes: int
+    max_message_pdf_pages: int
+    max_upload_bytes: int
+    image_max_edge_px: int
+    image_max_bytes: int
+    image_media_types: list[str]
+    pdf_max_bytes: int
+    pdf_max_pages: int
+    text_max_bytes: int
+    text_suffixes: list[str]
+
+
 class VersionOut(BaseModel):
     """The engine and API versions.
 
@@ -127,6 +148,7 @@ class VersionOut(BaseModel):
     development checkout, which has no build id. ``features`` lists the optional
     route families this engine serves; an app hides a feature whose name is
     missing, because an older engine would ignore its fields.
+    ``attachment_limits`` is set when ``features`` lists ``attachments``.
     """
 
     api_version: int
@@ -134,6 +156,7 @@ class VersionOut(BaseModel):
     engine_build: str | None
     chat_queue: bool
     features: list[str] = Field(default_factory=list)
+    attachment_limits: AttachmentLimitsOut | None = None
 
 
 class HealthOut(BaseModel):

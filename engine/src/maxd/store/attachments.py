@@ -20,6 +20,7 @@ from maxd.attachments.limits import (
     MAX_UPLOADS_PER_HOUR,
     UNCLAIMED_MAX_AGE_SECONDS,
 )
+from maxd.attachments.message_limits import check_message_totals
 from maxd.attachments.records import AttachmentKind, AttachmentRecord, PreparedAttachment
 from maxd.store.attachment_files import publish_bytes, remove_orphans
 from maxd.store.db import connect_existing
@@ -30,11 +31,22 @@ type DeleteResult = Literal["deleted", "missing", "claimed"]
 #: One row's columns, in the order the dataclass reads them.
 _FIELDS = (
     "id, conversation_id, message_id, kind, name, media_type, byte_size, sha256,"
-    " width, height, created_at"
+    " width, height, page_count, created_at"
 )
 
 type _Row = tuple[
-    str, str, str | None, AttachmentKind, str, str, int, str, int | None, int | None, str
+    str,
+    str,
+    str | None,
+    AttachmentKind,
+    str,
+    str,
+    int,
+    str,
+    int | None,
+    int | None,
+    int | None,
+    str,
 ]
 
 
@@ -91,15 +103,24 @@ def _require_rate(db: sqlite3.Connection, device_id: int, now: datetime) -> None
         raise AttachmentRateLimited
 
 
+def _require_conversation(db: sqlite3.Connection, conversation_id: str) -> None:
+    if (
+        db.execute("SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)).fetchone()
+        is None
+    ):
+        raise ConversationMissing
+
+
 def unclaimed_rows(
     db: sqlite3.Connection, conversation_id: str, ids: Sequence[str]
 ) -> list[AttachmentRecord]:
     """The rows these ids name, all unclaimed and all of this chat.
 
     Raises :class:`AttachmentUnavailable` when any id is unknown, already
-    claimed, or belongs to another conversation. Meant to run inside the
-    transaction that claims them, so the check and the claim cannot be
-    separated by another writer.
+    claimed, or belongs to another conversation, and the errors of
+    :func:`check_message_totals` when the files together are over a
+    per-message total. Meant to run inside the transaction that claims them,
+    so the check and the claim cannot be separated by another writer.
     """
     if len(ids) > MAX_PER_MESSAGE or len(set(ids)) != len(ids):
         raise AttachmentUnavailable
@@ -116,6 +137,7 @@ def unclaimed_rows(
         if found is None:
             raise AttachmentUnavailable
         rows.append(_record(found))
+    check_message_totals(rows)
     return rows
 
 
@@ -148,21 +170,30 @@ class AttachmentStore:
         return self.root / key
 
     def admit(self, key: str, conversation_id: str, device_id: int, now: datetime) -> None:
-        """Refuse a new upload before its body is read: unknown chat, rate, quota."""
-        with closing(connect_existing(self.database_path)) as db:
-            exists = db.execute(
-                "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
-            ).fetchone()
-            if exists is None:
-                raise ConversationMissing
+        """Refuse an upload before its body is read: unknown chat, rate, quota.
+
+        Every admitted upload counts against the device's hour, whether it is
+        later refused, replayed or stored, so a client cannot loop full-size
+        bodies the engine streams, parses and refuses without limit.
+        """
+        with self._writer() as db:
+            _require_conversation(db, conversation_id)
+            _require_rate(db, device_id, now)
+            db.execute(
+                "DELETE FROM attachment_admissions WHERE received_at <= ?",
+                (now.timestamp() - 3600,),
+            )
+            db.execute(
+                "INSERT INTO attachment_admissions (device_id, received_at) VALUES (?, ?)",
+                (device_id, now.timestamp()),
+            )
             if _find(db, key) is not None:
                 return
-            _require_rate(db, device_id, now)
             stored = _stored_bytes(db)
             if stored >= MAX_STORED_BYTES:
                 raise AttachmentCapacity(stored, MAX_STORED_BYTES)
 
-    def create(self, upload: PreparedAttachment, device_id: int, now: datetime) -> StoreResult:
+    def create(self, upload: PreparedAttachment, now: datetime) -> StoreResult:
         """Store the validated bytes and their row in one writer transaction.
 
         The bytes are already synced under a temporary name, so the lock only
@@ -171,7 +202,7 @@ class AttachmentStore:
         temporary = publish_bytes(self.root, upload.data)
         try:
             with self._writer() as db:
-                return self._create_locked(db, upload, device_id, now, temporary)
+                return self._create_locked(db, upload, now, temporary)
         finally:
             temporary.unlink(missing_ok=True)
 
@@ -179,7 +210,6 @@ class AttachmentStore:
         self,
         db: sqlite3.Connection,
         upload: PreparedAttachment,
-        device_id: int,
         now: datetime,
         temporary: Path,
     ) -> StoreResult:
@@ -193,12 +223,13 @@ class AttachmentStore:
             if not self.path(upload.key).is_file():
                 temporary.replace(self.path(upload.key))
             return "replayed"
+        # The chat may have been deleted while the body streamed.
+        _require_conversation(db, upload.conversation_id)
         stored = _stored_bytes(db)
         if stored + len(upload.data) > MAX_STORED_BYTES:
             raise AttachmentCapacity(stored, MAX_STORED_BYTES)
-        _require_rate(db, device_id, now)
         db.execute(
-            f"INSERT INTO attachments ({_FIELDS}) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+            f"INSERT INTO attachments ({_FIELDS}) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 upload.key,
                 upload.conversation_id,
@@ -209,17 +240,11 @@ class AttachmentStore:
                 upload.raw_sha256,
                 upload.width,
                 upload.height,
+                upload.page_count,
                 now.isoformat(),
             ),
         )
         temporary.replace(self.path(upload.key))
-        db.execute(
-            "DELETE FROM attachment_admissions WHERE received_at <= ?", (now.timestamp() - 3600,)
-        )
-        db.execute(
-            "INSERT INTO attachment_admissions (device_id, received_at) VALUES (?, ?)",
-            (device_id, now.timestamp()),
-        )
         return "created"
 
     def get(self, key: str) -> AttachmentRecord | None:
@@ -266,8 +291,11 @@ class AttachmentStore:
         return "deleted"
 
     def sweep(self, now: float) -> tuple[int, int, int]:
-        """Delete stale unclaimed uploads, fileless rows and orphan files.
+        """Delete stale unclaimed uploads, fileless unclaimed rows and orphan files.
 
+        A claimed row is never deleted, even without its file: after a restore
+        that left the attachments directory behind, the message still lists
+        the file it carried, its read answers 404 and its run sends a stub.
         Returns how many rows went for being unclaimed, how many for having
         lost their file, and how many files went without a row.
         """
@@ -286,11 +314,13 @@ class AttachmentStore:
             )
             fileless = [
                 key
-                for key in _keys(db.execute("SELECT id FROM attachments").fetchall())
+                for key in _keys(
+                    db.execute("SELECT id FROM attachments WHERE message_id IS NULL").fetchall()
+                )
                 if not self.path(key).is_file()
             ]
             for key in fileless:
-                db.execute("DELETE FROM attachments WHERE id = ?", (key,))
+                db.execute("DELETE FROM attachments WHERE id = ? AND message_id IS NULL", (key,))
             known = _keys(db.execute("SELECT id FROM attachments").fetchall())
             removed = remove_orphans(self.root, known, now)
         return (len(stale), len(fileless), removed)

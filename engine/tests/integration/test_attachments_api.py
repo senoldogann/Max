@@ -6,6 +6,7 @@ temporary file; the engine is the authority on every limit; and storage is a
 private, flat ``attachments/<id>`` under the data dir.
 """
 
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
@@ -16,9 +17,13 @@ from fastapi.testclient import TestClient
 from starlette.types import ASGIApp
 
 from maxd.api import create_app
+from maxd.attachments import limits
 from maxd.attachments.names import encode_header_name
+from maxd.attachments.prepare import prepare
+from maxd.attachments.sniff import TEXT_MEDIA_TYPES
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
+from maxd.store.attachments import AttachmentStore, ConversationMissing
 from support.attachments import jpeg, pdf, png, text_file
 
 
@@ -227,3 +232,51 @@ def test_the_hourly_rate_and_the_disk_quota_refuse_a_new_upload(
     full = _put(client, conversation, png(2, 2, metadata=False), "c.png")
     assert full.status_code == 507
     assert full.json()["detail"]["limit_bytes"] == 1
+
+
+def test_the_version_answer_publishes_the_limits_the_engine_enforces(tmp_path: Path) -> None:
+    """Task 248 step 1: the apps read the limits next to ``features``."""
+    _, client = _client(tmp_path)
+    with client:
+        answer = client.get("/v1/version").json()
+    assert "attachments" in answer["features"]
+    assert answer["attachment_limits"] == {
+        "max_per_message": limits.MAX_PER_MESSAGE,
+        "max_message_bytes": limits.MAX_MESSAGE_BYTES,
+        "max_message_pdf_pages": limits.MAX_MESSAGE_PDF_PAGES,
+        "max_upload_bytes": limits.MAX_UPLOAD_BYTES,
+        "image_max_edge_px": limits.MAX_IMAGE_EDGE,
+        "image_max_bytes": limits.MAX_IMAGE_BYTES,
+        "image_media_types": ["image/jpeg", "image/png"],
+        "pdf_max_bytes": limits.MAX_PDF_BYTES,
+        "pdf_max_pages": limits.MAX_PDF_PAGES,
+        "text_max_bytes": limits.MAX_TEXT_BYTES,
+        "text_suffixes": sorted(TEXT_MEDIA_TYPES),
+    }
+
+
+def test_a_refused_or_repeated_upload_counts_against_the_hour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review L1: only a stored upload counted, so refused bodies looped freely."""
+    monkeypatch.setattr("maxd.store.attachments.MAX_UPLOADS_PER_HOUR", 2)
+    _, client = _client(tmp_path)
+    with client:
+        conversation = _conversation(client)
+        assert _put(client, conversation, b"MZ\x90\x00", "notes.txt").status_code == 422
+        key = str(uuid4())
+        assert _put(client, conversation, png(2, 2, False), "a.png", key).status_code == 201
+        assert _put(client, conversation, png(2, 2, False), "a.png", key).status_code == 429
+
+
+def test_an_upload_whose_chat_was_deleted_meanwhile_answers_404(tmp_path: Path) -> None:
+    """Review L3: the insert failed on the foreign key with a bare IntegrityError."""
+    settings, client = _client(tmp_path)
+    with client:
+        conversation = _conversation(client)
+        prepared = prepare(str(uuid4()), conversation, "a.png", png(2, 2, False), "0" * 64)
+        assert client.delete(f"/v1/conversations/{conversation}").status_code == 204
+        store = AttachmentStore(settings.database_path, settings.attachments_dir)
+        with pytest.raises(ConversationMissing):
+            _ = store.create(prepared, datetime.now(UTC))
+        assert [path.name for path in settings.attachments_dir.iterdir()] == []

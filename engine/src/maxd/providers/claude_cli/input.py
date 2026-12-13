@@ -77,7 +77,7 @@ def build_input(messages: Sequence[ChatMessage], nonce: str) -> CliInput:
     for index, (attachment, turn) in enumerate(files, start=1):
         content.append(_text_block(fence_open(attachment, index, len(files), turn, nonce)))
         if attachment.data is None:
-            content.append(_text_block(stub_section(attachment)))
+            content.append(_text_block(stub_section(attachment, turn)))
         elif attachment.kind == "text":
             body = attachment.data.decode("utf-8-sig")
             content.append(_text_block(text_section(body, nonce)))

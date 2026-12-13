@@ -141,9 +141,11 @@ CREATE TABLE attachments (
         sha256 TEXT NOT NULL,
         width INTEGER CHECK (width IS NULL OR width > 0),
         height INTEGER CHECK (height IS NULL OR height > 0),
+        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
         created_at TEXT NOT NULL,
         CHECK ((kind = 'image') = (width IS NOT NULL)),
-        CHECK ((kind = 'image') = (height IS NOT NULL))
+        CHECK ((kind = 'image') = (height IS NOT NULL)),
+        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
     );
 
 -- table conversations on conversations
