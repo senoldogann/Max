@@ -16,7 +16,7 @@ from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.types import UploadRefusal
 from maxd.browser.service import BrowserService
 from maxd.desktop.input import Step
-from maxd.desktop.service import PreparedControl, Snapshot
+from maxd.desktop.service import PreparedControl, ResolvedApp, Snapshot
 from support.browser_verify import wait_pending
 from support.policy_fixture import PolicyFixture
 
@@ -30,7 +30,13 @@ class NoDesktop:
     def read(self, app: str | None) -> Snapshot:
         raise AssertionError("desktop not used")
 
-    def focus(self, app: str) -> None:
+    def resolve_open(self, app: str) -> ResolvedApp:
+        raise AssertionError("desktop not used")
+
+    def focus(self, app: str) -> str:
+        raise AssertionError("desktop not used")
+
+    def open(self, app: str) -> str:
         raise AssertionError("desktop not used")
 
     def restore_focus(self) -> str | None:

@@ -1,6 +1,7 @@
 """Authenticated desktop selection sends an explicit permission error."""
 
 import asyncio
+import time
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -35,7 +36,7 @@ def test_desktop_permission_error_is_typed_and_capture_is_lazy(
         calls.append(size)
         raise DesktopLiveError("screen_recording_required", "Allow Screen Recording for Max.")
 
-    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(denied))
+    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(denied, time.monotonic))
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
@@ -83,7 +84,7 @@ def test_device_revocation_ends_a_desktop_watch(
     ) -> DesktopCapture:
         return Capture(send)
 
-    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake))
+    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake, time.monotonic))
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     store = DeviceTokenStore(settings.database_path)
@@ -135,7 +136,7 @@ def test_unexpected_desktop_sender_failure_closes_and_logs(
 
     released: list[bool] = []
     monkeypatch.setattr(DesktopSubscription, "get_packet", broken)
-    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake))
+    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake, time.monotonic))
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
@@ -203,7 +204,7 @@ def test_bad_desktop_ack_closes_socket(
 
     monkeypatch.setattr(DeviceSessions, "watch", track_watch)
     monkeypatch.setattr(WebSocket, "close", close_after_check)
-    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake))
+    monkeypatch.setattr("maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake, time.monotonic))
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
@@ -225,3 +226,70 @@ def test_bad_desktop_ack_closes_socket(
         item.message == "desktop_invalid_ack" and getattr(item, "last_sent", None) == 1
         for item in caplog.records
     )
+
+
+def test_two_key_frame_requests_inside_the_floor_ask_for_one_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two request_key_frame messages inside the resync floor ask the
+    capture for one key; the second key is asked for when the floor
+    passes and the next frame applies the remembered resync."""
+    now = [500.0]
+
+    class Capture:
+        def __init__(self, send: Callable[[DesktopPicture], None]) -> None:
+            self.send = send
+            self.keys = 0
+
+        def request_key(self) -> None:
+            self.keys += 1
+            self.send(DesktopPicture(800, 500, 42, True, b"config", b"key", 4.0))
+
+        def close(self) -> None:
+            pass
+
+    captures: list[Capture] = []
+
+    def fake(
+        _size: tuple[int, int],
+        send: Callable[[DesktopPicture], None],
+        _fail: Callable[[DesktopLiveError], None],
+    ) -> DesktopCapture:
+        capture = Capture(send)
+        captures.append(capture)
+        return capture
+
+    monkeypatch.setattr(
+        "maxd.api.app.desktop_hub", lambda: DesktopLiveHub(fake, clock=lambda: now[0])
+    )
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, None)
+    token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
+    with (
+        TestClient(app) as client,
+        client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as viewer,
+    ):
+        viewer.send_json({"token": token})
+        viewer.send_json({"watch": "desktop"})
+        assert decode_frame(viewer.receive_bytes()).sequence == 1
+        capture = captures[0]
+        assert capture.keys == 1
+        # The first request applies and asks for one key.
+        viewer.send_json({"request_key_frame": True})
+        assert decode_frame(viewer.receive_bytes()).sequence == 2
+        assert capture.keys == 2
+        # The second request is inside the floor: no key is asked
+        # for. The error reply proves both requests were handled.
+        now[0] = 500.2
+        viewer.send_json({"request_key_frame": True})
+        viewer.send_json({})
+        assert "error" in viewer.receive_json()
+        assert capture.keys == 2
+        # The floor passes: the next frame applies the remembered
+        # resync and the second key is asked for and sent.
+        now[0] = 500.8
+        capture.send(DesktopPicture(800, 500, 43, False, b"", b"delta", 4.0))
+        frame = decode_frame(viewer.receive_bytes())
+        assert frame.frame_type is FrameType.H264_KEY
+        assert frame.sequence == 4
+        assert capture.keys == 3
