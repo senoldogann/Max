@@ -30,7 +30,7 @@ from maxd.api.app import create_app_with_approvals
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
@@ -50,11 +50,19 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def resolve_open(self, app: str) -> ResolvedApp:
+        return ResolvedApp(app, app)
+
     def read(self, app: str | None) -> Snapshot:
         return Snapshot("test.editor", 2, AxNode("AXButton", 42, title="Send"), False)
 
-    def focus(self, app: str) -> None:
+    def focus(self, app: str) -> str:
         self.applied.append(f"focus:{app}")
+        return app
+
+    def open(self, app: str) -> str:
+        self.applied.append(f"open:{app}")
+        return app
 
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
@@ -198,7 +206,13 @@ def test_self_control_is_hard_denied_at_the_gate(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         run = fixture.run("full_auto")
-        for bundle in ("dev.senoldogan.max", "dev.senoldogan.max.agent"):
+        # Wrong case too: Launch Services resolves IDs case-insensitively.
+        for bundle in (
+            "dev.senoldogan.max",
+            "dev.senoldogan.max.agent",
+            "Dev.Senoldogan.Max",
+            "DEV.SENOLDOGAN.MAX.AGENT",
+        ):
             refused = await fixture.gate.check(
                 run,
                 "desktop_act",
