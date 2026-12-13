@@ -63,6 +63,12 @@ class PublicGoPrompt:
 
 
 def public_go_tools(broker: ApprovalBroker, policy: PolicyStore) -> "GoTools":
+    """The one Go tool set: ``web_fetch`` behind Max's approval gate, nothing else.
+
+    Conversation taint (tasks 319 and 358) attaches here: wrap the registry with
+    ``ToolRegistry.wrapped`` before it is given to ``GoTools``, exactly as the Claude
+    registry is wrapped, so a fetched page marks the conversation before the model reads it.
+    """
     access = GoToolAccess()
     gate = ApprovalGate(broker, access, policy)
     return GoTools(access, WebFetchTools.on_this_mac(gate).registry())
