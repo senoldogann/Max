@@ -68,6 +68,10 @@ def _finish(client: httpx.Client, key: str, status: str) -> None:
 
 def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
+    # Today's automatic attempt is spent before the app starts, so the startup
+    # tick cannot publish the batch this test owns: past the daily hour the
+    # scheduler's run would otherwise land under the refresh below.
+    _ = IdeaStore(tmp_path / "ideas.json").reserve(datetime.now().astimezone().date(), False)
     fake = FakeIdeas()
     app = create_app(settings, fake)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
