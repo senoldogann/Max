@@ -212,17 +212,22 @@ int main(void) {
   sigset_t handed;
   sigset_t before;
   sigemptyset(&handed);
+  for (size_t index = 0; index < sizeof HANDED_ON / sizeof HANDED_ON[0]; index++) {
+    sigaddset(&handed, HANDED_ON[index]);
+  }
+  /* The signals are blocked before hand_on is installed: until then one ends
+   * this program by its default action, and from then on one waits, pending,
+   * until child is set and it can be handed on. hand_on never runs while
+   * child is 0, so no signal is caught and dropped. maxd starts with the
+   * signal mask this program started with and the default actions. */
+  sigprocmask(SIG_BLOCK, &handed, &before);
   struct sigaction action;
   memset(&action, 0, sizeof action);
   action.sa_handler = hand_on;
   sigemptyset(&action.sa_mask);
   for (size_t index = 0; index < sizeof HANDED_ON / sizeof HANDED_ON[0]; index++) {
-    sigaddset(&handed, HANDED_ON[index]);
     sigaction(HANDED_ON[index], &action, NULL);
   }
-  /* A signal that comes while maxd starts waits until it can be handed on; maxd
-   * starts with the signal mask and the actions this program had. */
-  sigprocmask(SIG_BLOCK, &handed, &before);
   posix_spawnattr_t attributes;
   posix_spawnattr_init(&attributes);
   posix_spawnattr_setsigmask(&attributes, &before);

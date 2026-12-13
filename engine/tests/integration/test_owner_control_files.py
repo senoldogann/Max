@@ -17,7 +17,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from support.gates import FullAutoGate
 
 RUN = RunContext("fixture", "full_auto", None)
@@ -39,10 +39,16 @@ class _NoDesktop:
     def window_key(self, app: str | None) -> int | None:
         raise AssertionError("desktop not used")
 
+    def resolve_open(self, app: str) -> ResolvedApp:
+        raise AssertionError("desktop not used")
+
     def read(self, app: str | None) -> Snapshot:
         raise AssertionError("desktop not used")
 
-    def focus(self, app: str) -> None:
+    def focus(self, app: str) -> str:
+        raise AssertionError("desktop not used")
+
+    def open(self, app: str) -> str:
         raise AssertionError("desktop not used")
 
     def restore_focus(self) -> str | None:
@@ -80,7 +86,9 @@ def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None
     async def run() -> None:
         browser = _browser(tmp_path)
         desktop = DesktopService(_NoDesktop(), monotonic)
-        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         notes = tmp_path / "notes.txt"
         notes.write_text("owner's notes")
         upload: JsonObject = {"files": [str(notes)]}
@@ -113,7 +121,9 @@ def test_a_screenshot_after_a_release_is_a_fresh_view(tmp_path: Path) -> None:
     async def run() -> None:
         browser = _browser(tmp_path)
         desktop = DesktopService(_NoDesktop(), monotonic)
-        tools = controlled_tools(browser, desktop, FullAutoGate(), home=tmp_path)
+        tools = controlled_tools(
+            browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
+        )
         control = browser.owner_control
         try:
             await _open_page(browser, tmp_path)

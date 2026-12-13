@@ -1,6 +1,7 @@
 """Types and typed errors for the Chrome driver."""
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal, Self
 
@@ -48,6 +49,58 @@ class ApprovalTargetChangedError(BrowserDriverError):
     code = "approval_target_changed"
 
 
+class UploadUnconfirmedError(BrowserDriverError):
+    """The upload step itself failed or timed out after the bytes may have left.
+
+    Distinct from target-changed (task 327 round 7): the page may
+    already hold the files, so the result must not say nothing was
+    uploaded. The message is the whole tool result.
+    """
+
+    code = "upload_unconfirmed"
+
+
+class UploadReplacedError(BrowserDriverError):
+    """The file input was no longer in the page when the files were given.
+
+    The record installed on the input before the fill read the
+    ``input`` event's composed path without the window in it.
+    Whether the page got the files is not known from that: a page
+    that still holds the detached input and listens on it has
+    them. Distinct from unconfirmed, where no record was read:
+    this result tells the agent to look, and to upload again only
+    if the page does not show the files. The message is the whole
+    tool result.
+    """
+
+    code = "upload_replaced"
+
+
+class BrowserClosedError(BrowserDriverError):
+    """The browser closed during the operation; the message is the whole result."""
+
+    code = "browser_closed"
+
+
+class UploadRefusedError(BrowserDriverError):
+    """The live refusal turned true between the fill's two steps (round 8).
+
+    The owner took control, or the run ended, while the bounded
+    ``owner_frame`` step waited; nothing was sent. The message is the
+    refusal itself, the whole tool result.
+    """
+
+    code = "upload_refused"
+
+
+#: The gate decision's live refusal, read again between the upload
+#: fill's two bounded steps: the refusal text, or ``None`` to go on.
+#: A callable, not a split driver call (round 8), so the driver keeps
+#: owning the fill's steps and the chooser's consumption, and the
+#: tool only hands over the decision it already holds.
+type UploadRefusal = Callable[[], str | None]
+
+
 class SecretFieldError(BrowserDriverError):
     """The step would type into a password or one-time-code field."""
 
@@ -78,9 +131,15 @@ class BrowserConfig:
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
-        """The production config: branded Chrome on the Max profile."""
+        """Branded Chrome on the Max profile.
+
+        Headed, so the owner sees what Max does; headless in test mode, where
+        a Chrome window would cover the app the UI tests drive (the Mac live
+        panel starts the browser as soon as it opens).
+        """
         return cls(
             profile_dir=settings.chrome_profile_dir,
+            headless=settings.test_mode,
             runs_dir=settings.runs_dir,
             engine_ports=frozenset({settings.port, settings.tailnet_port}),
         )
@@ -157,3 +216,11 @@ class ActResult:
 
     results: tuple[StepResult, ...]
     settled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Screenshot:
+    """A PNG of a run's tab and the file it was saved to."""
+
+    png: bytes = field(repr=False)
+    path: Path

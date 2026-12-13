@@ -7,7 +7,7 @@ from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 
@@ -33,8 +33,16 @@ class DenseDriver:
     def window_key(self, app: str | None) -> int | None:
         return self.window_key_value
 
-    def focus(self, app: str) -> None:
+    def resolve_open(self, app: str) -> ResolvedApp:
+        return ResolvedApp(app, app)
+
+    def focus(self, app: str) -> str:
         self.applied.append("focus")
+        return app
+
+    def open(self, app: str) -> str:
+        self.applied.append("open")
+        return app
 
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
