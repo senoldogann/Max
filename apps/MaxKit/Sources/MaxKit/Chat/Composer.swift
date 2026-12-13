@@ -15,7 +15,8 @@ public enum ComposerSendRule {
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
 /// through the binding, and the closures say what the controls do. While recording, the
 /// field shows the partial transcript and stays uneditable, and the mic control stays put
-/// instead of switching to send, so tapping it again stops dictation. While a reply runs
+/// instead of switching to send, so tapping it again stops dictation. While dictation starts,
+/// downloads or finishes, the mic control takes no tap. While a reply runs
 /// and the field is empty, a filled stop circle follows the mic; typed text still sends,
 /// and the engine queues it behind the reply.
 ///
@@ -36,7 +37,7 @@ public struct Composer: View {
     private let onSend: () -> Void
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
-    private let isRecording: Bool
+    private let dictation: DictationState
     private let focusRequested: Bool
     private let onFocused: () -> Void
     @FocusState private var isFocused: Bool
@@ -47,7 +48,9 @@ public struct Composer: View {
     ///   - onSend: Runs for the send button and for the return key while text is present.
     ///   - onMic: Runs for the microphone button while the field is empty, and while recording.
     ///   - onStop: Stops the running reply; nil when nothing runs, which hides the control.
-    ///   - isRecording: Dictation is recording; the mic control stops it instead of starting it.
+    ///   - dictation: Where dictation stands. While it records, the mic control stops it;
+    ///     while it starts, downloads or finishes, the mic takes no tap. The field is
+    ///     uneditable while it records or finishes.
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
     public init(
@@ -56,7 +59,7 @@ public struct Composer: View {
         onSend: @escaping () -> Void,
         onMic: @escaping () -> Void,
         onStop: (() -> Void)?,
-        isRecording: Bool,
+        dictation: DictationState,
         focusRequested: Bool = false,
         onFocused: @escaping () -> Void = {}
     ) {
@@ -65,7 +68,7 @@ public struct Composer: View {
         self.onSend = onSend
         self.onMic = onMic
         self.onStop = onStop
-        self.isRecording = isRecording
+        self.dictation = dictation
         self.focusRequested = focusRequested
         self.onFocused = onFocused
     }
@@ -84,6 +87,7 @@ public struct Composer: View {
                 .disabled(isRecording)
                 .focused($isFocused)
                 .accessibilityLabel(Text(localized("Message")))
+                .accessibilityIdentifier("chat-composer-field")
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
@@ -105,6 +109,16 @@ public struct Composer: View {
         }
     }
 
+    /// Dictation holds the field: recording, or finalizing the last words.
+    private var isRecording: Bool {
+        dictation == .recording || dictation == .finishing
+    }
+
+    /// The mic control takes a tap only when it starts or stops dictation now.
+    private var acceptsMicTap: Bool {
+        dictation == .idle || dictation == .recording
+    }
+
     /// Sends only when the draft has content.
     private func send() {
         guard ComposerSendRule.canSend(text) else { return }
@@ -118,6 +132,7 @@ public struct Composer: View {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
+            .disabled(!acceptsMicTap)
             .accessibilityLabel(Text(localized("Stop dictation")))
         } else if ComposerSendRule.canSend(text) {
             Button { send() } label: {
@@ -129,13 +144,16 @@ public struct Composer: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text(localized("Send")))
+            .accessibilityIdentifier("chat-composer-send")
         } else {
             HStack(spacing: 0) {
                 Button(action: onMic) {
                     target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
                 }
                 .buttonStyle(.plain)
+                .disabled(!acceptsMicTap)
                 .accessibilityLabel(Text(localized("Record a voice message")))
+                .accessibilityIdentifier("chat-composer-record")
                 if let onStop {
                     stopButton(onStop)
                 }
