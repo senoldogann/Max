@@ -8,6 +8,8 @@ from maxd.live.browser import LiveSubscriptionClosed
 from maxd.live.desktop import DesktopSubscription
 from support.waits import HANG_GUARD_SECONDS
 
+_ALREADY_QUEUED_SECONDS = 1.0
+
 
 def _wire(sequence: int) -> bytes:
     return sequence.to_bytes(12, "big")
@@ -41,8 +43,10 @@ def test_an_ack_on_a_closed_subscription_leaves_the_close_for_the_sender() -> No
         viewer.close(None)
         now[0] = 50.6
         assert viewer.acknowledge(1) == (True, False)
+        # The close is queued already, so this read never has to wait:
+        # the short bound makes an emptied queue fail at once.
         with pytest.raises(LiveSubscriptionClosed):
-            _ = await asyncio.wait_for(viewer.get_packet(), HANG_GUARD_SECONDS)
+            _ = await asyncio.wait_for(viewer.get_packet(), _ALREADY_QUEUED_SECONDS)
 
     asyncio.run(verify())
 
