@@ -38,6 +38,16 @@ targets:
       path: ios/MaxIOS.entitlements
       properties:
         aps-environment: development
+    # The `max://` links the app takes: `max://ask?q=…` and `max://show/…`.
+    # The file holds the URL types only; Xcode merges the rest from
+    # GENERATE_INFOPLIST_FILE and the INFOPLIST_KEY_* settings below.
+    info:
+      path: ios/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.senoldogan.max
+            CFBundleURLSchemes:
+              - max
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.senoldogan.max
@@ -68,6 +78,15 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
+    # The same `max://` links as the iPhone app; the two apps share one
+    # bundle id per platform, so each registers the scheme itself.
+    info:
+      path: mac/Info.plist
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.senoldogan.max
+            CFBundleURLSchemes:
+              - max
     settings:
       base:
         # The data-protection Keychain holds the device proof key; macOS lets
