@@ -253,7 +253,7 @@ class MemoryConsolidation:
         return tidy
 
     def snapshot_text(self) -> str | None:
-        """The MEMORY.md text the tidy run in flight rewrites, or None when none is."""
+        """The MEMORY.md text the tidy can still rewrite, or None when none can."""
         tidy = self._running()
         return tidy.snapshot.decode("utf-8") if tidy is not None else None
 
