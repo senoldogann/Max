@@ -92,7 +92,7 @@ struct SetupChecklist: View {
                 Toggle(isOn: loginItemSwitch) {
                     Text("Open Max at login")
                 }
-                .toggleStyle(.switch)
+                .toggleStyle(.maxSwitch)
                 .accessibilityIdentifier("login-item-switch")
                 MaxTheme.verbatim(
                     "\(loginItem.status.label) · \(loginItem.status.detail)", style: .caption

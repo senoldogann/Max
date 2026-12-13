@@ -4,10 +4,27 @@ import Observation
 import OSLog
 import ServiceManagement
 
-/// The UserDefaults key that keeps the first-launch registration to one
-/// attempt, so an owner who turned Max off at login is not fought on every
+/// The UserDefaults key that marks the first launch as handled (the item is
+/// on), so an owner who turned Max off at login is not fought on every
 /// launch.
 let loginItemRegistrationAttemptedKey = "loginItemRegistrationAttempted"
+
+/// The first-launch flag in UserDefaults.
+private final class UserDefaultsLoginItemFlag: LoginItemLaunchFlag {
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+    }
+
+    var isSet: Bool {
+        defaults.bool(forKey: loginItemRegistrationAttemptedKey)
+    }
+
+    func set() {
+        defaults.set(true, forKey: loginItemRegistrationAttemptedKey)
+    }
+}
 
 /// Max.app's own login item, as a thin adapter over `SMAppService.mainApp`.
 ///
@@ -41,14 +58,17 @@ final class LoginItemRegistration {
     /// default. Later launches leave it alone: the owner may have turned it
     /// off in Login Items.
     ///
-    /// A failed registration stays visible as `errorText` and is not retried
-    /// on its own; the switch is the retry.
+    /// The flag is written once the item reads on, including when it was
+    /// already on, so turning it off later is never undone. A failed
+    /// registration leaves the flag unset: the error shows in Setup for this
+    /// session and the next launch tries again; the switch is the retry now.
     func registerOnLaunch() {
         refresh()
-        let firstLaunch = !defaults.bool(forKey: loginItemRegistrationAttemptedKey)
-        guard loginItemRegistersOnLaunch(firstLaunch: firstLaunch, status: status) else { return }
-        defaults.set(true, forKey: loginItemRegistrationAttemptedKey)
-        register()
+        runLoginItemFirstLaunch(
+            flag: UserDefaultsLoginItemFlag(defaults: defaults),
+            readStatus: { self.status },
+            register: { self.register() }
+        )
     }
 
     /// Turns the switch on now.

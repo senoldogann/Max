@@ -63,6 +63,67 @@ final class LoginItemStatusTests: XCTestCase {
         }
     }
 
+    private final class FakeFlag: LoginItemLaunchFlag {
+        var isSet = false
+        func set() { isSet = true }
+    }
+
+    /// Runs one launch against a fake flag and a fake system whose status
+    /// starts at `initial` and becomes `afterRegister` once registered.
+    private func launch(
+        flag: FakeFlag, initial: LoginItemStatus, afterRegister: LoginItemStatus
+    ) -> (registerCalls: Int, status: LoginItemStatus) {
+        var status = initial
+        var calls = 0
+        runLoginItemFirstLaunch(
+            flag: flag,
+            readStatus: { status },
+            register: {
+                calls += 1
+                status = afterRegister
+            }
+        )
+        return (calls, status)
+    }
+
+    /// Already on at the first launch (added by hand, or waiting for
+    /// approval): nothing to register, yet the flag is written, so turning it
+    /// off later is not undone at the next launch.
+    func testAnItemAlreadyOnAtFirstLaunchWritesTheFlagWithoutRegistering() {
+        for status in [LoginItemStatus.enabled, .requiresApproval] {
+            let flag = FakeFlag()
+            let first = launch(flag: flag, initial: status, afterRegister: status)
+            XCTAssertEqual(first.registerCalls, 0)
+            XCTAssertTrue(flag.isSet, "\(status) at first launch spends the first launch")
+            // The owner turns it off; the next launch leaves it alone.
+            let second = launch(flag: flag, initial: .notRegistered, afterRegister: .enabled)
+            XCTAssertEqual(second.registerCalls, 0)
+            XCTAssertEqual(second.status, .notRegistered)
+        }
+    }
+
+    func testASuccessfulFirstRegistrationWritesTheFlag() {
+        let flag = FakeFlag()
+        let result = launch(flag: flag, initial: .notRegistered, afterRegister: .enabled)
+        XCTAssertEqual(result.registerCalls, 1)
+        XCTAssertTrue(flag.isSet)
+        let approval = FakeFlag()
+        _ = launch(flag: approval, initial: .notFound, afterRegister: .requiresApproval)
+        XCTAssertTrue(approval.isSet, "waiting for approval reads on")
+    }
+
+    /// A failed first attempt (status still off after register) leaves the
+    /// flag unset, so the next launch tries again.
+    func testAFailedFirstRegistrationIsRetriedAtTheNextLaunch() {
+        let flag = FakeFlag()
+        let failed = launch(flag: flag, initial: .notRegistered, afterRegister: .notRegistered)
+        XCTAssertEqual(failed.registerCalls, 1)
+        XCTAssertFalse(flag.isSet)
+        let retry = launch(flag: flag, initial: .notRegistered, afterRegister: .enabled)
+        XCTAssertEqual(retry.registerCalls, 1)
+        XCTAssertTrue(flag.isSet)
+    }
+
     func testLabelsAndDetailsComeFromTheCatalog() {
         XCTAssertEqual(
             LoginItemStatus.enabled.label,

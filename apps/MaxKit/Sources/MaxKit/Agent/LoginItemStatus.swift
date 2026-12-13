@@ -81,10 +81,47 @@ public func loginItemStatus(rawValue: Int) -> LoginItemStatus {
     }
 }
 
+/// Where the first-launch flag is kept. The Mac app backs it with
+/// UserDefaults; tests use a fake.
+public protocol LoginItemLaunchFlag: AnyObject {
+    var isSet: Bool { get }
+    func set()
+}
+
 /// True when Max should register itself at login on this launch: only the
 /// first one, and only while macOS has the item off. That makes "Open Max at
 /// login" on by default without fighting an owner who turned it off in Login
 /// Items.
 public func loginItemRegistersOnLaunch(firstLaunch: Bool, status: LoginItemStatus) -> Bool {
     firstLaunch && status.canRegister
+}
+
+/// True when the first launch has been handled and must not run again: the
+/// item is on (registered by this launch, or already there from Login Items
+/// or an earlier install), so an owner who later turns it off is not fought.
+/// While it still reads off, the attempt is not spent and the next launch
+/// tries again.
+public func loginItemFirstLaunchIsHandled(status: LoginItemStatus) -> Bool {
+    status.isOn
+}
+
+/// Runs the first-launch registration once and keeps the flag honest.
+///
+/// - Already on at the first launch (added by hand, kept by macOS, or
+///   waiting for approval): nothing to register, the launch is handled and
+///   the flag is written, so turning it off later is never undone.
+/// - Off at the first launch: register, read the status back, and write the
+///   flag only when it reads on. A failed attempt leaves the flag unset and
+///   is retried at the next launch.
+/// - Not the first launch: nothing happens.
+public func runLoginItemFirstLaunch(
+    flag: LoginItemLaunchFlag,
+    readStatus: () -> LoginItemStatus,
+    register: () -> Void
+) {
+    guard !flag.isSet else { return }
+    if loginItemRegistersOnLaunch(firstLaunch: true, status: readStatus()) {
+        register()
+    }
+    if loginItemFirstLaunchIsHandled(status: readStatus()) { flag.set() }
 }
