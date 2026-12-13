@@ -19,7 +19,9 @@
 
 launch_attempts=${UI_TEST_LAUNCH_ATTEMPTS:-3}
 launch_wait_seconds=${UI_TEST_LAUNCH_WAIT_SECONDS:-15}
-launch_refusals=0
+# How long a stopped test process gets to end after its TERM, in seconds,
+# before it is killed.
+test_stop_seconds=30
 
 # launch_error_line <log>: the Simulator's own line for a refused launch, or
 # nothing when the log holds no refusal. The match ignores case: the real line
@@ -33,9 +35,11 @@ launch_error_line() {
 # launch_reason_line <log>: the part of the line that says why the launch was
 # denied, such as "for reason: Busy (…)", when the log has one; the error line
 # otherwise. The match is cut at its own brackets, because the line carries the
-# whole error dump and the warning is one line.
+# whole error dump and the warning is one line. The dump can name the reason
+# twice on that line, and `-o` prints every match, so only the first is kept.
 launch_reason_line() {
-  grep -i -o -m 1 'for reason: [^)]*)' "$1" 2>/dev/null || launch_error_line "$1"
+  grep -i -o -m 1 'for reason: [^)]*)' "$1" 2>/dev/null | head -n 1 | grep . ||
+    launch_error_line "$1"
 }
 
 # launch_refused <log>: whether the run ended before any test started, because
@@ -61,15 +65,22 @@ launch_retries_allowed() {
 # command's own status to the status file (a bare pipeline would report tee's).
 # The command runs in the background so its own pid is known: this may run in a
 # job that is later killed, and the children of a dead job belong to launchd,
-# so the job's pid alone does not reach xcodebuild. `set +e` inside the group:
-# a failing command must still write its status, not end the group the caller's
-# `set -e` would otherwise stop.
+# so the job's pid alone does not reach xcodebuild. The pid file exists only
+# while the command runs, so a later stop never signals a pid that has ended.
+# `set +e` inside the group: a failing command must still write its status,
+# not end the group the caller's `set -e` would otherwise stop.
 run_with_live_output() {
   live_log=$1
   live_status=$2
   shift 2
-  { set +e; "$@" & echo $! >"$live_status.pid"; wait $!; echo $? >"$live_status"; } 2>&1 |
-    tee "$live_log"
+  {
+    set +e
+    "$@" &
+    echo $! >"$live_status.pid"
+    wait $!
+    echo $? >"$live_status"
+    rm -f "$live_status.pid"
+  } 2>&1 | tee "$live_log"
 }
 
 # attempt_parent: where one attempt's folder goes: inside the phase's artifact
@@ -102,18 +113,49 @@ remember_refusals() {
   if [ -f "$refusals_file" ]; then
     refusals_total=$((refusals_total + $(cat "$refusals_file")))
   fi
-  printf '%s' "$refusals_total" >"$refusals_file" 2>/dev/null || true
+  # Written whole and then moved, so a kill can never leave an empty count.
+  printf '%s' "$refusals_total" >"$refusals_file.tmp" 2>/dev/null &&
+    mv -f "$refusals_file.tmp" "$refusals_file" 2>/dev/null || true
 }
 
-# stop_test_process: stop the test run that is still going, through the pid its
-# attempt's status file names. The attempt folder is inside the phase's folder,
-# and the newest pid file is the run that has not finished, so a kill reaches
-# xcodebuild and not only the job that started it.
+# stop_pid_file <pid-file>: send TERM to the process the file names, wait for
+# it to end, and kill it when it is still there after test_stop_seconds. The
+# process is not a child of this shell, so the wait polls instead of waiting;
+# it returns as soon as the process is gone. `command sleep` is the real one,
+# past any function of that name.
+stop_pid_file() {
+  stop_pid=$(cat "$1" 2>/dev/null) || return 0
+  [ -n "$stop_pid" ] || return 0
+  kill "$stop_pid" 2>/dev/null || return 0
+  stop_polls=$((test_stop_seconds * 10))
+  while kill -0 "$stop_pid" 2>/dev/null; do
+    if [ "$stop_polls" -le 0 ]; then
+      kill -KILL "$stop_pid" 2>/dev/null || true
+      return 0
+    fi
+    stop_polls=$((stop_polls - 1))
+    command sleep 0.1
+  done
+}
+
+# stop_test_process: stop the phase's test run that is still going, through the
+# pid its attempt's status file names. A pid file exists only while its run
+# goes, so the newest one is that run, and the stop reaches xcodebuild and not
+# only the job that started it.
 stop_test_process() {
   [ -n "${phase_artifacts:-}" ] || return 0
   test_pid_file=$(ls -t "$phase_artifacts"/run.*/status.pid 2>/dev/null | head -n 1) || return 0
   [ -n "$test_pid_file" ] || return 0
-  kill "$(cat "$test_pid_file" 2>/dev/null)" 2>/dev/null || true
+  stop_pid_file "$test_pid_file"
+}
+
+# stop_every_test_process: the same for every phase folder, for the run's own
+# interrupt and exit, which do not know the phase that was running.
+stop_every_test_process() {
+  for every_pid_file in "$(artifacts_root_dir)"/*/run.*/status.pid; do
+    [ -f "$every_pid_file" ] || continue
+    stop_pid_file "$every_pid_file"
+  done
 }
 
 # phase_outcome_note <name>: the phase record's addition when the launch was
@@ -134,7 +176,6 @@ run_test_attempts() {
   attempt_scheme=$1
   attempt_destination=$2
   shift 2
-  launch_refusals=0
   attempt_number=1
   while :; do
     attempt_dir=$(mktemp -d "$(attempt_parent)/run.XXXXXX") || return 1
@@ -152,15 +193,14 @@ run_test_attempts() {
       discard_attempt
       return "$attempt_status"
     fi
-    # Counted here, inside the job, and not by the phase's own shell when it
-    # stops waiting: whatever kills this job, the count is already written.
-    remember_refusals 1
-    launch_refusals=$attempt_number
     if ! launch_retries_allowed "$attempt_destination"; then
       echo "=== ui test phase ${phase_name:-?}: $attempt_destination is not a Simulator, so the refused launch is not retried" >&2
       discard_attempt
       break
     fi
+    # Counted here, inside the job, and not by the phase's own shell when it
+    # stops waiting: whatever kills this job, the count is already written.
+    remember_refusals 1
     if [ "$attempt_number" -ge "$launch_attempts" ]; then
       echo "=== ui test phase ${phase_name:-?}: the Simulator refused the test runner on all $launch_attempts attempts" >&2
       discard_attempt

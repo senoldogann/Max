@@ -3,7 +3,8 @@
 # phase must fail the summary, and a phase that fails part-way must be
 # recorded as failed even though later commands in it would succeed. Also
 # checks ui-test-maxd-wait.sh: a maxd that stays silent gives up after its
-# seconds with the tail of its log, and one that is gone says it exited.
+# seconds with the tail of its log, and one that is gone says it exited. And
+# ui-test-settings.sh: each numeric setting refuses what the run cannot use.
 # The phase artifacts have their own checks in
 # test-ui-test-failed-artifacts.sh, and the Simulator launch retry in
 # test-ui-test-launch-retry.sh.
@@ -15,9 +16,14 @@ scripts_dir=$(cd "$(dirname "$0")" && pwd)
 . "$scripts_dir/ui-test-maxd-wait.sh"
 . "$scripts_dir/ui-test-failed-artifacts.sh"
 . "$scripts_dir/ui-test-launch-retry.sh"
+. "$scripts_dir/ui-test-settings.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ui-phases-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+# Any phase folder goes inside the work folder, so the check leaves nothing in
+# the temporary directory.
+UI_TEST_ARTIFACTS_DIR="$work/artifacts"
+export UI_TEST_ARTIFACTS_DIR
 cleanups="$work/cleanups"
 : >"$cleanups"
 failures=0
@@ -152,7 +158,7 @@ check_text "a maxd that is gone is said to have exited" \
 check_text "an empty log is named as empty" \
   "$gone_output" "maxd printed nothing" "gave up"
 
-# Round 2, finding 3: the success path, a check slower than the sleep step,
+# The success path, a check slower than the sleep step,
 # and a failing check that must use its whole deadline. Without these a
 # deadline that counts sleeps, a success branch that returns 1 and a check
 # that never runs all pass the rest of this file.
@@ -202,7 +208,7 @@ else
   failures=$((failures + 1))
 fi
 
-# Finding 4: a log that was never written is named as missing, not as empty,
+# A log that was never written is named as missing, not as empty,
 # and the outer wait leaves the tail to the start script that printed it.
 missing_output=$(wait_for_maxd $$ 1 "$work/missing.log" false 2>&1) && missing_status=0 || missing_status=$?
 check_status "a wait with no log still fails" "$missing_status" 1
@@ -228,6 +234,33 @@ check_text "a start script started after an outer wait still prints the log" \
 outer_late=$(wait_for_start_script $$ 1 "$work/slow.log" false 2>&1) || true
 check_text "an outer wait that runs out of time prints the log itself" \
   "$outer_late" "maxd: starting" "printed above"
+
+# setting_case <expected-status> <name> <value>: the settings check with only
+# that setting given, in a child, since a refused value exits.
+setting_case() {
+  setting_output=$(env MAX_E2E_START_SECONDS= UI_TEST_LAUNCH_ATTEMPTS= \
+    UI_TEST_LAUNCH_WAIT_SECONDS= ARTIFACT_MAX_MB= "$2=$3" \
+    sh -c '. "$1"; validate_ui_test_settings' sh "$scripts_dir/ui-test-settings.sh" 2>&1) &&
+    setting_status=0 || setting_status=$?
+  check_status "$2='$3' gives status $1" "$setting_status" "$1"
+  if [ "$1" -ne 0 ]; then
+    check_text "$2='$3' is refused by name" "$setting_output" "$2" "unrelated"
+  fi
+}
+
+for setting in MAX_E2E_START_SECONDS UI_TEST_LAUNCH_ATTEMPTS UI_TEST_LAUNCH_WAIT_SECONDS ARTIFACT_MAX_MB; do
+  for refused in abc 1.5 07 -1 ' 3' '3 ' 1234567 99999999999999999999; do
+    setting_case 2 "$setting" "$refused"
+  done
+  setting_case 0 "$setting" 999999
+  setting_case 0 "$setting" ''
+done
+setting_case 2 MAX_E2E_START_SECONDS 0
+setting_case 2 UI_TEST_LAUNCH_ATTEMPTS 0
+setting_case 0 UI_TEST_LAUNCH_WAIT_SECONDS 0
+setting_case 0 ARTIFACT_MAX_MB 0
+empty_status=$( (validate_whole_number SOME_SETTING '') 2>/dev/null && echo 0 || echo $?)
+check_status "an empty value given straight to the check is refused" "$empty_status" 2
 
 ran=$(wc -l <"$cleanups" | tr -d ' ')
 if [ "$ran" -eq 7 ]; then

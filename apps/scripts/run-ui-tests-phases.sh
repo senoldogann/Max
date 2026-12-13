@@ -16,6 +16,8 @@ await_signal() {
   while [ ! -e "$signal_file" ]; do
     if ! kill -0 "$signalled_test" 2>/dev/null; then
       wait "$signalled_test" || true
+      # Ended, so the phase's cleanup has no test process left to stop.
+      signalled_test=""
       stop_signal_listener
       echo "signalled test exited before signalling $1" >&2
       exit 1
@@ -99,13 +101,12 @@ mac_chat() {
 
 # The approvals fixture, where every turn asks. Allow and deny act on the
 # card, so they get a long window: on a slow runner the card can appear
-# near the end of a short one and the click then lands after expiry (task
-# 114: the iOS allow click landed 13 s after the send, past the 12 s
-# window the phase had then). Only the expire test runs with a short
-# window, on a fresh maxd, so a long window there fails its test instead
-# of hiding an expiry regression. That window is 30 s: the test must see
-# the card's buttons before they go, and on a slow runner the look for
-# them started 12.2 s after the send, which a 12 s window had lost.
+# near the end of a short one, and the click can land after a 12 s window.
+# Only the expire test runs with a short window, on a fresh maxd, so a long
+# window there fails its test instead of hiding an expiry regression. That
+# window is 30 s: the test must see the card's buttons before they go, and
+# on a slow runner the look for them can start more than 12 s after the
+# send.
 mac_approvals_act() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \

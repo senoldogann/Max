@@ -87,11 +87,13 @@ maxd's output goes to `<data-dir>/maxd.log`, and the script prints that log
 into the job log before it removes the data directory, so a failed phase's
 maxd is still readable afterwards. A hand run of `e2e-maxd.sh` without a data
 directory prints the same log when it exits, just before it deletes it. The
-readiness check has a 2 s connect and total timeout. `run-ui-tests.sh`
-refuses a `MAX_E2E_START_SECONDS` that is not a whole number of seconds or
-has a leading zero, and it refuses `UI_TEST_LAUNCH_ATTEMPTS`,
-`UI_TEST_LAUNCH_WAIT_SECONDS` and `ARTIFACT_MAX_MB` the same way before any
-phase reads them; a hand run of `e2e-maxd.sh` does not check them.
+readiness check has a 2 s connect and total timeout. Before any phase reads
+them, `run-ui-tests.sh` refuses a `MAX_E2E_START_SECONDS`,
+`UI_TEST_LAUNCH_ATTEMPTS`, `UI_TEST_LAUNCH_WAIT_SECONDS` or `ARTIFACT_MAX_MB`
+that is not a whole number of at most 6 digits or has a leading zero, and a
+`MAX_E2E_START_SECONDS` or `UI_TEST_LAUNCH_ATTEMPTS` of 0. `ARTIFACT_MAX_MB=0`
+keeps only the logs of a failed phase: every result bundle is dropped. A hand
+run of `e2e-maxd.sh` does not check them.
 
 ## What a failed phase keeps
 
@@ -126,8 +128,10 @@ record says how many launches were refused, on a failed phase and on one that
 passed after refusals; a run in which a test started, a build failure and a
 crash of the app under test are never retried. Only a Simulator destination is
 retried: a Mac run that cannot launch is one failure, not three Simulator
-refusals. Each attempt writes the pid of the run itself beside its status, so
-a phase's cleanup can stop `xcodebuild` and not only the job that started it.
+refusals. Each attempt writes the pid of the run itself beside its status
+while it runs, so a phase's cleanup and an interrupted run can stop
+`xcodebuild` and not only the job that started it; the stop waits up to 30 s
+for it to end, then kills it.
 
 The run prints each kept folder with its size and the summary names the
 folder. The workflow uploads the root as `ui-test-artifacts-mac-<attempt>` or
@@ -136,8 +140,12 @@ keeps it for 7 days. When the kept folders together are over 300 MB, the run
 drops the result bundles first and says so, because a refused launch's bundle
 is the largest member. The test maxd's device token is redacted from every
 kept file, subfolders included, and a result bundle that holds it is deleted
-whole; the collection step says how many files it changed and how many
-bundles it deleted.
+whole; this is a byte search of every kept file: a result bundle keeps most of
+its content compressed, so a token inside one is not found unless the bundle
+is unpacked. The test runners never print the token. The collection step
+says how many files it changed and how many bundles it deleted. The phase a
+cancelled job stopped in is kept as the run left it, without the token search
+or the size bound.
 
 On a Mac whose own maxd holds 127.0.0.1:8770, move the test maxd with
 `MAX_PORT` and `MAX_TAILNET_PORT`. maxd and the apps honour `MAX_PORT` in

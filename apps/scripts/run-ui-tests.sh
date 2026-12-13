@@ -34,6 +34,8 @@
 # UI_TEST_ARTIFACTS_DIR/<phase>; a passing phase keeps nothing, the run prints
 # each kept folder with its size, and the summary names it. The test maxd's
 # device token is redacted from everything kept before it can be uploaded.
+# The phase a cancelled job stopped in is the exception: its files are kept as
+# the run left them, without the token search or the size bound.
 #
 # Mac: chat, approvals 120/30, ideas, permissions, pairing, offline, live,
 # recover, stopped. iOS: chat, approvals 120/30, ideas, permissions, recover.
@@ -43,23 +45,9 @@ apps_dir=$(cd "$(dirname "$0")/.." && pwd)
 MAX_PORT=${MAX_PORT:-8770}
 MAX_TAILNET_PORT=${MAX_TAILNET_PORT:-8771}
 MAX_E2E_START_SECONDS=${MAX_E2E_START_SECONDS:-90}
-# validate_whole_number <name> <value>: refuse a value that is not a whole
-# number, before a phase reads it, instead of a shell error inside a phase. A
-# leading zero is refused too, because the shell reads 08 as octal and stops.
-# `abc` makes an attempt count compare as a number and retry for ever, and
-# `1.5` is a fatal arithmetic error in this shell under `set -e`.
-validate_whole_number() {
-  case "$2" in
-    '' | *[!0-9]* | 0?*)
-      echo "$1 must be a whole number with no leading zero, not '$2'" >&2
-      exit 2
-      ;;
-  esac
-}
-validate_whole_number MAX_E2E_START_SECONDS "$MAX_E2E_START_SECONDS"
-validate_whole_number UI_TEST_LAUNCH_ATTEMPTS "${UI_TEST_LAUNCH_ATTEMPTS:-3}"
-validate_whole_number UI_TEST_LAUNCH_WAIT_SECONDS "${UI_TEST_LAUNCH_WAIT_SECONDS:-15}"
-validate_whole_number ARTIFACT_MAX_MB "${ARTIFACT_MAX_MB:-300}"
+# The numeric settings are checked first, before anything is created or started.
+. "$apps_dir/scripts/ui-test-settings.sh"
+validate_ui_test_settings
 export MAX_E2E_START_SECONDS
 TEST_RUNNER_MAX_PORT=$MAX_PORT
 export MAX_PORT MAX_TAILNET_PORT TEST_RUNNER_MAX_PORT
@@ -179,6 +167,8 @@ stop_maxd() {
 }
 
 clean_up() {
+  # An interrupt can end the run while a test runs; the test process goes first.
+  if command -v stop_every_test_process >/dev/null 2>&1; then stop_every_test_process; fi
   stop_maxd
   if [ -n "$boot_pid" ]; then
     kill "$boot_pid" 2>/dev/null || true

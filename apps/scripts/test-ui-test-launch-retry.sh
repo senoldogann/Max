@@ -2,18 +2,21 @@
 # Checks ui-test-launch-retry.sh: a refused Simulator launch is retried a
 # bounded number of times, a run in which a test started never is, a Mac
 # destination is never retried, the wait between attempts is a real, counted
-# wait, each attempt gets its own result bundle path and its own pid file, the
-# refusal count is written before the job can be killed, the reason line is cut
-# to its own brackets, and the refusal note reaches the phase record on the
-# failed path and on the pass path. `xcodebuild` and `sleep` are shell functions
-# here, so no Xcode, no simulator and no real wait are needed.
-# Runs no UI test and starts nothing. Usage: apps/scripts/test-ui-test-launch-retry.sh
+# wait, each attempt gets its own result bundle path and a pid file that names
+# the run while it goes, the refusal count is written before the job can be
+# killed, the reason is printed once, a stopped test process is waited for and
+# killed when it ignores its TERM, and the refusal note reaches the phase record
+# on the failed path and on the pass path. `xcodebuild` and `sleep` are shell
+# functions here, so no Xcode, no simulator and no long wait are needed.
+# Runs no UI test, and every process it starts is gone when it exits.
+# Usage: apps/scripts/test-ui-test-launch-retry.sh
 set -eu
 
 scripts_dir=$(cd "$(dirname "$0")" && pwd)
 . "$scripts_dir/ui-test-phases-record.sh"
 . "$scripts_dir/ui-test-failed-artifacts.sh"
 . "$scripts_dir/ui-test-launch-retry.sh"
+. "$scripts_dir/run-ui-tests-phases.sh"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/ui-retry-check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -81,7 +84,8 @@ sleep() {
 refusal_text() {
   printf 'iOSSimulator: Failed to launch app with identifier: dev.senoldogan.max.uitests.ios.xctrunner\n'
   printf 'FBSOpenApplicationServiceErrorDomain Code=1\n'
-  printf 'The request was denied by service delegate (SBMainWorkspace) for reason: Busy ("Application failed preflight checks").\n'
+  # The real line names the reason twice: the error dump repeats it.
+  printf 'The request was denied by service delegate (SBMainWorkspace) for reason: Busy ("Application failed preflight checks"). (Underlying error: for reason: Busy ("Application failed preflight checks"))\n'
 }
 
 fake_xcodebuild() {
@@ -125,9 +129,9 @@ fake_xcodebuild() {
       return 65
       ;;
     refuse-then-hang)
-      # A run that never ends: used to kill the job between two attempts.
-      command sleep 30
-      return 65
+      # A run that never ends: used to kill the job between two attempts. exec
+      # skips the stub, so the run's pid file names the sleep itself.
+      exec sleep 30
       ;;
     *)
       printf 'xcodebuild: error: the build failed\n'
@@ -136,8 +140,16 @@ fake_xcodebuild() {
   esac
 }
 
-# `command sleep` reaches the real one, past the stub above.
 xcodebuild() { fake_xcodebuild "$@"; }
+
+# wait_for_file <file>: wait up to 10 s for the file to be there and not empty.
+wait_for_file() {
+  wait_tries=0
+  while [ ! -s "$1" ] && [ "$wait_tries" -lt 100 ]; do
+    wait_tries=$((wait_tries + 1))
+    command sleep 0.1
+  done
+}
 
 retry_case() {
   : >"$attempts_file"
@@ -177,6 +189,8 @@ check_contains "the warning names the phase" "$retry_warning" "ui test phase ret
 # reason's own brackets.
 check_contains "the warning names the Simulator's own reason" "$retry_warning" \
   'the Simulator refused the test runner (for reason: Busy ("Application failed preflight checks")); retrying in 15 s'
+check_status "the reason is printed once, on one line" \
+  "$(printf '%s\n' "$retry_warning" | grep -c 'for reason')" 2
 check_status "the refusals are remembered for the phase record" \
   "$(cat "$phase_artifacts/launch-refusals")" 2
 check_status "each attempt gets its own result bundle path" \
@@ -215,6 +229,7 @@ check_status "a Mac launch failure keeps its status" "$retry_status" 65
 check_status "a Mac launch failure is never retried" "$retry_attempts" 1
 check_contains "the run says a Mac launch is not retried" "$retry_output" \
   "platform=macOS is not a Simulator"
+check_absent "a Mac launch failure is not counted as a refusal" "$phase_artifacts/launch-refusals"
 
 # A phase's two runs add their refusals instead of the last one winning.
 printf '2' >"$phase_artifacts/launch-refusals"
@@ -229,13 +244,22 @@ rm -f "$phase_artifacts/launch-refusals"
 rm -f "$phase_artifacts/launch-refusals"
 printf '1' >"$refusals_left_file"
 fake_mode=refuse-then-hang
+rm -rf "$phase_artifacts"/run.*
 ( run_test_attempts MaxIOS 'platform=iOS Simulator,id=fake' >/dev/null 2>&1 ) &
 hanging_job=$!
+wait_for_file "$phase_artifacts/launch-refusals"
+# The second attempt's run is the one that hangs: stopped first, as the phase
+# stops it, so neither it nor the job's pipeline outlives this check.
+hanging_pid_file=""
 wait_tries=0
-while [ ! -s "$phase_artifacts/launch-refusals" ] && [ "$wait_tries" -lt 100 ]; do
+while [ -z "$hanging_pid_file" ] && [ "$wait_tries" -lt 200 ]; do
   wait_tries=$((wait_tries + 1))
-  command sleep 0.1
+  for candidate in "$phase_artifacts"/run.*/status.pid; do
+    [ -s "$candidate" ] && hanging_pid_file=$candidate
+  done
+  [ -n "$hanging_pid_file" ] || command sleep 0.1
 done
+stop_test_process
 kill -9 "$hanging_job" 2>/dev/null || true
 wait "$hanging_job" 2>/dev/null || true
 if [ -f "$phase_artifacts/launch-refusals" ]; then
@@ -247,24 +271,78 @@ else
 fi
 rm -f "$phase_artifacts/launch-refusals"
 
-# The run's own pid is written beside its status, and stop_test_process reaches
-# it: a kill of the job alone would leave xcodebuild running.
-run_with_live_output "$work/live.log" "$work/live.status" true
-check_file "the attempt's pid file is written beside its status" "$work/live.status.pid"
+# The pid file names the command itself while it runs, and is gone once the
+# command ended, so a later stop cannot signal a pid that has ended.
+run_with_live_output "$work/live.log" "$work/live.status" /bin/sh -c '
+  tries=0
+  while [ ! -s "$1" ] && [ "$tries" -lt 100 ]; do tries=$((tries + 1)); /bin/sleep 0.05; done
+  cat "$1" >"$2" 2>/dev/null
+  echo $$ >"$3"' sh "$work/live.status.pid" "$work/pid-seen" "$work/pid-self" >/dev/null
+check_status "a pid file written mid-run holds the command's own pid" \
+  "$(cat "$work/pid-seen")" "$(cat "$work/pid-self")"
+check_absent "the pid file is gone once its command ended" "$work/live.status.pid"
 check_status "the command's own status is written" "$(cat "$work/live.status")" 0
 
-command sleep 3 &
-stopped_test=$!
-mkdir -p "$phase_artifacts/run.zzzz"
-printf '%s' "$stopped_test" >"$phase_artifacts/run.zzzz/status.pid"
-stop_test_process
-if wait "$stopped_test" 2>/dev/null; then
-  stopped_status=0
-else
-  stopped_status=$?
-fi
-check_status "the test run's own process is stopped" "$stopped_status" 143
-rm -rf "$phase_artifacts/run.zzzz"
+# stop_case <seconds> <command...>: run the command as an attempt does, in a
+# job, stop it with the given bound, and set stop_status and stop_elapsed.
+stop_case() {
+  test_stop_seconds=$1
+  shift
+  rm -rf "$phase_artifacts"/run.*
+  mkdir -p "$phase_artifacts/run.stop"
+  ( run_with_live_output "$phase_artifacts/run.stop/log" "$phase_artifacts/run.stop/status" "$@" >/dev/null ) &
+  stop_job=$!
+  wait_for_file "$phase_artifacts/run.stop/status.pid"
+  wait_for_file "$work/stop-ready"
+  stop_started=$(date +%s)
+  stop_test_process
+  stop_elapsed=$(($(date +%s) - stop_started))
+  wait "$stop_job" || true
+  stop_status=$(cat "$phase_artifacts/run.stop/status")
+  rm -rf "$phase_artifacts/run.stop" "$work/stop-ready"
+}
+
+# A run that ends on its TERM: the stop returns as soon as it is gone.
+stop_case 5 /bin/sh -c 'echo ready >"$1"; exec /bin/sleep 30' sh "$work/stop-ready"
+check_status "the test run's own process is stopped" "$stop_status" 143
+check_status "a run that ends on TERM is not waited for" "$((stop_elapsed <= 2))" 1
+
+# A run that ignores its TERM is killed once its bound is up, not before.
+stop_case 2 /bin/sh -c 'trap "" TERM; echo ready >"$1"; exec /bin/sleep 30' sh "$work/stop-ready"
+check_status "a run that ignores TERM is killed" "$stop_status" 137
+check_status "a run that ignores TERM gets its bound first" \
+  "$((stop_elapsed >= 1 && stop_elapsed <= 6))" 1
+
+# A signalled test that ended before signalling leaves no pid for the phase's
+# cleanup to stop.
+data_dir=$work
+stop_signal_listener() { :; }
+/bin/sh -c 'exit 3' &
+signalled_test=$!
+( trap 'printf "%s" "$signalled_test" >"$work/signalled-left"' EXIT; await_signal never ) 2>/dev/null || true
+check_status "an ended signalled test is cleared" "$(wc -c <"$work/signalled-left" | tr -d ' ')" 0
+
+# A signalled test that never signals has its test process stopped at the
+# deadline, not only its job. The clock passes the deadline at its second
+# reading, so the check does not wait for it.
+rm -rf "$phase_artifacts"/run.*
+mkdir -p "$phase_artifacts/run.late"
+( run_with_live_output "$phase_artifacts/run.late/log" "$phase_artifacts/run.late/status" /bin/sleep 30 >/dev/null ) &
+signalled_test=$!
+wait_for_file "$phase_artifacts/run.late/status.pid"
+(
+  date() {
+    [ -e "$work/clock" ] && echo 99999999999 && return 0
+    : >"$work/clock"
+    echo 0
+  }
+  await_signal never
+) 2>/dev/null || true
+wait "$signalled_test" 2>/dev/null || true
+wait_for_file "$phase_artifacts/run.late/status"
+check_status "a signalled test past its deadline has its test process stopped" \
+  "$(cat "$phase_artifacts/run.late/status" 2>/dev/null || echo 0)" 143
+rm -rf "$phase_artifacts/run.late"
 
 # A run that keeps nothing must not leave its folder in the temporary
 # directory, neither when it passes nor after its last refusal.
