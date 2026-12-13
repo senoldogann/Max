@@ -20,7 +20,11 @@ final class ChatLiveUpdateTests: XCTestCase {
         await session.replyTask?.value
 
         XCTAssertEqual(session.transcript.messages.map(\.text), ["from the Mac"])
-        XCTAssertTrue(ChangeEngine.paths.contains("/v1/runs/r9/events"))
+        XCTAssertTrue(
+            ChangeEngine.paths.contains("/v1/runs/r9/events"),
+            "DEBUG paths=\(ChangeEngine.paths) replyTask=\(session.replyTask == nil) "
+                + "ro=\(session.isReadOnly) msgs=\(session.transcript.messages.map { "\($0.role) \(String(describing: $0.runState))" })"
+        )
         XCTAssertEqual(session.changeBaseline?.token, "t2")
     }
 
@@ -142,7 +146,10 @@ final class ChatLiveUpdateTests: XCTestCase {
 
         await session.pollChangeOnce()
 
-        XCTAssertNil(session.openConversationID)
+        XCTAssertNil(
+            session.openConversationID,
+            "DEBUG paths=\(ChangeEngine.paths) notice=\(String(describing: session.notice))"
+        )
         XCTAssertFalse(session.isReadOnly)
         XCTAssertTrue(session.transcript.messages.isEmpty)
         XCTAssertNil(session.transcript.failure)
