@@ -44,7 +44,7 @@ def test_a_send_into_a_deleted_chat_queues_no_run(tmp_path: Path) -> None:
     chat = ConversationStore(path).create_conversation(None)
 
     assert delete_conversation(path, chat.id) == "deleted"
-    assert accept_chat_message(path, chat.id, "hello", "claude-subscription", None) is None
+    assert accept_chat_message(path, chat.id, "hello", "claude-subscription", None, ()) is None
     with db.connect(path) as connection:
         assert connection.execute("SELECT count(*) FROM runs").fetchone() == (0,)
         assert connection.execute("SELECT count(*) FROM messages").fetchone() == (0,)

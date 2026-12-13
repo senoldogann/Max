@@ -166,3 +166,71 @@ def default_changed(where: str, direction: Direction) -> list[Difference]:
         "compatible",
         f"{where}: default changed",
     )
+
+
+#: Schema keys that bound a string's length or an array's count.
+_BOUND_KEYS: tuple[str, ...] = ("minLength", "maxLength", "minItems", "maxItems")
+
+#: Bounds where a smaller value is the wider one.
+_LOWER_BOUNDS = frozenset({"minLength", "minItems"})
+
+
+def bounds(
+    where: str, direction: Direction, base: JsonObject, head: JsonObject
+) -> list[Difference]:
+    """A request's length or count bound moving.
+
+    A wider request bound is how an additive feature arrives: an empty
+    ``text`` beside ``attachment_ids`` (composer attachments) sends nothing
+    the older app ever sends, and the newer app sends it only after
+    ``GET /v1/version`` listed the feature, so an older engine refuses it
+    loudly with 422 rather than answering without the file. A narrower
+    bound refuses values the older app already sends, and is breaking for
+    it. A response bound stays unclassified: this rule reasons about what a
+    client may send, and nothing has needed the other direction yet.
+    """
+    differences: list[Difference] = []
+    for key in _BOUND_KEYS:
+        base_value, head_value = base.get(key), head.get(key)
+        if base_value == head_value:
+            continue
+        if (
+            direction != "request"
+            or not isinstance(base_value, int)
+            or not isinstance(head_value, int)
+        ):
+            differences += both("unclassified", "unclassified", f"{where}: {key} changed")
+            continue
+        wider = head_value <= base_value if key in _LOWER_BOUNDS else head_value >= base_value
+        differences += (
+            both("compatible", "compatible", f"{where}: {key} widened")
+            if wider
+            else both("breaking", "compatible", f"{where}: {key} narrowed")
+        )
+    return differences
+
+
+def additional_forbidden(
+    where: str, direction: Direction, base: JsonObject, head: JsonObject
+) -> list[Difference] | None:
+    """A fixed request record that starts refusing unknown fields.
+
+    ``extra="forbid"`` on a request body is how a new engine answers an
+    unknown field it would otherwise ignore (``attachment_ids`` on an engine
+    without composer attachments). The older app sends only fields it knows,
+    so nothing it does becomes an error; the newer app's extra field is either
+    understood or refused, never silently dropped. ``None`` sends the caller
+    back to its unclassified answer, which is where a free-form map belongs: a
+    dict field's arbitrary keys are a client's data, and refusing them breaks
+    what the older app sends.
+    """
+    if direction != "request":
+        return None
+    if (
+        base.get("additionalProperties") is not None
+        or head.get("additionalProperties") is not False
+    ):
+        return None
+    if "properties" not in base:
+        return None
+    return both("compatible", "compatible", f"{where}: unknown fields refused")

@@ -28,6 +28,7 @@ from maxd.approvals.types import (
     resolution_of,
     title_key_of,
 )
+from maxd.attachments.records import PromptAttachment
 from maxd.json_types import JsonObject, JsonValue
 
 ErrorCode = Literal[
@@ -59,10 +60,15 @@ ERROR_CODES: tuple[str, ...] = (
 
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
-    """One turn of conversation history handed to a provider."""
+    """One turn of conversation history handed to a provider.
+
+    ``attachments`` holds the files this turn carried: the content the run
+    resends, or a stub when the per-run budget left it out.
+    """
 
     role: str
     text: str
+    attachments: tuple[PromptAttachment, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

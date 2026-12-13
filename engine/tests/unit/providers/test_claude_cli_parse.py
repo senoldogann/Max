@@ -175,7 +175,7 @@ def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
 
 def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None, ()
+        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None, (), False
     )
     assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
@@ -212,7 +212,7 @@ def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
 def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() -> None:
     url = "http://127.0.0.1:8770/mcp"
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url, ()
+        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url, (), False
     )
     assert command[command.index("--allowedTools") + 1] == "mcp__max__*"
     assert command[command.index("--tools") + 1] == ""
@@ -240,6 +240,7 @@ def test_web_search_is_both_available_and_allowed(mcp_url: str | None, allowed: 
         Path("/data/.system-prompt-1.txt"),
         mcp_url,
         ("WebSearch",),
+        False,
     )
     assert command[command.index("--tools") + 1] == "WebSearch"
     assert command[command.index("--allowedTools") + 1] == allowed

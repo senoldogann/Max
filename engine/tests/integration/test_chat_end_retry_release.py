@@ -49,7 +49,7 @@ def _status(settings: Settings, run_id: str) -> str:
 
 def _queued(settings: Settings, conversation_id: str, text: str) -> str:
     run_id = accept_chat_message(
-        settings.database_path, conversation_id, text, settings.provider, None
+        settings.database_path, conversation_id, text, settings.provider, None, ()
     )
     assert run_id is not None
     return run_id
@@ -83,7 +83,7 @@ def test_an_owner_message_before_the_held_end_retry_fires_un_holds_the_chat(
             failing_end.run_ids.clear()
             # The owner sends before the held retry timer fires: the
             # message queues behind the still-running row for now.
-            third = launcher.interactive(chat.id, "third", None)
+            third = launcher.interactive(chat.id, "third", None, ())
             assert third is not None
             assert _status(settings, second) == "queued"
             assert _status(settings, third) == "queued"
@@ -139,7 +139,7 @@ def test_a_pending_end_retry_stops_the_advance_claiming_again(
         try:
             # Returns normally: the message is durable and its failed
             # start's end write is retrying behind the held timer.
-            first = launcher.interactive(chat.id, "first", None)
+            first = launcher.interactive(chat.id, "first", None, ())
             assert first is not None
             assert claims == 1
             assert _status(settings, first) == "running"
@@ -198,7 +198,7 @@ def test_a_held_chats_end_retry_ends_the_row_without_advancing_it(
             # Held: the waiting message did not start by itself.
             assert _status(settings, second) == "queued"
             assert provider.prompts == []
-            third = launcher.interactive(chat.id, "third", None)
+            third = launcher.interactive(chat.id, "third", None, ())
             assert third is not None
             await asyncio.wait_for(provider.completed("second").wait(), HANG_GUARD_SECONDS)
             await asyncio.wait_for(provider.completed("third").wait(), HANG_GUARD_SECONDS)
@@ -301,7 +301,7 @@ def test_an_owner_message_un_holds_only_its_own_chat(
                 await launcher.stop_all()
             failing_end.run_ids.clear()
             # The owner writes to a only, inside both retry windows.
-            a3 = launcher.interactive(a.id, "a3", None)
+            a3 = launcher.interactive(a.id, "a3", None, ())
             assert a3 is not None
             timers.fire_all()
             assert interrupt_a.calls == 2

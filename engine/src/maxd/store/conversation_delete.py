@@ -16,13 +16,15 @@ DeleteConversationResult = Literal["deleted", "missing", "active"]
 
 #: Every row that names the conversation or one of its runs, children
 #: first so no foreign key is left dangling. ``messages.run_id`` references
-#: ``runs``, so messages go before runs. Activity and Feed rows are read
-#: from runs, so they go with them. Nothing else in the store or under the
+#: ``runs``, so messages go before runs. Attachments belong to the chat and
+#: reference its messages, so they go before those. Activity and Feed rows are
+#: read from runs, so they go with them. Nothing else in the store or under the
 #: data dir is keyed by a conversation: schedules, goals, ideas and problem
 #: reports do not reference one by key.
 _DELETES: tuple[str, ...] = (
     "DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
+    "DELETE FROM attachments WHERE conversation_id = ?",
     "DELETE FROM messages WHERE conversation_id = ?",
     "DELETE FROM runs WHERE conversation_id = ?",
     "DELETE FROM conversations WHERE id = ?",
@@ -67,10 +69,21 @@ def delete_conversation(database_path: Path, conversation_id: str) -> DeleteConv
                 ).fetchall(),
             )
         ]
+        attachment_ids = [
+            row[0]
+            for row in cast(
+                "list[tuple[str]]",
+                connection.execute(
+                    "SELECT id FROM attachments WHERE conversation_id = ?", (conversation_id,)
+                ).fetchall(),
+            )
+        ]
         for statement in _DELETES:
             connection.execute(statement, (conversation_id,))
     for run_id in run_ids:
         notify_run_changed(database_path, run_id)
+    for attachment_id in attachment_ids:
+        (database_path.parent / "attachments" / attachment_id).unlink(missing_ok=True)
     logger.info(
         "conversation_deleted",
         extra={"conversation_id": conversation_id, "runs": len(run_ids)},

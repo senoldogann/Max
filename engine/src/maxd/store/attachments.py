@@ -1,0 +1,300 @@
+"""SQLite-backed attachment storage shared by the upload routes and the runs.
+
+One row per stored file: id, conversation, the message that claimed it (null
+until then), kind, original name, stored media type, size, the hash of the
+bytes as uploaded, image dimensions and when it arrived. Files are flat:
+``attachments/<id>``, never built from a request field.
+"""
+
+import sqlite3
+from collections.abc import Generator, Sequence
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Literal, cast
+
+from maxd.attachments.limits import (
+    MAX_PER_MESSAGE,
+    MAX_STORED_BYTES,
+    MAX_UPLOADS_PER_HOUR,
+    UNCLAIMED_MAX_AGE_SECONDS,
+)
+from maxd.attachments.records import AttachmentKind, AttachmentRecord, PreparedAttachment
+from maxd.store.attachment_files import publish_bytes, remove_orphans
+from maxd.store.db import connect_existing
+
+type StoreResult = Literal["created", "replayed", "conflict"]
+type DeleteResult = Literal["deleted", "missing", "claimed"]
+
+#: One row's columns, in the order the dataclass reads them.
+_FIELDS = (
+    "id, conversation_id, message_id, kind, name, media_type, byte_size, sha256,"
+    " width, height, created_at"
+)
+
+type _Row = tuple[
+    str, str, str | None, AttachmentKind, str, str, int, str, int | None, int | None, str
+]
+
+
+class AttachmentRateLimited(Exception):
+    """The device already made its hour's uploads."""
+
+
+class AttachmentCapacity(Exception):
+    """The stored attachments reached the data dir's quota."""
+
+    def __init__(self, stored_bytes: int, limit: int) -> None:
+        super().__init__("attachment quota reached")
+        self.stored_bytes = stored_bytes
+        self.limit = limit
+
+
+class AttachmentUnavailable(Exception):
+    """An id is unknown, belongs to another chat, or a message already claimed it."""
+
+
+class ConversationMissing(Exception):
+    """The upload names a conversation this store does not have."""
+
+
+def _record(row: _Row) -> AttachmentRecord:
+    return AttachmentRecord(*row)
+
+
+def _find(db: sqlite3.Connection, key: str) -> tuple[str, int, str] | None:
+    """The stored hash, size and conversation of an id, when it exists."""
+    return cast(
+        "tuple[str, int, str] | None",
+        db.execute(
+            "SELECT sha256, byte_size, conversation_id FROM attachments WHERE id = ?", (key,)
+        ).fetchone(),
+    )
+
+
+def _stored_bytes(db: sqlite3.Connection) -> int:
+    return cast(
+        int, db.execute("SELECT coalesce(sum(byte_size), 0) FROM attachments").fetchone()[0]
+    )
+
+
+def _require_rate(db: sqlite3.Connection, device_id: int, now: datetime) -> None:
+    count = cast(
+        int,
+        db.execute(
+            "SELECT count(*) FROM attachment_admissions WHERE device_id = ? AND received_at > ?",
+            (device_id, now.timestamp() - 3600),
+        ).fetchone()[0],
+    )
+    if count >= MAX_UPLOADS_PER_HOUR:
+        raise AttachmentRateLimited
+
+
+def unclaimed_rows(
+    db: sqlite3.Connection, conversation_id: str, ids: Sequence[str]
+) -> list[AttachmentRecord]:
+    """The rows these ids name, all unclaimed and all of this chat.
+
+    Raises :class:`AttachmentUnavailable` when any id is unknown, already
+    claimed, or belongs to another conversation. Meant to run inside the
+    transaction that claims them, so the check and the claim cannot be
+    separated by another writer.
+    """
+    if len(ids) > MAX_PER_MESSAGE or len(set(ids)) != len(ids):
+        raise AttachmentUnavailable
+    rows: list[AttachmentRecord] = []
+    for key in ids:
+        found = cast(
+            "_Row | None",
+            db.execute(
+                f"SELECT {_FIELDS} FROM attachments WHERE id = ? AND message_id IS NULL"
+                " AND conversation_id = ?",
+                (key, conversation_id),
+            ).fetchone(),
+        )
+        if found is None:
+            raise AttachmentUnavailable
+        rows.append(_record(found))
+    return rows
+
+
+def claim_rows(db: sqlite3.Connection, message_id: str, ids: Sequence[str]) -> None:
+    """Bind the ids to their message; raises if another writer claimed one first."""
+    for key in ids:
+        claimed = db.execute(
+            "UPDATE attachments SET message_id = ? WHERE id = ? AND message_id IS NULL",
+            (message_id, key),
+        )
+        if claimed.rowcount != 1:
+            raise AttachmentUnavailable
+
+
+@dataclass(frozen=True, slots=True)
+class AttachmentStore:
+    """Attachment files under ``root``, their rows in ``database_path``."""
+
+    database_path: Path
+    root: Path
+
+    @contextmanager
+    def _writer(self) -> Generator[sqlite3.Connection]:
+        with closing(connect_existing(self.database_path)) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            yield db
+
+    def path(self, key: str) -> Path:
+        """Where the file for ``key`` lives; the name never comes from a request."""
+        return self.root / key
+
+    def admit(self, key: str, conversation_id: str, device_id: int, now: datetime) -> None:
+        """Refuse a new upload before its body is read: unknown chat, rate, quota."""
+        with closing(connect_existing(self.database_path)) as db:
+            exists = db.execute(
+                "SELECT 1 FROM conversations WHERE id = ?", (conversation_id,)
+            ).fetchone()
+            if exists is None:
+                raise ConversationMissing
+            if _find(db, key) is not None:
+                return
+            _require_rate(db, device_id, now)
+            stored = _stored_bytes(db)
+            if stored >= MAX_STORED_BYTES:
+                raise AttachmentCapacity(stored, MAX_STORED_BYTES)
+
+    def create(self, upload: PreparedAttachment, device_id: int, now: datetime) -> StoreResult:
+        """Store the validated bytes and their row in one writer transaction.
+
+        The bytes are already synced under a temporary name, so the lock only
+        holds the lookup, the insert and the rename.
+        """
+        temporary = publish_bytes(self.root, upload.data)
+        try:
+            with self._writer() as db:
+                return self._create_locked(db, upload, device_id, now, temporary)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def _create_locked(
+        self,
+        db: sqlite3.Connection,
+        upload: PreparedAttachment,
+        device_id: int,
+        now: datetime,
+        temporary: Path,
+    ) -> StoreResult:
+        existing = _find(db, upload.key)
+        if existing is not None:
+            digest, _size, conversation_id = existing
+            # The id belongs to the chat that first uploaded it: a repeat with
+            # other bytes, or from another chat, is not the same upload.
+            if digest != upload.raw_sha256 or conversation_id != upload.conversation_id:
+                return "conflict"
+            if not self.path(upload.key).is_file():
+                temporary.replace(self.path(upload.key))
+            return "replayed"
+        stored = _stored_bytes(db)
+        if stored + len(upload.data) > MAX_STORED_BYTES:
+            raise AttachmentCapacity(stored, MAX_STORED_BYTES)
+        _require_rate(db, device_id, now)
+        db.execute(
+            f"INSERT INTO attachments ({_FIELDS}) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                upload.key,
+                upload.conversation_id,
+                upload.kind,
+                upload.name,
+                upload.media_type,
+                len(upload.data),
+                upload.raw_sha256,
+                upload.width,
+                upload.height,
+                now.isoformat(),
+            ),
+        )
+        temporary.replace(self.path(upload.key))
+        db.execute(
+            "DELETE FROM attachment_admissions WHERE received_at <= ?", (now.timestamp() - 3600,)
+        )
+        db.execute(
+            "INSERT INTO attachment_admissions (device_id, received_at) VALUES (?, ?)",
+            (device_id, now.timestamp()),
+        )
+        return "created"
+
+    def get(self, key: str) -> AttachmentRecord | None:
+        with closing(connect_existing(self.database_path)) as db:
+            found = cast(
+                "_Row | None",
+                db.execute(f"SELECT {_FIELDS} FROM attachments WHERE id = ?", (key,)).fetchone(),
+            )
+        return None if found is None else _record(found)
+
+    def claimable(self, conversation_id: str, ids: Sequence[str]) -> list[AttachmentRecord]:
+        """The uploads these ids name, before a message claims them."""
+        with closing(connect_existing(self.database_path)) as db:
+            return unclaimed_rows(db, conversation_id, ids)
+
+    def by_message(self, conversation_id: str) -> dict[str, list[AttachmentRecord]]:
+        """Every claimed attachment of a chat, grouped by message id."""
+        with closing(connect_existing(self.database_path)) as db:
+            rows = cast(
+                "list[_Row]",
+                db.execute(
+                    f"SELECT {_FIELDS} FROM attachments WHERE conversation_id = ?"
+                    " AND message_id IS NOT NULL ORDER BY created_at, id",
+                    (conversation_id,),
+                ).fetchall(),
+            )
+        grouped: dict[str, list[AttachmentRecord]] = {}
+        for row in rows:
+            record = _record(row)
+            if record.message_id is not None:
+                grouped.setdefault(record.message_id, []).append(record)
+        return grouped
+
+    def delete(self, key: str) -> DeleteResult:
+        """Remove an upload no message claims; a claimed one answers 409."""
+        with self._writer() as db:
+            found = db.execute("SELECT message_id FROM attachments WHERE id = ?", (key,)).fetchone()
+            if found is None:
+                return "missing"
+            if found[0] is not None:
+                return "claimed"
+            db.execute("DELETE FROM attachments WHERE id = ? AND message_id IS NULL", (key,))
+            self.path(key).unlink(missing_ok=True)
+        return "deleted"
+
+    def sweep(self, now: float) -> tuple[int, int, int]:
+        """Delete stale unclaimed uploads, fileless rows and orphan files.
+
+        Returns how many rows went for being unclaimed, how many for having
+        lost their file, and how many files went without a row.
+        """
+        if not self.root.is_dir():
+            return (0, 0, 0)
+        cutoff = datetime.fromtimestamp(now - UNCLAIMED_MAX_AGE_SECONDS, UTC).isoformat()
+        with self._writer() as db:
+            stale = _keys(
+                db.execute(
+                    "SELECT id FROM attachments WHERE message_id IS NULL AND created_at <= ?",
+                    (cutoff,),
+                ).fetchall()
+            )
+            db.execute(
+                "DELETE FROM attachments WHERE message_id IS NULL AND created_at <= ?", (cutoff,)
+            )
+            fileless = [
+                key
+                for key in _keys(db.execute("SELECT id FROM attachments").fetchall())
+                if not self.path(key).is_file()
+            ]
+            for key in fileless:
+                db.execute("DELETE FROM attachments WHERE id = ?", (key,))
+            known = _keys(db.execute("SELECT id FROM attachments").fetchall())
+            removed = remove_orphans(self.root, known, now)
+        return (len(stale), len(fileless), removed)
+
+
+def _keys(rows: Sequence[tuple[object, ...]]) -> set[str]:
+    return {cast(str, row[0]) for row in rows}

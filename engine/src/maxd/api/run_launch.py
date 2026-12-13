@@ -10,6 +10,7 @@ from functools import partial
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.chat_advance import ChatAdvances
+from maxd.api.chat_history import chat_history
 from maxd.api.run_crash import crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
@@ -380,10 +381,21 @@ class RunLauncher:
         )
         return started[0] if started is not None else None
 
-    def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
+    def interactive(
+        self,
+        conversation_id: str,
+        text: str,
+        message_id: str | None,
+        attachment_ids: tuple[str, ...],
+    ) -> str | None:
         self.refuse_when_closing()
         run_id = accept_chat_message(
-            self.settings.database_path, conversation_id, text, self.settings.provider, message_id
+            self.settings.database_path,
+            conversation_id,
+            text,
+            self.settings.provider,
+            message_id,
+            attachment_ids,
         )
         if run_id is not None:
             # The owner's message, sent after stop everything has
@@ -443,17 +455,12 @@ class RunLauncher:
         )
 
     def _start_queued_chat(self, run: Run) -> None:
-        history: list[ChatMessage] = []
-        for message in ConversationStore(self.settings.database_path).list_messages(
-            run.conversation_id
-        ):
-            # A waiting message stopped before its turn is history for the
-            # owner, not a prompt the provider should execute in a later turn.
-            if message.run_id is not None and not message.run_started:
-                continue
-            history.append(ChatMessage(message.role, message.text))
-            if message.run_id == run.id and message.role == "user":
-                break
+        history = chat_history(
+            self.settings.database_path,
+            self.settings.data_dir / "attachments",
+            run.conversation_id,
+            run.id,
+        )
         failure = (
             None
             if run.provider == self.settings.provider

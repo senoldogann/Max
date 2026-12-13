@@ -10,6 +10,7 @@ from uuid import uuid4
 
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error, event_to_dict
+from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.run_wake import notify_run_changed
@@ -28,8 +29,19 @@ class MessageIDConflict(Exception):
 
 
 def accept_chat_message(
-    path: Path, conversation_id: str, text: str, provider: str, message_id: str | None
+    path: Path,
+    conversation_id: str,
+    text: str,
+    provider: str,
+    message_id: str | None,
+    attachment_ids: tuple[str, ...],
 ) -> str | None:
+    """Record the owner's message and its run, claiming the files it carries.
+
+    The claim is part of the same transaction: either the message exists with
+    every attachment bound to it, or nothing is written and no run starts
+    (docs/composer-attachments.md, "Claiming").
+    """
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -44,7 +56,20 @@ def accept_chat_message(
             if row is not None:
                 if row[:3] != (conversation_id, text, "user") or row[3] is None:
                     raise MessageIDConflict
+                claimed = {
+                    item[0]
+                    for item in cast(
+                        "list[tuple[str]]",
+                        db.execute(
+                            "SELECT id FROM attachments WHERE message_id = ?", (message_id,)
+                        ).fetchall(),
+                    )
+                }
+                if claimed != set(attachment_ids):
+                    raise MessageIDConflict
                 return row[3]
+        if attachment_ids:
+            unclaimed_rows(db, conversation_id, attachment_ids)
         stamp = datetime.now(UTC).isoformat()
         inserted = db.execute(
             "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
@@ -53,12 +78,14 @@ def accept_chat_message(
         )
         if inserted.rowcount != 1:
             return None
+        stored_message_id = message_id or uuid4().hex
         folded, turkish = search_keys(text)
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
             " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
-            (message_id or uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
+            (stored_message_id, conversation_id, text, stamp, run_id, folded, turkish),
         )
+        claim_rows(db, stored_message_id, attachment_ids)
     return run_id
 
 

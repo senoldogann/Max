@@ -42,6 +42,29 @@ __all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify"]
 #: run events, in the response direction only (review item 2).
 _RUN_EVENTS_WHERE = "GET /v1/runs/{run_id}/events response 200"
 
+#: Routes a new app calls only after ``GET /v1/version`` listed the
+#: capability that serves them, so an added route is compatible for the new
+#: app with the old engine: an old engine never advertises the capability, and
+#: the app never sends the call without it (docs/composer-attachments.md,
+#: "Routes and API version handling"). The engine half of that promise is
+#: pinned by tests/integration/test_attachments_api.py: the version answer
+#: lists ``attachments`` and these routes are the ones it covers. A route
+#: outside this set stays breaking for the new app, as it always was.
+GUARDED_ROUTES = frozenset(
+    {
+        "PUT /v1/attachments/{attachment_id}",
+        "GET /v1/attachments/{attachment_id}",
+        "DELETE /v1/attachments/{attachment_id}",
+    }
+)
+
+
+def _added_route(route: str) -> list[Difference]:
+    """A route the baseline does not have: guarded by a capability, or breaking."""
+    if route in GUARDED_ROUTES:
+        return _r.both("compatible", "compatible", f"{route}: route added (capability-guarded)")
+    return _r.both("compatible", "breaking", f"{route}: route added")
+
 
 def classify(
     baseline: JsonObject, head: JsonObject, open_response_fields: frozenset[str]
@@ -64,7 +87,7 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                differences += _r.both("compatible", "breaking", f"{route}: route added")
+                differences += _added_route(route)
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])
@@ -218,6 +241,7 @@ def _schema(
         )
     differences = _r.enum(context, where, direction, base, head)
     differences += _r.scalar(where, base, head)
+    differences += _r.bounds(where, direction, base, head)
     differences += _object(context, where, direction, base, head, seen)
     differences += _additional(context, where, direction, base, head, seen)
     if "items" in base or "items" in head:
@@ -246,6 +270,9 @@ def _additional(
         return []
     if isinstance(base_ap, dict) and isinstance(head_ap, dict):
         return _schema(context, f"{where}{{}}", direction, base_ap, head_ap, seen)
+    refused = _r.additional_forbidden(where, direction, base, head)
+    if refused is not None:
+        return refused
     return _r.both("unclassified", "unclassified", f"{where}: additionalProperties changed")
 
 

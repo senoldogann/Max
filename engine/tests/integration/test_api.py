@@ -80,6 +80,9 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             # A development checkout has no build-id file.
             "engine_build": None,
             "chat_queue": True,
+            # The optional route families this engine serves; an app hides a
+            # feature its engine does not list.
+            "features": ["attachments"],
         }
     finally:
         client.close()

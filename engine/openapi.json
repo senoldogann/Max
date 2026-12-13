@@ -1602,6 +1602,114 @@
         }
       }
     },
+    "/v1/attachments/{attachment_id}": {
+      "put": {
+        "summary": "Put Attachment",
+        "operationId": "put_attachment_v1_attachments__attachment_id__put",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Get Attachment",
+        "operationId": "get_attachment_v1_attachments__attachment_id__get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Attachment",
+        "operationId": "delete_attachment_v1_attachments__attachment_id__delete",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No attachment has this id."
+          },
+          "409": {
+            "description": "A message already uses this attachment."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices": {
       "get": {
         "summary": "Devices",
@@ -2950,7 +3058,7 @@
           "text": {
             "type": "string",
             "maxLength": 100000,
-            "minLength": 1,
+            "minLength": 0,
             "title": "Text"
           },
           "message_id": {
@@ -2964,14 +3072,24 @@
               }
             ],
             "title": "Message Id"
+          },
+          "attachment_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid4"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Attachment Ids"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "text"
         ],
         "title": "CreateMessageBody",
-        "description": "Body of POST /v1/conversations/{id}/messages."
+        "description": "Body of POST /v1/conversations/{id}/messages.\n\n``text`` may be empty when the message carries attachments: the files\nare the message. Unknown fields are refused, so an engine that does not\nknow ``attachment_ids`` fails loudly instead of answering without the\nfile (docs/composer-attachments.md, \"Data\")."
       },
       "CreatedRun": {
         "properties": {
@@ -3614,6 +3732,64 @@
           "memory"
         ]
       },
+      "MessageAttachmentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "pdf",
+              "text"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "byte_size",
+          "width",
+          "height"
+        ],
+        "title": "MessageAttachmentOut",
+        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF or a\ntext file, which have no dimensions to show."
+      },
       "MessageFailureOut": {
         "properties": {
           "code": {
@@ -3765,6 +3941,13 @@
               }
             ],
             "title": "Items"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/MessageAttachmentOut"
+            },
+            "type": "array",
+            "title": "Attachments"
           }
         },
         "type": "object",
@@ -3788,11 +3971,13 @@
             "title": "Text"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "text"
         ],
-        "title": "MessageText"
+        "title": "MessageText",
+        "description": "Body of the idempotent message PUT.\n\nUnknown fields are refused here too: this route carries no attachments, so\na client asking to send one must fail loudly rather than have the engine\nanswer without the file (docs/composer-attachments.md, \"Data\")."
       },
       "PairingCodeOut": {
         "properties": {
@@ -4929,6 +5114,13 @@
           "chat_queue": {
             "type": "boolean",
             "title": "Chat Queue"
+          },
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Features"
           }
         },
         "type": "object",
@@ -4939,7 +5131,7 @@
           "chat_queue"
         ],
         "title": "VersionOut",
-        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id."
+        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``features`` lists the optional\nroute families this engine serves; an app hides a feature whose name is\nmissing, because an older engine would ignore its fields."
       }
     }
   }

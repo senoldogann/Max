@@ -329,3 +329,35 @@ def test_noise_keys_and_set_order_are_not_differences() -> None:
     base = get(required({"kind": {"type": "string", "enum": ["a", "b"], "description": "old"}}))
     head = get(required({"kind": {"type": "string", "enum": ["b", "a"], "description": "new"}}))
     assert classify(base, head, NO_OPEN) == []
+
+
+def test_a_widened_request_bound_is_how_an_additive_feature_arrives() -> None:
+    """``text`` may become empty beside ``attachment_ids``: the older app never
+    sends the wider shape, and the newer app sends it only after the version
+    answer listed the feature (docs/composer-attachments.md)."""
+    base = post(required({"text": {"type": "string", "minLength": 1}}))
+    head = post(required({"text": {"type": "string", "minLength": 0}}))
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
+    narrowed = both(head, base)
+    assert narrowed == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
+
+
+def test_a_widened_response_bound_is_not_excused() -> None:
+    base = get(required({"name": {"type": "string", "maxLength": 10}}))
+    head = get(required({"name": {"type": "string", "maxLength": 20}}))
+    assert both(base, head) == {OLD_APP: {"unclassified"}, NEW_APP: {"unclassified"}}
+
+
+def test_a_request_that_refuses_unknown_fields_is_compatible() -> None:
+    """``extra="forbid"`` on a body: the older app sends only fields it knows."""
+    base = post(object_schema({"text": {"type": "string"}}, ["text"], {}))
+    head = post(
+        object_schema({"text": {"type": "string"}}, ["text"], {"additionalProperties": False})
+    )
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
+
+
+def test_a_free_form_map_that_starts_refusing_keys_is_not_excused() -> None:
+    base = post(required({"fields": {"type": "object"}}))
+    head = post(required({"fields": {"type": "object", "additionalProperties": False}}))
+    assert both(base, head) == {OLD_APP: {"unclassified"}, NEW_APP: {"unclassified"}}

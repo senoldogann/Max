@@ -135,6 +135,29 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   screenshot. The API logs metadata counts only, never the note, events or JPEG;
   a valid optional `X-Max-Request-Id` becomes `request_id` on an existing access-log line without enabling
   logs for successful polls. An older API 2 daemon without intake returns 404; the apps retry later.
+- **Composer attachments:** a device uploads a photo, a PDF or a text file before it sends the message that
+  carries it (`docs/composer-attachments.md`). `PUT /v1/attachments/{id}` takes raw bytes with the client's
+  UUID v4 `id`, the chat in `X-Max-Conversation-Id` and the original name, percent-encoded UTF-8, in
+  `X-Max-Filename`; 201 on create, 200 on a repeat of the same body, 409 for other bytes under the same id.
+  `GET /v1/attachments/{id}` returns the stored bytes with their media type and `X-Content-Type-Options:
+  nosniff`; `DELETE` removes an upload no message claims and answers 409 once one does. The body is streamed
+  to a temporary file in `attachments/` (0700, files 0600, excluded from Time Machine) and hashed as it
+  arrives, so `Content-Length` is never trusted; a body over 20 MiB answers 413 without being read to the
+  end. The engine is the authority on the type, decided by the bytes: JPEG and PNG (metadata and location
+  data stripped again here, longest edge 2048 px, 5 MiB), PDF (20 MiB, at most 100 pages), and a UTF-8 text
+  file whose suffix is one of `.txt`, `.md`, `.markdown`, `.csv`, `.json` (5 MiB). Anything else answers 422.
+  A per-device rate answers 429, a 2 GiB store quota answers 507, and a sweep on an hourly timer deletes an
+  upload no message claimed within 24 hours, a row whose file is gone, and a file whose row is gone.
+  `POST /v1/conversations/{id}/messages` gains optional `attachment_ids` (at most five, each an unclaimed
+  upload of that chat); the message and the claim commit in one transaction, and an unknown, other-chat or
+  already-claimed id, or a provider that cannot read the file, answers 422 with nothing stored and no run.
+  `text` may then be empty, and unknown body fields are refused. Message responses gain `attachments`
+  (`id`, `kind`, `name`, `byte_size`, `width`, `height`), empty when there are none. The run's prompt carries
+  the files: the Claude CLI gets base64 image and document blocks through `--input-format stream-json`, and a
+  text file goes in as nonce-fenced untrusted text for every provider; earlier turns' files are resent
+  newest first within a 20 MiB budget and become a fence naming the file beyond it. `GET /v1/version` lists
+  `attachments` in `features`, and the apps hide the attach button when it is missing: an older engine would
+  otherwise answer without the file.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
   `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas
@@ -216,7 +239,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
-  and `chat_queue`.
+  and `chat_queue`, plus `features`, the route families that arrived at the same API version and need an
+  app-side guard (`attachments` today). An app hides a feature whose name is missing, because an older
+  engine would ignore its fields. These routes pass the contract gate's "added route" rule by name
+  (`support.api_compat.GUARDED_ROUTES`); the engine half of the promise is pinned by the attachment tests.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
   `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the

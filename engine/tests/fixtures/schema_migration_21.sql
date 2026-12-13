@@ -7,6 +7,23 @@ CREATE INDEX approvals_run_status ON approvals(run_id, status);
 -- index approvals_status_created on approvals
 CREATE INDEX approvals_status_created ON approvals(status, created_at);
 
+-- index attachment_admissions_device_window on attachment_admissions
+CREATE INDEX attachment_admissions_device_window
+        ON attachment_admissions(device_id, received_at);
+
+-- index attachment_admissions_expiry on attachment_admissions
+CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
+
+-- index attachments_conversation on attachments
+CREATE INDEX attachments_conversation ON attachments(conversation_id);
+
+-- index attachments_message on attachments
+CREATE INDEX attachments_message ON attachments(message_id);
+
+-- index attachments_unclaimed_created on attachments
+CREATE INDEX attachments_unclaimed_created
+        ON attachments(created_at) WHERE message_id IS NULL;
+
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
         ON messages(conversation_id, created_at, id);
@@ -41,6 +58,9 @@ CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
 
 -- index sqlite_autoindex_approvals_1 on approvals
+-- (implicit);
+
+-- index sqlite_autoindex_attachments_1 on attachments
 -- (implicit);
 
 -- index sqlite_autoindex_conversations_1 on conversations
@@ -102,6 +122,29 @@ CREATE TABLE "approvals" (
         decided_by_device INTEGER REFERENCES devices(id)
     , decided_credential_kind TEXT
         CHECK (decided_credential_kind IN ('bearer', 'device_proof')));
+
+-- table attachment_admissions on attachment_admissions
+CREATE TABLE attachment_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+
+-- table attachments on attachments
+CREATE TABLE attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        message_id TEXT REFERENCES messages(id),
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text')),
+        name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 20971520),
+        sha256 TEXT NOT NULL,
+        width INTEGER CHECK (width IS NULL OR width > 0),
+        height INTEGER CHECK (height IS NULL OR height > 0),
+        created_at TEXT NOT NULL,
+        CHECK ((kind = 'image') = (width IS NOT NULL)),
+        CHECK ((kind = 'image') = (height IS NOT NULL))
+    );
 
 -- table conversations on conversations
 CREATE TABLE conversations (

@@ -16,6 +16,7 @@ from maxd.approvals.types import (
     ApprovalResolution,
     ApprovalTitleKey,
 )
+from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
@@ -56,6 +57,21 @@ ChatRunState = Literal["queued", "running", "done", "error"]
 ActiveRunState = Literal["queued", "running"]
 
 
+class MessageAttachmentOut(BaseModel):
+    """One stored file a message carries.
+
+    ``width`` and ``height`` are set for an image and null for a PDF or a
+    text file, which have no dimensions to show.
+    """
+
+    id: str
+    kind: AttachmentKind
+    name: str
+    byte_size: int
+    width: int | None
+    height: int | None
+
+
 class MessageOut(BaseModel):
     """One message, as returned by the message routes.
 
@@ -77,6 +93,8 @@ class MessageOut(BaseModel):
     #: bytes it reads today.
     items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The files the message carries, empty when it has none.
+    attachments: list[MessageAttachmentOut] = Field(default_factory=list)
 
 
 class CreatedRun(BaseModel):
@@ -106,13 +124,16 @@ class VersionOut(BaseModel):
     """The engine and API versions.
 
     ``engine_build`` identifies the exact installed engine source; it is null in a
-    development checkout, which has no build id.
+    development checkout, which has no build id. ``features`` lists the optional
+    route families this engine serves; an app hides a feature whose name is
+    missing, because an older engine would ignore its fields.
     """
 
     api_version: int
     engine_version: str
     engine_build: str | None
     chat_queue: bool
+    features: list[str] = Field(default_factory=list)
 
 
 class HealthOut(BaseModel):

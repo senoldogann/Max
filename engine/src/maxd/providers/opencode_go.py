@@ -9,9 +9,20 @@ from datetime import datetime
 
 import httpx
 
+from maxd.attachments.render import EARLIER, LATEST, new_nonce, turn_with_files
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    Error,
+    McpConnection,
+    StreamEvent,
+    TextDelta,
+    ToolCall,
+    Usage,
+)
+
 from ._opencode_http import GoFailure, QuotaWindow, stream_go
 from ._opencode_stream import GoDone, GoText, GoTool
-from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, ToolCall, Usage
 from .secrets import SecretReadError, Secrets
 
 _ENV_KEY = "MAX_OPENCODE_GO_KEY"
@@ -41,7 +52,11 @@ class OpenCodeGo:
         if key is None:
             yield Error("auth", "OpenCode Go API key is not configured.")
             return
-        chat_messages = [{"role": message.role, "content": message.text} for message in messages]
+        nonce = new_nonce()
+        chat_messages = [
+            {"role": message.role, "content": _content(message, position, len(messages), nonce)}
+            for position, message in enumerate(messages)
+        ]
         if system_prompt:
             chat_messages.insert(0, {"role": "system", "content": system_prompt})
         payload: dict[str, object] = {"model": self._model, "messages": chat_messages}
@@ -61,6 +76,17 @@ class OpenCodeGo:
                             yield final_event
         except GoFailure as failure:
             yield _error(failure)
+
+
+def _content(message: ChatMessage, position: int, count: int, nonce: str) -> str:
+    """One turn's text, with any text file it carried fenced in front of it.
+
+    OpenCode Go's chat request carries text only, so a text attachment travels
+    as fenced untrusted text; an image or a PDF never reaches this provider,
+    because the message call refuses those before a run starts.
+    """
+    turn = LATEST if position == count - 1 else EARLIER
+    return turn_with_files(message.text, message.attachments, turn, nonce)
 
 
 def _count(usage: Mapping[str, object], key: str) -> int | None:

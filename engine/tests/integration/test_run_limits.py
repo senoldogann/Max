@@ -176,8 +176,8 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
     async def scenario() -> str:
         launcher = _launcher(settings, _Provider(), RUN_LIMITS, tabs)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        crashed = launcher.interactive(chat.id, "one", None)
-        queued = launcher.interactive(chat.id, "two", None)
+        crashed = launcher.interactive(chat.id, "one", None, ())
+        queued = launcher.interactive(chat.id, "two", None, ())
         assert crashed is not None and queued is not None
         if end_failures == 1:
             # The retry ended the crashed run, so the queued message ran.
@@ -232,7 +232,7 @@ def _start(launcher: RunLauncher, settings: Settings, kind: RunKind) -> str:
     match kind:
         case "chat":
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "wait for the page", None)
+            run_id = launcher.interactive(chat.id, "wait for the page", None, ())
         case "tidy":
             access = RunToolAccess(
                 "http://127.0.0.1:1/memory-mcp",
@@ -315,7 +315,7 @@ def test_scheduled_runs_wait_their_turn_and_chat_runs_do_not(tmp_path: Path) -> 
         assert _scheduled_prompts(settings) == ["wait a", "wait b"]
 
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        reply = launcher.interactive(chat.id, "hello", None)
+        reply = launcher.interactive(chat.id, "hello", None, ())
         assert reply is not None
         assert (await _finished(settings, reply)).status == "done"
         assert _scheduled_prompts(settings) == ["wait a", "wait b"]
