@@ -55,6 +55,10 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_append": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
+    # A script's output can carry other people's words (a mail, a shared
+    # note); it marks after its gate, so the first script is not forced
+    # to ask by its own mark.
+    "apple_script": "conditional",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
@@ -64,6 +68,10 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
     "memory_recall": (
         "marks when a hit comes from a tainted conversation",
         "test_recall_from_a_tainted_chat_taints_this_one",
+    ),
+    "apple_script": (
+        "marks once the gate allows the script, before it runs",
+        "test_an_allowed_script_taints_before_it_runs",
     ),
 }
 

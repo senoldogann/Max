@@ -1,7 +1,7 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 321–323), except conversation taint for its current sources
-and memory writes (task 319) and the `run_commands` category (task 320).
+and memory writes (task 319), the `run_commands` category (task 320) and `apple_script` (task 324).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -23,6 +23,7 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` text, and the same view `desktop_act` returns after its steps;
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - a `memory_recall` excerpt from a conversation that is itself tainted;
+  - every `apple_script` call the gate allows, marked before the script runs;
   - `file_read` outside the Max workspace (**planned**, with the file tools);
   - memory written while the conversation is tainted (**planned**).
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
@@ -96,8 +97,8 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 22); no tool
-resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
+The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 22);
+`apple_script` resolves to it, and the shell will. Under taint it asks in every mode, Full Auto and an explicit Allow included
 (`maxd.store.policy.gate_result`); Block still refuses.
 
 - In ask_risky it asks (`_ASK_RISKY_ASKS`).
@@ -105,6 +106,28 @@ resolves to it until the shell lands. Under taint it asks in every mode, Full Au
 - The approvals category CHECK is rebuilt.
 - The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
 - Deletes still use `delete`, and network sends use `send`.
+
+## `apple_script` (task 324)
+
+**Built.** `apple_script(script, language)` runs AppleScript or JXA through `/usr/bin/osascript -l <language> -`,
+the script on stdin. It is the channel for Notes, Reminders, Mail.app, Music, Finder and System Events; the
+calendar stays on EventKit (`calendar_events`).
+
+- **Gate:** every call is `run_commands`. ask_risky asks, Full Auto runs it, and while the conversation is tainted
+  it asks in every mode; a Block refuses it.
+- **Card:** the card shows the language and the whole script, newlines kept. A script over 4,000 characters or
+  with a hidden or control character other than newline and tab is refused before the gate, so the card is never
+  cut and never hides part of what runs.
+- **Taint:** conditional. The call marks the conversation once the gate allows it, before the script runs, since
+  the output can carry other people's words; marking before the gate would make the first script of every chat
+  ask in Full Auto. When the mark cannot be stored, the script does not run.
+- **Process:** a new session, killed whole after 30 s. The environment is the daemon's without any `MAX_*`
+  variable. Output is fenced as data and cut at 16 KB; a failure returns osascript's error.
+- **TCC:** osascript runs under MaxAgent, so macOS asks once per target app for Automation (System Settings >
+  Privacy & Security > Automation), attributed to MaxAgent. The first script for each app needs the owner at
+  the Mac to answer; until then osascript waits and the 30 s timeout stops it, and a denied grant comes back as
+  error -1743 with the Settings pane named. Unlike the shell, scripts are not spawned disclaimed: they need
+  MaxAgent's Automation grants to work at all.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321)
 

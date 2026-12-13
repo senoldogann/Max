@@ -67,6 +67,9 @@ def _tool_category(tool: str, tainted: bool) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
+    if tool == "apple_script":
+        # A script can do anything its apps can: it runs commands.
+        return "run_commands"
     if tainted and tool in _TAINTED_MEMORY_TOOLS:
         return "memory"
     return None

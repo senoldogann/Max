@@ -14,6 +14,7 @@ and a tainted write whose text does not fit the card whole is refused
 before the gate (``maxd.approvals.card_fit``, task 319).
 """
 
+import unicodedata
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
@@ -36,6 +37,9 @@ _MAIL_HOSTS = frozenset(
 )
 _MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 _SETTINGS_BUNDLES = frozenset({"com.apple.systempreferences", "com.apple.settings"})
+#: The longest script row a stored card keeps: ``apple_script`` refuses a
+#: longer script before the gate, so a script row is never cut.
+SCRIPT_ROW_LIMIT = 4_000
 _CATEGORY_LABELS = {
     "web_browsing": "Web browsing",
     "desktop_control": "Mac control",
@@ -223,6 +227,31 @@ def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresenta
     )
 
 
+def _script(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A script the owner approves whole, verbatim (``apple_script`` refuses
+    one the card cannot show before the gate). Its generic title's
+    notification offers no Allow: the script is read on the card."""
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(),
+        "generic",
+        _rows(
+            *(_row(label, value) for label, value in target.stored),
+            _category(category),
+        ),
+    )
+
+
+def _stored_value(label: str, value: str) -> str:
+    """A stored row's value as the card shows it. A script row keeps its
+    lines and its whole length, since the owner approves every character
+    of it; every other row is one cleaned line of at most 300 characters."""
+    if label != "Script":
+        return clean_label(value, 300)
+    kept = "".join(char for char in value if char in "\n\t" or unicodedata.category(char)[0] != "C")
+    return kept[:SCRIPT_ROW_LIMIT]
+
+
 def approval_presentation(
     tool: str, category: ApprovalCategory, target: ToolTarget
 ) -> ApprovalPresentation:
@@ -258,6 +287,8 @@ def approval_presentation(
             # generic title for the category, Allow included. Their
             # wording is a follow-up (task 319).
             return _goal(category, target, "schedule_create")
+        case "apple_script":
+            return _script(category, target)
         case _:
             return _generic(category, target)
 
@@ -325,7 +356,9 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
             return None
         rows.append(
             ApprovalDetail(
-                clean_label(label, 40), clean_label(value, 300), detail.get("sensitive") is True
+                clean_label(label, 40),
+                _stored_value(clean_label(label, 40), value),
+                detail.get("sensitive") is True,
             )
         )
     return ApprovalPresentation(

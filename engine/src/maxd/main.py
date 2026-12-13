@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.apple_script import AppleScriptTools
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
@@ -162,6 +163,11 @@ def tool_registry(
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
+        .combined(
+            AppleScriptTools.on_this_mac(
+                gate, ConversationTaintStore(settings.database_path)
+            ).registry()
+        )
         .combined(PresentItems().registry())
         .wrapped(tainting(ConversationTaintStore(settings.database_path)))
     )
