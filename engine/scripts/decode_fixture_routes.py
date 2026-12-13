@@ -95,6 +95,16 @@ def _wait_state(client: Client, conversation_id: str, run_id: str, states: tuple
     raise ApiError(f"run {run_id} did not reach {states}")
 
 
+def _wait_run_finished(client: Client, run_id: str) -> None:
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        active = objects(client.get("/v1/runs/active"))
+        if all(row.get("id") != run_id for row in active):
+            return
+        time.sleep(0.1)
+    raise ApiError(f"run {run_id} was still active after 30 s")
+
+
 def _events(client: Client, capture: Capture, run_id: str) -> None:
     route = next(item for item in ROUTES if item.name == "run-events")
     request = urllib.request.Request(
@@ -291,7 +301,10 @@ def _capture_goals_ideas(client: Client, capture: Capture) -> None:
     call(client, "goal-update", f"/v1/goals/{goal_id}", {"progress_note": "Fixture progress."}, {})
     call(client, "goal-delete", f"/v1/goals/{goal_id}", None, {})
     ideas = call(client, "ideas", "/v1/ideas", None, {})
-    call(client, "ideas-refresh", "/v1/ideas/refresh", {}, {})
+    refresh = as_object(call(client, "ideas-refresh", "/v1/ideas/refresh", {}, {}))
+    # The refresh run takes its scripted turn now, before the stop
+    # run that follows expects the stoppable one.
+    _wait_run_finished(client, text(refresh, "run_id"))
     if objects(ideas):
         call(
             client,

@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from upgrade_client import ApiError, http_json
 from upgrade_data import provider_script
+from upgrade_ideas import ideas_turn
 
 SCRIPTS = Path(__file__).resolve().parent
 
@@ -36,9 +37,13 @@ def engine_env(work: Path, port: int, tailnet: int, script: Path | None) -> dict
 def start_engine(
     engine_dir: Path, work: Path, port: int, tailnet: int, script: Path | None
 ) -> subprocess.Popen[bytes]:
+    # The interpreter running the capture is the captured checkout's
+    # engine environment (the workflow selects it with uv run --project),
+    # so maxd starts from it rather than from a second uv resolve.
     log = (work / "daemon.log").open("ab")
     return subprocess.Popen(
-        ["uv", "run", "--project", str(engine_dir), "maxd"],
+        [sys.executable, "-c", "from maxd.main import main; main()"],
+        cwd=engine_dir,
         env=engine_env(work, port, tailnet, script),
         stdout=log,
         stderr=log,
@@ -87,7 +92,8 @@ def capture_provider_script(work: Path) -> Path:
     turns = script["turns"]
     assert isinstance(turns, list)
     # The seed consumes its turns in order; the capture's own runs
-    # follow: two chat replies, one approval, one stoppable reply.
+    # follow: two chat replies, one approval, the ideas refresh's
+    # answer, one stoppable reply.
     turns += [
         [{"type": "text", "text": "Fixture reply."}],
         [{"type": "text", "text": "Fixture queued reply."}],
@@ -99,6 +105,7 @@ def capture_provider_script(work: Path) -> Path:
                 "denied_text": "Fixture approval denied.",
             }
         ],
+        ideas_turn(),
         [
             {"type": "text", "text": "Fixture reply before the stop."},
             {"type": "wait", "milliseconds": 30000},
