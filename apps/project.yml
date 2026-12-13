@@ -31,6 +31,14 @@ targets:
     platform: iOS
     sources:
       - path: ios
+    # Handoff: the activity types the app continues and publishes. The build
+    # generates the rest of Info.plist and merges this file's keys on top.
+    info:
+      path: ios/Info.plist
+      properties:
+        NSUserActivityTypes:
+          - dev.senoldogan.max.chat
+          - dev.senoldogan.max.screen
     # Push notifications: development-signed builds register against the
     # APNs sandbox. A signed build still passes the team through
     # MAX_DEVELOPMENT_TEAM; nothing about signing lives in the repo.
@@ -68,6 +76,14 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
+    # Handoff: the activity types the app continues and publishes. The build
+    # generates the rest of Info.plist and merges this file's keys on top.
+    info:
+      path: mac/Info.plist
+      properties:
+        NSUserActivityTypes:
+          - dev.senoldogan.max.chat
+          - dev.senoldogan.max.screen
     settings:
       base:
         # The data-protection Keychain holds the device proof key; macOS lets

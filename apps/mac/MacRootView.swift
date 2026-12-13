@@ -1,3 +1,4 @@
+import Foundation
 import MaxKit
 import SwiftUI
 
@@ -28,6 +29,10 @@ struct MacRootView: View {
     let reportCenter: MacReportCenter
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
+    /// Offers the open chat or the current page to the iPhone.
+    @State private var handoff = MacHandoff()
+    /// Keeps Spotlight in step with the chats the side list loads.
+    @State private var spotlightIndex = SpotlightChatIndex(sink: CoreSpotlightChatIndex())
     @State var isRetrying = false
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
@@ -83,6 +88,17 @@ struct MacRootView: View {
         .modifier(ChatRunFinishedHook(session: connection.session) {
             Task { await reloadSideChats() }
         })
+        .modifier(
+            MacHandoffPublisher(
+                handoff: handoff,
+                selection: selection,
+                conversationID: connection.session?.openConversationID
+            )
+        )
+        // A continuation the owner picks on the iPhone, or on this Mac's own
+        // offer coming back: both carry the same route.
+        .onContinueUserActivity(MaxHandoffActivity.chat) { continueHandoff($0) }
+        .onContinueUserActivity(MaxHandoffActivity.screen) { continueHandoff($0) }
     }
 
     // MARK: - Sidebar
@@ -143,6 +159,15 @@ struct MacRootView: View {
     /// stays in the list, where it is marked as selected.
     private func reloadSideChats() async {
         await sideChatList?.load(openConversationID: nil, query: chatSearchText)
+        await indexChatsForSpotlight()
+    }
+
+    /// Makes Spotlight hold exactly the chats the side list holds: the open
+    /// one is in that list, so it is findable too.
+    private func indexChatsForSpotlight() async {
+        let now = Date()
+        let chats = (sideChatList?.rows ?? []).compactMap { spotlightChat(from: $0, now: now) }
+        await spotlightIndex.replaceAll(with: chats)
     }
 
     /// Opens one side chat in the Chat destination, then reloads so its
