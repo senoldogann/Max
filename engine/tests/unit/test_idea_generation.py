@@ -180,7 +180,7 @@ def test_a_full_list_does_not_spend_the_day(tmp_path: Path) -> None:
     assert len(launcher.jobs) == 1
 
 
-def test_a_failed_generation_is_retried_on_the_next_tick(tmp_path: Path) -> None:
+def test_a_job_that_cannot_be_built_is_retried_on_the_next_tick(tmp_path: Path) -> None:
     """Task 518 (M61): a _job failure spent the in-memory day; with the
     allowance read from its file, the next tick tries again."""
     generation, launcher = _generation(tmp_path)

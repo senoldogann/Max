@@ -44,7 +44,6 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
     accept_chat_message,
-    accept_new_chat,
     claim_next_chat_message,
     finish_chat_message,
     waiting_chats,
@@ -395,29 +394,6 @@ class RunLauncher:
             self.advances.release(conversation_id)
             self._advance(conversation_id)
         return run_id
-
-    def new_chat(self, title: str, text: str) -> tuple[str, str]:
-        """Open a chat with its first message queued, then advance it.
-
-        The chat, message and queued run commit in one transaction before
-        anything can fail here; a failure while claiming that run is not a
-        failed dispatch (the queued run resumes with the queue), so it is
-        logged and the committed ids are still returned. Refusing to close
-        happens before the commit, so a restarting engine creates nothing.
-        """
-        self.refuse_when_closing()
-        conversation_id, run_id = accept_new_chat(
-            self.settings.database_path, title, text, self.settings.provider
-        )
-        try:
-            self.advances.release(conversation_id)
-            self._advance(conversation_id)
-        except Exception as error:
-            logger.error(
-                "accepted_chat_advance_failed",
-                extra={"run_id": run_id, "error_type": type(error).__name__},
-            )
-        return conversation_id, run_id
 
     def refuse_when_closing(self) -> None:
         """Every run entry point starts nothing once closing has begun.

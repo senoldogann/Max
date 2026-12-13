@@ -210,7 +210,8 @@ class IdeaGeneration:
         existing scheduler heartbeat. The starter goes first and on its own, so
         neither one's failure holds the other back. It runs as its own task:
         awaiting its write first would let the owner's goals or memory change
-        under the daily decision, which ``start`` takes before it suspends."""
+        under the daily decision, which ``start`` takes without suspending once
+        it has read the allowance."""
         routine = asyncio.create_task(self._daily_routine(now))
         try:
             await self.start(now, False)

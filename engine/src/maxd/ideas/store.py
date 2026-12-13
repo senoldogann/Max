@@ -96,8 +96,8 @@ def _without(ideas: list[StoredIdea], idea_id: str) -> list[StoredIdea]:
 def restored_state(state: _State, idea: StoredIdea, retired: tuple[IdeaSpec, ...]) -> _State:
     """``state`` with ``idea`` open again and its retired key un-dismissed.
 
-    The inverse of ``take``: a built-in idea restored after a failed accept
-    is open and not dismissed at once, and restoring twice keeps one copy.
+    Undoes ``take``: the idea is open again, once, and a built-in idea's key
+    is no longer dismissed. Restoring twice keeps one copy.
     """
     key = idea_key(idea.spec)
     dismissed = (
