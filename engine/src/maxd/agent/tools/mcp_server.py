@@ -28,12 +28,13 @@ _RUN_STATE = "max_run_context"
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "ask_owner"})
 #: Tools whose full definition loads into the prompt at run start (task 343):
-#: the browser and memory tools, presenting results, and looking at the Mac.
-#: Every other served tool stays deferred behind the CLI's ``ToolSearch``
-#: lookup, which returns its full schema before the first call; the handlers
-#: are unchanged, so a deferred tool is callable exactly as before.
+#: the browser and memory tools, asking and presenting to the owner, and
+#: looking at the Mac. Every other served tool stays deferred behind the CLI's
+#: ``ToolSearch`` lookup, which returns its full schema before the first call;
+#: the handlers are unchanged, so a deferred tool is callable exactly as before.
 CORE_TOOLS = frozenset(
     {
+        "ask_owner",
         "browser_navigate",
         "browser_look",
         "browser_find",
