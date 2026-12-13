@@ -55,6 +55,15 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_append": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
+    # A file outside the Max workspace may hold anyone's words (a download,
+    # a mail attachment); a workspace file is Max's own work.
+    "file_read": "conditional",
+    "file_list": "conditional",
+    # Writes return paths and counts only, never a file's text.
+    "file_write": "trusted",
+    "file_edit": "trusted",
+    "file_trash": "trusted",
+    "file_undo": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
@@ -64,6 +73,14 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
     "memory_recall": (
         "marks when a hit comes from a tainted conversation",
         "test_recall_from_a_tainted_chat_taints_this_one",
+    ),
+    "file_read": (
+        "marks when the file is outside the Max workspace",
+        "test_a_read_outside_the_workspace_taints",
+    ),
+    "file_list": (
+        "marks when the folder is outside the Max workspace",
+        "test_a_list_outside_the_workspace_taints",
     ),
 }
 

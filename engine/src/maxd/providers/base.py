@@ -28,6 +28,7 @@ from maxd.approvals.types import (
     resolution_of,
     title_key_of,
 )
+from maxd.files.arguments import stored_arguments
 from maxd.json_types import JsonObject, JsonValue
 
 ErrorCode = Literal[
@@ -179,8 +180,9 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             return delta
         case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
             data: JsonObject = {"type": "tool_call", "id": call_id, "name": name}
-            if arguments_json is not None:
-                data["arguments_json"] = arguments_json
+            stored = stored_arguments(name, arguments_json)
+            if stored is not None:
+                data["arguments_json"] = stored
             return data
         case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
             return {

@@ -1,7 +1,7 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 321–323), except conversation taint for its current sources
-and memory writes (task 319) and the `run_commands` category (task 320).
+Everything on this page is **planned** (tasks 316, 321 and 323), except conversation taint for its current sources
+and memory writes (task 319), the `run_commands` category (task 320) and the file tools (task 322).
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -23,7 +23,7 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` text, and the same view `desktop_act` returns after its steps;
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - a `memory_recall` excerpt from a conversation that is itself tainted;
-  - `file_read` outside the Max workspace (**planned**, with the file tools);
+  - `file_read` and `file_list` outside the Max workspace (task 322);
   - memory written while the conversation is tainted (**planned**).
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
@@ -147,26 +147,59 @@ the approval card.
 
 ## File tools (task 322)
 
-The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file_trash`.
+**Built.** The file tools are `file_read`, `file_list`, `file_write`, `file_edit`, `file_trash` and `file_undo`
+(`maxd.agent.tools.files`, over `maxd.files`). `file_undo` is the one tool the design did not name: the journal
+needs a way back that the owner can ask for in chat.
 
-**Paths.**
-- Each path is resolved with realpath, then firmlinks, then a case-folded containment check.
-- Every component is opened with `O_NOFOLLOW` through `dir_fd`, so a link added after approval is refused.
-- Writes are atomic: a temp file beside the target, then `os.replace`.
+**Workspace.** The Max workspace is `~/Max`, made on the first write. It is not in the data dir, which is always
+refused (and which the shell's sandbox denies), and not in Desktop, Documents or Downloads, which need a folder
+grant MaxAgent does not hold. A relative path is in the workspace; only `~` and `~/` expand, to the owner's home.
+
+**Paths** (`maxd.files.paths`, ported from Dot; the shell can reuse it).
+- Each path is resolved with realpath, then named as the kernel names it (`F_GETPATH`, which joins firmlinks), then
+  compared case-folded. A file named by number (`/.vol/…`) is refused.
+- Every component is opened with `O_NOFOLLOW` through `dir_fd` (`maxd.files.held`), so a link added after approval
+  is refused. A file is read only when it is a regular file, never a pipe or a device.
+- Writes are atomic: a temp file beside the target, then `os.replace`. A replaced file keeps its permission bits.
+- A path's words never reach the page-and-control classifier, so a file called "Pay now.txt" is not a payment. The
+  category comes from the action the path's class sets (`maxd.files.categories`).
 
 **Roots.**
-- Only the Max workspace is free.
-- Reads elsewhere in home are allowed but taint the conversation. They use a path that never hangs on a TCC prompt.
-- Writes outside the workspace are `run_commands`.
-- Always refused: the data dir, `/Applications/Max.app`, LaunchAgents, Keychains, the `~/.ssh` private keys and
-  system paths.
-- A file with `st_nlink > 1` in a refused root is refused.
+- Only the Max workspace is free: reads, lists, writes, edits and undos there never ask.
+- Reads and lists elsewhere are allowed and taint the conversation before the result returns (`file_read` and
+  `file_list` are conditional in `TOOL_TRUST`); when the mark cannot be stored the result is withheld.
+- Writes, edits and undos outside the workspace are `run_commands`.
+- `file_trash` is `delete` everywhere, the workspace included.
+- Always refused, before any card: the data dir by realpath and wherever a link in it leads (the development
+  `engine` symlink, so the checkout too); `/Applications/Max.app`; `~/Library/LaunchAgents` and wherever a link in
+  it leads; `~/Library/Keychains`; `~/.ssh` except its `*.pub`, `known_hosts` and `config` files; and system paths
+  (`/System`, `/Library`, `/Applications`, `/usr/bin`, `/etc`, `/opt` and the like). Moving the home folder, the
+  workspace or any folder that holds a refused root to the Trash is refused too.
+- A file with `st_nlink > 1` is refused wherever it is: Max cannot tell where its other names are, and one of them
+  may sit in a refused root.
+
+**Never hangs on a TCC prompt** (`maxd.files.access`). Every disk call, resolving the path included, runs in a worker
+thread under a 10 s timeout. A call that waits on a privacy prompt, or that macOS refuses (`EPERM`), comes back as
+an error naming the grant (Desktop, Documents or Downloads Folder, iCloud Drive, Removable Volumes or Full Disk
+Access) and the System Settings pane.
 
 **Delete and undo.**
-- `file_trash` moves to the Trash (`trashItemAtURL`) and is `delete`. There is no hard delete.
-- Overwrites and edits keep the previous content in a 24 h undo journal.
+- `file_trash` moves to the Trash (`trashItemAtURL`). There is no hard delete. The name is checked through held
+  folders; the move itself goes by path, so a link swapped into a folder's place in between is the one gap, and it
+  can only move an item to the Trash.
+- Before an overwrite, an edit or an undo's restore, the previous bytes go into the undo journal
+  (`<data dir>/file-undo`, private files). When that fails, the file is not changed. `file_undo` puts back the
+  newest copy of a path and drops it, so each call goes one change further back. Copies older than 24 h are pruned,
+  and at most 200 are kept. A new file has nothing to undo; trash it instead.
 
-**Limits.** Reads stop at 2,000 lines and 2,000 characters per line, lists at 300 entries, and writes at 10 MiB.
+**Limits.** Reads stop at 2,000 lines, 2,000 characters per line and 60,000 characters in all (the result says which
+offset to go on from), lists at 300 entries, and writes, edits and undos at 10 MiB. A binary file is named, not
+read. A read's text is fenced as data (`file_content` with a nonce).
+
+**Activity.** The tools map to `used_mac` in `activity/actions.py`, so the apps need no new words. A stored tool call
+keeps the path and lengths only: `file_write`'s `content` and `file_edit`'s `old` and `new` are stored as
+`<field>_length` (`maxd.files.arguments`). The approval card shows the whole path, the action and, for a write, the
+text's length.
 
 ## `app_open` and a reliable focus (task 323)
 

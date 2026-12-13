@@ -203,6 +203,22 @@ def _goal(
     )
 
 
+def _file(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A file tool's card: the whole path and, for a write, the text's length only."""
+    size = f"{len(target.text)} characters" if target.text is not None else ""
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(control=clean_label(target.name, 100)),
+        "generic",
+        _rows(
+            _row("File", _excerpt(target.name or "")),
+            _row("Action", clean_label(target.action, 32)),
+            _row("Size", size),
+            _category(category),
+        ),
+    )
+
+
 def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     return ApprovalPresentation(
         "generic",
@@ -258,6 +274,8 @@ def approval_presentation(
             # generic title for the category, Allow included. Their
             # wording is a follow-up (task 319).
             return _goal(category, target, "schedule_create")
+        case "file_read" | "file_list" | "file_write" | "file_edit" | "file_trash" | "file_undo":
+            return _file(category, target)
         case _:
             return _generic(category, target)
 

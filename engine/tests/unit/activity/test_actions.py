@@ -37,6 +37,12 @@ EXPECTED_TOOLS = {
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "file_read",
+    "file_list",
+    "file_write",
+    "file_edit",
+    "file_trash",
+    "file_undo",
 }
 
 #: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.

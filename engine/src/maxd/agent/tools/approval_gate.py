@@ -26,6 +26,7 @@ from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalRequest
 from maxd.desktop.protected import PROTECTED_APP_BUNDLE_IDS, PROTECTED_INPUT_DENIED
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.files.categories import file_category, is_file_tool
 from maxd.schedules.models import ApprovalMode
 from maxd.store.policy import (
     CATEGORIES,
@@ -54,13 +55,17 @@ _ENDED = "This run has ended. The action was not taken."
 _TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "schedule_create"})
 
 
-def _tool_category(tool: str, tainted: bool) -> CategoryId | None:
+def _tool_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | None:
     """The tool's own category; goal and schedule tools have none of
     their own (risk only), except a tainted write, which is Memory.
 
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
-    browser tools: a Block refuses it and an Ask asks (task 325 review).
+    browser tools: a Block refuses it and an Ask asks (task 325 review). A
+    file tool's category comes from the action its path's class set
+    (``maxd.files.categories``, task 322).
     """
+    if is_file_tool(tool):
+        return file_category(target.action)
     if tool.startswith("browser_") or tool == "web_fetch":
         return "web_browsing"
     if tool.startswith("desktop_"):
@@ -72,6 +77,14 @@ def _tool_category(tool: str, tainted: bool) -> CategoryId | None:
     return None
 
 
+def _risk(tool: str, target: ToolTarget) -> CategoryId | None:
+    """The resolved risk category. A file tool has none: its path's words
+    ("delete-me.txt") say nothing about the act, and its category is its own."""
+    if is_file_tool(tool):
+        return None
+    return _RISK.get(classify(classifier_target(tool, target)).category)
+
+
 def _applicable(
     tool: str, target: ToolTarget, tainted: bool
 ) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
@@ -81,13 +94,13 @@ def _applicable(
     else the tool category; it drives the card's summary and the single
     ``category`` older readers see.
     """
-    own = _tool_category(tool, tainted)
+    own = _tool_category(tool, target, tainted)
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
         # of memory, so a Block on either refuses it.
         risk: CategoryId | None = "system_settings"
     else:
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+        risk = _risk(tool, target)
     found = {category for category in (own, risk) if category is not None}
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
@@ -141,7 +154,7 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+        risk = _risk(tool, target)
         if risk is None:
             return False
         categories, _ = _applicable(tool, target, run.taint.is_set())

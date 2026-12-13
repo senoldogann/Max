@@ -18,6 +18,7 @@ from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.files import FileTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
@@ -162,6 +163,11 @@ def tool_registry(
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
+        .combined(
+            FileTools.on_this_mac(
+                gate, Path.home(), settings.data_dir, settings.database_path
+            ).registry()
+        )
         .combined(PresentItems().registry())
         .wrapped(tainting(ConversationTaintStore(settings.database_path)))
     )
