@@ -118,7 +118,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Check the UI test phase summary logic
+      - name: Check the UI test phase and start-wait logic
         run: apps/scripts/test-ui-test-phases-record.sh
 
       - name: Check the Mac signing guard
@@ -154,7 +154,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Check the UI test phase summary logic
+      - name: Check the UI test phase and start-wait logic
         run: apps/scripts/test-ui-test-phases-record.sh
 
       - name: End-to-end UI tests (iOS) against a scripted maxd

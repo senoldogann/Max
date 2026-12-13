@@ -40,6 +40,8 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from maxd.diagnostics.current import set_sink, utc_now
+from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -141,7 +143,7 @@ def tool_registry(
     Public so the eval harness renders the same tools the daemon serves.
     """
     return (
-        controlled_tools(browser, desktop, gate, home=Path.home())
+        controlled_tools(browser, desktop, gate, home=Path.home(), data_dir=settings.data_dir)
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),
@@ -263,6 +265,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
+    set_sink(DiagnosticsSink(settings.log_dir, utc_now))
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)
     # One maxd per data directory, taken before the store is opened: a second
