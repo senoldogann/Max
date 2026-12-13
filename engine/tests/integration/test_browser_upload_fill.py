@@ -273,3 +273,59 @@ def test_a_takeover_during_the_choosers_first_step_gets_no_file(
     was answered after a take-over that came during its first step.
     Fails on 98631ed8: success, and the input holds the file."""
     asyncio.run(_takeover_during_the_first_step(tmp_path, monkeypatch, True))
+
+
+def test_an_input_replaced_during_the_fill_is_not_a_success(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recheck read the input as connected, the page replaced
+    it during the next round trip, and the fill set the detached
+    node, so the result was a plain success while the visible
+    input stayed empty. The fill is held at the on_fill gate here
+    and the input is replaced there, before the files are set, so
+    no sleep decides the result. The record installed on the
+    input reads it out of the page when the files are given."""
+
+    async def replace_input(page: Page) -> None:
+        inner = await inner_frame(page)
+        await inner.evaluate(
+            "const old = document.querySelector('input[type=file]');"
+            "old.replaceWith(old.cloneNode())"
+        )
+
+    async def run() -> None:
+        inner_server, outer_server, outer_url = serve_pair()
+        fixture = PolicyFixture(tmp_path, 5)
+        service = make_service(tmp_path)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        notes = notes_file(tmp_path)
+        try:
+            ask_risky = fixture.run("ask_risky")
+            await service.session()
+            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            view = await wait_attachment(service, ask_risky)
+            page = (await service.session()).page_of(ask_risky.run_id)
+            assert page is not None
+            on_fill(monkeypatch, replace_input, page)
+            asking = await approved_upload(
+                fixture,
+                files.upload(
+                    ask_risky, {"files": [str(notes)], "ref": ref(view, "button", "Attachment")}
+                ),
+            )
+            result = await asyncio.wait_for(asking, 15)
+            assert result.is_error, result.text
+            assert "was no longer in the page when the files were given" in result.text
+            assert "did not get them from it" in result.text, result.text
+            assert "may already have the files" not in result.text, result.text
+            inner = await inner_frame(page)
+            visible_files = await inner.evaluate(
+                "document.querySelector('input[type=file]').files.length"
+            )
+            assert visible_files == 0
+        finally:
+            await service.close()
+            inner_server.shutdown()
+            outer_server.shutdown()
+
+    asyncio.run(run())

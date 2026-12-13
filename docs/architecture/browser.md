@@ -56,7 +56,16 @@
   fill's two steps are bounded separately and the refusal is read again between them; after that last
   check a file can still land within one bounded step (the action timeout, 5 s by default). A take-over
   during that step puts its note on the result. A Stop cancels the call (the file may still land). A
-  policy change to Block in that window is not reported. A file rewritten in place (same inode, same
+  policy change to Block in that window is not reported. Before the fill, a one-shot capture listener
+  for `input` is installed on the input itself, recording into an object only Max holds whether the
+  event's composed path reached the window; the record is read once, bounded, after a successful fill
+  or chooser answer. It means the input was in the page at the moment the files were given: a page
+  that takes the files and then removes or replaces the input (the ordinary upload widget) is a
+  success, an input already out of the page at that moment is its own result telling the agent to look
+  and upload again with the input the page shows now, and no record or a failed read is the
+  unconfirmed result. The one residue: a page that stops the `input` event before it reaches the input
+  leaves no record, so that upload reads as unconfirmed even though the page may have the files. A
+  file rewritten in place (same inode, same
   size) after the plan is sent with its new bytes, by design. Hidden files and files in
   hidden folders, anything in Max's data folder other than the run's own downloads, and a path the card
   cannot show exactly as spelled (a double space, a tab, a control character, or run-download names

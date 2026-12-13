@@ -60,6 +60,20 @@ class UploadUnconfirmedError(BrowserDriverError):
     code = "upload_unconfirmed"
 
 
+class UploadReplacedError(BrowserDriverError):
+    """The file input was no longer in the page when the files were given.
+
+    The record installed on the input before the fill read the
+    ``input`` event's composed path without the window in it, so
+    the page did not get the files from that input. Distinct from
+    unconfirmed: the record shows the files were not given to the
+    page, so the result must not say it may already have them.
+    The message is the whole tool result.
+    """
+
+    code = "upload_replaced"
+
+
 class BrowserClosedError(BrowserDriverError):
     """The browser closed during the operation; the message is the whole result."""
 
