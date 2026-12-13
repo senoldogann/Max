@@ -15,8 +15,8 @@ public enum ComposerSendRule {
 /// It holds no networking and no send logic beyond the rule above: the screen owns the text
 /// through the binding, and the closures say what the controls do. While recording, the
 /// field shows the partial transcript and stays uneditable, and the mic control stays put
-/// instead of switching to send, so tapping it again stops dictation. While dictation starts
-/// or finishes, the mic control takes no tap. While a reply runs
+/// instead of switching to send, so tapping it again stops dictation. While dictation starts,
+/// downloads or finishes, the mic control takes no tap. While a reply runs
 /// and the field is empty, a filled stop circle follows the mic; typed text still sends,
 /// and the engine queues it behind the reply.
 ///

@@ -25,7 +25,8 @@ protocol DictationCapturing {
 /// One running capture: the microphone feeding a recognizer.
 @MainActor
 protocol DictationCaptureSession: AnyObject {
-    /// The recognized pieces, in order. The stream ends once `finish()` or `cancel()` ran.
+    /// The recognized pieces, in order. The stream ends once `finish()` returned or
+    /// `cancel()` ran.
     var pieces: AsyncThrowingStream<DictationPiece, any Error> { get }
     /// Stops the microphone and finalizes the recognizer, so the last pieces arrive.
     func finish() async throws

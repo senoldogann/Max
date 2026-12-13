@@ -77,8 +77,9 @@ extension DictationError: LocalizedError {
 /// One dictation at a time: `phase` is the only state, and only `start` and `stop` move
 /// it. `start` runs only from idle and claims the phase before its first suspension;
 /// `stop` runs only from recording and claims it before its first. So while either runs,
-/// a second call does nothing and nothing else writes the phase. The transcript math lives in the pure functions above; the microphone and the recognizer
-/// sit behind `DictationCapturing`.
+/// a second call does nothing and nothing else writes the phase. The transcript math
+/// lives in the pure functions above; the microphone and the recognizer sit behind
+/// `DictationCapturing`.
 @MainActor
 @Observable
 public final class Dictation {
@@ -170,7 +171,8 @@ public final class Dictation {
         phase = .recording(DictationCapture(session: session, resultsTask: resultsTask))
     }
 
-    /// Folds results into the partial transcript: a final result is kept once, a volatile result replaces the tail until its final arrives.
+    /// Folds results into the partial transcript: a final result is kept once, a volatile
+    /// result replaces the tail until its final arrives.
     private func collectResults(from session: any DictationCaptureSession) async {
         do {
             for try await piece in session.pieces {
