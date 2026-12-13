@@ -21,6 +21,7 @@ from maxd.providers.base import Error
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import accept_chat_message
+from support.queue_errors import LogEvent
 from support.run_stop import (
     HeldProvider,
     run_events,
@@ -68,21 +69,6 @@ class FlakyChatClaim:
             return original(path, claimed)
 
         monkeypatch.setattr(run_launch, "claim_next_chat_message", flaky)
-
-
-class LogEvent(logging.Handler):
-    """Sets an event when a record with ``message`` is logged."""
-
-    def __init__(self, message: str) -> None:
-        super().__init__(level=logging.DEBUG)
-        self._message = message
-        self.seen = asyncio.Event()
-        self.records: list[logging.LogRecord] = []
-
-    def emit(self, record: logging.LogRecord) -> None:
-        if record.getMessage() == self._message:
-            self.records.append(record)
-            self.seen.set()
 
 
 def _terminal_count(settings: Settings, run_id: str) -> int:
@@ -185,13 +171,13 @@ def test_a_stop_whose_advance_fails_still_reports_stopped(
     asyncio.run(scenario())
 
 
-def _limits(retries: tuple[float, ...]) -> RunLimits:
+def _limits(retries: tuple[float, ...], scheduled_concurrency: int) -> RunLimits:
     return RunLimits(
         chat_seconds=60,
         scheduled_seconds=60,
         tidy_seconds=60,
         text_job_seconds=60,
-        scheduled_concurrency=2,
+        scheduled_concurrency=scheduled_concurrency,
         advance_retry_seconds=retries,
     )
 
@@ -202,7 +188,7 @@ def test_an_advance_that_keeps_failing_gives_up_once_the_schedule_is_used(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         provider = HeldProvider({"first"}, False, False)
-        launcher = stop_launcher(settings, provider, _limits((0.0, 0.0)), None)
+        launcher = stop_launcher(settings, provider, _limits((0.0, 0.0), 2), None)
         # Every claim after the two admissions fails: the done callback's
         # and both retries.
         claims = FlakyClaim(monkeypatch, frozenset({3, 4, 5}))
@@ -240,7 +226,7 @@ def test_close_cancels_a_pending_advance_retry(tmp_path: Path, monkeypatch: Monk
         settings = stop_settings(tmp_path)
         provider = HeldProvider({"first"}, False, False)
         # The retry is an hour out, so only close can end it.
-        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         retried = LogEvent("chat_advance_retry")
         logger = logging.getLogger("maxd.api.chat_advance")
         logger.addHandler(retried)
@@ -273,7 +259,7 @@ def test_stop_all_drops_the_pending_retry_of_a_chat_it_could_not_stop(
         settings = stop_settings(tmp_path)
         provider = HeldProvider({"waiting"}, False, False)
         # The retry is an hour out, so only stop-all can end it.
-        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         waiting = accept_chat_message(
             settings.database_path, chat.id, "waiting", settings.provider, None
@@ -312,7 +298,7 @@ def test_a_defect_in_the_advance_is_raised_not_retried(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         provider = HeldProvider(set(), False, False)
-        launcher = stop_launcher(settings, provider, _limits((3600.0,)), None)
+        launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         waiting = accept_chat_message(
             settings.database_path, chat.id, "waiting", settings.provider, None

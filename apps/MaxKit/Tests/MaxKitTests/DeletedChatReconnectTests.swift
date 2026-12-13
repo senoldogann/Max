@@ -272,7 +272,61 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
         assertLive(session)
     }
 
+    /// The chat starts while maxd cannot be reached, with A cached; A was
+    /// deleted meanwhile. The watch's first poll finds maxd and the reload
+    /// answers 404: the chat leaves A and turns connected, so the root
+    /// reconnects. Before PR 325 the step returned and the chat stayed
+    /// read-only on A for as long as the app ran (task 490).
+    func testAChatThatStartsOfflineLeavesItsDeletedCachedChatOnTheFirstPoll() async throws {
+        let (session, store) = try makeSession()
+        try store.save(cachedChat("A", text: "cached A"))
+        session.setForegroundActive(true)
+
+        let starting = Task { _ = await session.start() }
+        for key in ["GET /v1/version", "GET /v1/conversations", "GET /v1/conversations/A/messages"] {
+            try await held(key).fail(.notConnectedToInternet)
+        }
+        await settle(starting, "the start ended")
+        XCTAssertEqual(session.connectionState, .lost)
+        XCTAssertTrue(session.isReadOnly)
+        XCTAssertEqual(session.openConversationID, "A")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["cached A"])
+
+        // The watch's first poll: maxd answers, and the reload of A finds it gone.
+        try await held("GET /v1/version").answer(versionJSON)
+        try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
+        // Either the step leaves A and lists the chats, or it ended and
+        // the watch polls again.
+        await until("the step left A or the watch polled again") {
+            self.requests.hasArrived("GET /v1/conversations") || self.requests.hasArrived("GET /v1/version")
+        }
+        XCTAssertTrue(requests.hasArrived("GET /v1/conversations"), "the step from lost to live kept A")
+        if requests.hasArrived("GET /v1/conversations") {
+            try await held("GET /v1/conversations").answer("[]")
+            await until("the chat turned connected") { session.isConnected }
+        }
+
+        XCTAssertNil(session.openConversationID)
+        XCTAssertTrue(session.transcript.messages.isEmpty)
+        XCTAssertEqual(session.notice, .chatDeletedElsewhere)
+        assertLive(session)
+        await session.cacheWrite?.value
+        XCTAssertNil(try store.load())
+    }
+
     // MARK: - Helpers
+
+    /// A cache on disk naming one chat with one owner message.
+    private func cachedChat(_ id: String, text: String) -> ChatCache {
+        let message = MessageOut(
+            id: String(repeating: id.lowercased(), count: 32), conversationID: id, role: "user",
+            text: text, createdAt: "2026-12-11T01:00:00Z", failure: nil
+        )
+        return ChatCache(
+            version: ChatCache.currentVersion, conversationID: id, messages: [message],
+            savedAt: Date(timeIntervalSince1970: 1_800_000_000)
+        )
+    }
 
     /// Three reloads that fail with this answer, then live with the chat
     /// still on screen and writable, and no fourth reload.

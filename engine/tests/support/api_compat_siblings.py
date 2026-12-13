@@ -26,6 +26,14 @@ KNOWN_KEYS = {
 }
 
 
+def _differs(base: JsonObject, head: JsonObject, key: str) -> bool:
+    """Whether ``key`` is on one side only or holds another value.
+    A key whose value is JSON ``null`` is not a missing key: read
+    with ``.get`` alone, ``const: null`` compared equal to no
+    ``const`` at all (task 472 review, finding 1)."""
+    return (key in base) != (key in head) or base.get(key) != head.get(key)
+
+
 def siblings(
     where: str, direction: Direction, base: JsonObject, head: JsonObject
 ) -> list[Difference]:
@@ -33,7 +41,7 @@ def siblings(
     discriminator. Not run top-level for a one-sided union."""
     differences: list[Difference] = []
     for key in sorted((set(base) | set(head)) - KNOWN_KEYS):
-        if base.get(key) != head.get(key):
+        if _differs(base, head, key):
             differences += _r.both(
                 "unclassified", "unclassified", f"{where}: {key} changed (unrecognised)"
             )
@@ -53,7 +61,7 @@ def beside_union(where: str, base: JsonObject, head: JsonObject) -> list[Differe
     differences: list[Difference] = []
     beside = KNOWN_KEYS - {"anyOf", "oneOf", "discriminator", "format", "default"}
     for key in sorted((set(base) | set(head)) & beside):
-        if base.get(key) != head.get(key):
+        if _differs(base, head, key):
             differences += _r.both(
                 "unclassified",
                 "unclassified",
@@ -80,9 +88,11 @@ def one_sided_top(
     not inside the member, so it compares with the plain side's
     default on its own (the member comparison gets the plain side
     without it, in api_compat._union). Any other key beside the union, outside
-    the annotation keys and ``discriminator``, is unclassified: a
-    ``format`` or ``deprecated`` there was silent, a regression
-    against round 2."""
+    the annotation keys and ``discriminator``, is unclassified when
+    it differs from the plain side's: a ``format`` or ``deprecated``
+    appearing there was silent, a regression against round 2, but an
+    unchanged ``deprecated`` beside a field becoming nullable is not
+    a difference at all (task 472 item 1)."""
     union_side = base if any(key in base for key in ("anyOf", "oneOf")) else head
     read_key = "anyOf" if "anyOf" in union_side else "oneOf"
     differences: list[Difference] = []
@@ -97,9 +107,10 @@ def one_sided_top(
         "examples",
     }
     for key in sorted(beside):
-        differences += _r.both(
-            "unclassified", "unclassified", f"{where}: {key} beside union (unrecognised)"
-        )
+        if _differs(base, head, key):
+            differences += _r.both(
+                "unclassified", "unclassified", f"{where}: {key} beside union (unrecognised)"
+            )
     return differences
 
 
