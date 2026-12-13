@@ -66,6 +66,7 @@ struct ProfileSegmentedBar: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(segment.label)
                 .accessibilityAddTraits(selection == segment ? [.isSelected] : [])
+                .accessibilityIdentifier("profile-segment-\(segment.rawValue)")
             }
         }
         .padding(.horizontal, 4)

@@ -55,7 +55,8 @@ def test_exchange_is_one_time_and_needs_local_confirmation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        "maxd.api.permissions.read_permissions", lambda: permission_report(True, False)
+        "maxd.api.permissions.read_permissions",
+        lambda: permission_report(True, False, "not_asked", "granted"),
     )
     local, auth = _local(tmp_path)
     tail = cast(FastAPI, local.state.tailnet_app)
@@ -251,7 +252,8 @@ def test_short_pairing_timeouts_flow_through_settings(
     """The test-mode overrides reach the live routes: a code and a pending
     device both expire on the configured seconds."""
     monkeypatch.setattr(
-        "maxd.api.permissions.read_permissions", lambda: permission_report(True, False)
+        "maxd.api.permissions.read_permissions",
+        lambda: permission_report(True, False, "not_asked", "granted"),
     )
     settings = Settings(
         data_dir=tmp_path,

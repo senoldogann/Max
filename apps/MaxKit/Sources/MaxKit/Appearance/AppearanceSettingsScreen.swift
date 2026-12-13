@@ -78,6 +78,7 @@ public struct AppearanceSettingsScreen: View {
             checkRow(title: choice.title, isSelected: store.settings.mode == choice) {
                 store.settings.mode = choice
             }
+            .accessibilityIdentifier("appearance-mode-\(choice.rawValue)")
             #if os(iOS)
             if choice != AppearanceChoice.allCases.last {
                 AppearanceDivider()

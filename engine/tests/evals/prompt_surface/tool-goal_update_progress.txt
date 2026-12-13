@@ -1,0 +1,28 @@
+{
+  "name": "goal_update_progress",
+  "description": "Replace a goal's one-line progress note.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "goal_id": {
+        "maxLength": 160,
+        "minLength": 1,
+        "pattern": "^[^\\r\\n]+$",
+        "title": "Goal Id",
+        "type": "string"
+      },
+      "note": {
+        "maxLength": 300,
+        "pattern": "^[^\\r\\n]*$",
+        "title": "Note",
+        "type": "string"
+      }
+    },
+    "required": [
+      "goal_id",
+      "note"
+    ],
+    "title": "_Progress",
+    "type": "object"
+  }
+}

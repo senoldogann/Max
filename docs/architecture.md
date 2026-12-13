@@ -16,4 +16,5 @@ The contract is the set of these files; this index only links them:
 - [Providers](architecture/providers.md)
 - [Schedules and ideas](architecture/schedules.md): goals and schedules, Feed and ideas.
 - [Memory](architecture/memory.md)
+- [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.
