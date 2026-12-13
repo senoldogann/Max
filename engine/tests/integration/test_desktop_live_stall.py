@@ -209,9 +209,10 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
         return Capture(deliver)
 
     async def verify() -> None:
-        async with _serve(
-            tmp_path, monkeypatch, DesktopLiveHub(start, time.monotonic)
-        ) as (endpoint, token):
+        async with _serve(tmp_path, monkeypatch, DesktopLiveHub(start, time.monotonic)) as (
+            endpoint,
+            token,
+        ):
             for _ in range(2):
                 released.clear()
                 async with (
