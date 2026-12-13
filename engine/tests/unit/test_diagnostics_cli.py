@@ -28,16 +28,27 @@ def test_a_plain_export_needs_only_a_destination(tmp_path: Path) -> None:
     assert parsed.report is None
     assert parsed.with_note is False
     assert parsed.with_screenshot is False
+    assert parsed.with_install_log is False
+
+
+def test_the_install_log_flag_needs_no_report(tmp_path: Path) -> None:
+    parsed = parse_arguments(["--out", str(tmp_path / "bundle.zip"), "--with-install-log"])
+
+    assert parsed.with_install_log is True
+    assert parsed.report is None
 
 
 def test_the_export_subcommand_takes_the_same_flags() -> None:
     key = uuid4()
-    command = parse_reports(["export", str(key), "--out", "bundle.zip", "--with-screenshot"])
+    command = parse_reports(
+        ["export", str(key), "--out", "bundle.zip", "--with-screenshot", "--with-install-log"]
+    )
 
     assert command.key == key
     assert command.out == Path("bundle.zip")
     assert command.with_screenshot is True
     assert command.with_note is False
+    assert command.with_install_log is True
 
 
 def test_a_bad_id_is_a_parser_error() -> None:
@@ -56,6 +67,21 @@ def test_a_missing_report_leaves_no_file(
     assert code == 1
     assert not destination.exists()
     assert "No Max database at" in capsys.readouterr().err
+
+
+def test_an_existing_destination_is_refused_by_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = _settings(tmp_path)
+    settings.log_dir.mkdir(parents=True, exist_ok=True)
+    destination = tmp_path / "bundle.zip"
+    destination.write_bytes(b"not a zip")
+
+    code = run(["--out", str(destination)], settings)
+
+    assert code == 1
+    assert f"{destination} already exists" in capsys.readouterr().err
+    assert destination.read_bytes() == b"not a zip"
 
 
 def test_a_plain_export_writes_the_file(tmp_path: Path) -> None:

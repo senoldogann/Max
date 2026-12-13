@@ -25,6 +25,7 @@ class Command:
     out: Path | None
     with_note: bool
     with_screenshot: bool
+    with_install_log: bool
 
 
 def _report_id(raw: str) -> UUID:
@@ -50,45 +51,81 @@ def parse_arguments(argv: list[str]) -> Command:
             command.add_argument("--out", required=True, type=Path)
             command.add_argument("--with-note", action="store_true")
             command.add_argument("--with-screenshot", action="store_true")
+            command.add_argument("--with-install-log", action="store_true")
     args = parser.parse_args(
         argv,
         namespace=argparse.Namespace(
-            key=None, status=None, by=None, out=None, with_note=False, with_screenshot=False
+            key=None,
+            status=None,
+            by=None,
+            out=None,
+            with_note=False,
+            with_screenshot=False,
+            with_install_log=False,
         ),
     )
     return Command(
-        args.action, args.key, args.status, args.by, args.out, args.with_note, args.with_screenshot
+        args.action,
+        args.key,
+        args.status,
+        args.by,
+        args.out,
+        args.with_note,
+        args.with_screenshot,
+        args.with_install_log,
     )
 
 
-def _execute(store: ReportStore, settings: Settings, command: Command) -> bool:
+def _export(store: ReportStore, settings: Settings, command: Command, key: UUID) -> int | None:
+    """Write the bundle, or report why it cannot be written; ``None`` for no report."""
+    if command.out is None:
+        raise RuntimeError("Export destination required by the command")
+    row = store.show_read_only(key)
+    if row is None:
+        return None
+    request = BundleRequest(
+        command.out,
+        key,
+        command.with_note,
+        command.with_screenshot,
+        command.with_install_log,
+    )
+    try:
+        print(build_bundle(settings, request, row))
+    except FileExistsError:
+        print(f"{command.out} already exists; choose another name.", file=sys.stderr)
+        return 1
+    except (OSError, sqlite3.Error) as error:
+        print(f"Could not write {command.out}: {type(error).__name__}: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _execute(store: ReportStore, settings: Settings, command: Command) -> int | None:
+    """Run one command: 0 on success, 1 after a reported failure, ``None`` if absent."""
     if command.action == "list":
         print(json.dumps([asdict(row) for row in store.list(command.status)], indent=2))
-        return True
+        return 0
     key = command.key
     if key is None:
         raise RuntimeError("Report ID required by the command")
     match command.action:
         case "export":
-            if command.out is None:
-                raise RuntimeError("Export destination required by the command")
-            request = BundleRequest(command.out, key, command.with_note, command.with_screenshot)
-            print(build_bundle(settings, request, store.show(key)))
-            return True
+            return _export(store, settings, command, key)
         case "show":
             row = store.show(key)
             if row is None:
-                return False
+                return None
             print(json.dumps(row.as_json(), indent=2))
-            return True
+            return 0
         case "close":
             if command.by is None:
                 raise RuntimeError("Closing text required by the command")
-            return store.close(key, command.by, datetime.now(UTC))
+            return 0 if store.close(key, command.by, datetime.now(UTC)) else None
         case "reopen":
-            return store.reopen(key)
+            return 0 if store.reopen(key) else None
         case "delete":
-            return store.delete(key)
+            return 0 if store.delete(key) else None
 
 
 def run(argv: list[str], settings: Settings) -> int:
@@ -98,8 +135,9 @@ def run(argv: list[str], settings: Settings) -> int:
         if not settings.database_path.is_file():
             print(f"No Max database at {settings.database_path}.", file=sys.stderr)
             return 1
-        if _execute(store, settings, command):
-            return 0
+        result = _execute(store, settings, command)
+        if result is not None:
+            return result
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2

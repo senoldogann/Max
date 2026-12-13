@@ -1,4 +1,4 @@
-"""The diagnostics bundle: selection, the two flags, and what is never in it."""
+"""The diagnostics bundle: selection, the typed lines, and the manifest."""
 
 import json
 import zipfile
@@ -8,17 +8,31 @@ from uuid import UUID, uuid4
 
 from maxd.diagnostics.export import (
     BundleRequest,
+    Line,
     build_bundle,
     error_entries,
     in_window,
-    install_tail,
-    manifest,
-    read_lines,
-    report_member,
+    read_sink,
     report_request_ids,
+    report_window,
     select_for_report,
 )
-from maxd.diagnostics.manifest import Selection, build, os_version, report_id, version
+from maxd.diagnostics.lines import RequestAnswered, RunAdmitted, ToolStep
+from maxd.diagnostics.manifest import (
+    Selection,
+    app_build,
+    build,
+    coding_path,
+    device_model,
+    os_version,
+    report_id,
+    route,
+    screen,
+    token,
+    type_name,
+    version,
+)
+from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.problem_reports import ReportBody
 from maxd.settings import Settings
 from maxd.store.reports import ReportRow
@@ -43,12 +57,12 @@ def _write_sink(settings: Settings, lines: list[bytes]) -> None:
     (settings.log_dir / "diagnostics.jsonl").write_bytes(b"".join(lines))
 
 
-def _body(request_id: UUID, note: str) -> ReportBody:
+def _body(request_id: UUID) -> ReportBody:
     return ReportBody.model_validate(
         {
             "id": uuid4(),
             "created_at": datetime(2026, 12, 12, 10, tzinfo=UTC),
-            "note": note,
+            "note": CANARY,
             "platform": "ios",
             "app_version": "1.2.3",
             "app_build": "456",
@@ -73,8 +87,8 @@ def _body(request_id: UUID, note: str) -> ReportBody:
     )
 
 
-def _row(request_id: UUID, note: str, screenshot: Path | None) -> ReportRow:
-    body = _body(request_id, note)
+def _row(request_id: UUID, screenshot: Path | None) -> ReportRow:
+    body = _body(request_id)
     return ReportRow(
         body_json=body.model_dump_json(by_alias=True, exclude={"screenshot_jpeg"}),
         device_id=1,
@@ -82,7 +96,7 @@ def _row(request_id: UUID, note: str, screenshot: Path | None) -> ReportRow:
         received_at="2026-12-12T10:00:00+00:00",
         body_sha256="0" * 64,
         status="open",
-        closed_by=None,
+        closed_by="CANARY-closedby",
         closed_at=None,
         has_screenshot=screenshot is not None,
         screenshot_path=screenshot,
@@ -133,15 +147,11 @@ def test_a_plain_export_takes_the_last_hour_only(tmp_path: Path) -> None:
     old = _request_lines(str(uuid4()), "run-old", datetime.now(UTC) - timedelta(hours=3))
     _write_sink(settings, [*old, *recent])
 
-    path = build_bundle(settings, BundleRequest(tmp_path / "bundle.zip", None, False, False), None)
+    request = BundleRequest(tmp_path / "bundle.zip", None, False, False, False)
+    path = build_bundle(settings, request, None)
 
     with zipfile.ZipFile(path) as archive:
-        assert archive.namelist() == [
-            "manifest.json",
-            "engine-lines.jsonl",
-            "errors.json",
-            "install.log.tail",
-        ]
+        assert archive.namelist() == ["manifest.json", "engine-lines.jsonl", "errors.json"]
         written = [
             json.loads(raw) for raw in archive.read("engine-lines.jsonl").decode().splitlines()
         ]
@@ -151,6 +161,7 @@ def test_a_plain_export_takes_the_last_hour_only(tmp_path: Path) -> None:
     assert written_manifest["format"] == 1
     assert written_manifest["selection"]["kind"] == "last_hour"
     assert written_manifest["report_id"] == "<other>"
+    assert written_manifest["lines"] == {"selected": 3, "skipped": 0, "dropped": 0}
 
 
 def test_the_report_selects_its_requests_and_their_runs(tmp_path: Path) -> None:
@@ -161,12 +172,63 @@ def test_the_report_selects_its_requests_and_their_runs(tmp_path: Path) -> None:
     lines += _request_lines(str(uuid4()), "run-2", at)
     _write_sink(settings, lines)
 
-    row = _row(request_id, CANARY, None)
-    selected = select_for_report(read_lines(settings.log_dir), report_request_ids(row))
+    row = _row(request_id, None)
+    selected = select_for_report(read_sink(settings.log_dir).lines, report_request_ids(row))
 
     assert [line["kind"] for line in selected] == ["run_admitted", "tool_step", "request_answered"]
     assert {line["run_id"] for line in selected if "run_id" in line} == {"run-1"}
     assert selected[-1]["request_id"] == str(request_id)
+
+
+def test_a_line_of_an_unknown_kind_or_field_is_left_out(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    at = datetime.now(UTC)
+    _write_sink(
+        settings,
+        [
+            _line(
+                at,
+                {
+                    "kind": "run_admitted",
+                    "request_id": "r",
+                    "run_id": "run-1",
+                    "outcome": "created",
+                    "error_text": "CANARY-newfield",
+                },
+            ),
+            _line(at, {"kind": "handoff", "run_id": "run-1", "error_text": CANARY}),
+        ],
+    )
+
+    sink = read_sink(settings.log_dir)
+
+    assert sink.dropped == 1
+    assert sink.skipped == 0
+    assert "error_text" not in sink.lines[0]
+    assert set(sink.lines[0]) == {"at", "kind", "request_id", "run_id", "outcome"}
+
+
+def test_a_naive_time_is_skipped_not_fatal(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    _write_sink(
+        settings,
+        [
+            _line(datetime(2026, 12, 12, 11, 0), {"kind": "run_admitted"}),
+            _line(datetime.now(UTC), {"kind": "run_admitted"}),
+            b"not json\n",
+        ],
+    )
+
+    request = BundleRequest(tmp_path / "bundle.zip", None, False, False, False)
+    path = build_bundle(settings, request, None)
+
+    with zipfile.ZipFile(path) as archive:
+        written = [
+            json.loads(raw) for raw in archive.read("engine-lines.jsonl").decode().splitlines()
+        ]
+        written_manifest = json.loads(archive.read("manifest.json"))
+    assert len(written) == 1
+    assert written_manifest["lines"] == {"selected": 1, "skipped": 2, "dropped": 0}
 
 
 def test_the_window_keeps_the_lines_it_names(tmp_path: Path) -> None:
@@ -179,67 +241,22 @@ def test_the_window_keeps_the_lines_it_names(tmp_path: Path) -> None:
     )
 
     kept = in_window(
-        read_lines(settings.log_dir), Selection("last_hour", NOW - timedelta(hours=1), NOW)
+        read_sink(settings.log_dir).lines, Selection("last_hour", NOW - timedelta(hours=1), NOW)
     )
 
     assert [line["at"] for line in kept] == [inside.isoformat()]
 
 
-def test_the_note_leaves_only_with_the_flag(tmp_path: Path) -> None:
-    request_id = uuid4()
-    row = _row(request_id, CANARY, None)
-    settings = _settings(tmp_path)
-    _write_sink(settings, _request_lines(str(request_id), "run-1", datetime.now(UTC)))
+def test_the_report_window_is_the_lines_own_times() -> None:
+    early = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
+    late = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    lines: list[Line] = [{"at": late.isoformat(), "kind": "tool_step"}, {"at": early.isoformat()}]
 
-    assert CANARY.encode() not in report_member(row, False)
-    assert CANARY.encode() in report_member(row, True)
+    window = report_window(lines)
 
-    plain = build_bundle(
-        settings, BundleRequest(tmp_path / "plain.zip", request_id, False, False), row
-    )
-    opened = build_bundle(
-        settings, BundleRequest(tmp_path / "open.zip", request_id, True, False), row
-    )
-
-    with zipfile.ZipFile(plain) as archive:
-        assert all(CANARY.encode() not in archive.read(name) for name in archive.namelist())
-    with zipfile.ZipFile(opened) as archive:
-        assert CANARY.encode() in archive.read("report.json")
-        assert "report.json" in archive.namelist()
-
-
-def test_the_screenshot_leaves_only_with_the_flag(tmp_path: Path) -> None:
-    request_id = uuid4()
-    image = tmp_path / f"{uuid4()}.jpg"
-    image.write_bytes(b"\xff\xd8\xffjpg")
-    row = _row(request_id, CANARY, image)
-    settings = _settings(tmp_path)
-    _write_sink(settings, _request_lines(str(request_id), "run-1", datetime.now(UTC)))
-
-    without = build_bundle(
-        settings, BundleRequest(tmp_path / "a.zip", request_id, False, False), row
-    )
-    with_image = build_bundle(
-        settings, BundleRequest(tmp_path / "b.zip", request_id, False, True), row
-    )
-
-    with zipfile.ZipFile(without) as archive:
-        assert "screenshot.jpg" not in archive.namelist()
-    with zipfile.ZipFile(with_image) as archive:
-        assert archive.read("screenshot.jpg") == b"\xff\xd8\xffjpg"
-
-
-def test_a_missing_report_is_refused(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    request = BundleRequest(tmp_path / "no.zip", uuid4(), False, False)
-
-    try:
-        build_bundle(settings, request, None)
-    except LookupError as error:
-        assert "Problem report not found" in str(error)
-    else:
-        raise AssertionError("a missing report built a bundle")
-    assert not (tmp_path / "no.zip").exists()
+    assert window.kind == "report"
+    assert (window.start, window.end) == (early, late)
+    assert report_window([]) == Selection("report", None, None)
 
 
 def test_errors_json_carries_the_last_codes_of_the_bundle() -> None:
@@ -252,43 +269,99 @@ def test_errors_json_carries_the_last_codes_of_the_bundle() -> None:
     entries = error_entries(lines)
 
     assert len(entries) == 50
-    assert entries[-1]["code"] == "<other>"
-    assert sum(entry["code"] == "timed_out" for entry in entries) == 49
-
-
-def test_the_install_tail_is_bounded(tmp_path: Path) -> None:
-    settings = _settings(tmp_path)
-    settings.log_dir.mkdir(parents=True, exist_ok=True)
-    (settings.log_dir / "engine-install.log").write_text(
-        "\n".join(f"line {number}" for number in range(200))
-    )
-
-    tail = install_tail(settings.log_dir)
-
-    assert tail.startswith(b"line 150")
-    assert len(tail.splitlines()) == 50
-    assert len(tail) <= 8 * 1024
+    assert entries[-1].code == "<other>"
+    assert sum(entry.code == "timed_out" for entry in entries) == 49
 
 
 def test_every_manifest_string_is_typed() -> None:
     assert version("1.2.3") == "1.2.3"
     assert version("1.2.3 latest") == "<other>"
     assert version(None) == "<other>"
-    assert build("0123456789abcdef") == "0123456789abcdef"
-    assert build("not a build id") == "<other>"
+    assert build("a" * 64) == "a" * 64
+    assert build("0123456789abcdef") == "<other>"
+    assert build("/tmp/build-id") == "<other>"
     assert os_version("18.2") == "18.2"
+    assert os_version("18.2/../x") == "<other>"
     assert os_version("<script>") == "<other>"
     assert report_id(str(uuid4())) != "<other>"
     assert report_id("../../etc/passwd") == "<other>"
+    assert route("/v1/conversations/{conversation_id}/messages") != "<other>"
+    assert route("/v1/conversations/x?q=1") == "<other>"
+    assert token("run_event_decode_failed") != "<other>"
+    assert token("CANARY detail host.tailnet.ts.net") == "<other>"
+    assert device_model("iPhone17,1") != "<other>"
+    assert device_model("CANARY-devicename") == "<other>"
+    assert app_build("456") == "456"
+    assert app_build("CANARY-build") == "<other>"
+    assert screen("chat.messages") != "<other>"
+    assert screen("CANARY-screen") == "<other>"
+    assert type_name("RunEvent") == "RunEvent"
+    assert type_name("CANARY type") == "<other>"
+    assert coding_path("events.email") != "<other>"
+    assert coding_path("CANARY-codingpath") == "<other>"
 
 
 def test_the_manifest_names_no_report_without_one(tmp_path: Path) -> None:
     settings = _settings(tmp_path)
-    selection = Selection("last_hour", NOW - timedelta(hours=1), NOW)
+    request = BundleRequest(tmp_path / "bundle.zip", None, False, False, False)
 
-    written = manifest(settings, selection, None).as_json()
+    path = build_bundle(settings, request, None)
 
+    with zipfile.ZipFile(path) as archive:
+        written = json.loads(archive.read("manifest.json"))
     assert written["report_id"] == "<other>"
     assert written["app_version"] == "<other>"
     assert written["os_version"] == "<other>"
     assert written["api_version"] == 3
+
+
+def test_the_counts_name_what_the_report_selected(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    request_id = uuid4()
+    at = datetime.now(UTC)
+    _write_sink(
+        settings,
+        [
+            *_request_lines(str(request_id), "run-1", at),
+            *_request_lines(str(uuid4()), "run-2", at),
+            _line(at, {"kind": "unknown_kind"}),
+        ],
+    )
+
+    request = BundleRequest(tmp_path / "bundle.zip", request_id, False, False, False)
+    path = build_bundle(settings, request, _row(request_id, None))
+
+    with zipfile.ZipFile(path) as archive:
+        written = json.loads(archive.read("manifest.json"))
+    assert written["selection"]["kind"] == "report"
+    assert written["selection"]["from"] is not None
+    assert written["lines"] == {"selected": 3, "skipped": 0, "dropped": 1}
+
+
+def test_a_sink_written_report_selects_its_run(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    clock = lambda: datetime.now(UTC)  # noqa: E731
+    sink = DiagnosticsSink(settings.log_dir, clock)
+    request_id = str(uuid4())
+    sink.write(RunAdmitted(request_id, "run-1", "created"))
+    sink.write(ToolStep("run-1", "web_fetch", "ok", 1.0, None))
+    sink.write(
+        RequestAnswered(
+            request_id, "POST", "/v1/conversations/{conversation_id}/messages", 200, 3.0, None
+        )
+    )
+
+    key = UUID(request_id)
+    request = BundleRequest(tmp_path / "bundle.zip", key, False, False, False)
+    path = build_bundle(settings, request, _row(key, None))
+
+    with zipfile.ZipFile(path) as archive:
+        written = [
+            json.loads(raw) for raw in archive.read("engine-lines.jsonl").decode().splitlines()
+        ]
+    assert [line["kind"] for line in written] == [
+        "run_admitted",
+        "tool_step",
+        "request_answered",
+    ]
+    assert sink.failures == 0

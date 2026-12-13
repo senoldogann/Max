@@ -35,12 +35,16 @@ FILE_MODE = 0o600
 _LOG = logging.getLogger(__name__)
 
 
+def kind_name(kind: type[object]) -> str:
+    """A line class's kind, from its name: ``RunAdmitted`` is ``run_admitted``."""
+    return "".join(
+        f"_{character.lower()}" if character.isupper() else character for character in kind.__name__
+    ).lstrip("_")
+
+
 def line_kind(line: DiagnosticsLine) -> str:
     """The line's kind, from its class name: ``RunAdmitted`` is ``run_admitted``."""
-    name = type(line).__name__
-    return "".join(
-        f"_{character.lower()}" if character.isupper() else character for character in name
-    ).lstrip("_")
+    return kind_name(type(line))
 
 
 def is_sink_line(line: object) -> bool:

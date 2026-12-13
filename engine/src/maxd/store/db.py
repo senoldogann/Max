@@ -50,6 +50,12 @@ def connect_existing(database_path: Path) -> sqlite3.Connection:
     return _prepare(connection)
 
 
+def connect_read_only(database_path: Path) -> sqlite3.Connection:
+    """Open an existing store for reading only: no write, no create, no migrate."""
+    connection = sqlite3.connect(database_path.resolve().as_uri() + "?mode=ro", uri=True)
+    return _prepare(connection)
+
+
 def _version(connection: sqlite3.Connection) -> int:
     return cast(int, connection.execute("PRAGMA user_version").fetchone()[0])
 

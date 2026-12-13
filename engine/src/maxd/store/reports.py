@@ -12,7 +12,7 @@ from uuid import UUID
 
 from maxd import __version__
 from maxd.problem_reports import Platform, ReportBody, ReportSubmission
-from maxd.store.db import connect_existing
+from maxd.store.db import connect_existing, connect_read_only
 from maxd.store.report_files import (
     publish_screenshot,
     remove_abandoned_screenshots,
@@ -205,16 +205,25 @@ class ReportStore:
         ]
 
     def show(self, key: UUID) -> ReportRow | None:
+        """One report, read through the store's usual read-write connection."""
         with closing(connect_existing(self.database_path)) as db:
-            row = cast(
-                "tuple[str, int, str, str, str, ReportStatus, str | None, str | None, int] | None",
-                db.execute(
-                    "SELECT body_json, device_id, engine_version, received_at, body_sha256,"
-                    " status, closed_by, closed_at, has_screenshot"
-                    " FROM problem_reports WHERE id=?",
-                    (str(key),),
-                ).fetchone(),
-            )
+            return self._show(db, key)
+
+    def show_read_only(self, key: UUID) -> ReportRow | None:
+        """One report, read through a read-only connection: the export never writes."""
+        with closing(connect_read_only(self.database_path)) as db:
+            return self._show(db, key)
+
+    def _show(self, db: sqlite3.Connection, key: UUID) -> ReportRow | None:
+        row = cast(
+            "tuple[str, int, str, str, str, ReportStatus, str | None, str | None, int] | None",
+            db.execute(
+                "SELECT body_json, device_id, engine_version, received_at, body_sha256,"
+                " status, closed_by, closed_at, has_screenshot"
+                " FROM problem_reports WHERE id=?",
+                (str(key),),
+            ).fetchone(),
+        )
         if row is None:
             return None
         *_, image = row

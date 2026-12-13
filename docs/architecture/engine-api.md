@@ -256,38 +256,55 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 ## Diagnostics
 
 One support bundle, made by the engine from what is already on disk:
-`maxd-diagnostics --out bundle.zip [--report ID] [--with-note] [--with-screenshot]` or
-`maxd-reports export ID --out bundle.zip [--with-note] [--with-screenshot]`. A plain export needs no
-database read and carries the last hour; a named report carries the report and the engine lines of the
-requests and runs that report's own HTTP events name (their `request_id`, and the `run_id` those requests
-were admitted as).
+`maxd-diagnostics --out bundle.zip [--report ID] [--with-note] [--with-screenshot] [--with-install-log]` or
+`maxd-reports export ID --out bundle.zip [--with-note] [--with-screenshot] [--with-install-log]`. A plain
+export needs no database read and carries the last hour; a named report carries the report and the engine
+lines of the requests and runs that report's own HTTP events name (their `request_id`, and the `run_id`
+those requests were admitted as). An existing `--out` is refused, never replaced.
 
 **The zip.** `manifest.json` always; `report.json` when a report was named; `engine-lines.jsonl`; `errors.json`
 (the last 50 codes of those same lines, inside the same window, `"<other>"` for a code the engine no longer
-knows); `install.log.tail` (the last 50 lines of `engine-install.log`, at most 8 KB); `screenshot.jpg` only
-with `--with-screenshot`. The file is mode 0600 and never written through a link.
+knows); `install.log.tail` only with `--with-install-log` (the last 50 lines of `engine-install.log`, at most
+8 KB, cleaned as described below); `screenshot.jpg` only with `--with-screenshot`. The file is mode 0600, its
+temporary name is random and created exclusively, and it is never written through a link.
+
+**`report.json`.** The report body plus the row fields `status`, `received_at`, `closed_at`,
+`has_screenshot` and `body_sha256`. The screenshot's absolute path is never copied. Every string of the body
+goes through one pattern per field, the manifest's patterns: a route must be a template (`/v1/…`, no `?`),
+`error_code`, `detail` and `reason` must be lowercase tokens, `device_model` an Apple model identifier (or
+`arm64`/`unknown`), `app_build` digits and dots, `conversation_id` a UUID v4, `type` and `coding_path` a
+Swift type name and a decoding path; anything else becomes `"<other>"`.
 
 **`format: 1`.** A reader refuses any other format and ignores keys it does not know. Every manifest string is
 typed and pattern-checked: `report_id` (UUID v4), `app_version` and `engine_version` (digit versions),
-`build_id` and `install_receipt` (a hex build id; `install_receipt` is the build id read from the install
-receipt, never the receipt file's text), `os_version`, `api_version` (int), `created_at`, and `selection`
-(`kind` is `report` or `last_hour`, with `from` and `to`). A value that does not match its pattern is written
-as `"<other>"`, so a field keeps its type and says that something typed was there.
+`build_id` and `install_receipt` (a 64-digit hex build id; `install_receipt` is the build id read from the
+install receipt, never the receipt file's text), `os_version`, `api_version` (the engine's, int),
+`created_at`, and `selection` (`kind` is `report` or `last_hour`, with `from` and `to`; a named report uses
+the earliest and latest `at` of its selected lines, and both are null when it selected none). `lines` counts
+what happened: `selected`, `skipped` (not JSON, or no usable `at`) and `dropped` (a kind this format does not
+know). A value that does not match its pattern is written as `"<other>"`, so a field keeps its type and says
+that something typed was there.
 
-**The allow-list.** Only typed lines leave the Mac, and they are written by the diagnostics sink, so the list
-is enforced when a line is written rather than scrubbed later: `run_admitted` (`request_id`, `run_id`,
+**The allow-list.** Only typed lines leave the Mac: the diagnostics sink writes typed lines, and the export
+projects each line back to the fields of its own dataclass, so a field the format does not name is left
+out even if a newer or damaged writer put it there. The kinds are `run_admitted` (`request_id`, `run_id`,
 `outcome`), `request_answered` (`request_id`, `method`, `route` template, `status`, `duration_ms`, `code`),
 `provider_call` (`run_id`, `provider`, `model`, `duration_ms`, `status`, `code`, `tokens_in`, `tokens_out`),
 `tool_step` (`run_id`, `tool`, `outcome`, `duration_ms`, `code`), `gate_decision` (`run_id`, `request_id`,
-`tool`, `decision`, `category`), `run_finalized` (`run_id`, `status`, `duration_ms`, `code`). A route is the
-matched template, never the filled path; a tool step names the tool, never its arguments; a fork the sink
-does not know is `"<other>"`. `maxd.log` and `agent.log` are never read into the bundle.
+`tool`, `decision`, `category`, `resolution`, `reason`), `run_finalized` (`run_id`, `status`, `duration_ms`,
+`code`). A route is the matched template, never the filled path; a tool step names the tool, never its
+arguments; a fork the sink does not know is `"<other>"`; a line of a kind the export does not know is
+dropped and counted in the manifest. `maxd.log` and `agent.log` are never read into the bundle.
 
 **Never in the bundle, in any field.** Message text, prompts, model output, tool arguments, tokens or keys,
-pairing material, cookie or header values, the report note (unless the owner adds `--with-note`, which puts it
-in `report.json` only), the screenshot (unless `--with-screenshot`), page text, memory or vault text,
-absolute paths, full URLs or query strings, tailnet host names, IP addresses, device names, emails and push
-tokens.
+pairing material, cookie or header values, the report note and `closed_by` (unless the owner adds
+`--with-note`, which puts them in `report.json` only), the screenshot (unless `--with-screenshot`), page text,
+memory or vault text, absolute paths, full URLs or query strings, tailnet host names, IP addresses, device
+names, emails and push tokens. `install.log.tail` is the one member that is free text: it is installer output
+no pattern can type, it leaves only with `--with-install-log`, and it is cleaned by rules before it is
+written (the home folder in its plain, percent-encoded and `file://` spellings becomes `~`, every
+`scheme://…` becomes `<url>`, any other `/Users/<name>` becomes `/Users/<user>`). The owner should read it
+before sending the bundle.
 
 **Whose report.** The Mac's local device may export any report; the phone only its own. That rule belongs to
 the export route, which opens with the apps step; the two commands above open the database directly, as

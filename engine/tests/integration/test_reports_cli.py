@@ -16,7 +16,7 @@ from maxd.problem_reports import ReportBody, ReportSubmission
 from maxd.report_cli import run
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
-from maxd.store.db import connect, initialize_database
+from maxd.store.db import connect, connect_read_only, initialize_database
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.reports import ReportCapacity, ReportRateLimited, ReportStore
 
@@ -178,6 +178,75 @@ def _failed_cli(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
         _cli(path, *args)
     error = failed.value
     return subprocess.CompletedProcess(error.cmd, error.returncode, error.stdout, error.stderr)
+
+
+def test_export_of_an_unknown_report_says_not_found(tmp_path: Path) -> None:
+    _store(tmp_path)
+    out = tmp_path / "bundle.zip"
+    result = _failed_cli(tmp_path, "export", str(uuid4()), "--out", str(out))
+    assert result.returncode == 1
+    assert "Problem report not found." in result.stderr
+    assert not out.exists()
+
+
+def test_export_names_the_out_file_when_it_cannot_be_written(tmp_path: Path) -> None:
+    store, device_id = _store(tmp_path)
+    report = _report()
+    parent = tmp_path / "read-only"
+    parent.mkdir()
+    parent.chmod(0o500)
+    out = parent / "bundle.zip"
+    assert store.submit(report, device_id, datetime.now(UTC)) == "created"
+    try:
+        result = _failed_cli(tmp_path, "export", str(report.body.id), "--out", str(out))
+    finally:
+        parent.chmod(0o700)
+    assert result.returncode == 1
+    assert f"Could not write {out}" in result.stderr
+    assert str(store.database_path) not in result.stderr
+
+
+def test_export_refuses_a_file_that_exists(tmp_path: Path) -> None:
+    store, device_id = _store(tmp_path)
+    report = _report()
+    out = tmp_path / "bundle.zip"
+    out.write_bytes(b"keep")
+    assert store.submit(report, device_id, datetime.now(UTC)) == "created"
+    result = _failed_cli(tmp_path, "export", str(report.body.id), "--out", str(out))
+    assert result.returncode == 1
+    assert f"{out} already exists" in result.stderr
+    assert out.read_bytes() == b"keep"
+
+
+def test_the_export_reads_the_database_read_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, device_id = _store(tmp_path)
+    report = _report()
+    assert store.submit(report, device_id, datetime.now(UTC)) == "created"
+    out = tmp_path / "bundle.zip"
+    settings = Settings.from_env(
+        {"MAX_DATA_DIR": str(tmp_path), "MAX_LOG_DIR": str(tmp_path / "logs")}
+    )
+
+    def denied(_path: Path) -> None:
+        raise AssertionError("the export opened the store for writing")
+
+    monkeypatch.setattr("maxd.store.reports.connect_existing", denied)
+    assert run(["export", str(report.body.id), "--out", str(out)], settings) == 0
+    assert out.is_file()
+
+
+def test_the_read_only_connection_cannot_write(tmp_path: Path) -> None:
+    store, device_id = _store(tmp_path)
+    report = _report()
+    assert store.submit(report, device_id, datetime.now(UTC)) == "created"
+
+    with (
+        closing(connect_read_only(store.database_path)) as db,
+        pytest.raises(sqlite3.OperationalError, match="readonly"),
+    ):
+        db.execute("DELETE FROM problem_reports")
 
 
 def test_cli_does_not_create_or_migrate_a_database(tmp_path: Path) -> None:
