@@ -111,6 +111,7 @@ def _start_memory_maintenance(
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
         latest_tidy_finish(settings.database_path),
+        launcher.refuse_when_closing,
     )
 
 

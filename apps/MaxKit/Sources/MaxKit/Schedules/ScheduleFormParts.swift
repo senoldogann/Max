@@ -5,6 +5,9 @@ enum ScheduleFormMetrics {
     /// One labelled control row, above the 44 pt touch target.
     static let rowHeight: CGFloat = MaxTheme.Spacing.settingsRowHeight
     static let chipSpacing: CGFloat = 4
+    /// Space above and below a chip's name, so a descender never touches the
+    /// capsule edge at the largest text sizes (task 306 follow-up).
+    static let chipVerticalPadding: CGFloat = 4
 }
 
 /// A grouped card for form rows, as in Settings: `groupedSurface` on the
@@ -134,6 +137,7 @@ struct WeekdayChips: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, wraps ? MaxTheme.Spacing.screenMargin : 0)
+                .padding(.vertical, ScheduleFormMetrics.chipVerticalPadding)
                 .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
                 .background(
                     Self.fill(chosen: chosen).color,

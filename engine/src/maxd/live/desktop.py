@@ -41,6 +41,16 @@ class DesktopSubscription:
         while not self._queue.empty():
             _ = self._queue.get_nowait()
 
+    def resync(self) -> None:
+        """The client dropped what it had in flight and asked for a key
+        frame: stop waiting for those ACKs and for the gap they left,
+        unless a resync just happened. The key request itself still goes
+        to the hub either way; when the resync was skipped and the window
+        is still blocked, that key is dropped like any other frame and
+        the client has to ask again."""
+        if self._window.resync(time.monotonic()):
+            self._gap = False
+
     def offer(self, frame: bytes, key: bool) -> bool:
         """Return whether the viewer now needs the encoder to make a key."""
         if self._closed:
