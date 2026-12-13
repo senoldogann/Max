@@ -5,7 +5,8 @@ import XCTest
 final class SettingsCatalogTests: XCTestCase {
 
     /// Only the built rows are listed, in one group: Devices, Permissions,
-    /// Appearance. A row for an unbuilt screen returns when it is built.
+    /// Appearance, Privacy. A row for an unbuilt screen returns when it is
+    /// built.
     func testGroupsListOnlyTheBuiltRows() {
         let titles = SettingsCatalog.groups.map { $0.map(\.title) }
 
@@ -14,6 +15,7 @@ final class SettingsCatalogTests: XCTestCase {
                 String(localized: "Devices", bundle: .module),
                 String(localized: "Permissions", bundle: .module),
                 String(localized: "Appearance", bundle: .module),
+                String(localized: "Privacy", bundle: .module),
             ],
         ])
     }
@@ -27,6 +29,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(icons[String(localized: "Devices", bundle: .module)], .smartphone)
         XCTAssertEqual(icons[String(localized: "Permissions", bundle: .module)], .hand)
         XCTAssertEqual(icons[String(localized: "Appearance", bundle: .module)], .brush)
+        XCTAssertEqual(icons[String(localized: "Privacy", bundle: .module)], .shieldCheck)
     }
 
     /// The settings titles' English copy, resolved from the catalog in
@@ -36,6 +39,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(englishString("Devices"), "Devices")
         XCTAssertEqual(englishString("Permissions"), "Permissions")
         XCTAssertEqual(englishString("Appearance"), "Appearance")
+        XCTAssertEqual(englishString("Privacy"), "Privacy")
     }
 
     /// Row identifiers are unique, so the sheet's navigation path stays unique.
@@ -50,7 +54,7 @@ final class SettingsCatalogTests: XCTestCase {
     func testRoutedIdentifiersAreEnglishInEveryLanguage() {
         let identifiers = Set(SettingsCatalog.rows.map(\.id))
 
-        XCTAssertEqual(identifiers, ["Devices", "Permissions", "Appearance"])
+        XCTAssertEqual(identifiers, ["Devices", "Permissions", "Appearance", "Privacy"])
     }
 }
 

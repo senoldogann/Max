@@ -82,6 +82,12 @@ struct SettingsSheet: View {
                         onUnpaired: onUnpaired,
                         unavailableButton: unavailableButton
                     )
+                case "Privacy":
+                    PrivacySettingsView(
+                        connection: connection,
+                        onErased: onUnpaired,
+                        unavailableButton: unavailableButton
+                    )
                 default:
                     // The catalog lists only built rows, so no other row can be pushed.
                     EmptyView()

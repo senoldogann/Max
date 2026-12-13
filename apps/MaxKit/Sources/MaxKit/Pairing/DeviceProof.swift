@@ -29,6 +29,9 @@ public enum DeviceProofTarget: Equatable, Sendable {
         timezone: String, approvalMode: String
     )
     case approval(id: String)
+    /// Erasing Max: the whole owner data set, named by the same target
+    /// (`docs/privacy.md`).
+    case erase
 
     /// The `target` line of the canonical bytes.
     public var wireValue: String {
@@ -48,6 +51,7 @@ public enum DeviceProofTarget: Equatable, Sendable {
                 timezone: timezone, approvalMode: approvalMode
             )
         case .approval(let id): return "approval:\(id)"
+        case .erase: return "erase"
         }
     }
 }
@@ -60,6 +64,8 @@ public enum DeviceProofPurpose: String, Equatable, Sendable {
     case scheduleCreate = "schedule_create"
     case scheduleEdit = "schedule_edit"
     case approvalDecision = "approval_decision"
+    /// A paired device erasing the owner's data (`docs/privacy.md`).
+    case erase
 }
 
 /// The exact bytes a loosening signature covers (section 3): UTF-8,

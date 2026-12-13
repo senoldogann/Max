@@ -21,6 +21,7 @@ from maxd.api.pairing import register_devices, register_exchange, register_local
 from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permissions
 from maxd.api.policy import register_policy
+from maxd.api.privacy import register_privacy
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -224,6 +225,7 @@ def register_routes(
     register_push_token(protected, parts.token_store)
     register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
+    register_privacy(protected, settings, parts)
 
     register_devices(protected, parts.sessions, parts.pairing)
     for surface in (app, tailnet):

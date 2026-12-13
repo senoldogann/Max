@@ -32,6 +32,8 @@ EXPECTED_SCHEMAS = (
     "ApprovalRequestedEvent",
     "ApprovalResolvedEvent",
     "ActivityItemOut",
+    "PrivacySummaryOut",
+    "EraseOut",
 )
 
 EXPECTED_EVENT_REFS = {

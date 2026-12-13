@@ -29,7 +29,7 @@ struct MacSettingsView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section {
-                    ForEach([MacSettingsPane.devices, .permissions, .appearance]) { pane in
+                    ForEach([MacSettingsPane.devices, .permissions, .appearance, .privacy]) { pane in
                         sidebarRow(pane)
                     }
                 }
@@ -88,6 +88,11 @@ struct MacSettingsView: View {
             }
         case .appearance:
             AppearanceSettingsScreen()
+        case .privacy:
+            connected { client, token in
+                PrivacyScreen(client: client, surface: .mac, onErased: {})
+                    .id(token)
+            }
         case .dictation:
             dictationPane
         case .reports:
@@ -178,12 +183,13 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. The first three mirror the iOS Settings rows;
+/// One sidebar section. The first four mirror the iOS Settings rows;
 /// Dictation, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
+    case privacy
     case dictation
     case reports
     case setup
@@ -193,7 +199,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance:
+        case .devices, .permissions, .appearance, .privacy:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .dictation, .reports, .setup:
             nil
@@ -211,7 +217,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance:
+        case .devices, .permissions, .appearance, .privacy:
             return rawValue.capitalized
         }
     }
@@ -225,7 +231,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .microphone
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance:
+        case .setup, .devices, .permissions, .appearance, .privacy:
             return .listChecks
         }
     }

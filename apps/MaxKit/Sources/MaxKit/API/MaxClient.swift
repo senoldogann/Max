@@ -109,6 +109,10 @@ public actor MaxClient {
     /// system timeout, since a run's events can be minutes apart.
     public static let readTimeout: TimeInterval = 15
 
+    /// How long the export archive may take: it reads every chat of a long
+    /// history and can be several megabytes over the tailnet.
+    public static let downloadTimeout: TimeInterval = 120
+
     public init(
         baseURL: URL, deviceToken: String, session: URLSession, diagnostics: DiagnosticsLog
     ) {

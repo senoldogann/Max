@@ -159,6 +159,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   no new chat message (503, as during any shutdown) until it has restarted. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
+- **Owner data:** Settings → Privacy (both apps) reads `GET /v1/privacy`, downloads one
+  `application/zip` from `GET /v1/privacy/export`, and erases from `POST /v1/privacy/erase`. The word
+  `erase`, typed by the owner, is required everywhere; a paired device must also send a device proof
+  with target and purpose `erase`, while the Mac's local device needs only the word, because a Mac
+  without Touch ID must still be able to erase. The erase stops every run, revokes and unpairs every
+  paired device, deletes the owner's rows and files, reseeds SOUL.md and MEMORY.md from the shipped
+  templates, and keeps `settings.json` and this Mac's own credential so Max keeps running. The archive's
+  entries and the erase's exact removals are in [Privacy](../privacy.md).
 - **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
   message and its run together, then claims the oldest waiting item only when that chat is idle. Different
   chats can still run independently. The prompt sees only its owner message and earlier turns, not later
