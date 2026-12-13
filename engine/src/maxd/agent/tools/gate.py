@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.files.review import FileReview
 from maxd.memory.diff import LineChange, LineCounts
 
 
@@ -27,6 +28,10 @@ class ToolTarget:
     #: approves the text itself, so it is never cut. It is not a target
     #: the classifier reads and never enters the summary.
     stored: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    #: What a file change outside the workspace writes: the new text or a
+    #: unified diff. The approval record keeps it whole; the card shows it
+    #: capped (task 322). It never enters the summary or the run events.
+    file_review: FileReview | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

@@ -35,6 +35,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from maxd.files.refused import ProtectedPaths
 from maxd.json_types import JsonObject
 from maxd.main import tool_registry
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -87,7 +88,8 @@ def served_tools() -> tuple[ToolSpec, ...]:
             MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR), gate, settings.data_dir
         )
         desktop = DesktopService(MacDriver(settings.data_dir))
-        return tool_registry(settings, browser, desktop, gate, memory).specs
+        protected = ProtectedPaths(None, None, (), settings.data_dir / "engine", None)
+        return tool_registry(settings, browser, desktop, gate, memory, protected).specs
 
 
 def prompt_parts() -> tuple[PromptPart, ...]:

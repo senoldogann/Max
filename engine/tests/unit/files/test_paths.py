@@ -16,6 +16,7 @@ from maxd.files.paths import (
     holds_refused,
     within,
 )
+from maxd.files.refused import ProtectedPaths
 
 
 class _Home:
@@ -38,9 +39,10 @@ class _Home:
             folder.mkdir(parents=True)
         # The development symlink: the data dir's engine is the checkout.
         (self.data / "engine").symlink_to(self.checkout)
+        self.protected = ProtectedPaths(None, None, (), root / "maxd", None)
 
     def roots(self) -> FileRoots:
-        return file_roots(self.home, self.data, self.workspace)
+        return file_roots(self.home, self.data, self.workspace, self.protected)
 
     def kind(self, raw: str) -> PathClass:
         return classify_path(expand_path(raw, self.home, self.workspace), self.roots())

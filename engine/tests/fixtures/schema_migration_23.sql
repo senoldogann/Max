@@ -73,6 +73,9 @@ CREATE INDEX schedules_goal_id ON schedules(goal_id);
 -- index sqlite_autoindex_vault_entries_2 on vault_entries
 -- (implicit);
 
+-- index tainted_files_inode on tainted_files
+CREATE INDEX tainted_files_inode ON tainted_files(inode);
+
 -- index vault_entries_host_kind on vault_entries
 CREATE INDEX vault_entries_host_kind ON vault_entries(host, kind);
 
@@ -241,6 +244,15 @@ CREATE TABLE schedules (
 
 -- table sqlite_sequence on sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq);
+
+-- table tainted_files on tainted_files
+CREATE TABLE tainted_files (
+        device INTEGER NOT NULL,
+        inode INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        marked_at TEXT NOT NULL,
+        PRIMARY KEY (device, inode)
+    ) WITHOUT ROWID;
 
 -- table vault_entries on vault_entries
 CREATE TABLE vault_entries (

@@ -70,4 +70,21 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX approvals_run_status ON approvals(run_id, status);
     CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
     """,
+    # Migration 23 (task 322): files a tainted conversation wrote in the Max
+    # workspace, by device and inode (the path is kept for the owner to
+    # read). A conversation that reads such a file is tainted in turn. A
+    # whole-file write by an untainted conversation gives the file a new
+    # inode with no row, which clears it. Lookups go by inode alone: a
+    # volume's device number can change across restarts, and a false match
+    # only taints more.
+    """
+    CREATE TABLE tainted_files (
+        device INTEGER NOT NULL,
+        inode INTEGER NOT NULL,
+        path TEXT NOT NULL,
+        marked_at TEXT NOT NULL,
+        PRIMARY KEY (device, inode)
+    ) WITHOUT ROWID;
+    CREATE INDEX tainted_files_inode ON tainted_files(inode);
+    """,
 )

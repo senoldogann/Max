@@ -20,7 +20,7 @@
     "required": [
       "path"
     ],
-    "title": "_Read",
+    "title": "FileReadArgs",
     "type": "object"
   }
 }

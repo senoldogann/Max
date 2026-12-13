@@ -14,7 +14,7 @@
     "required": [
       "path"
     ],
-    "title": "_Path",
+    "title": "FilePathArgs",
     "type": "object"
   }
 }

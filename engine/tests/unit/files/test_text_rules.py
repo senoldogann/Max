@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from maxd.files.arguments import stored_arguments
-from maxd.files.categories import file_category
+from maxd.files.categories import file_category, is_file_tool
 from maxd.files.journal import KEEP_FOR, MAX_ENTRIES, JournalEntry, expired, newest_for
 from maxd.files.text import (
     MAX_LINE_CHARS,
@@ -75,13 +75,13 @@ def test_the_fence_breaks_a_closing_tag_inside_the_text() -> None:
 
 
 def _entry(name: str, age: timedelta, path: str) -> JournalEntry:
-    return JournalEntry(name, path, _NOW - age, 1)
+    return JournalEntry(name, path, _NOW - age, 1, "0" * 64, False)
 
 
 def test_copies_older_than_a_day_expire() -> None:
     fresh = _entry("fresh", timedelta(hours=23), "/a")
     old = _entry("old", KEEP_FOR + timedelta(minutes=1), "/a")
-    assert expired([fresh, old], _NOW) == (old,)
+    assert expired([fresh, old], _NOW, None) == (old,)
     assert newest_for([fresh, old], Path("/a"), _NOW) == fresh
     assert newest_for([old], Path("/a"), _NOW) is None
 
@@ -96,7 +96,7 @@ def test_past_the_entry_cap_the_oldest_go() -> None:
     entries = [
         _entry(str(index), timedelta(seconds=index), "/a") for index in range(MAX_ENTRIES + 2)
     ]
-    assert {entry.entry_id for entry in expired(entries, _NOW)} == {
+    assert {entry.entry_id for entry in expired(entries, _NOW, None)} == {
         str(MAX_ENTRIES),
         str(MAX_ENTRIES + 1),
     }
@@ -116,3 +116,11 @@ def test_categories_follow_the_action() -> None:
     assert file_category("trash") == "delete"
     assert file_category("write_workspace") is None
     assert file_category("read") is None
+
+
+def test_only_the_six_file_tools_count_as_file_tools() -> None:
+    """A future tool or connector named file_* still meets the risk classifier."""
+    for name in ("file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo"):
+        assert is_file_tool(name)
+    assert not is_file_tool("file_upload")
+    assert not is_file_tool("file_pay_invoice")

@@ -8,27 +8,24 @@ from pathlib import Path
 
 import pytest
 
-from maxd.files import access
-from maxd.files.access import FileAccessBlocked, grant_for, off_loop
+from maxd.files.access import FileAccess, FileAccessBlocked, grant_for
+from maxd.files.guard import CallCancelled, CallGuard
 from maxd.providers.base import ToolCall, event_to_dict
 
 _HOME = Path("/Users/owner")
 
 
-def test_a_read_that_waits_on_a_prompt_times_out_naming_the_grant(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(access, "ACCESS_TIMEOUT_SECONDS", 0.05)
+def test_a_read_that_waits_on_a_prompt_times_out_naming_the_grant() -> None:
     answered = threading.Event()
 
-    def waits_on_the_owner() -> str:
+    def waits_on_the_owner(_: CallGuard) -> str:
         answered.wait(5)
         return "text"
 
     async def scenario() -> None:
         with pytest.raises(FileAccessBlocked) as blocked:
-            await off_loop(waits_on_the_owner, _HOME / "Desktop" / "a.txt", _HOME)
-        assert blocked.value.waiting
+            await FileAccess(1, 0.05, _HOME).run(waits_on_the_owner, _HOME / "Desktop" / "a.txt")
+        assert blocked.value.waiting and not blocked.value.started
         assert "Desktop Folder" in str(blocked.value)
         assert "Privacy & Security" in str(blocked.value)
 
@@ -39,11 +36,11 @@ def test_a_read_that_waits_on_a_prompt_times_out_naming_the_grant(
 
 
 def test_a_refused_grant_is_named_too() -> None:
-    def refused() -> str:
+    def refused(_: CallGuard) -> str:
         raise PermissionError(errno.EPERM, "Operation not permitted")
 
     with pytest.raises(FileAccessBlocked) as blocked:
-        asyncio.run(off_loop(refused, _HOME / "Documents" / "a.txt", _HOME))
+        asyncio.run(FileAccess(1, 5, _HOME).run(refused, _HOME / "Documents" / "a.txt"))
     assert not blocked.value.waiting and "Documents Folder" in str(blocked.value)
 
 
@@ -60,3 +57,39 @@ def test_a_stored_file_write_holds_the_path_and_a_length() -> None:
     assert isinstance(raw, str)
     assert "private text" not in raw
     assert json.loads(raw) == {"path": "a.md", "content_length": 12}
+
+
+def test_a_timed_out_call_cancels_every_later_step() -> None:
+    """The guard is cancelled at the timeout: a step after it raises and is never taken."""
+    answered = threading.Event()
+    steps: list[str] = []
+    finished = threading.Event()
+
+    def change(guard: CallGuard) -> None:
+        answered.wait(5)
+        try:
+            guard.commit()
+            steps.append("replaced")
+        except CallCancelled:
+            steps.append("stopped")
+        finished.set()
+
+    async def scenario() -> None:
+        with pytest.raises(FileAccessBlocked) as blocked:
+            await FileAccess(1, 0.05, _HOME).run(change, _HOME / "Desktop" / "a.txt")
+        assert not blocked.value.started
+
+    try:
+        asyncio.run(scenario())
+    finally:
+        answered.set()
+    assert finished.wait(5) and steps == ["stopped"]
+
+
+def test_a_guard_reports_a_change_that_had_begun() -> None:
+    guard = CallGuard()
+    guard.check()
+    guard.commit()
+    assert guard.cancel()
+    with pytest.raises(CallCancelled):
+        guard.check()

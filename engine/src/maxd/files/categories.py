@@ -18,9 +18,15 @@ TRASH = "trash"
 
 _CATEGORIES: dict[str, CategoryId] = {WRITE_OUTSIDE: "run_commands", TRASH: "delete"}
 
+#: The file tools, by exact name: a future tool or connector named ``file_*``
+#: still goes through the risk classifier.
+FILE_TOOLS: frozenset[str] = frozenset(
+    {"file_read", "file_list", "file_write", "file_edit", "file_trash", "file_undo"}
+)
+
 
 def is_file_tool(tool: str) -> bool:
-    return tool.startswith("file_")
+    return tool in FILE_TOOLS
 
 
 def file_category(action: str) -> CategoryId | None:

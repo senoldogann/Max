@@ -26,6 +26,7 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from maxd.files.refused import ProtectedPaths
 from maxd.main import tool_registry
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.schedules.models import ApprovalMode
@@ -37,6 +38,10 @@ from maxd.store.policy import Choice, PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
+
+
+def _protected(root: Path) -> ProtectedPaths:
+    return ProtectedPaths(None, None, (), root / "engine", None)
 
 
 def _chat_run(settings: Settings, tainted: bool) -> tuple[str, RunContext]:
@@ -60,7 +65,7 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
     memory = MemoryTools(files, gate, tmp_path / "memory-backups")
-    registry = tool_registry(settings, browser, desktop, gate, memory)
+    registry = tool_registry(settings, browser, desktop, gate, memory, _protected(tmp_path))
     names = [spec.name for spec in registry.specs]
     assert len(names) == 27
     unclassified = [name for name in names if name not in TOOL_TRUST]
@@ -89,7 +94,7 @@ def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path) -> None
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         files.ensure_seeded()
         memory = MemoryTools(files, gate, tmp_path / "memory-backups")
-        registry = tool_registry(settings, browser, desktop, gate, memory)
+        registry = tool_registry(settings, browser, desktop, gate, memory, _protected(tmp_path))
         chat_id, run = _chat_run(settings, False)
         _ = tokens.mint(run)
         # An invalid call still goes through the real handler and comes

@@ -58,9 +58,10 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 )
 #: What a tainted conversation asks for even where the policy resolves to
 #: Allow, Full Auto included (docs/architecture/hands.md, task 319): a
-#: command an injected page could have written. Memory writes ask by tool
+#: command an injected page could have written, and a delete (a move to the
+#: Trash) it could have asked for (task 322). Memory writes ask by tool
 #: name instead (``maxd.agent.taint``), since a memory read never asks.
-_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands"})
+_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "delete"})
 _RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
 # Column names are fixed here, never built from request input.
 _COLUMNS: dict[CategoryId, str] = {category: f'"{category}"' for category in CATEGORIES}

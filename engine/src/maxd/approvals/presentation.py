@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
+from maxd.approvals.file_card import file_rows, file_title
 from maxd.approvals.summary import clean_label, punycode_host
 from maxd.approvals.types import (
     ApprovalCategory,
@@ -204,18 +205,12 @@ def _goal(
 
 
 def _file(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """A file tool's card: the whole path and, for a write, the text's length only."""
-    size = f"{len(target.text)} characters" if target.text is not None else ""
+    """A file tool's card: the path, elided so its name shows, and what a change writes."""
     return ApprovalPresentation(
         "generic",
-        ApprovalTitleArgs(control=clean_label(target.name, 100)),
+        ApprovalTitleArgs(control=file_title(target)),
         "generic",
-        _rows(
-            _row("File", _excerpt(target.name or "")),
-            _row("Action", clean_label(target.action, 32)),
-            _row("Size", size),
-            _category(category),
-        ),
+        _rows(*file_rows(target), _category(category)),
     )
 
 

@@ -22,6 +22,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from maxd.files.refused import ProtectedPaths, home_refused, names_app_bundle, protected_roots
+
 #: ``workspace`` is free; ``outside`` reads taint and writes are
 #: ``run_commands``; ``refused`` is never read or written.
 type PathClass = Literal["workspace", "outside", "refused"]
@@ -49,7 +51,6 @@ SYSTEM_PREFIXES: tuple[str, ...] = (
     "/cores",
     "/dev",
 )
-MAX_APP = "/Applications/Max.app"
 #: Names in ``~/.ssh`` that hold no private key. Every other name there is
 #: refused, since a private key can be named anything.
 SSH_PUBLIC_NAMES: frozenset[str] = frozenset({"known_hosts", "known_hosts.old", "config"})
@@ -163,22 +164,21 @@ def _linked_from(folder: Path) -> tuple[Path, ...]:
     return tuple(_resolved(Path(entry.path)) for entry in entries if entry.is_symlink())
 
 
-def file_roots(home: Path, data_dir: Path, workspace: Path) -> FileRoots:
+def file_roots(home: Path, data_dir: Path, workspace: Path, protected: ProtectedPaths) -> FileRoots:
     """The roots, resolved now, so a link swapped in since the last call is followed.
 
     The data dir counts by its realpath and by where each link in it leads
     (the development ``engine`` symlink to the checkout), and LaunchAgents
-    by where its links lead too: launchd loads a linked job as well.
+    by where its links lead too: launchd loads a linked job as well. The
+    home list and the protected paths are :mod:`maxd.files.refused`.
     """
     data = _resolved(data_dir)
-    agents = _resolved(home / "Library" / "LaunchAgents")
     refused = (
         data,
         *_linked_from(data),
-        _resolved(Path(MAX_APP)),
-        agents,
-        *_linked_from(agents),
-        _resolved(home / "Library" / "Keychains"),
+        *_linked_from(_resolved(home / "Library" / "LaunchAgents")),
+        *(_resolved(path) for path in home_refused(home)),
+        *(_resolved(path) for path in protected_roots(protected)),
         *(_resolved(Path(prefix)) for prefix in SYSTEM_PREFIXES),
     )
     return FileRoots(_resolved(home), _resolved(workspace), _resolved(home / ".ssh"), refused)
@@ -219,9 +219,19 @@ def holds_refused(path: Path, roots: FileRoots) -> bool:
     return any(within(root, path) for root in (*roots.refused, roots.ssh))
 
 
+def change_refused(path: Path, roots: FileRoots) -> bool:
+    """Whether a write, an edit, an undo or a move to the Trash is refused at ``path``.
+
+    Everything refused to read, and all of ``~/.ssh``: its ``config`` runs a
+    command on the next ``ssh`` (``ProxyCommand``), and ``known_hosts``
+    decides which host is trusted. Reading those two stays allowed.
+    """
+    return classify_path(path, roots) == "refused" or within(path, roots.ssh)
+
+
 def classify_path(path: Path, roots: FileRoots) -> PathClass:
     """The class of an already resolved absolute path. Refused wins over the workspace."""
-    if _by_number(path) or _private_ssh(path, roots.ssh):
+    if _by_number(path) or _private_ssh(path, roots.ssh) or names_app_bundle(path):
         return "refused"
     if any(within(path, root) for root in roots.refused):
         return "refused"

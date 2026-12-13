@@ -14,7 +14,10 @@ import errno
 import os
 import secrets
 import stat
+from collections.abc import Callable
 from pathlib import Path
+
+from maxd.files.guard import CallGuard
 
 _READ = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
 _LISTED = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
@@ -121,13 +124,23 @@ def listed_folder(path: Path) -> int:
         os.close(above)
 
 
-def replace_in(folder: int, name: str, data: bytes) -> None:
+def replace_in(
+    folder: int,
+    name: str,
+    data: bytes,
+    guard: CallGuard,
+    stamp: Callable[[os.stat_result], None],
+) -> None:
     """Put ``data`` at ``name`` in ``folder`` through a temp file beside it, then ``os.replace``.
 
     What is at ``name`` is replaced, never followed: a hard link keeps the
     old bytes under its other name. A file that is there keeps its
-    permission bits; a new one gets ``0o666`` less the umask.
+    permission bits; a new one gets ``0o666`` less the umask. ``stamp``
+    sees the new file (its device and inode) before it takes the name, and
+    ``guard`` is committed right before the replace, so a timed-out call
+    leaves the name as it was.
     """
+    guard.check()
     held = name_status(folder, name)
     temp = f".{name}.{secrets.token_hex(8)}.tmp"
     handle = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _NEW_FILE_MODE, dir_fd=folder)
@@ -138,6 +151,8 @@ def replace_in(folder: int, name: str, data: bytes) -> None:
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
+            stamp(os.fstat(stream.fileno()))
+        guard.commit()
         os.replace(temp, name, src_dir_fd=folder, dst_dir_fd=folder)
     except BaseException:
         with contextlib.suppress(FileNotFoundError):

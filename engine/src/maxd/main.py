@@ -41,6 +41,8 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopService
+from maxd.files.bundle import running_bundle
+from maxd.files.refused import ProtectedPaths
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
@@ -78,6 +80,24 @@ def _claude_executable() -> Path:
             + (f" (MAX_CLAUDE_PATH={configured})" if configured else "")
         )
     return Path(found)
+
+
+def protected_paths(claude: Path) -> ProtectedPaths:
+    """What the file tools refuse besides the home list: the CLI that runs every
+    turn, its config dir when ``CLAUDE_CONFIG_DIR`` moves it, this interpreter and
+    its base Python, maxd's own code and the Max.app that started it."""
+    config_dir = os.environ.get("CLAUDE_CONFIG_DIR", "").strip()
+    return ProtectedPaths(
+        provider_cli=claude,
+        provider_config=Path(config_dir) if config_dir else None,
+        interpreter=(
+            Path(sys.prefix),
+            Path(sys.base_prefix),
+            Path(os.path.realpath(sys.executable)).parent,
+        ),
+        engine=Path(__file__).resolve().parent,
+        app_bundle=running_bundle(),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +157,7 @@ def tool_registry(
     desktop: DesktopService,
     gate: Gate,
     memory_tools: MemoryTools,
+    protected: ProtectedPaths,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
@@ -165,7 +186,7 @@ def tool_registry(
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(
             FileTools.on_this_mac(
-                gate, Path.home(), settings.data_dir, settings.database_path
+                gate, Path.home(), settings.data_dir, settings.database_path, protected
             ).registry()
         )
         .combined(PresentItems().registry())
@@ -186,7 +207,9 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
-        registry = tool_registry(settings, browser, desktop, gate, memory_tools)
+        registry = tool_registry(
+            settings, browser, desktop, gate, memory_tools, protected_paths(claude)
+        )
         mcp = LocalMcp(browser, registry, tokens)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,

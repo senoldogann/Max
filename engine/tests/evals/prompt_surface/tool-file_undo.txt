@@ -1,6 +1,6 @@
 {
   "name": "file_undo",
-  "description": "Put back what a file held before its last file_write or file_edit in the last 24 h; each call goes one change further back.",
+  "description": "Put back what a file held before its last file_write or file_edit in the last 24 h; each call goes one change further back. It refuses when the file changed since Max's change.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
@@ -14,7 +14,7 @@
     "required": [
       "path"
     ],
-    "title": "_Path",
+    "title": "FilePathArgs",
     "type": "object"
   }
 }

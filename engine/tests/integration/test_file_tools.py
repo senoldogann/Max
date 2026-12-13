@@ -5,73 +5,27 @@ outside the workspace and a move to the Trash ask under; refused roots;
 conversation taint for reads outside the workspace.
 """
 
-import asyncio
 import os
-import sys
-from collections.abc import Coroutine
-from datetime import UTC, datetime
 from pathlib import Path
-from secrets import token_hex
 
 import pytest
 
-from maxd.agent.run_context import RunContext
-from maxd.agent.tools.files import FileTools
-from maxd.agent.tools.registry import JsonObject, ToolResult
-from maxd.files.journal import JOURNAL_DIR_NAME, UndoJournal
+from maxd.agent.tools.registry import JsonObject
 from maxd.files.text import MAX_WRITE_BYTES
-from maxd.files.trash import MacTrash
-from maxd.store.conversation_taint import ConversationTaintStore
-from support.policy_fixture import PolicyFixture
-from support.waits import HANG_GUARD_SECONDS
+from support.file_tools_fixture import FilePlace
+
+_Place = FilePlace
 
 
-class _Place:
-    def __init__(self, root: Path) -> None:
-        self.home = root / "home"
-        self.data = self.home / "Library" / "Application Support" / "Max"
-        self.workspace = self.home / "Max"
-        self.notes = self.home / "notes"
-        for folder in (self.data, self.notes, self.home / ".ssh"):
-            folder.mkdir(parents=True)
-        self.policy = PolicyFixture(self.data, 3)
-        journal = UndoJournal(self.data / JOURNAL_DIR_NAME, _now)
-        self.tools = FileTools(
-            self.policy.gate,
-            self.home,
-            self.data,
-            ConversationTaintStore(self.policy.settings.database_path),
-            journal,
-            MacTrash(),
-        )
-
-    def call(self, run: RunContext, tool: str, arguments: JsonObject) -> ToolResult:
-        handler = {
-            "file_read": self.tools.read,
-            "file_list": self.tools.list_entries,
-            "file_write": self.tools.write,
-            "file_edit": self.tools.edit,
-            "file_trash": self.tools.trash,
-            "file_undo": self.tools.undo,
-        }[tool]
-        return _run(handler(run, arguments))
-
-
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-def _run(work: Coroutine[None, None, ToolResult]) -> ToolResult:
-    async def guarded() -> ToolResult:
-        async with asyncio.timeout(HANG_GUARD_SECONDS):
-            return await work
-
-    return asyncio.run(guarded())
+@pytest.fixture(autouse=True)
+def _temp_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No test here reads the owner's home: HOME is the test's own."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
 
 
 @pytest.fixture
-def place(tmp_path: Path) -> _Place:
-    return _Place(tmp_path)
+def place(tmp_path: Path) -> FilePlace:
+    return FilePlace(tmp_path, None, None)
 
 
 def test_create_edit_and_undo_in_the_workspace(place: _Place) -> None:
@@ -126,20 +80,16 @@ def test_a_write_outside_is_allowed_in_full_auto_and_kept_for_undo(place: _Place
     assert note.read_text() == "keep me"
 
 
-@pytest.mark.skipif(sys.platform != "darwin", reason="the Trash is macOS's")
 def test_trash_moves_the_file_to_the_trash(place: _Place) -> None:
     run = place.policy.run("full_auto")
-    name = f"max-test-{token_hex(6)}.txt"
-    target = place.workspace / name
+    target = place.workspace / "bye.txt"
     place.workspace.mkdir()
     target.write_text("bye")
-    moved = place.call(run, "file_trash", {"path": name})
+    moved = place.call(run, "file_trash", {"path": "bye.txt"})
     assert not moved.is_error, moved.text
     assert not target.exists()
-    # The real Trash took it; take it back out so the test leaves nothing.
-    trashed = list((Path.home() / ".Trash").glob(f"{target.stem}*"))
-    assert len(trashed) == 1 and trashed[0].read_text() == "bye"
-    trashed[0].unlink()
+    # The test's own Trash took it, at the path the trasher reported.
+    assert (place.trash_folder / "bye.txt").read_text() == "bye"
 
 
 def test_trash_is_the_delete_category_even_in_the_workspace(place: _Place) -> None:

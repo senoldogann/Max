@@ -20,7 +20,7 @@
       "path",
       "content"
     ],
-    "title": "_Write",
+    "title": "FileWriteArgs",
     "type": "object"
   }
 }

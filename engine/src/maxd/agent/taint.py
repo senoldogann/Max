@@ -56,14 +56,17 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_recall": "conditional",
     "present_items": "trusted",
     # A file outside the Max workspace may hold anyone's words (a download,
-    # a mail attachment); a workspace file is Max's own work.
+    # a mail attachment); a workspace file is Max's own work unless a
+    # tainted conversation wrote it (maxd.store.file_taint).
     "file_read": "conditional",
     "file_list": "conditional",
-    # Writes return paths and counts only, never a file's text.
+    # An edit's result ("not found", ambiguous line numbers) and an undo's
+    # tell whether a text is in a file, so outside they taint like a read.
+    "file_edit": "conditional",
+    "file_undo": "conditional",
+    # Return paths and counts only, never a file's text.
     "file_write": "trusted",
-    "file_edit": "trusted",
     "file_trash": "trusted",
-    "file_undo": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.
@@ -75,12 +78,20 @@ CONDITIONAL_TAINT: dict[str, tuple[str, str]] = {
         "test_recall_from_a_tainted_chat_taints_this_one",
     ),
     "file_read": (
-        "marks when the file is outside the Max workspace",
+        "marks when the file is outside the Max workspace, or a tainted chat wrote it",
         "test_a_read_outside_the_workspace_taints",
     ),
     "file_list": (
-        "marks when the folder is outside the Max workspace",
+        "marks when the folder is outside the Max workspace, or lists a marked file",
         "test_a_list_outside_the_workspace_taints",
+    ),
+    "file_edit": (
+        "marks when the file is outside the Max workspace, or a tainted chat wrote it",
+        "test_an_edit_or_undo_outside_the_workspace_taints",
+    ),
+    "file_undo": (
+        "marks when the file is outside the Max workspace, or a tainted chat wrote it",
+        "test_an_edit_or_undo_outside_the_workspace_taints",
     ),
 }
 

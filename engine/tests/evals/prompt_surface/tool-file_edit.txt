@@ -32,7 +32,7 @@
       "old",
       "new"
     ],
-    "title": "_Edit",
+    "title": "FileEditArgs",
     "type": "object"
   }
 }
