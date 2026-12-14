@@ -8,6 +8,7 @@ here; the chooser registry and downloads stay there.
 import asyncio
 from contextlib import suppress
 from dataclasses import dataclass, field
+from typing import cast
 
 from playwright.async_api import ElementHandle, FileChooser, FilePayload, Frame, Page
 from playwright.async_api import Error as PlaywrightError
@@ -25,28 +26,22 @@ from maxd.browser.driver.types import (
 from maxd.browser.driver.upload_record import UploadRecord, closed_upload_error
 from maxd.browser.failures import is_closed, log_browser_failure
 
-#: One bounded read of a file input (rounds 8 and 9): its
-#: ``multiple``, or ``"folder"`` for a ``webkitdirectory`` input, or
-#: ``"detached"`` for one no longer in the document, or ``null`` for
-#: anything that is not a file input. Playwright refuses a buffer
-#: upload to a folder input before setting anything, and a detached
-#: input must not be filled at all; neither may read as unconfirmed.
-#: The facts are read in the page's main world, so a page that
-#: overrides the getters can lie about them (round 9, accepted). A
-#: lie that makes the input look unusable (one file only, a folder,
-#: detached) only refuses. The other way round: a one-file input
-#: that claims ``multiple`` and is given several files, or a folder
-#: input that hides ``webkitdirectory``, gets past the card, and
-#: Playwright then raises before setting anything, which reads as
-#: unconfirmed. Two lies end in a success the page's visible input
-#: never sees: a detached input that claims to be connected is
-#: filled, and an input of another type that claims ``type``
-#: ``file`` has nothing set while Playwright reports no error. None
-#: of these gives a page a file the owner did not approve for it.
+#: One bounded read of a file input: ``[multiple, isConnected]``,
+#: ``"folder"`` for a ``webkitdirectory`` input (Playwright
+#: refuses a buffer upload to one before setting anything; that
+#: may not read as unconfirmed), or ``null`` for a non-file
+#: input. A detached input by ref must not be filled; a
+#: chooser's detached input takes the files. Read in the page's
+#: main world, so overridden getters can lie (accepted):
+#: unusable-looking only refuses; a one-file input claiming
+#: ``multiple`` or a folder hiding ``webkitdirectory`` gets past
+#: the card and Playwright raises before setting anything
+#: (unconfirmed); a detached input claiming connected is filled;
+#: another type claiming ``file`` sets nothing, no error. None
+#: gives a page an unapproved file.
 _FILE_INPUT_CHECK = (
     "(node) => !(node instanceof HTMLInputElement) || node.type !== 'file' ? null"
-    " : !node.isConnected ? 'detached'"
-    " : node.webkitdirectory ? 'folder' : node.multiple"
+    " : node.webkitdirectory ? 'folder' : [node.multiple, node.isConnected]"
 )
 
 
@@ -68,6 +63,14 @@ class InputFrame:
 
     url: str
     handle: ElementHandle | None = field(default=None, repr=False, compare=False)
+
+
+@dataclass(frozen=True, slots=True)
+class FileInputCheck:
+    """``multiple``, and whether the input is out of the document."""
+
+    multiple: bool
+    detached: bool
 
 
 class FileInputs(UploadRecord):
@@ -124,41 +127,39 @@ class FileInputs(UploadRecord):
             raise ApprovalTargetChangedError(TARGET_CHANGED)
         return frame.url
 
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless ``handle`` is still a file input; return its ``multiple``.
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> FileInputCheck:
+        """Refuse unless ``handle`` is still a file input; return the check.
 
-        Run at capture on both paths (so several files to a one-file
-        input and a folder input are refused before the approval
-        card, rounds 8 and 9) and again in the recheck, before the
-        live refusal: evaluate has no timeout, so a busy frame could
-        hold it past a take-over and the fill would still deliver.
-        Bounded like ``handle_frame_url``. ``ref`` is ``None`` on the
-        chooser path, whose element is checked live in the recheck
-        too: Playwright raises "Non-multiple file input can only
-        accept single file", "Node is not an HTMLInputElement" and
-        "[webkitdirectory] input requires passing a path to a
-        directory" before anything is set, and those errors must not
-        read as "the page may already have the files". An input
-        re-rendered while the card waited is detached: its handle
-        still evaluates as a file input, so ``isConnected`` is read
-        in the same evaluate and a detached input is target-changed
-        (round 9).
+        Run at capture on both paths (several files to a one-file
+        input and a folder input are refused before the card) and
+        again in the recheck, before the live refusal, bounded
+        like ``handle_frame_url``: a busy frame must not hold the
+        check past a take-over and still deliver. Playwright's
+        errors for a non-multiple, non-input or folder element
+        raise before anything is set and must not read as "the
+        page may already have the files". ``isConnected`` is read
+        in the same evaluate: a detached input by ref (``ref`` is
+        not ``None``) is refused saying why; a chooser's detached
+        input is reported, not refused. The caller tells a
+        chooser input that left the page after capture from one
+        already out of it then.
         """
         try:
-            checked = await asyncio.wait_for(handle.evaluate(_FILE_INPUT_CHECK), self._timeout_s)
+            checked: object = await asyncio.wait_for(
+                handle.evaluate(_FILE_INPUT_CHECK), self._timeout_s
+            )
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
                 raise closed_upload_error(reason) from error
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
-        if checked == "detached":
-            raise ApprovalTargetChangedError(TARGET_CHANGED)
         if checked == "folder":
             raise TargetNotActionableError(
                 "this input takes a folder; Max uploads files only. "
                 "Choose an input that takes files, then call browser_upload again"
             )
-        if not isinstance(checked, bool):
+        facts = cast(list[object], checked) if isinstance(checked, list) else []
+        if len(facts) != 2 or not all(isinstance(fact, bool) for fact in facts):
             if ref is None:
                 raise TargetNotActionableError(
                     "the file chooser's input is not a file input any more; open it again"
@@ -167,7 +168,14 @@ class FileInputs(UploadRecord):
                 f"ref {ref} is not a file input; click it with browser_act to open its file "
                 "chooser, then call browser_upload without a ref"
             )
-        return checked
+        multiple, connected = facts[0] is True, facts[1] is True
+        if not connected and ref is not None:
+            raise TargetNotActionableError(
+                f"ref {ref} is a file input that is no longer in the page; look again and "
+                "use the input the page shows now, or click its upload control with "
+                "browser_act and answer the chooser it opens"
+            )
+        return FileInputCheck(multiple=multiple, detached=not connected)
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
         """Release an element handle; a page already gone is not an error."""
@@ -234,7 +242,11 @@ class FileInputs(UploadRecord):
         )
 
     async def answer_chooser(
-        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
+        self,
+        chooser: FileChooser,
+        files: list[FilePayload],
+        refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         """Give ``files`` to ``chooser``; the same two bounded steps as the fill.
 
@@ -250,7 +262,10 @@ class FileInputs(UploadRecord):
         tool read them after the gate, so what the page gets is what
         was checked. The chooser element gets the same in-page
         record as the fill path, installed before the refusal read
-        and read once after a successful answer.
+        and read once after a successful answer. ``detached`` says
+        the element was already out of the page when the upload
+        started -- the page opened the chooser from it -- so the
+        record reading out of the page is that case, not replaced.
         """
         if await self._owner_frame(chooser.element) is None:
             raise BrowserDriverError("the file chooser is gone; open it again")
@@ -259,6 +274,7 @@ class FileInputs(UploadRecord):
             files,
             refusal,
             lambda: chooser.set_files(files, timeout=self._timeout_ms),
+            detached=detached,
         )
 
     async def _owner_frame(self, handle: ElementHandle) -> Frame | None:

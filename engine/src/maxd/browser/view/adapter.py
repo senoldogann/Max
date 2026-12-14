@@ -13,6 +13,7 @@ saw is withheld (task 203).
 
 import secrets
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
@@ -77,6 +78,16 @@ def _outcome_line(result: StepResult) -> str:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class ViewToken:
+    """One view's validity: page generation and view sequence.
+    Recorded before a gate or plan, compared after; reading it
+    changes nothing."""
+
+    generation: int
+    seq: int
+
+
 class BrowserView(UploadsView):
     """The model-facing browser: navigate, look, find, and act for a settled diff."""
 
@@ -95,25 +106,38 @@ class BrowserView(UploadsView):
         self._mark_url = ""
         # Whether the gate judged the issued page as a local-network page.
         self._issued_local = False
-        self._epoch = 0
+        # Bumped where a new view is issued or an act starts.
+        self._seq = 0
+        # The token the issued refs and diff base belong to.
+        self._refs_token: ViewToken | None = None
         self.track_replay = False
         self.replay_completed_act = False
         self._replay_refs: dict[str, Locator] = {}
-        self._generation = session.generation(run_id)
 
     @property
     def run_id(self) -> str:
         """The run this view belongs to."""
         return self._run_id
 
-    @property
-    def epoch(self) -> int:
-        generation = self._session.generation(self._run_id)
-        if generation != self._generation:
-            self._generation = generation
-            self._epoch += 1
+    def token(self) -> ViewToken:
+        """The view's validity now, read without side effects."""
+        return ViewToken(self._session.generation(self._run_id), self._seq)
+
+    def changed_since(self, token: ViewToken) -> bool:
+        """Whether the page or issued view moved on since ``token``;
+        refs from an older generation are forgotten here."""
+        self._sync_refs()
+        return self.token() != token
+
+    def _bump(self) -> None:
+        """A new view is being issued, or an act is starting."""
+        self._seq += 1
+
+    def _sync_refs(self) -> None:
+        """Forget issued refs the page generation has left behind."""
+        refs = self._refs_token
+        if refs is not None and refs.generation != self._session.generation(self._run_id):
             self._forget()
-        return self._epoch
 
     def _forget(self) -> None:
         """Drop the diff base and every issued ref."""
@@ -125,22 +149,23 @@ class BrowserView(UploadsView):
         self._mark_url = ""
         self._replay_refs = {}
         self._issued_local = False
+        self._refs_token = None
 
     def issued_url(self) -> str:
         """URL attached to the latest issued view, without reading the browser again."""
-        _ = self.epoch
+        self._sync_refs()
         if self._previous is not None:
             return self._previous.url
         return self._find_url or "about:blank"
 
     def issued_ref(self, ref: str) -> ElementRef | None:
         """The driver role and name for a ref present in that issued view."""
-        _ = self.epoch
+        self._sync_refs()
         return self._visible_refs.get(ref)
 
     def replay_refs(self) -> dict[str, Locator]:
         """Only unique targets also exposed by the ordinary issued view."""
-        _ = self.epoch
+        self._sync_refs()
         return {
             ref: target for ref, target in self._replay_refs.items() if ref in self._visible_refs
         }
@@ -186,7 +211,7 @@ class BrowserView(UploadsView):
         self._mark_viewport = (snapshot.viewport_width, snapshot.viewport_height)
         self._mark_url = snapshot.url
 
-    def _remember(self, rendered: RenderedView, local: bool) -> None:
+    def _remember(self, rendered: RenderedView, local: bool, token: ViewToken) -> None:
         self._previous = rendered.previous
         self._find_url = None
         self._issued_local = local
@@ -195,6 +220,7 @@ class BrowserView(UploadsView):
         self._visible_refs = {
             ref: target for ref, target in parse_snapshot_refs(body).items() if ref in refs
         }
+        self._refs_token = token
 
     async def navigate(self, url: str) -> str:
         """Go to ``url`` and return the full budgeted view of the page there.
@@ -202,7 +228,7 @@ class BrowserView(UploadsView):
         An address that serves a download opens no page: the download is
         kept in the run's folder and its notice is the result.
         """
-        self._epoch = self.epoch + 1
+        self._bump()
         self._forget()
         files = self._session.files
         before = files.started(self._run_id)
@@ -223,23 +249,25 @@ class BrowserView(UploadsView):
             ApprovedRead(url, is_local_url(url) or await self.served_locally())
         )
 
-    async def _approved_snapshot(self, approved: ApprovedRead) -> RawSnapshot:
-        self._epoch = self.epoch + 1
+    async def _approved_snapshot(self, approved: ApprovedRead) -> tuple[RawSnapshot, ViewToken]:
+        self._sync_refs()
+        self._bump()
+        token = self.token()
         try:
             snapshot = await self._session.approved_snapshot(self._run_id, approved)
             approved.verify(snapshot.url, snapshot.served_from)
-            return snapshot
+            return snapshot, token
         except ApprovalTargetChangedError:
             self._forget()
             raise
 
     async def look_approved(self, approved: ApprovedRead) -> str:
-        snapshot = await self._approved_snapshot(approved)
-        return self._render(snapshot, None, approved.local)
+        snapshot, token = await self._approved_snapshot(approved)
+        return self._render(snapshot, None, approved.local, token)
 
     async def find(self, text: str, approved: ApprovedRead) -> str:
         """Merge matching refs without changing the diff base."""
-        snapshot = await self._approved_snapshot(approved)
+        snapshot, token = await self._approved_snapshot(approved)
         notes = self._notes(snapshot.url)
         found = render_find(snapshot, text, secrets.token_hex(8))
         self._remember_marks(snapshot)
@@ -259,6 +287,7 @@ class BrowserView(UploadsView):
         )
         if self._previous is None:
             self._issued_local = page_is_local(snapshot)
+        self._refs_token = token
         return notes + found.text
 
     async def console(self, level: str | None, limit: int) -> str:
@@ -266,7 +295,8 @@ class BrowserView(UploadsView):
 
         Read from what the tab's events already kept: no round trip to the page.
         """
-        self._epoch = self.epoch + 1
+        self._sync_refs()
+        self._bump()
         try:
             url = await self.current_url()
         except BrowserDriverError as error:
@@ -277,7 +307,8 @@ class BrowserView(UploadsView):
 
     async def network(self, needle: str, limit: int) -> str:
         """The XHR and fetch calls the run's tab made, newest first, ``needle`` at most."""
-        self._epoch = self.epoch + 1
+        self._sync_refs()
+        self._bump()
         try:
             url = await self.current_url()
         except BrowserDriverError as error:
@@ -288,7 +319,8 @@ class BrowserView(UploadsView):
 
     async def network_answer(self, number: int) -> str:
         """What one kept call's server answered, with the values that name a secret hidden."""
-        self._epoch = self.epoch + 1
+        self._sync_refs()
+        self._bump()
         try:
             url = await self.current_url()
             answer = await self._session.answer(self._run_id, number)
@@ -300,7 +332,8 @@ class BrowserView(UploadsView):
         self, records: str, fields: dict[str, str], limit: int, approved: ApprovedRead
     ) -> str:
         """Records read by a CSS field spec; a field that takes a secret is never read."""
-        self._epoch = self.epoch + 1
+        self._sync_refs()
+        self._bump()
         try:
             url = await self.current_url()
             found = await self._session.extract(self._run_id, records, fields, limit, approved)
@@ -324,7 +357,8 @@ class BrowserView(UploadsView):
         the new tab's full view, after a notice that names it.
         """
         self.replay_completed_act = False
-        self._epoch = self.epoch + 1
+        self._sync_refs()
+        self._bump()
         started_local = self._issued_local
         before = self._previous
         try:
@@ -339,16 +373,17 @@ class BrowserView(UploadsView):
         if any(step.error_code == "approval_target_changed" for step in result.results):
             self._forget()
             return "\n".join(lines)
+        token = self.token()
         try:
             snapshot = await self._session.snapshot(self._run_id)
         except BrowserDriverError as error:
             self._forget()
             lines.append(_error_line(error.code, str(error)))
             return "\n".join(lines)
-        # A new tab is a new generation: reading the epoch drops the diff
+        # A new tab is a new generation: syncing drops the diff
         # base, so the new tab's view is full, not a diff.
-        _ = self.epoch
-        view = self._render(snapshot, self._previous, started_local)
+        self._sync_refs()
+        view = self._render(snapshot, self._previous, started_local, token)
         self.replay_completed_act = (
             self._previous is not None
             and len(result.results) == len(steps)
@@ -368,11 +403,16 @@ class BrowserView(UploadsView):
         return fence_untrusted(after.url, check, secrets.token_hex(8))
 
     async def _full_view(self, gate_saw_local: bool) -> str:
+        token = self.token()
         snapshot = await self._session.snapshot(self._run_id)
-        return self._render(snapshot, None, gate_saw_local)
+        return self._render(snapshot, None, gate_saw_local, token)
 
     def _render(
-        self, snapshot: RawSnapshot, previous: PreviousView | None, gate_saw_local: bool
+        self,
+        snapshot: RawSnapshot,
+        previous: PreviousView | None,
+        gate_saw_local: bool,
+        token: ViewToken,
     ) -> str:
         """The notices, then the view, unless the page is withheld."""
         nonce = secrets.token_hex(8)
@@ -381,7 +421,7 @@ class BrowserView(UploadsView):
             self._forget()
             return notes + refused + "\n" + fence_untrusted(snapshot.url, "# not read", nonce)
         rendered: RenderedView = render_view(snapshot, previous, nonce)
-        self._remember(rendered, page_is_local(snapshot))
+        self._remember(rendered, page_is_local(snapshot), token)
         self._remember_marks(snapshot)
         self._replay_refs = locator_index(snapshot.text) if self.track_replay else {}
         return notes + rendered.text

@@ -1,4 +1,4 @@
-"""Browser live view: watcher mailboxes and frame pacing.
+"""Browser live view: watcher requests, mailboxes and frame pacing.
 
 These helpers carry no CDP state: the hub in ``browser`` owns
 the screencast and hands frames to the subscriptions defined here.
@@ -47,6 +47,22 @@ def is_blank_page(url: str) -> bool:
     known state instead of guessing, so it never flips idle on or off.
     """
     return url in ("", "about:blank")
+
+
+@dataclass(frozen=True, slots=True)
+class LiveRequest:
+    """One watcher's request: the run it named and the size it asked for.
+
+    ``run_id`` is ``None`` for a watcher that named no run, which is a
+    request for the newest run with a page. The hub keeps one request
+    per watcher and derives the shared capture's target and size from
+    the requests that remain, so a watcher leaving gives the capture
+    back to what the remaining watchers asked for.
+    """
+
+    run_id: str | None
+    width: int
+    height: int
 
 
 class LiveSubscription:

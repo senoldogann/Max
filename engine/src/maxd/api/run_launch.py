@@ -19,7 +19,12 @@ from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.chat_history import chat_history, current_chat_attachments
 from maxd.api.go_run import GoTools, PublicGoPrompt
-from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
+from maxd.api.run_crash import (
+    CrashEnding,
+    FinalWriteFailed,
+    crashed_run_event,
+    end_crashed_run,
+)
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -169,14 +174,22 @@ class RunLauncher:
         try:
             if not task.cancelled() and (error := task.exception()) is not None:
                 logger.error("run_task_failed", extra={"run_id": run.id}, exc_info=error)
-                # A stop or watchdog finalization in flight, or a shutdown
-                # cancel, is already ending this run; anything else is a
-                # crash nobody asked for, and its event says which kind.
-                stopping = shutdown_cancelled or run.id in self._stopper.finalizing()
-                event = crashed_run_event(error, stopping)
-                end_crashed_run(self.settings.database_path, run.id, event)
-                if isinstance(error, FinalWriteFailed):
-                    self._count_unsaved_schedule(run, event)
+                # A stop or watchdog finalization in flight writes the
+                # ending itself, after this callback; a shutdown cancel
+                # writes none, so the crash path ends that row. Anything
+                # else is a crash nobody asked for. The event says which.
+                ending: CrashEnding = (
+                    "finalization"
+                    if run.id in self._stopper.finalizing()
+                    else "shutdown"
+                    if shutdown_cancelled
+                    else "nobody"
+                )
+                event = crashed_run_event(error, ending)
+                if event is not None:
+                    end_crashed_run(self.settings.database_path, run.id, event)
+                    if isinstance(error, FinalWriteFailed):
+                        self._count_unsaved_schedule(run, event)
         finally:
             # Whatever the store did above, the tab closes and the queues move.
             # The keep-awake count drops last, after the queues may have
