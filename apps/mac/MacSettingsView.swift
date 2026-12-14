@@ -5,7 +5,7 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Engine, Claude, Reports and Setup, follow after a separator.
+/// Mac-only built sections, Engine, Quick ask, Claude, Reports and Setup, follow after a separator.
 /// Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
@@ -205,7 +205,7 @@ struct MacSettingsView: View {
 }
 
 /// One sidebar section. Devices, Permissions, Appearance, Dictation and About
-/// mirror the iOS catalog; Engine, Claude, Reports and Setup exist only on the Mac.
+/// mirror the iOS catalog; Engine, Quick ask, Claude, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
