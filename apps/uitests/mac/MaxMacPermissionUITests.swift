@@ -50,8 +50,9 @@ final class MaxMacPermissionUITests: XCTestCase {
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
         // The Settings window remembers its last section, so the test picks
-        // the Permissions one instead of trusting where it opens.
-        app.typeKey(",", modifierFlags: .command)
+        // the Permissions one instead of trusting where it opens. The window
+        // opens from the row at the foot of the sidebar, as the owner opens it.
+        E2EHarness.openSettings(in: app)
         let section = app.descendants(matching: .any)["settings-section-permissions"].firstMatch
         XCTAssertTrue(
             section.waitForExistence(timeout: 10),
