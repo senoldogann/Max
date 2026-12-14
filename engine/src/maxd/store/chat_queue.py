@@ -88,7 +88,8 @@ def accept_chat_message(
 
 def _require_skill_chat(db: sqlite3.Connection, conversation_id: str) -> None:
     owner_chat = db.execute(
-        "SELECT id FROM conversations AS c WHERE id = ? AND title_kind = 'literal'"
+        "SELECT id FROM conversations AS c WHERE id = ? AND kind = 'chat'"
+        " AND title_kind = 'literal'"
         " AND NOT EXISTS (SELECT 1 FROM runs AS r WHERE r.conversation_id = c.id"
         " AND r.schedule_id IS NOT NULL)",
         (conversation_id,),
@@ -277,77 +278,6 @@ def claim_next_chat_message(
         # chat_started flipped: a watching SSE reader can send "started".
         notify_run_changed(path, run.id)
     return run
-
-
-@dataclass(frozen=True, slots=True)
-class SteeredMessage:
-    """One queued owner message a running run took in, and its run's id."""
-
-    run_id: str
-    text: str
-
-
-def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
-    """Take every queued owner message in ``run_id``'s chat into that run.
-
-    The steering claim (task 340), made at a tool boundary of the running
-    run: one ``BEGIN IMMEDIATE`` transaction, so parallel tool calls race
-    and exactly one result carries the notes, and a stop or finish that
-    lands first leaves nothing to claim. Only an interactive chat run
-    steers: still ``running``, no schedule. Each claimed run ends
-    ``done`` with ``chat_started`` set and a terminal ``Done`` event, so
-    its watchers see started then done, and ``steered_into`` names the
-    run that received it; the owner message row itself is untouched.
-    When nothing qualifies the list is empty and the queued runs start
-    next, as they did before steering.
-    """
-    now = datetime.now(UTC).isoformat()
-    data = event_to_dict(Done())
-    claimed: list[tuple[str, str, str]] = []  # run id, owner text, created_at
-    with closing(connect(path)) as db, db:
-        db.execute("BEGIN IMMEDIATE")
-        running = cast(
-            "tuple[str] | None",
-            db.execute(
-                "SELECT conversation_id FROM runs WHERE id = ?"
-                " AND status = 'running' AND schedule_id IS NULL",
-                (run_id,),
-            ).fetchone(),
-        )
-        if running is None:
-            return []
-        rows = cast(
-            "list[tuple[str, str, str]]",
-            db.execute(
-                "SELECT r.id, m.text, r.created_at FROM runs r"
-                " JOIN messages m ON m.run_id = r.id AND m.role = 'user'"
-                " WHERE r.conversation_id = ? AND r.status = 'queued'"
-                " AND r.schedule_id IS NULL AND r.id <> ?"
-                " ORDER BY r.rowid, m.rowid",
-                (running[0], run_id),
-            ).fetchall(),
-        )
-        seen: set[str] = set()
-        for steered_id, text, created_at in rows:
-            claimed.append((steered_id, text, created_at))
-            if steered_id in seen:
-                continue
-            seen.add(steered_id)
-            db.execute(
-                "UPDATE runs SET status = 'done', chat_started = 1, finished_at = ?,"
-                " steered_into = ? WHERE id = ? AND status = 'queued'",
-                (now, run_id, steered_id),
-            )
-            db.execute(
-                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-                (steered_id, data["type"], json.dumps(data), now),
-            )
-    for steered_id in dict.fromkeys(item[0] for item in claimed):
-        created_at = next(item[2] for item in claimed if item[0] == steered_id)
-        # The one run-end line every terminal run gets, before the notify.
-        write_run_end(steered_id, Done(), created_at, now)
-        notify_run_changed(path, steered_id)
-    return [SteeredMessage(run_id=item[0], text=item[1]) for item in claimed]
 
 
 def waiting_chats(path: Path) -> list[str]:

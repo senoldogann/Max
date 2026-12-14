@@ -1,4 +1,4 @@
-"""Additive migration 21: owner-reviewed skills and durable invocation references."""
+"""Additive migration (task 236): owner-reviewed skills and durable invocation references."""
 
 SKILLS_SCHEMA = """
 CREATE TABLE saved_skills (

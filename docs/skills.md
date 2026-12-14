@@ -87,8 +87,9 @@ Use distinct protected routes for the catalog, proposal review and an idempotent
 typed invocation instead of new fields on a legacy message request that might silently
 ignore them. Only an authenticated composer request can invoke; model output, tools,
 schedule, memory, and browser content cannot. For a new invocation the admission
-transaction also requires an owner conversation, not an engine-generated or
-scheduled conversation. The invocation sends the message UUID,
+transaction also requires an owner conversation (`kind = 'chat'`, literal title, no scheduled
+run), not an engine-generated conversation or a schedule's home chat; a proposal's source
+message must come from the same kind of chat. The invocation sends the message UUID,
 conversation, selected opaque skill ID and observed revision, plus ordinary user text.
 Check existing UUID/request identity first. An identical replay returns its original run
 even after the catalog changes; conflicting request reuse returns a typed error.
@@ -103,7 +104,9 @@ Before provider dispatch, the engine constructs a labeled user-input block from 
 approved text and the owner's optional words. It neither puts raw leading slash syntax
 on the provider wire nor uses the text as arguments, a path, or a CLI option. Preserve
 the visible slash message in chat and attach the resolved instructions to that turn only,
-not to unrelated subsequent messages or scheduled work. At the final command-aware CLI
+not to unrelated subsequent messages or scheduled work. A queued skill run is never taken
+into a running reply as a steering note: the steering claim stops before it, so it and every
+later message start as their own turns, in order. At the final command-aware CLI
 boundary, a fixed engine-generated non-command envelope must also handle slash-leading
 prose from legacy and queued inputs. Do not rely on stdin, argv flags or empty setting
 sources alone to establish that native slash execution is blocked.

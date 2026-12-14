@@ -150,7 +150,7 @@ def _interactive_source(db: sqlite3.Connection, run_id: str) -> str | None:
         db.execute(
             "SELECT r.conversation_id FROM runs r JOIN conversations c ON c.id = r.conversation_id"
             " WHERE r.id = ? AND r.status = 'running' AND r.schedule_id IS NULL"
-            " AND c.title_kind = 'literal' AND EXISTS ("
+            " AND c.kind = 'chat' AND c.title_kind = 'literal' AND EXISTS ("
             " SELECT 1 FROM messages m WHERE m.run_id = r.id AND m.role = 'user'"
             " AND m.conversation_id = c.id)",
             (run_id,),
