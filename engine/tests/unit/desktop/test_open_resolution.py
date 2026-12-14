@@ -23,6 +23,10 @@ from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 _RUN = RunContext("fixture", "full_auto", None)
 
 
+def _live() -> bool:
+    return True
+
+
 def _driver(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mac: FakeMac) -> MacDriver:
     driver = MacDriver(tmp_path)
     monkeypatch.setattr(driver, "_interfaces", lambda: (NoWindowAX(), None, None, mac, mac))
@@ -83,7 +87,7 @@ def test_a_refused_app_is_refused_however_it_is_named(
     selector = {"exact": bundle, "wrong_case": bundle.swapcase(), "name": name}[form]
 
     with pytest.raises(DesktopError, match=r"cannot control itself|refused"):
-        driver.open(selector)
+        driver.open(selector, _live)
     assert mac.launches == []
     assert refused.activated == 0
 
@@ -102,7 +106,7 @@ def test_a_copy_outside_the_allowed_folders_is_refused_where_it_was_found(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match=r"DerivedData/Editor\.app.*outside the folders"):
-        driver.open("test.editor")
+        driver.open("test.editor", _live)
     assert mac.launches == []
 
 
@@ -120,7 +124,7 @@ def test_the_allowed_copy_opens_even_when_another_copy_exists_elsewhere(
     mac = FakeMac([owner], owner, installed_apps=[debug, installed])
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("test.editor") == "test.editor"
+    assert driver.open("test.editor", _live) == "test.editor"
     assert mac.launches == [(True, "/Applications/Editor.app")]
     assert mac.front is installed
 
@@ -133,7 +137,7 @@ def test_a_wrong_case_bundle_id_opens_and_reports_success(
     mac = FakeMac([owner], owner, installed_apps=[editor])
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("COM.APPLE.TEXTEDIT") == "com.apple.TextEdit"
+    assert driver.open("COM.APPLE.TEXTEDIT", _live) == "com.apple.TextEdit"
     assert mac.front is editor
 
 
@@ -147,7 +151,7 @@ def test_an_ambiguous_name_lists_the_bundle_ids(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match=r"test\.one\.notes.*test\.two\.notes.*bundle ID"):
-        driver.open("Notes")
+        driver.open("Notes", _live)
     assert mac.launches == []
 
 
@@ -160,7 +164,7 @@ def test_a_background_only_app_with_a_matching_name_is_not_chosen(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match="not a regular Mac app"):
-        driver.open("Helper")
+        driver.open("Helper", _live)
     assert mac.launches == []
 
 
@@ -187,7 +191,7 @@ def test_a_failed_open_gives_the_owner_their_front_app_back(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError):
-        driver.open("test.editor")
+        driver.open("test.editor", _live)
     assert mac.front is owner
     assert driver.restore_focus() is None
 
@@ -339,6 +343,6 @@ def test_a_running_copy_outside_the_allowed_folders_is_not_activated(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match=r"running from .*DerivedData"):
-        driver.open("test.editor")
+        driver.open("test.editor", _live)
     assert mac.launches == []
     assert debug.activated == 0
