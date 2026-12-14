@@ -133,6 +133,9 @@ jobs:
       - name: Check the screen tour export
         run: apps/scripts/test-mac-screen-tour.sh
 
+      - name: Check the iPhone to Mac parity matrix
+        run: apps/scripts/test-check-mac-parity.sh
+
       - name: End-to-end UI tests (Mac) against a scripted maxd
         env:
           UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
