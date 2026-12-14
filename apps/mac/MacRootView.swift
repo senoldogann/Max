@@ -183,7 +183,7 @@ struct MacRootView: View {
         Task {
             await session.sendQuickAsk(
                 submission.question,
-                language: storedDictationLocaleIdentifier(defaults: .standard)
+                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
             await reloadSideChats()
         }
