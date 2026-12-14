@@ -71,10 +71,21 @@ final class HeldEngine: URLProtocol {
     static func runningMessagesJSON(
         conversationID: String, text: String, hexID: String, runID: String
     ) -> String {
+        stateMessagesJSON(
+            conversationID: conversationID, text: text, hexID: hexID, runID: runID,
+            runState: "running"
+        )
+    }
+
+    /// The chat's owner message whose run carries the state the test names,
+    /// including a state this build does not know.
+    static func stateMessagesJSON(
+        conversationID: String, text: String, hexID: String, runID: String, runState: String
+    ) -> String {
         """
         [{"id":"\(hexID)","conversation_id":"\(conversationID)","role":"user",\
         "text":"\(text)","created_at":"2026-12-11T01:00:00Z",\
-        "run_id":"\(runID)","run_state":"running"}]
+        "run_id":"\(runID)","run_state":"\(runState)"}]
         """
     }
 

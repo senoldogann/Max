@@ -38,9 +38,16 @@ from support.api_compat_rules import NEW_APP, OLD_APP, Context, Difference, Dire
 
 __all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify"]
 
-#: The one union whose new members the baseline app skips by design:
-#: run events, in the response direction only (review item 2).
-_RUN_EVENTS_WHERE = "GET /v1/runs/{run_id}/events response 200"
+#: The unions whose new members the baseline app skips by design, in the
+#: response direction only (review item 2): run events, and the typed items
+#: of a stored message (the app draws the types it knows and the reply's own
+#: ``text`` carries the rest, docs/rich-replies.md).
+_SKIPPED_MEMBER_WHERES = frozenset(
+    {
+        "GET /v1/runs/{run_id}/events response 200",
+        "GET /v1/conversations/{conversation_id}/messages response 200[].items[]",
+    }
+)
 
 
 def classify(
@@ -344,13 +351,13 @@ def _union(
         return differences
     base_keys = {_s.member_key(m, context.baseline_components) for m in base_plain}
     head_keys = {_s.member_key(m, context.head_components) for m in head_plain}
-    run_events = where == _RUN_EVENTS_WHERE and direction == "response"
+    skipped = where in _SKIPPED_MEMBER_WHERES and direction == "response"
     for key in sorted(head_keys - base_keys):
-        if run_events:
-            # The baseline app skips a run event whose type it does
-            # not know, so a new member cannot break it.
+        if skipped:
+            # The baseline app skips a run event or a message item whose
+            # type it does not know, so a new member cannot break it.
             differences += _r.both(
-                "compatible", "compatible", f"{where}: run-event member {key} added"
+                "compatible", "compatible", f"{where}: skipped-type member {key} added"
             )
         elif direction == "response":
             differences += _r.both("breaking", "compatible", f"{where}: union member {key} added")

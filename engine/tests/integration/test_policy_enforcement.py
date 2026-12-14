@@ -7,7 +7,7 @@ the browser/desktop/memory cases also run over a real LocalMcp request.
 import asyncio
 import socket
 import sqlite3
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -60,7 +60,7 @@ class _Driver:
         self.applied.append(f"focus:{app}")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append(f"open:{app}")
         return app
 
