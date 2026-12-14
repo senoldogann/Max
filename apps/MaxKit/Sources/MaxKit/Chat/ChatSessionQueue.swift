@@ -311,7 +311,12 @@ extension ChatSession {
         transcript.messages = try chatMessages(from: stored)
         restorePendingBubbles()
     }
+}
 
+/// Whether the queue may post this entry now: its phase posts on this
+/// engine, and it is not recovered text the session holds.
+func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) -> Bool {
+    post.phase.mayPost(queueSupported: queueSupported) && !isRecovered(post, held: held)
 }
 
 private func pendingSaveError() -> String {

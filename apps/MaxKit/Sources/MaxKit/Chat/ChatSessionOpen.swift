@@ -49,6 +49,7 @@ extension ChatSession {
             }
             engineHasQueue = info.chatQueue == true
             updateSkillCapability(info.supportsSkills)
+            engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
             engineHasScheduleHomeChat = info.features.map {
