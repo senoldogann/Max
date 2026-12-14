@@ -517,6 +517,19 @@ def capture_schedules(client: Client, capture: Capture) -> None:
         {},
     )
     call(client, "schedule-delete", f"/v1/schedules/{schedule_id}", None, {})
+    # The hold: read live where served, synthesised on a baseline that
+    # predates it. Setting it is synthesised so the capture never leaves
+    # the scheduler paused for the routes captured after it.
+    _capture_live_or_synthesised(
+        client,
+        capture,
+        "scheduler-hold",
+        "/v1/schedules/hold",
+        {"paused": False, "updated_at": None},
+    )
+    capture.synthesise_body(
+        "scheduler-hold-set", {"paused": True, "updated_at": "2026-01-02T03:04:05Z"}
+    )
 
 
 # One secret card as the routes answer it. The seeded engine has no

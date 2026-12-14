@@ -27,7 +27,7 @@ from maxd.browser.driver.page_events import PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
-from maxd.browser.driver.shutdown import bounded_step
+from maxd.browser.driver.shutdown import close_context_and_driver
 from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.tabs import TabBookkeeping
 from maxd.browser.driver.types import (
@@ -47,10 +47,7 @@ from maxd.browser.watch.extract import extract_records, field_spec
 from maxd.browser.watch.network import CallGoneError, Fetched, answer_text
 from maxd.json_types import JsonValue
 from maxd.local_network import is_engine_url
-
-#: Shutdown budget (task 198): each step bounded, so a wedged Chrome cannot hold exit.
-CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
-DRIVER_STOP_TIMEOUT_SECONDS = 1.0
+from maxd.teardown import finish_teardown
 
 _LOG = logging.getLogger(__name__)
 
@@ -174,14 +171,27 @@ class ChromeSession(TabBookkeeping):
         self._events = PageEvents(self._on_popup, self._pages)
         self._records.clear()
         self._files.clear()
-        await self._ledger.forget()
-        # The context close takes every page with it, so no per-tab round trips.
-        if cdp is not None:
-            await bounded_step("browser_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
-        if context is not None:
-            await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
-        if playwright is not None:
-            await bounded_step("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_SECONDS)
+        # Every step finishes even if the caller is cancelled: the
+        # references above are already gone, so nothing could retry
+        # a skipped driver stop.
+        await finish_teardown(self._close_steps(context, playwright, cdp))
+
+    async def _close_steps(
+        self,
+        context: BrowserContext | None,
+        playwright: Playwright | None,
+        cdp: CDPSession | None,
+    ) -> None:
+        # A clean end leaves no ledger entry, and a failed forget
+        # never skips the closes after it. The forget is a local
+        # file write with no peer to wedge, so it keeps main's
+        # unbounded wait; bounding it would abandon the write
+        # mid-flight to race a later record.
+        try:
+            await self._ledger.forget()
+        except Exception as error:
+            _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
+        await close_context_and_driver(context, playwright, cdp)
 
     async def _open_browser_cdp(self) -> CDPSession:
         """The browser CDP session for ``Extensions``, made once; never locks (start holds it)."""

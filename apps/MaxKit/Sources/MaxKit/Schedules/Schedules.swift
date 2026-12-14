@@ -136,6 +136,24 @@ public struct SchedulePatch: Codable, Equatable, Sendable {
     }
 }
 
+/// The scheduler-wide hold: whether every schedule is paused at once.
+/// Mirrors the engine's `SchedulerHoldOut`; `updatedAt` is nil until the
+/// hold is first set.
+public struct SchedulerHold: Codable, Equatable, Sendable {
+    public var paused: Bool
+    public var updatedAt: String?
+
+    public init(paused: Bool, updatedAt: String?) {
+        self.paused = paused
+        self.updatedAt = updatedAt
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case paused
+        case updatedAt = "updated_at"
+    }
+}
+
 /// The glyph for a schedule's kind, per `docs/design.md`: recurring is the
 /// clock, one-off is the calendar (the row adds its yellow clock badge), and
 /// a kind this build does not know reads as the clock.

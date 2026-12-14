@@ -283,7 +283,7 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # Migration 19 (task 285), after task 272's migration 18: the system
     # prompt version a chat or scheduled run was built with
-    # (maxd.agent.prompt.PROMPT_VERSION). Additive; older runs, and runs on
+    # (maxd.agent.prompt_version.PROMPT_VERSION). Additive; older runs, and runs on
     # their own prompt (memory tidy, ideas), keep NULL.
     """
     ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);
@@ -485,5 +485,18 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE messages ADD COLUMN tool_digest TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary_through TEXT;
+    """,
+    # Migration 29 (task 448): the scheduler-wide hold. One singleton row,
+    # like permission_policy, so "pause all schedules" survives a restart
+    # instead of silently resuming on the next launch. No row is inserted:
+    # a missing row reads as not paused, and the first PUT creates it.
+    # Additive only. Renumbered 29 at the merge after history took 28 on
+    # main (#445).
+    """
+    CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
     """,
 )

@@ -33,7 +33,7 @@ from maxd.browser.driver.files_logic import (
     too_large_notice,
     unique_name,
 )
-from maxd.browser.driver.inputs import FileInputs, InputFrame
+from maxd.browser.driver.inputs import FileInputCheck, FileInputs, InputFrame
 from maxd.browser.driver.types import (
     BrowserConfig,
     BrowserDriverError,
@@ -183,6 +183,7 @@ class RunFiles:
         files: list[FilePayload],
         page: Page,
         refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         """Give ``files`` to the chooser, if still the run's and on its current tab.
 
@@ -192,7 +193,7 @@ class RunFiles:
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
         del self._choosers[run_id]
-        await self._inputs.answer_chooser(chooser, files, refusal)
+        await self._inputs.answer_chooser(chooser, files, refusal, detached)
 
     async def screenshot(self, page: Page, marks: tuple[RefMark, ...] = ()) -> bytes:
         """A PNG of the page's viewport, carrying the snapshot's ref marks (task 559).
@@ -270,8 +271,8 @@ class RunFiles:
         """The URL of ``handle``'s frame now (see inputs.py)."""
         return await self._inputs.handle_frame_url(handle)
 
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless ``handle`` is a file input; return its ``multiple``."""
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> FileInputCheck:
+        """Refuse unless ``handle`` is a file input; return the check."""
         return await self._inputs.check_file_input(handle, ref)
 
     async def dispose_handle(self, handle: ElementHandle) -> None:

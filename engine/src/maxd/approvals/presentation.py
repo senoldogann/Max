@@ -122,7 +122,11 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
             # are part of which site receives the file (task 327).
             _row("Site", site_origin(target.url)),
             _row("Action", "drop" if target.drop_target else "upload"),
-            _row("Control", clean_label(target.drop_target, 100)),
+            _row(
+                "Control",
+                clean_label(target.drop_target, 100)
+                or (clean_label(target.role, 80) if "chooser" in (target.role or "") else ""),
+            ),
             _row("Files", clean_label(target.name, 300)),
             _category(category),
         ),
