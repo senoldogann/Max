@@ -8,6 +8,7 @@ import asyncio
 import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from time import monotonic
 
 import pytest
 from playwright.async_api import ElementHandle, Page
@@ -178,7 +179,7 @@ def test_the_owner_taking_control_during_the_frame_read_uploads_nothing(
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
-        desktop = DesktopService(NoDesktop())
+        desktop = DesktopService(NoDesktop(), monotonic)
         tools = controlled_tools(
             service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
         )
@@ -231,7 +232,7 @@ def test_the_owner_taking_control_during_a_busy_frame_uploads_nothing(
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
-        desktop = DesktopService(NoDesktop())
+        desktop = DesktopService(NoDesktop(), monotonic)
         tools = controlled_tools(
             service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
         )

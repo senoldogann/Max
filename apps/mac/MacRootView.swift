@@ -1,3 +1,5 @@
+import CoreSpotlight
+import Foundation
 import MaxKit
 import SwiftUI
 
@@ -28,6 +30,10 @@ struct MacRootView: View {
     let reportCenter: MacReportCenter
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
+    /// Offers the open chat or the current page to the iPhone.
+    @State private var handoff = MacHandoff()
+    /// Keeps Spotlight in step with the chats the side list loads.
+    @State private var spotlightIndex = SpotlightChatIndex(sink: CoreSpotlightChatIndex())
     @State var isRetrying = false
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
@@ -68,12 +74,21 @@ struct MacRootView: View {
             if approvalNotifier.consumeOpenRequest() {
                 openApprovalsPanel(approvalID: nil)
             }
+            if let request = approvalNotifier.consumeRunOpenRequest() {
+                openSideChat(request.conversationID, runID: request.runID)
+            }
         }
         .modifier(MacScreenDiagnostics(selection: selection))
+        .maxDeepLinkHandler(handleDeepLink)
         .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)
+        }
+        .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
+            if let request = approvalNotifier.consumeRunOpenRequest() {
+                openSideChat(request.conversationID, runID: request.runID)
+            }
         }
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
@@ -82,6 +97,21 @@ struct MacRootView: View {
         .modifier(ChatRunFinishedHook(session: connection.session) {
             Task { await reloadSideChats() }
         })
+        .modifier(
+            MacHandoffPublisher(
+                handoff: handoff,
+                selection: selection,
+                conversationID: connection.session?.openConversationID
+            )
+        )
+        // A continuation the owner picks on the iPhone, or on this Mac's own
+        // offer coming back: both carry the same route.
+        .onContinueUserActivity(MaxHandoffActivity.chat) { continueHandoff($0) }
+        .onContinueUserActivity(MaxHandoffActivity.screen) { continueHandoff($0) }
+        // A chat result the owner taps in Spotlight.
+        .onContinueUserActivity(CSSearchableItemActionType) { activity in
+            if let id = activity.maxSpotlightConversationID { openSideChat(id) }
+        }
     }
 
     // MARK: - Sidebar
@@ -104,7 +134,7 @@ struct MacRootView: View {
                         list: sideChatList,
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
-                        onOpen: openSideChat,
+                        onOpen: { openSideChat($0) },
                         onRename: renameSideChat,
                         onDelete: deleteSideChat
                     )
@@ -127,30 +157,7 @@ struct MacRootView: View {
         .navigationSplitViewColumnWidth(min: 220, ideal: 240)
     }
 
-    /// New chat: opens a new conversation in the Chat destination and
-    /// refreshes the list, so the chat it replaced shows up there.
-    private var newChatButton: some View {
-        Button {
-            startNewChat()
-        } label: {
-            Label {
-                Text("New chat")
-            } icon: {
-                MaxIcon.squarePen.image
-            }
-        }
-        .keyboardShortcut("n", modifiers: .command)
-        .help("New chat")
-        .accessibilityLabel("New chat")
-    }
 
-    /// The inspector belongs to the chat: its toggle shows while a live chat
-    /// is the column on screen, and rides at the trailing edge of the toolbar
-    /// in both of the panel's states.
-    private var showsInspectorToggle: Bool {
-        guard selection == .chat, case .ready = connection else { return false }
-        return true
-    }
 
     /// The open chat while Chat shows, so its row in the list carries the
     /// selection; nil on every other destination.
@@ -172,14 +179,26 @@ struct MacRootView: View {
     /// stays in the list, where it is marked as selected.
     private func reloadSideChats() async {
         await sideChatList?.load(openConversationID: nil, query: chatSearchText)
+        await indexChatsForSpotlight()
+    }
+
+    /// Makes Spotlight hold exactly the chats the side list holds: the open
+    /// one is in that list, so it is findable too. A search narrows the list
+    /// to its matches, and the list is not there before the first connect;
+    /// neither is the set of chats Max has, so neither is indexed.
+    private func indexChatsForSpotlight() async {
+        guard sideChatList != nil, sideChatSearchQuery(chatSearchText) == nil else { return }
+        let now = Date()
+        let chats = (sideChatList?.rows ?? []).compactMap { spotlightChat(from: $0, now: now) }
+        await spotlightIndex.replaceAll(with: chats)
     }
 
     /// Opens one side chat in the Chat destination, then reloads so its
     /// title and preview are current.
-    func openSideChat(_ id: String) {
+    func openSideChat(_ id: String, runID: String? = nil) {
         selection = .chat
         Task {
-            await connection.session?.open(conversationID: id)
+            await connection.session?.open(conversationID: id, scrollToRunID: runID)
             await reloadSideChats()
         }
     }
@@ -193,7 +212,9 @@ struct MacRootView: View {
 
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message.
-    private func startNewChat() {
+    /// Internal, not private, because the toolbar buttons live in
+    /// `MacRootView+Columns.swift`.
+    func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()
         Task {
@@ -341,23 +362,6 @@ struct MacRootView: View {
         showInspector = true
     }
 
-    /// The one toolbar toggle for the right panel, at the trailing edge of the
-    /// toolbar next to it. The badge counts approvals waiting.
-    private var inspectorToggle: some View {
-        Button {
-            toggleInspector()
-        } label: {
-            Label {
-                Text(showInspector ? "Hide panel" : "Show panel")
-            } icon: {
-                MaxIcon.panelRight.image
-            }
-        }
-        .keyboardShortcut("i", modifiers: [.command, .option])
-        .help(showInspector ? "Hide panel" : "Show panel")
-        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
-        .badge(approvalNotifier.pendingCount)
-    }
 }
 
 #Preview {

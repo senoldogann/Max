@@ -1,4 +1,14 @@
-"""Feed projection over schedules, their runs and the actual run events."""
+"""Feed projection over schedules, their runs and the actual run events.
+
+A row's title is the run's own stored user message, matched by
+``messages.run_id``: in a home chat (task 566) owner messages sit
+around the scheduled turn, so a created-at match would be ambiguous.
+A legacy run stored before the link existed (version 22 and earlier,
+in its own scheduled conversation) matches its unlinked prompt by
+conversation and exact timestamp instead, so editing or deleting the
+schedule cannot rename a finished run. Only a run with neither keeps
+the schedule's live prompt as its title.
+"""
 
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -21,12 +31,21 @@ type FeedTitleKind = Literal["prompt", "scheduled"]
 _QUERY = """
 WITH recent AS (
     SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status,
-           (SELECT m.text FROM messages m WHERE m.conversation_id = r.conversation_id
-                AND m.created_at = r.created_at AND m.role = 'user' ORDER BY m.id LIMIT 1)
+           COALESCE(
+               (SELECT m.text FROM messages m WHERE m.run_id = r.id AND m.role = 'user'
+                    ORDER BY m.rowid LIMIT 1),
+               CASE WHEN c.kind = 'schedule' THEN
+                   (SELECT m.text FROM messages m
+                        WHERE m.conversation_id = r.conversation_id AND m.role = 'user'
+                            AND m.run_id IS NULL AND m.kind IS NULL
+                            AND m.created_at = r.created_at
+                        ORDER BY m.rowid LIMIT 1)
+               END)
                AS first_text,
            s.prompt AS schedule_prompt
     FROM runs r
     LEFT JOIN schedules s ON s.id = r.schedule_id
+    LEFT JOIN conversations c ON c.id = r.conversation_id
     WHERE r.schedule_id IS NOT NULL AND r.finished_at IS NOT NULL
         AND r.status IN ('done', 'error')
     ORDER BY r.finished_at DESC, r.id DESC

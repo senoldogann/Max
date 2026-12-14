@@ -70,6 +70,11 @@ extension MacRootView {
                     break
                 }
             }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    ChatShareControl(session: session)
+                }
+            }
             .inspector(isPresented: $showInspector) {
                 MacInspector(
                     panel: $inspectorPanel,
@@ -90,6 +95,11 @@ extension MacRootView {
     /// and the root then reconnects fully so Goals and Live come back.
     private func offlineChat(session: ChatSession) -> some View {
         ChatScreen(session: session)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    ChatShareControl(session: session)
+                }
+            }
             .onChange(of: session.isConnected) { _, connected in
                 if connected { Task { await connect() } }
             }
@@ -107,7 +117,10 @@ extension MacRootView {
     @ViewBuilder
     var schedulesColumn: some View {
         if let schedulesSession {
-            SchedulesScreen(session: schedulesSession)
+            SchedulesScreen(
+                session: schedulesSession,
+                onOpenConversation: { openSideChat($0) }
+            )
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -121,7 +134,7 @@ extension MacRootView {
             ActivityScreen(
                 session: activitySession,
                 onOpenApproval: openApprovalFromActivity,
-                onOpenConversation: openSideChat
+                onOpenConversation: { openSideChat($0) }
             )
         } else {
             ProgressView()
@@ -135,7 +148,7 @@ extension MacRootView {
         if let feedSession {
             MacFeedScreen(
                 session: feedSession,
-                onOpenConversation: openSideChat,
+                onOpenConversation: { openSideChat($0, runID: $1) },
                 onOpenSchedules: { selection = .schedules }
             )
         } else {
@@ -153,5 +166,46 @@ extension MacRootView {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// New chat: opens a new conversation in the Chat destination and
+    /// refreshes the list, so the chat it replaced shows up there.
+    var newChatButton: some View {
+        Button {
+            startNewChat()
+        } label: {
+            Label {
+                Text("New chat")
+            } icon: {
+                MaxIcon.squarePen.image
+            }
+        }
+        .keyboardShortcut("n", modifiers: .command)
+        .help("New chat")
+        .accessibilityLabel("New chat")
+    }
+    /// The inspector belongs to the chat: its toggle shows while a live chat
+    /// is the column on screen, and rides at the trailing edge of the toolbar
+    /// in both of the panel's states.
+    var showsInspectorToggle: Bool {
+        guard selection == .chat, case .ready = connection else { return false }
+        return true
+    }
+    /// The one toolbar toggle for the right panel, at the trailing edge of the
+    /// toolbar next to it. The badge counts approvals waiting.
+    var inspectorToggle: some View {
+        Button {
+            toggleInspector()
+        } label: {
+            Label {
+                Text(showInspector ? "Hide panel" : "Show panel")
+            } icon: {
+                MaxIcon.panelRight.image
+            }
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .help(showInspector ? "Hide panel" : "Show panel")
+        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
+        .badge(approvalNotifier.pendingCount)
     }
 }
