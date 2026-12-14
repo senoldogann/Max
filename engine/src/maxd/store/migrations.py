@@ -357,7 +357,16 @@ MIGRATIONS: tuple[str, ...] = (
     """
     ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
     """,
-    # Migration 22 (task 576): secret cards the owner answers in chat.
+    # Migration 22 (task 341): the Claude model and effort one schedule may
+    # pin for its runs. NULL follows the settings; an empty model and
+    # 'default' ask the CLI for its own choice. Additive only.
+    """
+    ALTER TABLE schedules ADD COLUMN model TEXT
+        CHECK (model IS NULL OR length(model) <= 100);
+    ALTER TABLE schedules ADD COLUMN effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high'));
+    """,
+    # Migration 23 (task 576): secret cards the owner answers in chat.
     # The row holds only what the card may show and how it ended; there
     # is no value column, because the typed secret goes from the app
     # to the vault seam and is never stored, evented or logged by the

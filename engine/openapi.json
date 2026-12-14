@@ -2174,6 +2174,94 @@
         }
       }
     },
+    "/v1/settings/claude": {
+      "put": {
+        "summary": "Put Claude Settings",
+        "description": "Save the Claude choice without restarting over an active run.",
+        "operationId": "put_claude_settings_v1_settings_claude_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPutOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schedules/{schedule_id}/claude": {
+      "put": {
+        "summary": "Put Schedule Choice",
+        "operationId": "put_schedule_choice_v1_schedules__schedule_id__claude_put",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleClaudeChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/pairing/exchange": {
       "post": {
         "summary": "Exchange",
@@ -3088,6 +3176,36 @@
           "block"
         ]
       },
+      "ClaudeSettingsBody": {
+        "properties": {
+          "claude_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Model"
+          },
+          "claude_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Effort"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ClaudeSettingsBody",
+        "description": "Only Claude settings, separate from the stable API 3 write body."
+      },
       "ConversationOut": {
         "properties": {
           "id": {
@@ -3467,6 +3585,15 @@
           "allow",
           "ask",
           "block"
+        ]
+      },
+      "Effort": {
+        "type": "string",
+        "enum": [
+          "default",
+          "low",
+          "medium",
+          "high"
         ]
       },
       "ErrorEvent": {
@@ -4580,6 +4707,40 @@
         "title": "ScheduleBlocked",
         "description": "Why a schedule cannot run, structured so the apps word it themselves."
       },
+      "ScheduleClaudeChoice": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "effort"
+        ],
+        "title": "ScheduleClaudeChoice",
+        "description": "Replace both overrides; null follows the engine settings."
+      },
       "ScheduleCreate": {
         "properties": {
           "goal_id": {
@@ -4756,6 +4917,28 @@
             "type": "boolean",
             "title": "Enabled",
             "default": true
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "id": {
             "type": "string",

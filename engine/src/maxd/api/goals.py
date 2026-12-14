@@ -10,14 +10,16 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
 from maxd.agent.local_time import LocalTimeUnavailable
-from maxd.api.auth import require_device_token
+from maxd.api.auth import require_api_version, require_device_token, require_local_device
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
     GoalSpec,
+    ScheduleClaudeChoice,
     ScheduleCreate,
     ScheduleOut,
     SchedulePatch,
+    ScheduleSpec,
     schedule_blocked,
 )
 from maxd.schedules.scheduler import Clock
@@ -29,7 +31,9 @@ from maxd.store.goals import (
     ScheduleStore,
     TooManyEnabledSchedulesError,
     UnknownGoalError,
+    UnsupportedScheduleModelError,
 )
+from maxd.store.tokens import Device
 
 _LOG = logging.getLogger(__name__)
 
@@ -222,7 +226,12 @@ def register_schedules(
         )
         try:
             created = await _change(
-                changed, lambda: store.create_with_proof(spec, proof, clock.now())
+                changed,
+                lambda: store.create_with_proof(
+                    ScheduleSpec.model_validate(spec.model_dump(exclude={"proof"})),
+                    proof,
+                    clock.now(),
+                ),
             )
         except DeviceProofError as error:
             # Every proof failure answers the same 403; the reason goes
@@ -261,3 +270,27 @@ def register_schedules(
         if not await _change(changed, lambda: store.delete(schedule_id)):
             raise HTTPException(404, detail="Schedule not found")
         return Response(status_code=204)
+
+
+def register_local_claude_schedule(
+    router: APIRouter,
+    store: ScheduleStore,
+    changed: asyncio.Event,
+    configured: EngineProviderName,
+) -> None:
+    """Expose the optional model write on the local Mac listener only."""
+
+    @router.put(
+        "/v1/schedules/{schedule_id}/claude",
+        dependencies=[Depends(require_api_version)],
+    )
+    async def put_schedule_choice(
+        schedule_id: str,
+        body: ScheduleClaudeChoice,
+        _local: Annotated[Device, Depends(require_local_device)],
+    ) -> ScheduleOut:
+        try:
+            record = await _change(changed, lambda: store.set_claude_choice(schedule_id, body))
+        except UnsupportedScheduleModelError:
+            raise HTTPException(409, detail="This schedule does not use Claude.") from None
+        return _out(_get(record, "Schedule"), configured)

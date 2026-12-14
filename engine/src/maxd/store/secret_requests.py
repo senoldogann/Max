@@ -1,6 +1,6 @@
 """Secret-request rows and their SSE events change in one transaction.
 
-The ``secret_requests`` table (migration 22) has no value column by
+The ``secret_requests`` table (migration 23) has no value column by
 design: the secret the owner types never reaches SQLite, a run event
 or a log. A save is proved like an approval allow (task 215): a
 device with an enrolled proof key signs target

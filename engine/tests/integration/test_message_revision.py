@@ -15,6 +15,7 @@ import httpx
 
 from maxd.api import create_app
 from maxd.api.auth import API_VERSION
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
@@ -29,7 +30,11 @@ class NumberedReply:
         self.histories: list[list[str]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.histories.append([owner_text(item) for item in messages])
         yield TextDelta(f"reply {len(self.histories)} to {owner_text(messages[-1])}")
@@ -45,7 +50,11 @@ class HeldFirstReply(NumberedReply):
         self.release = asyncio.Event()
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.histories.append([owner_text(item) for item in messages])
         if len(self.histories) == 1:

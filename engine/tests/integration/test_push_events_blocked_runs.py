@@ -13,6 +13,7 @@ from maxd.api.run_launch import RunLauncher, RunToolAccess
 from maxd.api.run_limits import RunLimits
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.notify.notifier import drain
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
@@ -108,7 +109,11 @@ def test_an_internal_run_never_pushes(tmp_path: Path) -> None:
 
 class _HangingProvider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("working")
         await asyncio.Event().wait()
