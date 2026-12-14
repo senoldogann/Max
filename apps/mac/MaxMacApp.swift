@@ -139,6 +139,7 @@ struct MaxMacApp: App {
         } label: {
             Image(nsImage: menuSession.status.icon.templateImage(size: 16))
                 .accessibilityLabel(menuSession.status.title)
+                .accessibilityIdentifier("menu-bar-extra")
         }
         .menuBarExtraStyle(.window)
     }
