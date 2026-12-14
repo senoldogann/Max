@@ -44,12 +44,16 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
     def app_element(*_args: object) -> object:
         return object()
 
+    def no_settle(*_args: object) -> None:
+        return None
+
     clicks: list[int] = []
 
     def click(*args: object) -> None:
         clicks.append(cast(int, args[2]))
 
     monkeypatch.setattr("maxd.desktop.mac.guard_control", guard)
+    monkeypatch.setattr("maxd.desktop.mac.settle", no_settle)
     monkeypatch.setattr("maxd.desktop.mac.app_element", app_element)
     monkeypatch.setattr("maxd.desktop.mac.click", click)
 

@@ -40,11 +40,15 @@ class _Desk:
         monkeypatch.setattr(self.driver, "_pid", 7)
         monkeypatch.setattr(self.driver, "_elements", {42: (object(), self.node)})
         monkeypatch.setattr("maxd.desktop.mac.guard_control", self._guard)
+        monkeypatch.setattr("maxd.desktop.mac.settle", self._settle)
         monkeypatch.setattr("maxd.desktop.mac.app_element", self._app_element)
         monkeypatch.setattr("maxd.desktop.mac.click", self._click)
 
     def _guard(self, *_args: object) -> AxNode:
         return self.node
+
+    def _settle(self, ax: object, pid: int) -> None:
+        return None
 
     def _app_element(self, ax: object, pid: int) -> object:
         return object()
