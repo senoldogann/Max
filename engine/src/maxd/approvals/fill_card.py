@@ -1,15 +1,9 @@
 """The approval card for filling a saved password (task 359)."""
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.card_rows import (
-    ApprovalPresentation,
-    category_row,
-    row,
-    rows,
-    site_icon,
-)
+from maxd.approvals.card_rows import category_row, row, rows, site_icon
 from maxd.approvals.summary import clean_label, punycode_host
-from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs
+from maxd.approvals.types import ApprovalCategory, ApprovalPresentation, ApprovalTitleArgs
 
 
 def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:

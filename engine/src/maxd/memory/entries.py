@@ -22,6 +22,11 @@ MAX_KEY_CHARS = 40
 Actor = Literal["chat", "reflection", "review"]
 OpKind = Literal["add", "update", "move", "remove", "merge"]
 
+#: One owner message with the time it was sent. The time is part of the
+#: evidence: a quote lifts a forget only when the message carrying it
+#: was sent after the forget, never on the chat's latest message alone.
+type OwnerMessage = tuple[str, datetime]
+
 
 @dataclass(frozen=True, slots=True)
 class Op:
@@ -30,7 +35,9 @@ class Op:
     ``bases`` pairs each targeted key with the first 16 hex of SHA-256 of
     that key's line text in the snapshot the writer was handed.
     ``evidence_at`` is the supporting owner message's ``created_at`` (none
-    for review). ``quote`` is a verbatim owner quote when one is carried.
+    for review, or when the chat has no stored owner message; never a
+    fabricated now, which could lift a forget). ``quote`` is a verbatim
+    owner quote when one is carried.
     """
 
     kind: OpKind
@@ -47,9 +54,9 @@ class Op:
 
 @dataclass(frozen=True, slots=True)
 class KeyRecord:
-    """What the store knows about one key hash: last change and tombstone."""
+    """What the store knows about one key hash: newest evidence and tombstone."""
 
-    last_change_at: datetime | None = None
+    last_evidence_at: datetime | None = None
     tombstone_kind: str | None = None  # "forget" or "undo"
     forgotten_at: datetime | None = None
 

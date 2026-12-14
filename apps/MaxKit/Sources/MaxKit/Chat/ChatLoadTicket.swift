@@ -42,6 +42,7 @@ extension ChatSession {
     /// the open one, whichever selection fails.
     func beginSelection() -> ChatLoadTicket {
         selectionGeneration += 1
+        invalidateSkillScope()
         selectingConversationID = nil
         return ChatLoadTicket(generation: selectionGeneration, scope: .selecting)
     }

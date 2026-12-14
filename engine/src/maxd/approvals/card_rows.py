@@ -1,13 +1,10 @@
 """The approval card's shape and the row helpers every card shares."""
 
-from dataclasses import dataclass
-
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
+    ApprovalDetailKind,
     ApprovalIcon,
-    ApprovalTitleArgs,
-    ApprovalTitleKey,
 )
 
 _MAIL_HOSTS = frozenset(
@@ -24,16 +21,13 @@ _CATEGORY_LABELS = {
 }
 
 
-@dataclass(frozen=True, slots=True)
-class ApprovalPresentation:
-    title_key: ApprovalTitleKey
-    title_args: ApprovalTitleArgs
-    icon: ApprovalIcon
-    details: tuple[ApprovalDetail, ...]
-
-
-def row(label: str, value: str, sensitive: bool = False) -> ApprovalDetail | None:
-    return ApprovalDetail(label, value, sensitive) if value else None
+def row(
+    label: str,
+    value: str,
+    sensitive: bool = False,
+    kind: ApprovalDetailKind = "detail",
+) -> ApprovalDetail | None:
+    return ApprovalDetail(label, value, sensitive, kind) if value else None
 
 
 def rows(*items: ApprovalDetail | None) -> tuple[ApprovalDetail, ...]:

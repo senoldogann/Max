@@ -1,6 +1,6 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323), which has landed.
+Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323) and the shell tools (task 321, engine-side; the taint and `run_commands` seams below are defined and wired, and tasks 319/320 fill them in), which have landed.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -22,9 +22,16 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` text;
   - `file_read` outside the Max workspace;
   - memory written while the conversation is tainted.
+  - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` is the
+    seam. Until taint lands it sets nothing, so a hook run is Ask Risky whatever its schedule's mode
+    (`HOOK_APPROVAL_MODE`), and rotating a Full Auto schedule's hook secret needs a device proof.
+    Switching a schedule to Full Auto deletes its hook secret, so no secret armed without proof
+    survives the switch; the owner re-arms it with a proof (review-511-r2). That keeps "a Full Auto
+    hook needs proof" true in any order of steps, which matters once `HOOK_APPROVAL_MODE` follows
+    the schedule.
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
-  - every shell command outside the allowlist asks, even in full_auto;
+  - every shell command asks, allowlisted ones included, even in full_auto (lead decision on task 321, matching memory writes);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory writes ask.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
@@ -41,7 +48,9 @@ The policy table gains a `run_commands` category, with the default "inherit".
 - The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
 - Deletes still use `delete`, and network sends use `send`.
 
-## `shell_run`, `shell_poll`, `shell_kill` (task 321)
+## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
+
+Until task 320 lands the `run_commands` category, a command outside the allowlist interim-maps to `system_settings` in the gate and always asks, which is stricter than the design below, never looser; landing 320 replaces that mapping. Until task 319 lands taint's real signal, every run counts as tainted (review-424): every command asks in every mode, safe ones and Full Auto included, and the sandbox denies the network; the profile builder and the gate already take the flag, so landing 319 only changes what `main` passes. The spawn helper is `MaxShellHelper`, embedded at `Contents/Helpers/` in Max.app; MaxAgent points maxd at it with `MAX_SHELL_HELPER_PATH`, and without it the shell is unavailable.
 
 **Spawn.** Commands run in `/bin/zsh -c` under `sandbox-exec`, started by a small C helper that calls
 `responsibility_spawnattrs_setdisclaim`. Children therefore never inherit MaxAgent's Accessibility, Screen Recording,
@@ -50,7 +59,7 @@ approval card.
 
 **Process.**
 - stdin is /dev/null and stderr is merged into stdout.
-- Each command gets a new session, and the whole process group is killed on timeout or cancel.
+- Each command gets a new session, and its whole process tree is killed on timeout, cancel or `shell_kill`, `setsid` children included; when a detached descendant cannot be verified dead, the result says so. A background job whose shell exited while a child still runs in its process group counts as running until the group is empty, so poll, the running cap, `shell_kill`, chat delete and shutdown all see it; a synchronous run kills such a child instead of leaving it untracked. A `setsid` or double-forked descendant that still holds stdout also keeps its job live (its output reader never sees EOF) and is reported as a detached descendant that may remain, but once it is orphaned it cannot be named from the process table, so the kill cannot reach it: `shell_kill` then stops reading it and finishes the job, reported, so it frees its running slot. Once a job's shell has been reaped its pid and pgid may be reused by unrelated processes, so a watcher latches the moment the job's group is empty and from then on nothing signals that pgid; after the reap the kill names only members of the job's still-live group, never the old shell's parentage; one that also closed its stdio leaves no witness at all and can outlive the job, the synchronous run and maxd unreported — the sandbox, not the kill, is the boundary for that child. Only the chat that started a background job may poll or kill it, from any later run of that chat; deleting the chat kills its jobs.
 - A synchronous run lasts at most about 100 s, which fits inside the 720 s MCP tool timeout after a late approval.
   Longer work is a background job, followed with `shell_poll` and stopped with `shell_kill`.
 - `live()` is re-checked just before the spawn.
@@ -65,20 +74,23 @@ data and masked against known secrets.
 
 **Sandbox profile.** Its builder is pure. It denies:
 - the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
-- the private key files in `~/.ssh` (the agent socket stays open);
+- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh` and `~/.gnupg`; sealed paths resolve symlinks before the check;
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
 - exec of `/usr/bin/security`.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >` or newline, from a trimmed allowlist with per-command flag
-  denylists, runs without asking. `awk`, `less`, `more` and `printenv` are not on the list.
-- Everything else is `run_commands`.
-- Delete patterns map to `delete`, and network senders map to `send`.
-- `osascript` always asks. `sudo` is refused; the owner runs it.
+- Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
+  flag denylists, is `safe` (it runs without asking only in a clean chat, once taint lands). `awk`, `less`, `more`
+  and `printenv` are not on the list. The approval card shows the command exactly as written, newlines and tabs
+  as visible markers, scrollable and never truncated, and the audit row stores it whole.
+- Everything else is `run_commands`. A line carries the union of its segments' kinds, so `rm x; python3 evil.py` is `delete` and `run_commands` at once: one kind's Allow cannot wave another through, and a Block on any kind in the union blocks the line.
+- Delete patterns map to `delete` (destructive writes included: `truncate`, `sed -i`, `git reset --hard`, a redirect into a file), and network senders map to `send`.
+- `osascript` always asks. `sudo` is refused by a raw word sweep over the whole line, so quoting cannot hide it and a line merely mentioning it is refused too; the owner runs it. An embedded line (`sh -c`, `env -S`, `script -c`, `eval`, `find -exec`, a git `!` alias with its trailing arguments, and every `$(...)` or backtick substitution, double-quoted ones included) is classified as a full line and unioned in; `safe` is whole-line only, so an aliased or nested `ls` still asks.
 
 Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, and the classification only labels
-the approval card.
+the approval card. A Delete or Send Block covers only the recognised patterns, and blocking System settings
+blocks the whole shell.
 
 ## File tools (task 322)
 
