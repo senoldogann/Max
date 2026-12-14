@@ -28,6 +28,7 @@ from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
+from maxd.tool_steps import ToolStepEvent
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -99,6 +100,28 @@ def record_schedule_outcome(
         return None
 
 
+def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], None]:
+    """Persist a run's tool steps as they finish, in call order.
+
+    The write is synchronous, like the approval store's: a step lands
+    before the tool result returns to the model, so it can never race
+    the terminal event and be dropped after it. A store failure is
+    logged and never fails the call the step accounts for.
+    """
+    store = RunStore(database_path)
+
+    def record(step: ToolStepEvent) -> None:
+        try:
+            store.append_event(run_id, step)
+        except Exception as error:
+            logger.warning(
+                "tool_step_persist_failed",
+                extra={"run_id": run_id, "error": type(error).__name__},
+            )
+
+    return record
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -118,6 +141,7 @@ async def execute_run(
         conversation_id=record.conversation_id,
         schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
     )
+    run.activity.step_sink = _step_sink(settings.database_path, record.id)
     scheduled = plan.access.scheduled_actions if plan.access is not None else None
     attempt = None
     if provider is None or failure is not None:

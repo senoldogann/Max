@@ -3,11 +3,12 @@ import Foundation
 import MaxKit
 import SwiftUI
 
-/// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
+/// The Mac frame of `docs/mac-design.md`: the icon rail, then the column
+/// the selected destination shows, with the floating pills over the chat.
 ///
-/// The window toolbar has no title and no background on every destination:
-/// each page carries its own title, and the content scrolls under the
-/// toolbar's buttons with the soft scroll edge, as on the iPhone.
+/// The window has no toolbar and no title text: the rail is the
+/// navigation, the pills float over the column, and the traffic lights
+/// sit in the rail's top area over the background.
 struct MacRootView: View {
     /// Internal, not private, because the detail columns live in
     /// `MacRootView+Columns.swift`; the sessions below are too.
@@ -24,12 +25,17 @@ struct MacRootView: View {
     @State var highlightedApprovalID: String?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
+    /// Questions the quick-ask panel sent. The chat sends the waiting one
+    /// as soon as it has a connected session.
+    let quickAsk: PendingQuickAskStore
     let engineConnectionGeneration: Int
     /// The app's problem-report center: the root keeps its context
     /// current and flushes its outbox whenever Max is usable.
     let reportCenter: MacReportCenter
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
+    @State private var isChatsPanelShown = false
+    @State private var isConfirmingStop = false
     /// Offers the open chat or the current page to the iPhone.
     @State private var handoff = MacHandoff()
     /// Keeps Spotlight in step with the chats the side list loads.
@@ -39,31 +45,38 @@ struct MacRootView: View {
     @Binding var inspectorPanel: InspectorPanel
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-        } detail: {
-            detail
-                .background(MaxTheme.ColorToken.background.color)
+        HStack(spacing: 0) {
+            MacRail(
+                selection: selection,
+                session: connection.session,
+                connectionState: railConnectionState,
+                pendingApprovals: approvalNotifier.pendingCount,
+                showsAvatarStatus: selection != .chat,
+                isInspectorShown: showInspector,
+                canStartNewChat: sideChatList != nil,
+                onSelect: { selection = $0 },
+                onSearch: openChatsPanel,
+                onNewChat: startNewChat,
+                onAvatar: toggleInspector,
+                onStopEverything: stopEverythingAction
+            )
+            Rectangle()
+                .fill(MaxTheme.ColorToken.separator.color)
+                .frame(width: 1)
+                .accessibilityHidden(true)
+            column
         }
+        .background(MaxTheme.ColorToken.background.color)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // The toolbar shows no title, but the Window menu and Mission
         // Control still name the page.
         .navigationTitle(Text(verbatim: selection?.title ?? "Max"))
-        .toolbar {
-            // The toolbar reads from the window title out: New chat, then the
-            // inspector's toggle declared last, so it sits at the trailing
-            // edge beside the panel it opens in both of its states (task 534).
-            ToolbarItem(placement: .primaryAction) {
-                if sideChatList != nil {
-                    newChatButton
-                }
-            }
-            ToolbarItem(placement: .primaryAction) {
-                if showsInspectorToggle {
-                    inspectorToggle
-                }
-            }
+        .alert("Stop everything?", isPresented: $isConfirmingStop) {
+            Button("Cancel", role: .cancel) {}
+            Button("Stop", role: .destructive) { stopEverything() }
+        } message: {
+            MaxTheme.text("Every task in flight stops.", style: .caption)
         }
         .task(id: engineConnectionGeneration) {
             if isConnecting { reconnectWhenIdle = true } else { await connect() }
@@ -84,6 +97,12 @@ struct MacRootView: View {
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)
+        }
+        .onChange(of: quickAsk.revision, initial: true) { _, _ in
+            sendQuickAskQuestion()
+        }
+        .onChange(of: connection.session.map { ObjectIdentifier($0) }) { _, _ in
+            sendQuickAskQuestion()
         }
         .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
             if let request = approvalNotifier.consumeRunOpenRequest() {
@@ -114,78 +133,116 @@ struct MacRootView: View {
         }
     }
 
-    // MARK: - Sidebar
-
-    private var sidebar: some View {
-        List {
-            Section {
-                ForEach(Destination.allCases) { destination in
-                    MacDestinationRow(
-                        destination: destination,
-                        isSelected: isDestinationSelected(destination)
-                    ) {
-                        selection = destination
-                    }
+    /// The column beside the rail, with the floating pills over the chat:
+    /// "Chats" top-left; top-right the status pill while the inspector is
+    /// closed (its header shows the status while it is open, so the pill
+    /// stands down, decision 3317) and the inspector's one toggle at the
+    /// trailing edge in both states (task 534). Other destinations carry
+    /// their own titles until the page frame lands (step 5), and the rail
+    /// avatar's dot and badge carry the state there.
+    private var column: some View {
+        detail
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(MaxTheme.ColorToken.background.color)
+            .overlay(alignment: .topLeading) {
+                if selection == .chat, sideChatList != nil {
+                    chatsPill
+                        .padding(.leading, 16)
+                        .padding(.top, 12)
                 }
             }
-            if let sideChatList {
-                Section {
-                    MacSidebarChats(
+            .overlay(alignment: .topTrailing) {
+                if selection == .chat {
+                    HStack(spacing: 8) {
+                        if !showInspector {
+                            MacStatusPill(
+                                session: connection.session,
+                                connectionState: railConnectionState,
+                                pendingApprovals: approvalNotifier.pendingCount,
+                                isInspectorShown: showInspector,
+                                onOpenInspector: toggleInspector,
+                                onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
+                                onReconnect: retry
+                            )
+                        }
+                        if showsInspectorToggle {
+                            MacInspectorTogglePill(
+                                isInspectorShown: showInspector, action: toggleInspector
+                            )
+                        }
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.top, 12)
+                }
+            }
+    }
+
+    /// The "Chats" pill and the panel it opens, anchored under it.
+    private var chatsPill: some View {
+        MacChatsPill { isChatsPanelShown.toggle() }
+            .popover(isPresented: $isChatsPanelShown, arrowEdge: .bottom) {
+                if let sideChatList {
+                    MacChatListPanel(
                         list: sideChatList,
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
-                        onOpen: { openSideChat($0) },
+                        onOpen: { id in
+                            isChatsPanelShown = false
+                            openSideChat(id)
+                        },
                         onRename: renameSideChat,
-                        onDelete: deleteSideChat
+                        onDelete: deleteSideChat,
+                        onNewChat: {
+                            isChatsPanelShown = false
+                            startNewChat()
+                        }
                     )
-                } header: {
-                    MaxTheme.text("Chats", style: .sectionHeader)
                 }
             }
-        }
-        .safeAreaInset(edge: .top) {
-            MacSidebarLiveIdentity(session: connection.session)
-        }
-        // Settings stays at the foot of the sidebar while the chats scroll
-        // above it, the way the avatar stays at the top (task 534).
-        .safeAreaInset(edge: .bottom) {
-            MacSidebarSettingsRow()
-        }
-        // Side chats scroll under the avatar and the Settings row; the soft
-        // edges fade them instead of cutting them off.
-        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        .navigationSplitViewColumnWidth(min: 220, ideal: 240)
     }
 
+    /// Search from the rail: the chat, with the panel open on its search
+    /// field, after the column has switched and the pill is on screen.
+    private func openChatsPanel() {
+        selection = .chat
+        DispatchQueue.main.async { isChatsPanelShown = true }
+    }
 
+    /// The connection state the rail dot and the status pill carry.
+    private var railConnectionState: MacConnectionState {
+        switch connection {
+        case .ready: return .connected
+        case .starting, .offline: return .reconnecting
+        case .needsUpdate, .unavailable: return .notRunning
+        }
+    }
 
-    /// The open chat while Chat shows, so its row in the list carries the
-    /// selection; nil on every other destination.
+    /// Stop everything from the rail menu, nil while maxd is unreachable.
+    private var stopEverythingAction: (() -> Void)? {
+        guard case .ready = connection else { return nil }
+        return { isConfirmingStop = true }
+    }
+
+    private func stopEverything() {
+        guard case .ready(_, _, _, _, let client) = connection else { return }
+        Task { _ = try? await client.stopAllRuns() }
+    }
+
+    /// The open chat while Chat shows; nil on every other destination.
     private var selectedChatID: String? {
         guard selection == .chat else { return nil }
         return connection.session?.openConversationID
     }
 
-    /// One selection in the sidebar at a time: on Chat, the open chat's row
-    /// is selected when the list holds it, and the Chat row only for a new
-    /// chat that is not in the list yet.
-    private func isDestinationSelected(_ destination: Destination) -> Bool {
-        guard destination == selection else { return false }
-        guard destination == .chat, let selectedChatID else { return true }
-        return !(sideChatList?.rows.contains { $0.id == selectedChatID } ?? false)
-    }
-
-    /// Reloads the side chats without changing the search. The open chat
-    /// stays in the list, where it is marked as selected.
+    /// Reloads the side chats without changing the search.
     private func reloadSideChats() async {
         await sideChatList?.load(openConversationID: nil, query: chatSearchText)
         await indexChatsForSpotlight()
     }
 
-    /// Makes Spotlight hold exactly the chats the side list holds: the open
-    /// one is in that list, so it is findable too. A search narrows the list
-    /// to its matches, and the list is not there before the first connect;
-    /// neither is the set of chats Max has, so neither is indexed.
+    /// Makes Spotlight hold exactly the chats the side list holds. A
+    /// search narrows the list to its matches, and the list is not there
+    /// before the first connect; neither is indexed.
     private func indexChatsForSpotlight() async {
         guard sideChatList != nil, sideChatSearchQuery(chatSearchText) == nil else { return }
         let now = Date()
@@ -210,11 +267,29 @@ struct MacRootView: View {
         connection.session?.insertIntoComposer(text)
     }
 
+    /// Sends the question the quick-ask panel left, in the open chat, once
+    /// the chat has a session. Before that (maxd still starting) the
+    /// question waits in the store, so it is neither lost nor sent twice.
+    /// The Chat destination shows the message and its reply; when the
+    /// composer holds the owner's own draft the question joins it there
+    /// instead (see `ChatSession.sendQuickAsk(_:language:)`).
+    private func sendQuickAskQuestion() {
+        guard let session = connection.session, let submission = quickAsk.take() else { return }
+        selection = .chat
+        Task {
+            await session.sendQuickAsk(
+                submission.question,
+                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            )
+            await reloadSideChats()
+        }
+    }
+
     /// Starts a new chat in the Chat destination and refreshes the list, so
-    /// the chat it replaced shows up there once it has a message.
-    /// Internal, not private, because the toolbar buttons live in
-    /// `MacRootView+Columns.swift`.
-    func startNewChat() {
+    /// the chat it replaced shows up there once it has a message. The rail
+    /// and the chat list panel are its entry points; there is no toolbar
+    /// button for it.
+    private func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()
         Task {
@@ -228,10 +303,9 @@ struct MacRootView: View {
     }
 
     /// Deletes one chat; when it was the open one, the session opens the
-    /// newest remaining chat or a new one, and the list reloads so the
-    /// open chat's row is marked again. The session knows the delete is
-    /// this device's own before it starts, so a 404 for the chat meanwhile
-    /// never says another device deleted it.
+    /// newest remaining chat or a new one, and the list reloads. The
+    /// session knows the delete is this device's own before it starts,
+    /// so a 404 meanwhile never says another device deleted it.
     private func deleteSideChat(id: String) {
         connection.session?.deletionStarted(id: id)
         Task {
@@ -248,12 +322,10 @@ struct MacRootView: View {
 
     /// Opens maxd and starts the chat; the chat's first round is the one
     /// version check, and only an agreeing engine gets the other sessions.
-    ///
-    /// A second call while one is in flight is a no-op. What the chat being
-    /// replaced hands over is `ChatSession.handover()`: read before the
-    /// connect to prepare the new chat's start (an owner on a new chat
-    /// stays on one), and again after it to finish, so text typed while
-    /// maxd was coming back is kept too.
+    /// A second call while one is in flight is a no-op. The replaced
+    /// chat's `ChatSession.handover()` is read before the connect to
+    /// prepare the new chat's start, and again after it to finish, so
+    /// text typed while maxd was coming back is kept too.
     func connect() async {
         guard !isConnecting else { return }
         isConnecting = true
@@ -350,7 +422,7 @@ struct MacRootView: View {
     }
 
     /// Shows or hides the inspector. Opening it while approvals wait shows
-    /// them, since the toggle's badge is what invited the click.
+    /// them, since the avatar's badge is what invited the click.
     func toggleInspector() {
         if showInspector {
             showInspector = false
@@ -361,12 +433,12 @@ struct MacRootView: View {
         }
         showInspector = true
     }
-
 }
 
 #Preview {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
+        quickAsk: PendingQuickAskStore(),
         engineConnectionGeneration: 0,
         reportCenter: MacReportCenter(),
         showInspector: .constant(false),

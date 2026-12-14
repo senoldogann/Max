@@ -154,7 +154,12 @@ def test_editing_a_folded_message_clears_the_stale_summary(tmp_path: Path) -> No
         settings.database_path, conversation.id, "- user: the gate code is 4815", reply.id
     )
     run_id = revise_message(
-        settings.database_path, conversation.id, first.id, "the gate code is 9999", "scripted"
+        settings.database_path,
+        settings.attachments_dir,
+        conversation.id,
+        first.id,
+        "the gate code is 9999",
+        "scripted",
     )
     assert run_id is not None
     assert read_history_summary(settings.database_path, conversation.id) == (None, None)

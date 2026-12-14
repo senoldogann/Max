@@ -28,6 +28,64 @@ final class LocalizationTests: XCTestCase {
         assertTurkishCoverage(strings, name: "MaxAgent InfoPlist")
     }
 
+    /// Task 390: each side's update message exists in English and
+    /// Turkish on both apps — the shared MaxKit sentence a 426 shows,
+    /// the iOS update-needed screen's reasons, and the Mac update
+    /// screen's titles and messages.
+    func testEachSidesUpdateMessageExistsInEnglishAndTurkishOnBothApps() throws {
+        let catalogs: [(path: String, keys: [String])] = [
+            (
+                "Sources/MaxKit/Resources/Localizable.xcstrings",
+                [
+                    "Update this app: maxd no longer speaks API version %lld.",
+                    "Update Max on the Mac: maxd no longer speaks API version %lld.",
+                ]
+            ),
+            (
+                "../ios/Localizable.xcstrings",
+                [
+                    "Update this app to keep working with Max on your Mac.",
+                    "Update Max on your Mac to keep working with this app.",
+                ]
+            ),
+            (
+                "../mac/Localizable.xcstrings",
+                [
+                    "Update this app",
+                    "This copy of Max is older than the one running in the "
+                        + "background. Install the latest Max, then try again.",
+                    "Max needs an update",
+                    "Max updates itself in the background. Try again in a moment.",
+                ]
+            ),
+        ]
+        for catalog in catalogs {
+            let strings = try catalogStrings(at: catalog.path)
+            for key in catalog.keys {
+                for language in ["en", "tr"] {
+                    let value = localizedValue(
+                        strings: strings, key: key, language: language
+                    )
+                    XCTAssertFalse(
+                        value?.isEmpty ?? true,
+                        "\(catalog.path) is missing \(language) for “\(key)”"
+                    )
+                }
+            }
+        }
+    }
+
+    private func localizedValue(
+        strings: [String: Any], key: String, language: String
+    ) -> String? {
+        guard let entry = strings[key] as? [String: Any],
+            let localizations = entry["localizations"] as? [String: Any],
+            let localization = localizations[language] as? [String: Any],
+            let unit = localization["stringUnit"] as? [String: Any]
+        else { return nil }
+        return unit["value"] as? String
+    }
+
     // MARK: - Runtime resolution
 
     func testTurkishMessageResolvesFromMaxKitCatalog() {

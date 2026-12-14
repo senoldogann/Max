@@ -22,6 +22,7 @@ prompt says so, as it does for the tool record inside an assistant turn.
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from maxd.attachments.records import PromptAttachment
 from maxd.providers.base import ChatMessage
 
 #: Characters of history one run receives, summary and digests included.
@@ -63,6 +64,7 @@ class HistoryTurn:
     role: str
     text: str
     digest: str | None = None
+    attachments: tuple[PromptAttachment, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,8 +114,9 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
 def render_turn(turn: HistoryTurn) -> ChatMessage:
     """One turn as the provider receives it, its tool record attached."""
     if turn.digest:
-        return ChatMessage(turn.role, f"{turn.text}\n\n{_DIGEST_HEADER}\n{turn.digest}")
-    return ChatMessage(turn.role, turn.text)
+        text = f"{turn.text}\n\n{_DIGEST_HEADER}\n{turn.digest}"
+        return ChatMessage(turn.role, text, turn.attachments)
+    return ChatMessage(turn.role, turn.text, turn.attachments)
 
 
 def _summary_line(turn: HistoryTurn) -> str:

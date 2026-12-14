@@ -97,6 +97,15 @@ public func ownerFacingErrorText(for error: Error) -> String {
     if let clientError = error as? MaxClientError, case .policy = clientError {
         return clientError.errorDescription ?? ownerFacingText(for: .other)
     }
+    if let clientError = error as? MaxClientError,
+        case .updateNeeded(let body) = clientError
+    {
+        // The kind alone cannot name the side; the 426 body can, and an
+        // old engine must ask for a Mac update, not an app update.
+        return updateNeededMessage(
+            side: updateNeededSide(body: body, client: .current)
+        )
+    }
     return ownerFacingText(for: ownerFacingFailure(for: error))
 }
 
@@ -126,6 +135,8 @@ public func ownerFacingText(for failure: OwnerFacingFailure) -> String {
             table: "Errors", bundle: .module
         )
     case .updateNeeded:
+        // No body here to name the side from, so this app is the
+        // fallback; `ownerFacingErrorText(for:)` reads the 426 body.
         return updateNeededMessage(side: .app)
     case .unreadableAnswer:
         return String(

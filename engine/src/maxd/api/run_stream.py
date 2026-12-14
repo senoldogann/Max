@@ -48,6 +48,7 @@ from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
+from maxd.tool_steps import utc_now_iso, web_search_step
 
 logger = logging.getLogger(__name__)
 
@@ -282,6 +283,11 @@ async def stream_run(
                 if kept is None:
                     continue
                 await persist_event(store, run.run_id, kept)
+                if isinstance(kept, ToolCall) and kept.name == "web_search":
+                    # The CLI's own search never reaches the MCP server, so
+                    # its step is built here from the stream's tool call:
+                    # outcome unknown, no duration, never the query.
+                    await persist_event(store, run.run_id, web_search_step(kept.id, utc_now_iso()))
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"

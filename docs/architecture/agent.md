@@ -12,6 +12,18 @@
   and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
   Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+- **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
+  `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
+  only where an allowlisted extractor can name one without content (a site's host with port and userinfo
+  stripped and punycoded, never an IP literal or a local-network name; an app's name; a file's name without
+  its folder), a closed outcome and reason, counts the arguments carry, and timing. Typed values, queries
+  and page text never enter a step; `browser_act`, `desktop_act` and memory queries name no target. Cards
+  (the secret card included) and a question are part of the answer and record no step. An approval wait is its own `approval_ask`
+  step with the decision as its outcome, recorded before the call it gated. The CLI's own `WebSearch`
+  never reaches the MCP server, so its step is built from the stream's tool call with outcome `unknown`
+  and no duration. Steps ride the run-event stream like every other event: an older app skips the unknown
+  type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
+  proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition

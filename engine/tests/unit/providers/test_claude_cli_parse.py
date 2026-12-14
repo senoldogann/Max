@@ -176,7 +176,12 @@ def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
 
 def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None, (), CLI_DEFAULT
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        None,
+        (),
+        CLI_DEFAULT,
+        False,
     )
     assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
@@ -299,6 +304,7 @@ def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() ->
         url,
         (),
         CLI_DEFAULT,
+        False,
     )
     # ToolSearch rides along so rarely used MCP definitions stay deferred
     # (task 343); leaving it out of --tools would load them all upfront.
@@ -340,6 +346,7 @@ def test_web_search_is_both_available_and_allowed(
         mcp_url,
         ("WebSearch",),
         CLI_DEFAULT,
+        False,
     )
     assert command[command.index("--tools") + 1] == tools
     assert command[command.index("--allowedTools") + 1] == allowed

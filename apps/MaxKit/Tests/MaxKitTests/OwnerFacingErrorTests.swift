@@ -53,6 +53,24 @@ final class OwnerFacingErrorTests: XCTestCase {
         XCTAssertEqual(text, ownerFacingText(for: .macNotAnswering))
     }
 
+    /// Task 390: a 426 from an old engine asks for a Mac update in the
+    /// owner's words, not an app update; the body names the side.
+    func testA426NamesTheSideToUpdate() {
+        let oldEngine = MaxClientError.updateNeeded(
+            body: #"{"detail":{"code":"api_version_mismatch","error":"x","api_version":2}}"#
+        )
+        XCTAssertEqual(
+            ownerFacingErrorText(for: oldEngine), updateNeededMessage(side: .mac)
+        )
+        XCTAssertEqual(oldEngine.errorDescription, updateNeededMessage(side: .mac))
+        let newEngine = MaxClientError.updateNeeded(
+            body: #"{"detail":{"code":"api_version_mismatch","error":"x","api_version":4}}"#
+        )
+        XCTAssertEqual(
+            ownerFacingErrorText(for: newEngine), updateNeededMessage(side: .app)
+        )
+    }
+
     func testOwnTypedErrorsKeepTheirWords() {
         struct Worded: LocalizedError {
             var errorDescription: String? { "Already worded for the owner." }

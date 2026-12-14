@@ -57,8 +57,8 @@ def test_cancelled_stop_still_ends_the_run_and_advances_the_queue(tmp_path: Path
         launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
 
@@ -111,7 +111,7 @@ def test_overlapping_stops_join_one_finalization(tmp_path: Path, monkeypatch: Mo
         asyncio.get_running_loop().set_default_executor(executor)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await gate.wait_started()
             run_task = next(iter(launcher.tasks))
@@ -194,8 +194,8 @@ def test_stop_racing_a_natural_finish_reports_finished(
         monkeypatch.setattr(RunStore, "try_end_run", gated_end)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert run_id is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             run_task = next(iter(launcher.tasks))
@@ -262,7 +262,7 @@ def test_watchdog_and_owner_stop_overlap_first_caller_wins(
         try:
             if kind == "chat":
                 chat = ConversationStore(settings.database_path).create_conversation("chat")
-                run_id = launcher.interactive(chat.id, prompt, None)
+                run_id = launcher.interactive(chat.id, prompt, None, ())
                 assert run_id is not None
             else:
                 schedule = ScheduleStore(settings.database_path).create(
@@ -322,7 +322,7 @@ def test_stop_all_joins_a_concurrent_stop(tmp_path: Path, monkeypatch: MonkeyPat
         launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await gate.wait_started()
 
@@ -357,7 +357,7 @@ def test_close_waits_for_a_finalization_in_flight(tmp_path: Path, monkeypatch: M
         closed = False
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await gate.wait_started()
             run_task = next(iter(launcher.tasks))
