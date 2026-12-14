@@ -16,7 +16,7 @@ import XCTest
 final class MaxMacIdeasUITests: XCTestCase {
 
     /// Identifiers of the controls these flows use (`MacIdeasScreen`,
-    /// `MacFeedScreen`); the sidebar rows go by `Destination` raw value.
+    /// `MacFeedScreen`); the rail icons go by `Destination` raw value.
     private enum ID {
         static let ideas = "ideas"
         static let feed = "feed"
@@ -67,7 +67,7 @@ final class MaxMacIdeasUITests: XCTestCase {
         )
         E2EHarness.startNewChat(in: app)
 
-        E2EHarness.openSidebarDestination(ID.ideas, in: app)
+        E2EHarness.openRailDestination(ID.ideas, in: app)
         // A fresh maxd offers only the built-in starter; hiding it, as the
         // owner would, empties the list.
         hide(E2EHarness.onlyStarterIdea(in: app), in: app)
@@ -100,7 +100,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             "composer did not appear after relaunch"
         )
         E2EHarness.startNewChat(in: app)
-        E2EHarness.openSidebarDestination(ID.ideas, in: app)
+        E2EHarness.openRailDestination(ID.ideas, in: app)
         assertTextExists(Fixture.chatTitle, in: app)
         assertTextExists(Fixture.scheduleTitle, in: app)
         XCTAssertFalse(
@@ -129,7 +129,7 @@ final class MaxMacIdeasUITests: XCTestCase {
         )
 
         // The taken idea is gone; a second idea joins the draft on a new line.
-        E2EHarness.openSidebarDestination(ID.ideas, in: app)
+        E2EHarness.openRailDestination(ID.ideas, in: app)
         assertTextGone(Fixture.chatTitle, in: app)
         E2EHarness.activate(E2EHarness.ideaRow(Fixture.scheduleTitle, in: app))
         assertComposerContains(Fixture.chatWhy + "\n" + Fixture.scheduleTitle, in: app)
@@ -146,7 +146,7 @@ final class MaxMacIdeasUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; the chat is the landing screen"
         )
-        E2EHarness.openSidebarDestination(ID.feed, in: app)
+        E2EHarness.openRailDestination(ID.feed, in: app)
         let empty = E2EHarness.element(ID.feedEmpty, in: app)
         XCTAssertTrue(
             empty.waitForExistence(timeout: 20),

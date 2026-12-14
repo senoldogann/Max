@@ -137,6 +137,40 @@ public func chatStatusLine(
     return ChatStatusLine(text: text, needsApproval: false, scrollsToPendingCard: false)
 }
 
+/// The waiting-on-the-owner line on its own, for a status surface that
+/// also carries approvals asked in other chats: the words stay the one
+/// wording wherever the line shows.
+public func approvalNeededStatusLine(locale: Locale) -> ChatStatusLine {
+    ChatStatusLine(
+        text: String(
+            localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
+        ),
+        needsApproval: true,
+        scrollsToPendingCard: true
+    )
+}
+
+/// What tapping an "Approval needed" status line does. The card in the
+/// open chat is the one place that approval is decided, so the tap
+/// scrolls to it; only an approval asked in another chat opens the
+/// approvals list, which is where that card lives.
+public enum ApprovalStatusTap: Equatable, Sendable {
+    case scrollToCard
+    case openApprovals
+    case none
+}
+
+/// The tap for a status line over the open chat, given whether a card
+/// waits in it out of view and how many approvals wait in other chats.
+/// A card on screen is not passed as waiting: the card itself is the
+/// one place then, and only another chat's approval takes the tap.
+public func approvalStatusTap(
+    hasPendingInOpenChat: Bool, pendingApprovalsElsewhere: Int
+) -> ApprovalStatusTap {
+    if hasPendingInOpenChat { return .scrollToCard }
+    return pendingApprovalsElsewhere > 0 ? .openApprovals : .none
+}
+
 /// The running tool in words, in the present tense. A web search (the
 /// provider's own, `web_search`) says it searches, never which page the
 /// browser last showed; it shares `browsedWeb` with the browser tools only

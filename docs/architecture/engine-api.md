@@ -287,7 +287,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   message revision routes), `attachments` (the upload routes, with the limits in
   `attachment_limits`) and `conversation_change` (the engine serves
   `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) are listed
-  today. An engine that predates `features` omits it, and every feature then reads as off. The
+  today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  `live.md`). An engine that predates `features` omits it, and every feature then reads as off. The
   contract gate classes a route added to the schema as compatible for both pairs on that rule, and
   records that it cannot read the app's gating.
   The optional `goal_hierarchy` capability enables goal create and patch requests
