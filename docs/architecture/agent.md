@@ -43,6 +43,21 @@
   `anthropic/alwaysLoad` key, and the 2.1.7 changelog entry enables MCP tool search auto mode by
   default; that the owner's CLI (2.1.337) actually defers in a Max run was not verified live, and
   neither was the live eval suite (it spends the owner's subscription).
+- **Owner steering (task 340):** a message the owner sends while a chat run is working is stored
+  at once with its own queued run, as before, and delivered to the running run at its next MCP
+  tool boundary: after the tool result is built, one atomic store claim takes every queued owner
+  message in the same conversation — only while that run is still running and is an interactive
+  chat run (no schedule), so parallel tool calls race and exactly one result carries the notes,
+  and the memory tidy endpoint, which has no steering store, never steers. The model sees one
+  extra text block after the tool result (result text and error flag untouched), each message in
+  order inside an `<owner_message>` fence under a line saying the owner sent it while the run was
+  working and it steers the current reply; the base prompt says owner messages can arrive this
+  way. A steered run ends `done` with `chat_started` set, a terminal `Done` event and
+  `runs.steered_into` naming the run that received it, so its watchers see started then done; it
+  gets no activity row, and the transcript keeps the owner message where it was sent, before the
+  reply that answers it. `steered_into` rides additively on the message and created-run responses
+  (API 3). If the run ends or stops before any boundary, nothing is claimed and the queued run
+  starts next, as it did before steering.
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:
