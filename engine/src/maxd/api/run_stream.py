@@ -22,6 +22,7 @@ from maxd.agent.prompt import (
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
+from maxd.api.go_run import GoTools
 from maxd.api.text_job import TextJobInvalid
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
@@ -43,6 +44,7 @@ from maxd.providers.base import (
     ToolResult,
 )
 from maxd.providers.events import event_to_dict
+from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import MessageItem
 from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
@@ -102,7 +104,7 @@ class RunPlan:
     """
 
     prompt: Callable[[], ProviderPrompt]
-    access: RunToolAccess | None
+    access: RunToolAccess | GoTools | None
     keep: Callable[[StreamEvent], StreamEvent | None]
     choice: ModelChoice
     finish_private_reply: Callable[[], str] | None = None
@@ -242,10 +244,16 @@ async def stream_run(
     system = prompt.system
     if attempt is not None:
         system += "\n\n" + attempt.provider_note()
-    events = provider.stream(prompt.history, system, mcp, plan.choice)
+    go = plan.access if isinstance(plan.access, GoTools) else None
+    events = (
+        go.stream(provider, ProviderPrompt(prompt.history, system), run)
+        if go is not None and isinstance(provider, OpenCodeGo)
+        else provider.stream(prompt.history, system, mcp, plan.choice)
+    )
     cleanup = (
         aclosing(cast(AsyncGenerator[ProviderEvent], events))
-        if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
+        if (go is not None or plan.finish_private_reply is not None)
+        and isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )
     # One provider line per stream, whatever ends it. A raise gets the run's own code

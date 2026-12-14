@@ -10,7 +10,7 @@ iPhone: Max (SwiftUI, iOS 26)                 Mac: Max.app (SwiftUI, macOS 26)
                  maxd (Python 3.13 daemon, 127.0.0.1:8770; child of MaxAgent)
                    ├─ api        REST, resumable SSE, one binary WebSocket for live view
                    ├─ agent      runs, tool registry, approval gate
-                   ├─ providers  claude-subscription (CLI), opencode-go (chat only); claude-api planned
+                   ├─ providers  claude-subscription (CLI), opencode-go (chat and public web reads); claude-api planned
                    ├─ browser    Playwright + CDP on Max's own Chrome profile
                    ├─ desktop    Accessibility and CGEvent input (PyObjC)
                    ├─ live       CDP screencast frames, ScreenCaptureKit → VideoToolbox H.264
