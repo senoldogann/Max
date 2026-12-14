@@ -1,5 +1,6 @@
 """Approval seam shared by Max tool handlers."""
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -36,6 +37,19 @@ class GateDecision:
         if self.live is not None and not self.live():
             return "This run has ended. The action was not taken."
         return None
+
+
+async def refusal_off_loop(decision: GateDecision, fallback: str) -> str | None:
+    """``decision.refusal`` with its database read off the event loop.
+
+    ``live`` re-reads the policy and the run state; on a locked
+    database that read waits out the busy timeout, so async handlers
+    on the browser and desktop paths read it in a thread (task 397).
+    A refused decision reads nothing and answers at once.
+    """
+    if not decision.allowed or decision.live is None:
+        return decision.refusal(fallback)
+    return await asyncio.to_thread(decision.refusal, fallback)
 
 
 class Gate(Protocol):
