@@ -57,6 +57,11 @@ extension MacRootView {
         session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
     ) -> some View {
         ChatScreen(session: session)
+            // While the inspector shows its live panel, the in-chat live
+            // card hides: the same picture never shows twice.
+            .environment(
+                \.maxLiveInspectorShown, showInspector && inspectorPanel == .live
+            )
             .onChange(of: session.connectionState) { _, state in
                 switch state {
                 case .lost:
@@ -80,7 +85,8 @@ extension MacRootView {
                     client: client,
                     approvalsSession: approvalsSession,
                     chatSession: session,
-                    highlightedApprovalID: highlightedApprovalID
+                    highlightedApprovalID: highlightedApprovalID,
+                    viewerState: liveViewerState
                 )
                 .inspectorColumnWidth(min: 300, ideal: MaxTheme.Spacing.inspectorWidth, max: MaxTheme.Spacing.inspectorWidth)
             }

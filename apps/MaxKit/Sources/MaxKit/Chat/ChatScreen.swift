@@ -46,10 +46,20 @@ public struct ChatScreen: View {
     @State private var revealedPart: ChatReplyPartID?
     /// One body line at the owner's text size, for the reply budget.
     @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
-    /// The full browser sheet, on the same shared model as the live card.
+    /// The full live viewer, on the same shared models as the live card.
     // Internal, not private: the sheet is presented from
-    // `ChatScreen+Composer.swift`.
-    @State var showingBrowserSheet = false
+    // `ChatScreen+Composer.swift`, and the mini player in
+    // `ChatScreen+Live.swift` reads it.
+    @State var showingLiveViewer = false
+    /// Which stream the viewer opens on: the picture the run offers.
+    @State var liveViewerChoice: LiveStreamChoice = .browser
+    /// The composer area's top edge in global coordinates, reported by
+    /// `composerArea`, so the mini player floats above it. Infinite until
+    /// the composer first lays out.
+    @State var composerTopY: CGFloat = .infinity
+    /// True while the Mac inspector shows its live panel: the in-chat live
+    /// card hides, so the same picture never shows twice.
+    @Environment(\.maxLiveInspectorShown) var liveInspectorShown
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
@@ -62,6 +72,15 @@ public struct ChatScreen: View {
 
     public var body: some View {
         transcript
+            .overlay {
+                liveMiniPlayerOverlay
+                    .opacity(isBehindDrawer ? 0 : 1)
+                    .accessibilityHidden(isBehindDrawer)
+                    .allowsHitTesting(!isBehindDrawer)
+            }
+            // The chrome's watch button asks for the full viewer; the
+            // screen that owns the sheet answers.
+            .onChange(of: session.liveViewerRequests) { _, _ in openLiveViewer() }
             .background(MaxTheme.ColorToken.background.color)
             // The notice travels with the alert, so its sentence stays on
             // screen while the alert closes.
@@ -93,7 +112,7 @@ public struct ChatScreen: View {
                 failureLine(failure, alignment: .leading)
                     .id(ChatTimelineRow.ID.runFailure)
             }
-            liveBrowserCard
+            liveCard
         }
     }
 
@@ -465,21 +484,6 @@ public struct ChatScreen: View {
     private func popsIn(_ message: ChatMessage) -> Bool {
         message.id == session.transcript.completedReplyID
             && !poppedReplyIDs.contains(message.id)
-    }
-
-    /// The live card as the transcript's last item: the run's browser, while
-    /// it is still going. Nothing when the run never browsed, or has ended.
-    @ViewBuilder
-    private var liveBrowserCard: some View {
-        if showsLiveBrowserCard(session.transcript),
-            let model = session.liveBrowserModel,
-            let step = liveBrowserStepText(for: session.transcript, locale: locale)
-        {
-            LiveBrowserCard(model: model, stepText: step) {
-                showingBrowserSheet = true
-            }
-            .id(ChatTimelineRow.ID.liveBrowserCard)
-        }
     }
 
     private var typingIndicator: some View {

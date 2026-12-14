@@ -43,6 +43,10 @@ struct MacRootView: View {
     @State var isRetrying = false
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
+    /// Where the inspector's "Expand" hands the streams for the separate
+    /// live viewer window. Internal, not private, because the detail
+    /// columns pass it to the inspector.
+    let liveViewerState: LiveViewerWindowState
 
     var body: some View {
         HStack(spacing: 0) {
@@ -442,6 +446,7 @@ struct MacRootView: View {
         engineConnectionGeneration: 0,
         reportCenter: MacReportCenter(),
         showInspector: .constant(false),
-        inspectorPanel: .constant(.live)
+        inspectorPanel: .constant(.live),
+        liveViewerState: LiveViewerWindowState()
     )
 }

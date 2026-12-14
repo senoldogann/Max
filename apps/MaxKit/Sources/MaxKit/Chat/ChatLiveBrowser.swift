@@ -5,6 +5,11 @@ public func isBrowserTool(_ bareName: String) -> Bool {
     ["browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check"].contains(bareName)
 }
 
+/// The desktop tools, as the engine names them, after the `mcp__max__` prefix is stripped.
+public func isDesktopTool(_ bareName: String) -> Bool {
+    ["desktop_look", "desktop_act"].contains(bareName)
+}
+
 /// The host of the URL in a `browser_navigate` call's arguments, or nil when there is none.
 ///
 /// Only the host is kept: the path and query never reach the screen, so a
@@ -46,7 +51,21 @@ public func actionKind(forTool name: String) -> ActivityActionKind? {
 /// never shows here; a run that used the browser earlier but has ended
 /// or was stopped has `isRunning` false, so its card is gone.
 public func showsLiveBrowserCard(_ transcript: ChatTranscript) -> Bool {
-    transcript.isRunning && transcript.browserUsedInRun
+    liveWatchKind(for: transcript) == .browser
+}
+
+/// Whether the live desktop card shows as the transcript's last item: this
+/// run used the Mac and is still going, and the browser card is not the
+/// picture the run offers (`liveWatchKind`), so one card shows at a time.
+public func showsLiveDesktopCard(_ transcript: ChatTranscript) -> Bool {
+    liveWatchKind(for: transcript) == .desktop
+}
+
+/// The desktop card's step words: the Mac action in the present tense.
+/// Nil when the run never used the Mac.
+public func liveDesktopStepText(for transcript: ChatTranscript, locale: Locale) -> String? {
+    guard transcript.desktopUsedInRun else { return nil }
+    return liveActionText(for: .usedMac, host: nil, locale: locale)
 }
 
 /// One action kind in words, in the present tense, for the live status line

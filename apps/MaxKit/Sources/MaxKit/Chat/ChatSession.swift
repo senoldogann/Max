@@ -70,6 +70,13 @@ public final class ChatSession {
     /// Taps on the waiting caption, counted so the chat screen scrolls
     /// to the pending card on every tap, even a repeat.
     public internal(set) var pendingCardScrollRequests = 0
+    /// Whether the in-chat live card is on screen right now, as the chat
+    /// screen reports it. The mini player floats only while the card is
+    /// scrolled out of view, so the same picture never shows twice.
+    public internal(set) var liveCardVisible = false
+    /// Taps on the chrome's watch button, counted so the chat screen opens
+    /// the full viewer on every tap, even a repeat.
+    public internal(set) var liveViewerRequests = 0
 
     let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -293,6 +300,35 @@ public final class ChatSession {
     /// sheet refcount its stream, so closing one never stops the other while
     /// it is still on screen.
     public private(set) var liveBrowserModel: LiveViewModel?
+
+    /// The shared desktop stream for the chat's live card, the mini player
+    /// and the viewer, created when the desktop picture first shows. One
+    /// model for every view: they refcount its stream, so closing one never
+    /// stops another while it is still on screen.
+    public private(set) var liveDesktopModel: DesktopLiveViewModel?
+
+    /// The shared desktop stream model, creating it on first use. Nil when
+    /// the client has no live URL. The model lives with the session, so a
+    /// new session after a reconnect never reuses a model bound to the old
+    /// token.
+    public func makeLiveDesktopModel() async -> DesktopLiveViewModel? {
+        if let liveDesktopModel { return liveDesktopModel }
+        guard let model = await client.makeDesktopLiveView() else { return nil }
+        liveDesktopModel = model
+        return model
+    }
+
+    /// The chat screen reports the live card entering or leaving the
+    /// viewport, the way it reports a pending card.
+    public func liveCardVisibilityChanged(visible: Bool) {
+        liveCardVisible = visible
+    }
+
+    /// The chrome's watch button was tapped: the chat screen opens the
+    /// full viewer on the run's live picture.
+    public func requestLiveViewer() {
+        liveViewerRequests += 1
+    }
 
     /// The shared browser stream model, creating it on first use. Nil when the
     /// client has no live URL. The model lives with the session, so a new

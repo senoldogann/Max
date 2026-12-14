@@ -54,6 +54,10 @@ public final class DesktopLiveViewModel: Identifiable {
     /// The view wants the stream; a return from the background restarts a
     /// stream the system killed while the app was away.
     private var wantsStream = false
+    /// The views sharing this stream — the chat card, the mini player, the
+    /// inspector panel, the viewer — so one leaving never stops another
+    /// still on screen, the way the browser model already counts.
+    private var owners = LiveStreamOwners()
     private var lastKeyFrameRequest: Date?
     /// The newest sequence ACKed on this connection. ACKs are cumulative
     /// and must never go backwards, so anything at or below this is not
@@ -80,9 +84,23 @@ public final class DesktopLiveViewModel: Identifiable {
         displayLayer.backgroundColor = CGColor(gray: 0, alpha: 1)
     }
 
-    /// Starts the desktop stream. A no-op when already running.
+    /// Starts the desktop stream for one more owner. A stream that is
+    /// already running stays running; one that ended on its own starts
+    /// again for the new owner.
     public func start() async {
+        _ = owners.acquire()
         wantsStream = true
+        openStream()
+    }
+
+    /// Opens the stream again after it failed, for the views that already
+    /// own it; a stream that is running, or has no owner left, is left alone.
+    public func retry() async {
+        guard owners.count > 0 else { return }
+        openStream()
+    }
+
+    private func openStream() {
         guard streamTask == nil else { return }
         startedAt = Date()
         timeToFirstKeyFrame = nil
@@ -127,9 +145,11 @@ public final class DesktopLiveViewModel: Identifiable {
         }
     }
 
-    /// Stops the stream and tells maxd to stop watching, so capture ends
-    /// on the engine side.
+    /// Stops the stream for one owner, and tells maxd to stop watching
+    /// only when the last owner leaves, so capture ends on the engine side
+    /// exactly when nothing shows the desktop any more.
     public func stop() async {
+        guard owners.release() else { return }
         wantsStream = false
         let generation = streamGeneration
         streamTask?.cancel()
@@ -158,7 +178,7 @@ public final class DesktopLiveViewModel: Identifiable {
         guard wantsStream else { return }
         flush(removeImage: false)
         if streamTask == nil {
-            await start()
+            openStream()
         } else {
             await requestKeyFrame()
         }
@@ -308,13 +328,17 @@ public final class DesktopLiveViewModel: Identifiable {
 /// Shows the desktop stream, or why there is none.
 public struct LiveDesktopView: View {
     @Bindable private var model: DesktopLiveViewModel
+    /// False where the surrounding panel draws its own status line under
+    /// the picture (the Mac inspector), so the caption never shows twice.
+    private let showsCaption: Bool
     @Environment(\.scenePhase) private var scenePhase
     /// Serializes scene-phase stops/starts so a stop's socket close
     /// cannot land on a restarted stream.
     @State private var scenePhaseTask: Task<Void, Never>?
 
-    public init(model: DesktopLiveViewModel) {
+    public init(model: DesktopLiveViewModel, showsCaption: Bool = true) {
         self.model = model
+        self.showsCaption = showsCaption
     }
 
     public var body: some View {
@@ -330,7 +354,7 @@ public struct LiveDesktopView: View {
             }
             .aspectRatio(streamAspectRatio, contentMode: .fit)
             .frame(maxWidth: .infinity)
-            if let date = model.latestFrameDate {
+            if showsCaption, let date = model.latestFrameDate {
                 caption(date: date)
             }
         }
@@ -368,7 +392,7 @@ public struct LiveDesktopView: View {
     /// Starts the stream again after it failed; a stream still running is left alone.
     private var retry: MaxStateAction {
         MaxStateAction(title: localized("Try again"), isRunning: false) {
-            Task { await model.start() }
+            Task { await model.retry() }
         }
     }
 

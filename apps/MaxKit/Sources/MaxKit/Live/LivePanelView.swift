@@ -17,20 +17,32 @@ public enum LiveStreamChoice: String, CaseIterable, Identifiable, Sendable {
 
 /// The Browser / Desktop picker over the two live streams. Switching away
 /// from a stream stops it: the hidden view disappears, and disappearing is
-/// what sends stop to the engine.
+/// what sends stop to the engine. The choice is the caller's, so the Mac
+/// inspector's status line and buttons under the panel name the stream the
+/// owner picked, and the viewer window opens on the same one.
 public struct LivePanelView: View {
     private let browser: LiveViewModel
     private let desktop: DesktopLiveViewModel
-    @State private var choice: LiveStreamChoice
+    @Binding private var choice: LiveStreamChoice
+    /// False where the caller draws its own status line and control
+    /// buttons under the panel (the Mac inspector).
+    private let showsCaptionAndControls: Bool
+    /// A double click on the picture, where the caller offers a separate
+    /// viewer window (the Mac inspector's "Expand").
+    private let onExpand: (() -> Void)?
 
     public init(
         browser: LiveViewModel,
         desktop: DesktopLiveViewModel,
-        choice: LiveStreamChoice
+        choice: Binding<LiveStreamChoice>,
+        showsCaptionAndControls: Bool = true,
+        onExpand: (() -> Void)? = nil
     ) {
         self.browser = browser
         self.desktop = desktop
-        self._choice = State(initialValue: choice)
+        self._choice = choice
+        self.showsCaptionAndControls = showsCaptionAndControls
+        self.onExpand = onExpand
     }
 
     public var body: some View {
@@ -44,17 +56,35 @@ public struct LivePanelView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            picture
+        }
+        // No height of its own: the caller decides what sits under the
+        // picture (the inspector's status line and buttons, the viewer's
+        // empty space) instead of the panel floating in the middle.
+        .frame(maxWidth: .infinity, alignment: .top)
+    }
+
+    /// The picked stream's picture. The double-click-to-expand gesture
+    /// exists only where the caller offers a viewer window, so it never
+    /// sits over the owner's own taps into a held page elsewhere.
+    @ViewBuilder
+    private var picture: some View {
+        let stream = Group {
             switch choice {
             case .browser:
-                LiveBrowserView(model: browser)
-                    .frame(maxWidth: .infinity)
+                LiveBrowserView(
+                    model: browser, showsCaptionAndControls: showsCaptionAndControls
+                )
+                .frame(maxWidth: .infinity)
             case .desktop:
-                LiveDesktopView(model: desktop)
+                LiveDesktopView(model: desktop, showsCaption: showsCaptionAndControls)
             }
         }
-        // The inspector proposes its full height: fill it so the picker
-        // and the frame sit at the top instead of floating in the middle.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        if let onExpand {
+            stream.onTapGesture(count: 2) { onExpand() }
+        } else {
+            stream
+        }
     }
 }
 

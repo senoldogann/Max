@@ -18,6 +18,32 @@ final class MaxMacUITests: XCTestCase {
         E2EHarness.sendMessageAndAwaitReply(in: app)
     }
 
+    /// The inspector's live panel carries its status line and Expand
+    /// button, and its segments answer to their identifiers (task 579).
+    /// Identifiers only, never words.
+    @MainActor
+    func testLiveInspectorPanelIdentifiers() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear"
+        )
+        let show = app.buttons[E2EHarness.ID.showInspector].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10), "no inspector toggle")
+        show.click()
+        let liveSegment = app.buttons["inspector-segment-live"].firstMatch
+        XCTAssertTrue(liveSegment.waitForExistence(timeout: 10), "no live segment")
+        liveSegment.click()
+        XCTAssertTrue(
+            app.staticTexts["live-status-line"].waitForExistence(timeout: 10),
+            "live status line did not appear"
+        )
+        XCTAssertTrue(
+            app.buttons["live-expand"].exists,
+            "Expand button did not appear"
+        )
+    }
+
     /// The same launch with the app pinned to dark appearance. This only
     /// proves the app launches and reaches the composer in dark mode; it
     /// does not screenshot-verify the palette.

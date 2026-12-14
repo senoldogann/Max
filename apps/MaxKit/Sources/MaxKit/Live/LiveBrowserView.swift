@@ -245,9 +245,14 @@ public final class LiveViewModel: Identifiable {
 /// Shows the newest live browser frame, or why there is none.
 public struct LiveBrowserView: View {
     @Bindable private var model: LiveViewModel
+    /// False where the surrounding panel draws its own status line and
+    /// control buttons under the picture (the Mac inspector), so neither
+    /// shows twice.
+    private let showsCaptionAndControls: Bool
 
-    public init(model: LiveViewModel) {
+    public init(model: LiveViewModel, showsCaptionAndControls: Bool = true) {
         self.model = model
+        self.showsCaptionAndControls = showsCaptionAndControls
     }
 
     public var body: some View {
@@ -267,8 +272,10 @@ public struct LiveBrowserView: View {
                                 captureOverlay(image: image)
                             }
                         }
-                    caption(frame: frame)
-                    LiveControlControls(model: model)
+                    if showsCaptionAndControls {
+                        caption(frame: frame)
+                        LiveControlControls(model: model)
+                    }
                 }
             } else if model.browserState.display == .ended {
                 // maxd closes the stream cleanly only when it shuts down, so

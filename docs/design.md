@@ -226,11 +226,19 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Edit moves the message's text into the composer, which says "Editing your message" in a `surfaceMuted` row
   above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
   it again.
-  While a run in this chat drives the browser, the transcript's last item is one live browser card: a globe header
-  with the "Browser" title and the current step in a 48 pt tile, the live frame at the stream's aspect ratio, and an
-  "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
+  While a run in this chat drives the browser or uses the Mac, the transcript's last item is one live card for the
+  picture it used most recently: a globe or monitor header with the "Browser" or "Desktop" title and the current step
+  in a 48 pt tile, the live frame at the stream's aspect ratio, and an "Open browser" / "Open desktop" `surfaceMuted`
+  capsule that opens the full live viewer on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
+  While such a run is live, the main chrome's right side carries a `circle-play` watch button beside the context
+  circle; it opens the full viewer. When the live card is scrolled out of view, a mini player floats over the chat
+  instead — never both pictures at once: 184 pt wide with a 16 pt radius, a "Live" badge with a `statusGreen` dot,
+  the step as a 13 pt caption. It drags freely anywhere in the safe area above the composer, stays where it is
+  dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
+  and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
+  when the run ends, and Reduce Motion stills its animations.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides

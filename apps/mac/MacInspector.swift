@@ -17,6 +17,13 @@ struct MacInspector: View {
     let approvalsSession: ApprovalsSession?
     let chatSession: ChatSession
     let highlightedApprovalID: String?
+    /// Where "Expand" hands the streams for the separate viewer window.
+    let viewerState: LiveViewerWindowState
+
+    @Environment(\.openWindow) private var openWindow
+    /// Which stream the live panel shows; the status line and buttons
+    /// under it name this one, and the viewer window opens on it.
+    @State private var liveChoice: LiveStreamChoice = .browser
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,14 +42,7 @@ struct MacInspector: View {
         switch panel {
         case .live:
             if isShown {
-                LivePanelView(browser: live, desktop: desktop, choice: .browser)
-                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-                    .padding(.bottom, MaxTheme.Spacing.screenMargin)
-                    // The inspector's live view controls the run the
-                    // open chat is following, like the chat card does.
-                    .task(id: chatSession.runningRunID) {
-                        chatSession.syncLiveControl(to: live)
-                    }
+                livePanel
             }
         case .memory:
             MemoryInspector(client: client)
@@ -59,18 +59,105 @@ struct MacInspector: View {
             }
         }
     }
+
+    /// The "Live view" panel: the picture, its status line under it
+    /// ("Live · HD · example.com", or "You have control" while the owner
+    /// holds the run), then the control capsule and "Expand". A double
+    /// click on the picture expands too. While this panel shows, the
+    /// in-chat live card hides, so the picture never shows twice.
+    private var livePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            LivePanelView(
+                browser: live, desktop: desktop, choice: $liveChoice,
+                showsCaptionAndControls: false, onExpand: expand
+            )
+            MaxTheme.verbatim(liveStatusText, style: .caption)
+                .accessibilityIdentifier("live-status-line")
+            HStack(spacing: 8) {
+                controlButton
+                Button("Expand") { expand() }
+                    .buttonStyle(MacSecondaryButtonStyle())
+                    .accessibilityIdentifier("live-expand")
+                Spacer(minLength: 0)
+            }
+            if let error = live.controlErrorMessage {
+                MaxTheme.verbatim(error, style: .caption)
+                    .accessibilityIdentifier("live-control-error")
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.bottom, MaxTheme.Spacing.screenMargin)
+        // The inspector's live view controls the run the
+        // open chat is following, like the chat card does.
+        .task(id: chatSession.runningRunID) {
+            chatSession.syncLiveControl(to: live)
+        }
+    }
+
+    /// The status line's words for the picked stream. The desktop has no
+    /// site and no owner control; its line is the live picture's alone.
+    private var liveStatusText: String {
+        switch liveChoice {
+        case .browser:
+            return liveStatusLine(
+                live: String(localized: "Live"),
+                frameWidth: live.latestFrame?.width,
+                site: chatSession.transcript.browserHost,
+                youHaveControl: live.canSendInput
+                    ? String(localized: "You have control") : nil
+            )
+        case .desktop:
+            return liveStatusLine(
+                live: String(localized: "Live"),
+                frameWidth: desktop.streamSize.map { Int($0.width) },
+                site: nil,
+                youHaveControl: nil
+            )
+        }
+    }
+
+    /// "Take control" / "Hand back" as the 28 pt accent capsule, while the
+    /// browser stream is picked and the engine takes the owner's input.
+    /// Nothing when there is no run to hold: the status line already says
+    /// what the picture is.
+    @ViewBuilder
+    private var controlButton: some View {
+        if liveChoice == .browser, live.canTakeControl {
+            Button("Take control") {
+                Task { await live.takeControl(finishStep: false) }
+            }
+            .buttonStyle(MacPrimaryButtonStyle())
+            .accessibilityIdentifier("live-take-control")
+        } else if liveChoice == .browser, live.canSendInput {
+            Button("Hand back") {
+                Task { await live.handBack() }
+            }
+            .buttonStyle(MacPrimaryButtonStyle())
+            .accessibilityIdentifier("live-hand-back")
+        }
+    }
+
+    /// Opens the separate viewer window on the stream being watched.
+    private func expand() {
+        viewerState.present(
+            browser: live, desktop: desktop, chatSession: chatSession, choice: liveChoice
+        )
+        openWindow(id: LiveViewerWindowState.windowID)
+    }
 }
 
 /// The inspector's icon segments in a capsule, the Mac form of the iPhone
 /// profile's bar: the selected segment on a `surfaceMuted` capsule, the
-/// others in `textSecondary`, each with its name as a tooltip.
+/// others in `textSecondary`, each with its name as a tooltip, a VoiceOver
+/// label, and an ⌥⌘1–3 shortcut in bar order (decision 3319).
 struct MacInspectorSegments: View {
     @Binding var selection: InspectorPanel
 
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(InspectorPanel.allCases) { panel in
-                segment(panel)
+            ForEach(Array(InspectorPanel.allCases.enumerated()), id: \.element) { index, panel in
+                segment(panel, shortcutNumber: index + 1)
             }
         }
         .padding(3)
@@ -83,7 +170,7 @@ struct MacInspectorSegments: View {
         }
     }
 
-    private func segment(_ panel: InspectorPanel) -> some View {
+    private func segment(_ panel: InspectorPanel, shortcutNumber: Int) -> some View {
         let isSelected = selection == panel
         return Button {
             selection = panel
@@ -108,7 +195,10 @@ struct MacInspectorSegments: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(panel.title)
+        .keyboardShortcut(
+            KeyEquivalent(Character("\(shortcutNumber)")), modifiers: [.command, .option]
+        )
+        .help(Text(verbatim: "\(panel.title) (⌥⌘\(shortcutNumber))"))
         .accessibilityLabel(panel.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityIdentifier("inspector-segment-\(panel.rawValue)")

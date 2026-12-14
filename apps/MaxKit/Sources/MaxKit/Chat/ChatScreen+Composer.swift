@@ -42,12 +42,20 @@ extension ChatScreen {
         .padding(.bottom, 10)
         // On the Mac, the composer's edges line up with the transcript column.
         .readableColumn()
-        // The card needs its shared model before it can render a frame: create
-        // it when the card first shows, and keep it with the session after.
-        .task(id: showsLiveBrowserCard(session.transcript)) {
-            if showsLiveBrowserCard(session.transcript) {
+        // The card, the mini player and the viewer need their shared
+        // models before they can render a frame: create both when a live
+        // picture first shows, and keep them with the session after.
+        // Creating a model starts no stream; a view appearing does.
+        .task(id: liveWatchKind(for: session.transcript)) {
+            if liveWatchKind(for: session.transcript) != nil {
                 _ = await session.makeLiveBrowserModel()
+                _ = await session.makeLiveDesktopModel()
             }
+        }
+        // The mini player floats above the composer: report where the
+        // composer area starts, keyboard and all.
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { top in
+            if composerTopY != top { composerTopY = top }
         }
         // The live view's controls act on the run this chat follows;
         // keep the shared model naming it as runs start and end.
@@ -56,11 +64,28 @@ extension ChatScreen {
                 session.syncLiveControl(to: model)
             }
         }
-        .sheet(isPresented: $showingBrowserSheet) {
-            if let model = session.liveBrowserModel {
+        .sheet(isPresented: $showingLiveViewer) {
+            if let browser = session.liveBrowserModel,
+                let desktop = session.liveDesktopModel
+            {
                 // A secret card waiting on the owner banners over the
-                // full-screen viewer too, so opening the browser never
+                // full-screen viewer too, so opening the live view never
                 // hides the question the run is waiting on.
+                LiveViewerSheet(
+                    browser: browser,
+                    desktop: desktop,
+                    choice: liveViewerChoice,
+                    pendingSecret: session.transcript.pendingSecretRequest,
+                    onSaveSecret: { id, value in
+                        Task { await session.saveSecret(id: id, value: value) }
+                    },
+                    onCancelSecret: { id in
+                        Task { await session.cancelSecret(id: id) }
+                    }
+                )
+            } else if let model = session.liveBrowserModel {
+                // One model could not be made (no live URL for it): the
+                // browser sheet still opens on the one that exists.
                 ChatBrowserSheet(
                     model: model,
                     pendingSecret: session.transcript.pendingSecretRequest,
