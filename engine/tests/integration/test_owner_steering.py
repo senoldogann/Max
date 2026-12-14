@@ -31,11 +31,8 @@ from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, T
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.activity import ActivityStore
-from maxd.store.chat_queue import (
-    accept_chat_message,
-    claim_next_chat_message,
-    claim_steered_messages,
-)
+from maxd.store.chat_queue import accept_chat_message, claim_next_chat_message
+from maxd.store.chat_steering import claim_steered_messages
 from support.mcp_client import mcp_http_client
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
