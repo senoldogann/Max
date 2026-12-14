@@ -350,4 +350,22 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    # Migration 21 (task 565): a conversation's kind is stored, set at
+    # creation, instead of deriving its origin from its runs. Backfill:
+    # engine where title_kind names an engine job, schedule where the old
+    # derivation (a run with a schedule_id) said scheduled, chat
+    # otherwise. The default keeps older writers that name no kind
+    # creating owner chats; every current writer sets it explicitly.
+    """
+    ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine'));
+    UPDATE conversations SET kind = CASE
+        WHEN title_kind IN ('ideas', 'memory_tidy') THEN 'engine'
+        WHEN EXISTS (SELECT 1 FROM runs r
+            WHERE r.conversation_id = conversations.id
+            AND r.schedule_id IS NOT NULL) THEN 'schedule'
+        ELSE 'chat' END;
+    CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+    """,
 )

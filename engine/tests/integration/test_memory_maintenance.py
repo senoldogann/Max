@@ -146,10 +146,16 @@ async def _scenario(tmp_path: Path) -> None:
         rows = cast(list[JsonObject], response.json())
         assert [row["title"] for row in rows] == ["Tidy up memory"]
         assert rows[0]["engine_title_kind"] == "memory_tidy"
+        # The tidy conversation is an engine chat: out of the list
+        # (task 565), opened by id from its Activity row.
         listed = await client.get("/v1/conversations", headers=headers)
         assert listed.status_code == 200
-        assert listed.json()[0]["title_kind"] == "memory_tidy"
-        assert listed.json()[0]["preview_kind"] == "memory_tidy_prompt"
+        assert listed.json() == []
+        tidy_chat = await client.get(
+            f"/v1/conversations/{rows[0]['conversation_id']}", headers=headers
+        )
+        assert tidy_chat.json()["title_kind"] == "memory_tidy"
+        assert tidy_chat.json()["preview_kind"] == "memory_tidy_prompt"
         chat = await client.get(
             f"/v1/conversations/{rows[0]['conversation_id']}/messages", headers=headers
         )

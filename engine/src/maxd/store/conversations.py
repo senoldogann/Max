@@ -23,11 +23,17 @@ def _new_id() -> str:
     return uuid.uuid4().hex
 
 
-#: Where a conversation came from: the owner started it (``chat``), or a
-#: scheduled slot created it (``scheduled``). Derived, never stored: a
-#: conversation is scheduled exactly when one of its runs carries a
-#: ``schedule_id``. The apps open the newest ``chat`` conversation on a cold
-#: connect, so a scheduled run never becomes the main chat.
+#: What a conversation is, stored at creation (migration 21): the owner
+#: started it (``chat``), a schedule owns it (``schedule``), or an engine
+#: job (ideas, memory tidy) runs in it (``engine``). It never changes with
+#: the runs inside: a scheduled run in an owner chat leaves it a chat.
+#: Engine chats stay out of the chat list; each engine job kind reuses
+#: one. The apps open the newest ``chat`` conversation on a cold connect,
+#: so a schedule or engine chat never becomes the main chat.
+ConversationKind = Literal["chat", "schedule", "engine"]
+#: The origin the API reports, mapped from the kind with no shape change:
+#: a schedule chat is ``scheduled``; a chat and an engine chat are ``chat``,
+#: as engine chats read before the kind was stored.
 ConversationOrigin = Literal["chat", "scheduled"]
 EngineTitleKind = Literal["ideas", "memory_tidy"]
 ConversationTitleKind = Literal["literal", "ideas", "memory_tidy"]
@@ -35,14 +41,19 @@ ConversationTitleKind = Literal["literal", "ideas", "memory_tidy"]
 
 @dataclass(frozen=True, slots=True)
 class Conversation:
-    """A conversation row, with its derived origin."""
+    """A conversation row, with its stored kind."""
 
     id: str
     title: str | None
     created_at: str
     approval_mode: ApprovalMode
-    origin: ConversationOrigin
+    kind: ConversationKind
     title_kind: ConversationTitleKind
+
+    @property
+    def origin(self) -> ConversationOrigin:
+        """The API origin mapped from the kind; see ``ConversationOrigin``."""
+        return "scheduled" if self.kind == "schedule" else "chat"
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,7 +85,7 @@ class Message:
 
 
 type _ConversationRow = tuple[
-    str, str | None, str, ApprovalMode, ConversationOrigin, ConversationTitleKind
+    str, str | None, str, ApprovalMode, ConversationKind, ConversationTitleKind
 ]
 
 
@@ -98,11 +109,7 @@ def _row_to_message(row: _MessageRow) -> Message:
 # the folded text every writer stores (migration 15 backfilled older
 # rows); an untitled chat has no folded title and matches on messages.
 _SUMMARIES = """
-SELECT c.id, c.title, c.created_at, c.approval_mode,
-       CASE WHEN EXISTS (SELECT 1 FROM runs r
-           WHERE r.conversation_id = c.id AND r.schedule_id IS NOT NULL)
-           THEN 'scheduled' ELSE 'chat' END,
-       c.title_kind,
+SELECT c.id, c.title, c.created_at, c.approval_mode, c.kind, c.title_kind,
        (SELECT m.text FROM messages m
            WHERE m.conversation_id = c.id AND m.role = 'user'
            ORDER BY m.created_at, m.id LIMIT 1),
@@ -117,7 +124,8 @@ SELECT c.id, c.title, c.created_at, c.approval_mode,
            ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
        (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id)
 FROM conversations c
-WHERE (:id IS NULL OR c.id = :id)
+WHERE (:id IS NOT NULL OR c.kind != 'engine')
+    AND (:id IS NULL OR c.id = :id)
     AND (:query = ''
          OR instr(c.title_search, :query) > 0
          OR instr(c.title_search_tr, :turkish_query) > 0
@@ -134,7 +142,7 @@ _SummaryRow = tuple[
     str | None,
     str,
     ApprovalMode,
-    ConversationOrigin,
+    ConversationKind,
     ConversationTitleKind,
     str | None,
     str | None,
@@ -150,14 +158,14 @@ _SummaryRow = tuple[
 LEGACY_SCHEDULED_TITLE = "Scheduled work"
 
 
-def _stored_title(title: str | None, origin: ConversationOrigin) -> str | None:
-    """Drop the engine's own fallback title from a scheduled conversation.
+def _stored_title(title: str | None, kind: ConversationKind) -> str | None:
+    """Drop the engine's own fallback title from a schedule conversation.
 
-    A scheduled conversation the scheduler named ``LEGACY_SCHEDULED_TITLE``
+    A schedule conversation the scheduler named ``LEGACY_SCHEDULED_TITLE``
     reads as unnamed, so the list shows the schedule's prompt; a title the
     owner set stays as it is.
     """
-    if origin == "scheduled" and title == LEGACY_SCHEDULED_TITLE:
+    if kind == "schedule" and title == LEGACY_SCHEDULED_TITLE:
         return None
     return title
 
@@ -181,19 +189,38 @@ def _has_messages(row: _SummaryRow) -> bool:
 
 
 def _summary(row: _SummaryRow) -> ConversationSummary:
-    key, title, created, mode, origin, title_kind, first, last_at, last, role, count = row
-    stored = _stored_title(title, origin)
+    key, title, created, mode, kind, title_kind, first, last_at, last, role, count = row
+    stored = _stored_title(title, kind)
     return ConversationSummary(
         id=key,
         title=stored,
         created_at=created,
         approval_mode=mode,
-        origin=origin,
+        kind=kind,
         title_kind=title_kind,
         display_title=display_title(stored, first),
         last_message_at=last_at,
         preview=message_preview(last),
         preview_kind=engine_message_kind(title_kind, count or 0, role, last),
+    )
+
+
+def _insert_conversation(connection: sqlite3.Connection, conversation: Conversation) -> None:
+    """Insert one conversation row, with its folded title for search."""
+    title = conversation.title
+    folded, turkish = search_keys(title) if title is not None else (None, None)
+    connection.execute(
+        "INSERT INTO conversations (id, title, created_at, kind, title_kind,"
+        " title_search, title_search_tr) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            conversation.id,
+            title,
+            conversation.created_at,
+            conversation.kind,
+            conversation.title_kind,
+            folded,
+            turkish,
+        ),
     )
 
 
@@ -208,38 +235,63 @@ class ConversationStore:
         initialize_database(self.database_path)
 
     def create_conversation(self, title: str | None) -> Conversation:
-        """Create a conversation with owner text, not an engine label."""
-        return self._create_conversation(title, "literal")
-
-    def create_engine_conversation(self, title: str, kind: EngineTitleKind) -> Conversation:
-        """Store an engine label's provenance alongside the legacy English text."""
-        return self._create_conversation(title, kind)
-
-    def _create_conversation(self, title: str | None, kind: ConversationTitleKind) -> Conversation:
+        """Create an owner conversation with owner text, not an engine label."""
         self.initialize()
         conversation = Conversation(
             id=_new_id(),
             title=title,
             created_at=_utc_now(),
             approval_mode="full_auto",
-            origin="chat",
-            title_kind=kind,
+            kind="chat",
+            title_kind="literal",
         )
         with closing(connect(self.database_path)) as connection, connection:
-            folded, turkish = search_keys(title) if title is not None else (None, None)
-            connection.execute(
-                "INSERT INTO conversations (id, title, created_at, title_kind,"
-                " title_search, title_search_tr) VALUES (?, ?, ?, ?, ?, ?)",
-                (conversation.id, title, conversation.created_at, kind, folded, turkish),
-            )
+            _insert_conversation(connection, conversation)
         return conversation
+
+    def engine_conversation(self, title: str, title_kind: EngineTitleKind) -> Conversation:
+        """The one engine conversation for a job kind, created on first use.
+
+        Each engine job kind reuses its conversation instead of opening a
+        new chat per pass; the job's prompt never carries the earlier
+        passes' history, so reuse changes nothing the model sees. The
+        select and the insert share one immediate transaction, so two
+        passes starting together still get one conversation. The oldest
+        matching row wins when a store from before migration 21 holds
+        several; the rest stay readable by id, out of the chat list.
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute("BEGIN IMMEDIATE")
+            row = cast(
+                "_ConversationRow | None",
+                connection.execute(
+                    "SELECT id, title, created_at, approval_mode, kind, title_kind"
+                    " FROM conversations WHERE kind = 'engine' AND title_kind = ?"
+                    " ORDER BY created_at, id LIMIT 1",
+                    (title_kind,),
+                ).fetchone(),
+            )
+            if row is not None:
+                return _row_to_conversation(row)
+            conversation = Conversation(
+                id=_new_id(),
+                title=title,
+                created_at=_utc_now(),
+                approval_mode="full_auto",
+                kind="engine",
+                title_kind=title_kind,
+            )
+            _insert_conversation(connection, conversation)
+            return conversation
 
     def list_conversations(self, query: str | None) -> list[ConversationSummary]:
         """List or search conversations by last activity, newest first.
 
         Conversations with no messages are not listed: they are chats the
         owner opened but never sent in, including ones an older client
-        created on opening.
+        created on opening. Engine conversations are not listed either;
+        their Activity rows open them by id.
         """
         self.initialize()
         with closing(connect(self.database_path)) as connection:
@@ -333,11 +385,7 @@ class ConversationStore:
             row = cast(
                 "_ConversationRow | None",
                 connection.execute(
-                    "SELECT id, title, created_at, approval_mode,"
-                    " CASE WHEN EXISTS (SELECT 1 FROM runs r"
-                    " WHERE r.conversation_id = conversations.id"
-                    " AND r.schedule_id IS NOT NULL)"
-                    " THEN 'scheduled' ELSE 'chat' END, title_kind"
+                    "SELECT id, title, created_at, approval_mode, kind, title_kind"
                     " FROM conversations WHERE id = ?",
                     (conversation_id,),
                 ).fetchone(),

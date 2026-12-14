@@ -72,7 +72,8 @@ def _claim_schedule(
     db.execute("UPDATE schedules SET last_slot=? WHERE id=?", (due.at.isoformat(), due.schedule.id))
     conversation_id = uuid4().hex
     db.execute(
-        "INSERT INTO conversations (id, title, created_at, approval_mode) VALUES (?, ?, ?, ?)",
+        "INSERT INTO conversations (id, title, created_at, approval_mode, kind)"
+        " VALUES (?, ?, ?, ?, 'schedule')",
         (conversation_id, None, stamp, mode),
     )
     return conversation_id

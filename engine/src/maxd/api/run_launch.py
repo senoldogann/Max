@@ -335,14 +335,16 @@ class RunLauncher:
         return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
-        """Start the memory tidy run on its own conversation and its own tool endpoint.
+        """Start the memory tidy run in the tidy conversation, on its own tool endpoint.
 
-        A fresh conversation keeps earlier assistant turns from becoming instructions; the
-        run sees only the snapshot and records no memory text in its events or reply.
+        The conversation is the one engine conversation every tidy pass
+        reuses, out of the chat list; the run's prompt is built from the
+        snapshot alone, so earlier passes never become instructions, and
+        it records no memory text in its events or reply.
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
         self.refuse_when_closing()
-        conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
+        conversation = ConversationStore(self.settings.database_path).engine_conversation(
             TITLE, "memory_tidy"
         )
         message = MessageRun(conversation.id, PROMPT, self.settings.provider, "full_auto", None)
@@ -367,7 +369,7 @@ class RunLauncher:
         self.refuse_when_closing()
         if self.provider is None:
             return None
-        chat = ConversationStore(self.settings.database_path).create_engine_conversation(
+        chat = ConversationStore(self.settings.database_path).engine_conversation(
             job.title, job.title_kind
         )
         message = MessageRun(chat.id, job.title, self.settings.provider, "ask_risky", None)

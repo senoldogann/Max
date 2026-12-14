@@ -7,6 +7,10 @@ CREATE INDEX approvals_run_status ON approvals(run_id, status);
 -- index approvals_status_created on approvals
 CREATE INDEX approvals_status_created ON approvals(status, created_at);
 
+-- index conversations_kind_title_kind on conversations
+CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
         ON messages(conversation_id, created_at, id);
@@ -110,7 +114,8 @@ CREATE TABLE conversations (
         created_at TEXT NOT NULL
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
-        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT);
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine')));
 
 -- table devices on devices
 CREATE TABLE devices (

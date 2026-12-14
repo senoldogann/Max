@@ -12,7 +12,10 @@
   wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
   too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
   localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
-  the task, do not set up a schedule.") that is never stored in its conversation. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  the task, do not set up a schedule.") that is never stored in its conversation. A conversation's
+  `kind` (`chat`, `schedule`, `engine`) is stored at creation: a slot's chat is a `schedule` chat,
+  and the API `origin` maps from the kind, so a scheduled run inside an owner chat never turns
+  that chat `scheduled`. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its
   cron, time zone or kind, spends every slot up to that moment, so the first slot after the change is the first
@@ -34,7 +37,8 @@
   a `title_kind` the apps do not know reads as unknown and shows the row's title as it arrived (see Versions). The Claude CLI stream puts a blank line
   between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
   recorded without turn markers keep their existing summaries.
-  Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
+  Ideas come from active goals and MEMORY.md through the configured provider, without tools, in the
+  one `engine` conversation every ideas pass reuses, kept out of the chat list. The built-in
   check can start one visible Activity run per local day after 09:00 in the Mac's zone; it skips a fresh
   install with no goals or personal memory; a failing check is logged at most once a UTC day. `POST
   /v1/ideas/refresh` starts or joins one run and returns its id, or a 503 with the reason when the zone
