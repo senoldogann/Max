@@ -326,6 +326,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// The owner clicks and types into a held run's page from the live
+    /// view: the take-control, finish-step and input messages on the
+    /// live socket.
+    case liveRemoteInput = "live_remote_input"
 }
 
 /// The engine health check.

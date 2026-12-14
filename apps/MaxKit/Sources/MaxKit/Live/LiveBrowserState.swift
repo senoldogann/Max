@@ -22,6 +22,10 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     public var hasFrame = false
     /// True once the stream ended or failed, until a new frame arrives.
     public var streamEnded = false
+    /// Who holds the run the engine last answered about; nil
+    /// until a take-control or hand-back is answered. The owner holding
+    /// the run is what lets the view send input into the page.
+    public var holder: LiveRunHolder?
 
     public init() {}
 
@@ -46,6 +50,8 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
             streamEnded = false
         case .browserIdle(let idle):
             isIdle = idle
+        case .control(let holder, _):
+            self.holder = holder
         }
     }
 

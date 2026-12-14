@@ -160,11 +160,12 @@ final class OpenResponseFieldsTests: XCTestCase {
                 from: Data(
                     """
                     {"api_version":3,"engine_version":"0.1.0","chat_queue":true,\
-                    "features":["message_edit","a_value_from_the_future"]}
+                    "features":["message_edit","live_remote_input","a_value_from_the_future"]}
                     """.utf8
                 )
             )
             return decoded.supports(.messageEdit)
+                && decoded.supports(.liveRemoteInput)
                 && decoded.features?.contains("a_value_from_the_future") == true
         default:
             XCTFail("open-response-fields.json lists \(field) with no row decode check")

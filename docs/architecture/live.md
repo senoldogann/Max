@@ -4,8 +4,8 @@
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app shows the same two streams in its inspector's
   Live panel. Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
-  `run_id`, and shows the idle state while no run has a tab. Sending taps or keys from the phone is not
-  implemented: the live view forwards no input, and the owner acts in the Mac's own window. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  `run_id`, and shows the idle state while no run has a tab. While the owner holds a run (below), the live view also forwards their pointer, wheel and key
+  input into the held page. The browser live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
   The browser preview does not resize the browser viewport.
   **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
@@ -32,8 +32,19 @@
   while the owner held control) are refused with `error [view_before_release]` until the run looks again; a
   `browser_screenshot` counts as a look. The state is per run, in
   memory, and dropped when the run ends; it does not stop another run from using the desktop.
-  The engine accepts these control messages, but neither app sends them yet: MaxKit's `LiveControlMessage` has
-  no control case, so there is no take-control button on the phone or the Mac.
+  Behind the `live_remote_input` feature on `GET /v1/version`, a take-over may carry `"finish_step":true`
+  ("finish this step yourself"): the owner finishes the current step in the live view, and handing back lets
+  the run continue from the page as they left it, with the stale-view rule above forcing a fresh look before
+  the next act. While a connection holds a run it may send `{"input":[…],"run_id":…}` batches of pointer,
+  wheel and key events (ported from Dot's `remote_input.py`, c72dfdb3e): each place is a fraction of the
+  picture, turned into CSS pixels by the page's layout viewport, and dispatched as CDP
+  `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` / `Input.insertText` on the run's page. Input from a
+  connection that does not hold the run is refused with `{"error":…}`; success is silent. Nothing typed is
+  stored or logged: a hold keeps counts only (clicks, scrolls, whether anything was typed), named in the
+  hand-back log line, and buttons a press left down are let go when the hold ends, by hand-back or by the
+  connection closing. MaxKit carries the encoder and client sends (`LiveInputEvent`, `LiveClient.takeControl`
+  / `handBack` / `sendInput`) for the Mac and iPhone live views; the gesture and keyboard capture in the app
+  views themselves is not wired yet, so there is still no take-control button on the phone or the Mac.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.

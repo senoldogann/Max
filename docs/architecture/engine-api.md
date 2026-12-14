@@ -230,7 +230,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `chat_queue` and `features`, the optional route families this engine has. An app reaches a route
   behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
   does not offer the action, and adding such a route needs no API version bump; `message_edit` is the
-  first (the message revision routes). An engine that predates `features` omits it, and every feature
+  first (the message revision routes); `live_remote_input` gates the live socket's owner-input and
+  finish-step messages (see `live.md`). An engine that predates `features` omits it, and every feature
   then reads as off. The contract gate classes a route added to the schema as compatible for both
   pairs on that rule, and records that it cannot read the app's gating.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
