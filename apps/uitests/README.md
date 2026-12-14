@@ -83,6 +83,12 @@ runs out or exits prints the tail of `<data-dir>/maxd.log`; "exited" is said
 only when the process is gone. A cold run therefore pays the build once, not
 per phase.
 
+The build runs before the simulator boot starts, and the boot then overlaps
+the Xcode builds (task 494). A CPU-bound bytecode compile beside a cold
+CoreSimulator boot took 89-200 s on the iOS job while the Mac job, which
+boots nothing, did the same sync in 3 s; the boot does not need to wait for
+the build, and the phases start after both.
+
 maxd's output goes to `<data-dir>/maxd.log`, and the script prints that log
 into the job log before it removes the data directory, so a failed phase's
 maxd is still readable afterwards. A hand run of `e2e-maxd.sh` without a data
