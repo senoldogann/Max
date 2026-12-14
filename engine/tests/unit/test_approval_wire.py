@@ -37,6 +37,8 @@ def test_approval_run_events_match_maxkit_wire_shape() -> None:
                     "control": "",
                     "goal": "",
                     "file": "SOUL.md",
+                    "entry": "",
+                    "username": "",
                 },
                 "icon": "memory",
                 "details": [
@@ -70,7 +72,15 @@ def test_approval_requested_without_presentation_still_parses() -> None:
         **legacy,
         "categories": ["send"],
         "title_key": "generic",
-        "title_args": {"site": "", "app": "", "control": "", "goal": "", "file": ""},
+        "title_args": {
+            "site": "",
+            "app": "",
+            "control": "",
+            "goal": "",
+            "file": "",
+            "entry": "",
+            "username": "",
+        },
         "icon": "generic",
         "details": [],
     }

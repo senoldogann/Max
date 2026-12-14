@@ -44,6 +44,8 @@ class ApprovalTitleArgsOut(ResponseModel):
     control: str = ""
     goal: str = ""
     file: str = ""
+    entry: str = ""
+    username: str = ""
 
 
 class ApprovalOut(ResponseModel):

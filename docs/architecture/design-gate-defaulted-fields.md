@@ -273,6 +273,9 @@ nothing else was loosened.
   `step_refused` run event (moved to `api/approval_events.py` beside the approval events, keeping
   `api/responses.py` under the line limit) derive from `ResponseModel`; the event is a new union
   member, which the old app skips.
+- **`title_args.entry` and `title_args.username`** (#516), on the same three approval answers as
+  `details[].kind`. MaxKit's `ApprovalTitleArgs` has no property for either and its decoder reads only
+  the keys it knows, so one check decodes title arguments without them and compares the value.
 - **`hook_enabled`** (task 345), on every route that answers a `ScheduleOut`: the schedule list and
   detail, create, edit and the Claude-hook switch. MaxKit's `Schedule` has no property for it, so the
   old engine's answer without it cannot break the app; one check decodes a schedule without the key.

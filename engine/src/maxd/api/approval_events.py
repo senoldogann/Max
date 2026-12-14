@@ -32,6 +32,8 @@ class ApprovalTitleArgsEvent(ResponseModel):
     control: str = ""
     goal: str = ""
     file: str = ""
+    entry: str = ""
+    username: str = ""
 
 
 class ApprovalRequestedEvent(ResponseModel):

@@ -12,6 +12,30 @@
     "type": "ApprovalDetail.kind"
   },
   {
+    "field": "GET /v1/approvals response 200[].title_args.entry",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].title_args.username",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.title_args.entry",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.title_args.username",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_args.entry",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_args.username",
+    "type": "ApprovalTitleArgs (not read)"
+  },
+  {
     "field": "GET /v1/conversations/{conversation_id}/messages response 200[].failure.can_resume",
     "type": "MessageFailureOut.canResume"
   },

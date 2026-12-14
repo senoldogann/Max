@@ -101,6 +101,11 @@ def target_details(target: ToolTarget) -> JsonObject:
         "fields": [
             clean_label(field, 80) for field in target.fields[:20] if clean_label(field, 80)
         ],
+        # The saved login a fill fills (task 359): label, username and
+        # field ref for the card, never the secret.
+        "fill_entry_label": clean_label(target.fill_entry_label, 100),
+        "fill_username": clean_label(target.fill_username, 100),
+        "fill_field_ref": clean_label(target.fill_field_ref, 32),
         # A shell command is what the owner approves, so the audit row
         # stores it whole and exactly as written (the tool caps its
         # length); the card and summary show it visibly (review-424).
@@ -110,6 +115,22 @@ def target_details(target: ToolTarget) -> JsonObject:
 
 
 def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
+    if details.get("action") == "fill_secret":
+        # The fill card's own sentence (task 359): which saved login,
+        # for which username, on which host. The secret never reaches
+        # the target, so it cannot reach this sentence; the gate also
+        # redacts the summary through the run's filled secrets.
+        label = details.get("fill_entry_label")
+        username = details.get("fill_username")
+        host = details.get("host")
+        if isinstance(label, str) and label:
+            sentence = f"Fill the saved password for {label}"
+            if isinstance(username, str) and username:
+                sentence += f" ({username})"
+            if isinstance(host, str) and host:
+                sentence += f" on {host}"
+            return sentence
+
     def quoted(field: str) -> str:
         value = details[field]
         return json.dumps(value, ensure_ascii=False) if isinstance(value, str) and value else ""

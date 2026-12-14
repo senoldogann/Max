@@ -66,6 +66,20 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(ApprovalDetail.self, from: Data(json.utf8))
                 return row.label == "Command" && row.value == "ls" && row.kind == nil
             }
+        case "GET /v1/approvals response 200[].title_args.entry",
+            "GET /v1/approvals response 200[].title_args.username",
+            "POST /v1/approvals/{approval_id}/decision response 200.title_args.entry",
+            "POST /v1/approvals/{approval_id}/decision response 200.title_args.username",
+            "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_args.entry",
+            "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_args.username":
+            // All three routes decode `title_args` through ApprovalTitleArgs,
+            // which has no entry or username property: the app never reads
+            // them, so their absence cannot break the row.
+            return {
+                let json = #"{"site":"example.com","app":"","control":"","goal":"","file":""}"#
+                let row = try JSONDecoder().decode(ApprovalTitleArgs.self, from: Data(json.utf8))
+                return row == ApprovalTitleArgs(site: "example.com")
+            }
         case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.can_resume":
             // MessageFailureOut decodes can_resume as false when absent.
             return {

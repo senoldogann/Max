@@ -3195,7 +3195,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           }
         },
@@ -3417,7 +3419,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3493,7 +3497,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3589,6 +3595,16 @@
             "type": "string",
             "title": "File",
             "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
           }
         },
         "type": "object",
@@ -3597,7 +3613,9 @@
           "app",
           "control",
           "goal",
-          "file"
+          "file",
+          "entry",
+          "username"
         ],
         "title": "ApprovalTitleArgsEvent",
         "description": "The typed values a card title may name; empty means unnamed."
@@ -3628,6 +3646,16 @@
             "type": "string",
             "title": "File",
             "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
           }
         },
         "type": "object",
@@ -3636,7 +3664,9 @@
           "app",
           "control",
           "goal",
-          "file"
+          "file",
+          "entry",
+          "username"
         ],
         "title": "ApprovalTitleArgsOut"
       },
@@ -6726,7 +6756,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           }
         },
