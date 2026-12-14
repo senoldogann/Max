@@ -49,6 +49,11 @@ class DenseDriver:
         self.applied.append("restore_focus")
         return None
 
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
+
     def read(self, app: str | None) -> Snapshot:
         sidebar = AxNode(
             "AXOutline",
