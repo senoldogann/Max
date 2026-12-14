@@ -36,9 +36,9 @@ final class ApiCompatibilityTests: XCTestCase {
 
     func testTheShippedVersionsMatchTheEngine() {
         // Pinned to API_VERSION in engine/src/maxd/api/auth.py.
-        XCTAssertEqual(ClientVersion.current.apiVersion, 4)
+        XCTAssertEqual(ClientVersion.current.apiVersion, 3)
         XCTAssertEqual(ClientVersion.apiHeaderField, "X-Max-API")
-        XCTAssertEqual(ClientVersion.current.apiHeaderValue, "4")
+        XCTAssertEqual(ClientVersion.current.apiHeaderValue, "3")
     }
 
     /// Task 365: the generated schema carries the API version, so an

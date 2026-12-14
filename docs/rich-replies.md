@@ -443,10 +443,9 @@ runs after its target is stored.
 ```
 
 - All are omitted when null, like `run_id` today. A plain message is byte-identical to today.
-- The API version is at 4 (`engine/src/maxd/api/auth.py`: `API_VERSION = 4`), raised ahead of these
-  items by the approval card's calendar kinds (task 441); items themselves are additive:
+- The API version stays at 3 (`engine/src/maxd/api/auth.py`: `API_VERSION = 3`). This is additive:
   an old app ignores what it does not decode; a new app on an old engine sees no `items` and keeps
-  the text. A further bump is needed only if a field changes meaning or `text` stops being the fallback.
+  the text. Version 4 is needed only if a field changes meaning or `text` stops being the fallback.
 - `engine/scripts/generate_openapi.py` gets the item union: `MessageItem` with one model per type,
   and a fallback model for an unknown `type`. Swift models stay generated.
 - `preview` on a conversation stays the first line of `text`.

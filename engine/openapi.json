@@ -3,7 +3,7 @@
   "info": {
     "title": "Max engine",
     "version": "0.1.0",
-    "x-max-api-version": 4
+    "x-max-api-version": 3
   },
   "paths": {
     "/v1/health": {
