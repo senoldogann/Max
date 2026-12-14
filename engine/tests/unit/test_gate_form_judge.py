@@ -18,6 +18,7 @@ _SEND = RiskCategory.SEND
 _PAY = RiskCategory.PAYMENT
 _NONE = RiskCategory.NONE
 _UNKNOWN = RiskCategory.UNKNOWN
+_DELETE = RiskCategory.DELETE
 _MESSAGE = (FormField(name="message"), FormField(name="email"))
 _CARD = (FormField(name="card_number", autocomplete="cc-number"),)
 _SEARCH = (FormField(name="q"),)
@@ -46,6 +47,21 @@ CASES: list[Case] = [
     Case("sign-in-email-form", "Sign in", _NONE, fields=(FormField(name="email"),)),
     Case("cookie-choices-form", "Confirm my choices", _NONE, fields=_MESSAGE),
     Case("search-submit-form", "Search", _NONE, fields=_SEARCH),
+    # Labels that only open a file chooser or stage a file send nothing
+    # by themselves; the upload has its own gate (task 344, PR #505 CI:
+    # an "Attachment" button in a form was refused as a send).
+    Case("attachment-content-form", "Attachment", _NONE, fields=_MESSAGE),
+    Case("attach-content-form", "Attach", _NONE, fields=_MESSAGE),
+    Case("attach-file-content-form", "Attach file", _NONE, fields=_MESSAGE),
+    Case("upload-content-form", "Upload", _NONE, fields=_MESSAGE),
+    Case("add-file-content-form", "Add file", _NONE, fields=_MESSAGE),
+    Case("ekle-content-form", "Ekle", _NONE, fields=_MESSAGE),
+    Case("dosya-ekle-content-form", "Dosya ekle", _NONE, fields=_MESSAGE),
+    Case("dosya-yukle-content-form", "Dosya yükle", _NONE, fields=_MESSAGE),
+    # An attach label that also says a commit word is not cleared.
+    Case("upload-and-send-form", "Upload and send", _UNKNOWN, fields=_MESSAGE),
+    Case("send-attachment-form", "Send attachment", _SEND, fields=_MESSAGE),
+    Case("delete-attachment-form", "Delete attachment", _DELETE, fields=_MESSAGE),
     # The judge is for browser button clicks: desktop icon buttons and
     # browser_check presses keep their own rules, and toggling a
     # checkbox in a form commits nothing by itself.

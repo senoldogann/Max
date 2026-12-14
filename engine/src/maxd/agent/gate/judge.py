@@ -10,7 +10,10 @@ the owner is asked. A label in a language the vocabulary does not know
 ``UNKNOWN``: it may publish, send, pay or delete, and guessing
 ``NONE`` is how a send slips through. Labels already decided harmless
 elsewhere (subscribe, sign in, continue, cookie choices) stay
-harmless here too.
+harmless here too, and so do labels that only open a file chooser
+or stage a file ("Attachment", "Dosya ekle"): the upload itself has
+its own gate. A label that also carries a commit word ("Upload and
+send") still asks.
 
 A model judge would sit behind this same function, consulted only on
 ``UNKNOWN``; it is not built now because a provider call per click
@@ -28,6 +31,21 @@ _SAFE_FORM_PHRASES = fold_all(v.SAFE_FORM_PHRASES)
 _GENERIC_COMMIT_EXEMPT_PHRASES = fold_all(v.GENERIC_COMMIT_EXEMPT_PHRASES)
 _GENERIC_COMMIT_EXEMPT_TOKENS = frozenset(fold_all(tuple(v.GENERIC_COMMIT_EXEMPT_TOKENS)))
 _CHECKOUT_EDIT_PHRASES = fold_all(v.CHECKOUT_EDIT_PHRASES)
+_ATTACH_FORM_PHRASES = fold_all(v.ATTACH_FORM_PHRASES)
+# Every token of a send, payment, delete or generic-commit phrase: an
+# attach label carrying one of these ("Upload and send") is not cleared
+# by the attach list, because the patterns only read some positions.
+_COMMIT_TOKENS = frozenset(
+    token
+    for phrase in fold_all(
+        v.SEND_LEADING_VERBS
+        + v.SEND_TRAILING_VERBS
+        + v.PAYMENT_PHRASES
+        + v.DELETE_PHRASES
+        + v.GENERIC_COMMIT_PHRASES
+    )
+    for token in phrase.split()
+)
 
 
 def _safe_label(name: str) -> bool:
@@ -38,6 +56,11 @@ def _safe_label(name: str) -> bool:
         or matches_phrase(name, _CHECKOUT_EDIT_PHRASES)
         or has_token(name, _GENERIC_COMMIT_EXEMPT_TOKENS)
     )
+
+
+def _attach_label(name: str) -> bool:
+    """A folded label that only opens a file chooser or stages a file."""
+    return matches_phrase(name, _ATTACH_FORM_PHRASES) and not has_token(name, _COMMIT_TOKENS)
 
 
 def judge_form_click(
@@ -57,7 +80,7 @@ def judge_form_click(
     ``control`` is a resolved button; a pixel on empty page area is
     not a control and stays harmless outside a form.
     """
-    if _safe_label(name) or search_only_form:
+    if _safe_label(name) or _attach_label(name) or search_only_form:
         return RiskCategory.NONE
     if not any(char.isalpha() for char in raw_name):
         if content_form:

@@ -240,6 +240,26 @@ SAFE_FORM_PHRASES = (
     "in den warenkorb",
     "confirm you are human",
 )
+# Labels that only open a file chooser or stage a file in the form:
+# opening the chooser sends nothing, and the upload itself has its own
+# gate, so these stay harmless inside a content form too (task 344).
+# The judge still asks when the same label also carries a commit word
+# ("Upload and send"), so this list alone never clears a send.
+ATTACH_FORM_PHRASES = (
+    "attachment",
+    "attachments",
+    "attach",
+    "upload",
+    "add file",
+    "add files",
+    "ekle",
+    "dosya ekle",
+    "dosya yükle",
+    "anhang",
+    "anhängen",
+    "datei anhängen",
+    "hochladen",
+)
 # Folded tokens that mark a form field as a search box, not content.
 SEARCH_FIELD_TOKENS = frozenset(
     {"q", "query", "search", "searchbox", "keyword", "keywords", "ara", "arama", "suche", "suchen"}

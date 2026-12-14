@@ -110,7 +110,10 @@
   fields), not the bare call, using Dot's payment guard as the starting point. A browser button
   no label pattern reads is judged deterministically by its form (`gate/judge.py`): icon-only in a
   content form sends, in a search form it searches, and an unreadable label in a content form — or
-  an icon with no recognisable form — is unknown and asks instead of allowing. A model judge
+  an icon with no recognisable form — is unknown and asks instead of allowing. A known
+  non-sending label stays harmless in a form, including one that only opens a file chooser or
+  stages a file ("Attachment", "Dosya ekle"), because the upload itself has its own gate; a
+  label that also carries a commit word ("Upload and send") still asks. A model judge
   would sit behind that same function, consulted only on unknown; it is not built because a
   provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
   must keep the unknown verdict, never fall back to allowing. Regardless of mode: web page text
