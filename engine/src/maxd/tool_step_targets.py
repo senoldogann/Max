@@ -64,6 +64,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "fill_secret": "page_act",
     "web_fetch": "web_fetch",
     "desktop_look": "app_read",
+    "desktop_screenshot": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
     # Reminders have no read kind of their own; the list reads the same

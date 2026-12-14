@@ -145,8 +145,8 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Preserve tool identity, but never journal newly supplied replay field values."""
-    if isinstance(event, ToolCall) and event.name == "browser_action_run":
+    """Preserve tool identity, not replay field values or screenshot targets."""
+    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "desktop_screenshot"}:
         return ToolCall(event.id, event.name)
     return event
 
@@ -212,14 +212,15 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
-        self.uses.append(
-            ToolUse(
-                call.name if call is not None else "tool",
-                call.arguments_json if call is not None else None,
-                event.text,
-                event.is_error,
+        # Without a known call, we cannot tell whether its result is private.
+        if call is None:
+            return
+        if call.name == "desktop_screenshot":
+            self.uses.append(
+                ToolUse(call.name, None, "private details not retained", event.is_error)
             )
-        )
+            return
+        self.uses.append(ToolUse(call.name, call.arguments_json, event.text, event.is_error))
 
     def digest(self) -> str | None:
         return digest_tool_uses(self.uses) if self.keep else None

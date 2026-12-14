@@ -2,11 +2,9 @@
 and to the run that view was issued to (task 353)."""
 
 import asyncio
-import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
-from secrets import token_hex
 from typing import Protocol
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
@@ -14,7 +12,6 @@ from maxd.desktop.input import Step
 from maxd.desktop.view import (
     AxNode,
     DesktopView,
-    Presentation,
     RefTable,
     ViewLimits,
     ViewNode,
@@ -22,6 +19,7 @@ from maxd.desktop.view import (
     expand_presentation,
     present,
 )
+from maxd.desktop.view.fence import fenced, presentation_budget
 from maxd.desktop.window_root import focused_window_key
 
 ACTION_STOPPED = "This run has ended. The action was not taken."
@@ -40,16 +38,12 @@ class DesktopError(RuntimeError):
 MAX_BUNDLE_IDS: tuple[str, str] = ("dev.senoldogan.max", "dev.senoldogan.max.agent")
 #: Only for a target that is Max itself, so "do not retry" stays true.
 SELF_CONTROL_DENIED = "Max cannot control itself. Do not retry this or an equivalent action."
-#: The most text one look returns, fence and its note included.
-LOOK_MAX_CHARS: int = 8500
 #: How old the snapshot behind a skeleton may be when a region of it is
 #: expanded. The expansion reads the snapshot already held, so past this the
 #: region it shows may no longer be what is on screen.
 EXPAND_MAX_AGE_SECONDS: float = 30.0
 #: Said when the held snapshot is too old to expand from.
 EXPAND_STALE = "Look at the app again before expanding a region of it."
-#: The note a truncated view carries inside the fence.
-_BOUNDED_NOTE: str = "\n(View limited; more elements may exist.)"
 #: Steps that name an app instead of a ref, and bring it to the front. Each
 #: runs on its own, never in a batch.
 APP_STEPS = frozenset({"focus", "open"})
@@ -173,6 +167,19 @@ class DesktopService:
     async def _call[T](self, call: Callable[[], T]) -> T:
         return await asyncio.get_running_loop().run_in_executor(self._worker, call)
 
+    async def capture_on_worker[T](self, capture: Callable[[], T]) -> T:
+        """Run an authorized screenshot on the same worker as the held window."""
+        return await self._call(capture)
+
+    async def read_for_picture(self, app: str) -> Snapshot:
+        """Read a window for a picture without issuing any input refs."""
+        self.invalidate()
+        return await self._call(lambda: self._driver.read(app))
+
+    def held_snapshot(self, run_id: str) -> Snapshot | None:
+        """The latest AX snapshot, only for the run that read it."""
+        return self._snapshot if self._base is not None and self._base.run_id == run_id else None
+
     def invalidate(self) -> None:
         self._epoch += 1
         self._snapshot = None
@@ -196,35 +203,6 @@ class DesktopService:
         """
         return await self._call(lambda: self._driver.resolve_open(app))
 
-    def _fenced(self, app: str, presentation: Presentation, truncated: bool) -> str:
-        """The presentation as the model reads it: Max's marker line outside
-        and above the untrusted fence, only screen-derived lines inside it.
-        The whole string stays within :data:`LOOK_MAX_CHARS`: ``look`` and
-        ``expand`` budget the presentation for the room this takes."""
-        bounded: str = _BOUNDED_NOTE if truncated else ""
-        body: str = presentation.text
-        if presentation.marker:
-            body = body.removeprefix(presentation.marker).removeprefix("\n")
-        content = re.sub(r"</(?=untrusted-desktop)", r"<\\/", body, flags=re.IGNORECASE)
-        nonce = token_hex(8)
-        marker: str = f"{presentation.marker}\n" if presentation.marker else ""
-        return (
-            f"App: {app}\n{marker}"
-            f'<untrusted-desktop nonce="{nonce}">\n'
-            f'{content}{bounded}\n</untrusted-desktop nonce="{nonce}">'
-        )
-
-    def _presentation_budget(self, app: str) -> int:
-        """Characters a presentation of ``app`` may carry so the fenced
-        result, bounded note included, stays within the look cap."""
-        nonce: str = "0" * 16
-        frame: str = (
-            f"App: {app}\n\n"
-            f'<untrusted-desktop nonce="{nonce}">\n'
-            f'{_BOUNDED_NOTE}\n</untrusted-desktop nonce="{nonce}">'
-        )
-        return LOOK_MAX_CHARS - len(frame)
-
     async def look(self, app: str | None, run_id: str | None) -> str:
         """Read an app and present it: a skeleton when the window is dense, a
         diff on a repeat look at the same window within ``run_id``, else the
@@ -235,7 +213,7 @@ class DesktopService:
         withdrawn, recover = frozenset(self._withdrawn), self._recover_withdrawn
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
-        limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
+        limits = ViewLimits(max_chars=presentation_budget(snapshot.app))
         view, refs = build_view(snapshot.root, limits, self._refs)
         # Keep the counter forever, but keep only keys visible in this snapshot.
         self._refs = RefTable({n.key: n.ref for n in view.nodes}, refs.next_ref)
@@ -279,7 +257,7 @@ class DesktopService:
             presentation.skeleton_presented,
             self._clock(),
         )
-        return self._fenced(snapshot.app, presentation, view.truncated)
+        return fenced(snapshot.app, presentation, view.truncated)
 
     async def expand(self, app: str | None, run_id: str | None, ref: str) -> str:
         """Read inside region ``ref`` of the skeleton the same run was last
@@ -309,7 +287,7 @@ class DesktopService:
         self._expandable = set(presentation.expandable)
         self._regions_shown |= presentation.expandable
         self._withdrawn.difference_update(presentation.issued)
-        return self._fenced(snapshot.app, presentation, view.truncated)
+        return fenced(snapshot.app, presentation, view.truncated)
 
     def resolve(self, step: Step, run_id: str | None) -> Target:
         if step.action in APP_STEPS and step.app is not None:

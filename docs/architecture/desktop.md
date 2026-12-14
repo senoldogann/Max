@@ -76,7 +76,22 @@
   does not appear, the step reports a missing focused window and takes no action.
   There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
   gate.
-  The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and
-  Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
+  Desktop readiness checks Accessibility and Screen Recording without requesting either grant. A fresh sparse
+  focused window can add an in-memory JPEG to `desktop_look`; `image: true` explicitly requests it. Expansion
+  stays text-only. Fewer than three distinct useful text lines is a provisional boundary pending a
+  synthetic Mac count comparison. Max matches the same
+  window by owner PID and exact-enough frame, using the title to break ties, and rechecks focus before returning.
+  It never substitutes another window or a desktop crop for a window request.
+
+  `desktop_screenshot` uses the Desktop Control policy to return one named window, the main display, or a
+  region clipped to the main display (coordinates in macOS screen points). The cursor is hidden. The display
+  filter admits known non-protected apps only; protected and unidentified window rectangles are blacked out
+  using pre- and post-capture inventories before both Vision OCR and JPEG encoding. Named protected windows,
+  secure fields identified in the window tree, and system dialogs are refused. The JPEG has a maximum edge
+  of 1,600 pixels. OCR boxes use top-left picture pixels, and do not authorize actions or refresh input refs.
+  Raw screenshot arguments, OCR lines and image bytes are not retained in the run journal, tool history,
+  diagnostics or files. The model receives the redacted content for the current tool call only. An answer
+  the owner requested still appears in the conversation as usual. On branches with conversation taint,
+  screenshot reads must be classified as untrusted like desktop text reads. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
   `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.

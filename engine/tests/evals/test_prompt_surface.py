@@ -96,6 +96,7 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_action_save",
         "browser_action_run",
         "desktop_act",
+        "desktop_screenshot",
         "goal_list",
         "goal_create",
         "goal_update_progress",
