@@ -751,7 +751,8 @@ class RunLauncher:
             self._choice,
         )
         self._scheduled.track(run.id)
-        self._spawn(run, claim.plan, claim.failure, True, finish_existing_run, "scheduled")
+        plan = replace(claim.plan, due=self._scheduled.take_due(run.id))
+        self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:
         self._resume_queue_except(frozenset(), 1)
@@ -841,7 +842,7 @@ class RunLauncher:
         # and fail its start, ending it and freeing the place, all
         # before this returns, so registering the returned id in the
         # queue would leak that place until restart.
-        self._scheduled.track(run.id)
+        self._scheduled.track(run.id, due)
         self.advances.advance(run.conversation_id)
         return run.id
 

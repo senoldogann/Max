@@ -3,9 +3,12 @@
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 from maxd.api.messages import message_responses
+from maxd.api.run_execute import keep_event
 from maxd.json_types import JsonObject
-from maxd.providers.base import Done
+from maxd.providers.base import Done, ToolCall
 from maxd.store import ConversationStore, RunStore, initialize_database
 from maxd.store.chat_queue import accept_chat_message, claim_next_chat_message, finish_chat_message
 
@@ -43,3 +46,10 @@ def test_skill_card_projection_is_optional_and_anchored_to_the_source_run(tmp_pa
     assert projected[owner.id]["skill_proposal"] == {"proposal_id": _OPAQUE_ID}
     assert "skill_proposal" not in projected[assistant.id]
     assert "skill_proposal" not in read(lambda _: {})[owner.id]
+
+
+@pytest.mark.parametrize("name", ["skill_propose", "browser_action_run"])
+def test_skill_and_replay_tool_arguments_are_not_journaled(name: str) -> None:
+    """The #419 merge with #412 must keep both event redaction paths."""
+    event = ToolCall("tool-1", name, '{"value":"fixture-sensitive-value"}')
+    assert keep_event(event) == ToolCall(event.id, event.name)

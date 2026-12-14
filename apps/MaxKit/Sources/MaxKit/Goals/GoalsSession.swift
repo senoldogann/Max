@@ -10,6 +10,8 @@ import Observation
 public final class GoalsSession {
     public private(set) var goals: [Goal] = []
     public private(set) var isLoading = false
+    public private(set) var supportsHierarchy = false
+    private var changing = Set<String>()
     /// Why the last fetch failed, or nil.
     public private(set) var failure: String?
     /// Why the last toggle or delete failed, or nil; the screen shows it
@@ -48,8 +50,11 @@ public final class GoalsSession {
         isLoading = true
         failure = nil
         actionFailure = nil
+        async let serverInfo = try? client.serverInfo()
         do {
             goals = try await client.listGoals()
+            let version = await serverInfo
+            supportsHierarchy = version?.goalHierarchy == true
             loadedAt = .now
         } catch {
             failure = ownerFacingErrorText(for: error)
@@ -67,12 +72,29 @@ public final class GoalsSession {
         await load()
     }
 
-    /// Flips a goal between done and active through `updateGoal`.
+    func isChanging(_ goal: Goal) -> Bool { changing.contains(goal.id) }
+
+    /// Completion and reopening use the current row, not a row held by an open menu.
     public func toggle(_ goal: Goal) async {
+        guard let current = goals.first(where: { $0.id == goal.id }) else { return }
+        await patchAction(
+            current, GoalPatch(title: nil, category: nil, status: goalToggleStatus(current), progressNote: nil)
+        )
+    }
+
+    func detach(_ goal: Goal) async {
+        guard supportsHierarchy else { return }
+        await patchAction(
+            goal, GoalPatch(title: nil, category: nil, status: nil, progressNote: nil, detachFromParent: true)
+        )
+    }
+
+    private func patchAction(_ goal: Goal, _ patch: GoalPatch) async {
+        guard changing.insert(goal.id).inserted else { return }
+        defer { changing.remove(goal.id) }
         actionFailure = nil
-        let next: GoalStatus = goal.status == .done ? .active : .done
         do {
-            replace(try await client.updateGoal(id: goal.id, GoalPatch(title: nil, category: nil, status: next, progressNote: nil)))
+            replace(try await client.updateGoal(id: goal.id, patch))
         } catch {
             actionFailure = ownerFacingErrorText(for: error)
         }
@@ -84,14 +106,17 @@ public final class GoalsSession {
     }
 
     /// Creates a goal. Returns true when it was created and the sheet can close.
-    public func create(title: String, category: String, tracking: Bool) async -> Bool {
+    public func create(
+        title: String, category: String, tracking: Bool, parentID: String? = nil
+    ) async -> Bool {
         editorFailure = nil
-        let spec = GoalSpec(
-            title: title,
-            category: category,
-            status: tracking ? .tracking : .active,
-            progressNote: ""
-        )
+        guard let spec = goalCreateSpec(
+            title: title, category: category, tracking: tracking,
+            parentID: parentID, supportsHierarchy: supportsHierarchy
+        ) else {
+            editorFailure = String(localized: "Max on the Mac does not support subgoals.", bundle: .module)
+            return false
+        }
         do {
             let created = try await client.createGoal(spec)
             goals.insert(created, at: 0)
@@ -124,14 +149,19 @@ public final class GoalsSession {
     }
 
     /// Deletes a goal through `deleteGoal`. Returns true when it was deleted.
-    /// A goal that still has schedules fails in maxd with 409; its message
-    /// lands in `actionFailure` for the screen's error line.
+    /// A goal linked to a subgoal or schedule cannot be deleted.
     public func delete(_ goal: Goal) async -> Bool {
         actionFailure = nil
         do {
             try await client.deleteGoal(id: goal.id)
             goals.removeAll { $0.id == goal.id }
             return true
+        } catch MaxClientError.http(let statusCode, _) where statusCode == 409 {
+            actionFailure = String(
+                localized: "Detach or remove any subgoals and unlink any schedules before deleting this goal.",
+                bundle: .module
+            )
+            return false
         } catch {
             actionFailure = ownerFacingErrorText(for: error)
             return false
