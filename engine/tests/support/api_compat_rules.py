@@ -181,8 +181,8 @@ _LOWER_BOUNDS = frozenset({"minLength", "minItems"})
 #: Request fields whose wider bound the new app sends only behind a
 #: ``GET /v1/version`` feature, so an old engine never receives it. Today only
 #: the empty ``text`` beside ``attachment_ids``, guarded by ``attachments``
-#: (docs/composer-attachments.md). The added-route rule needs no such list:
-#: every added route is behind a listed feature (support.api_compat.classify).
+#: (docs/composer-attachments.md). Added routes have their own list,
+#: ``guarded-routes.json`` in MaxKit (support.api_compat_guarded).
 GUARDED_REQUEST_BOUNDS = frozenset(
     {"POST /v1/conversations/{conversation_id}/messages request.text"}
 )
