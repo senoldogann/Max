@@ -12,7 +12,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
-from maxd.browser.view import BrowserView
+from maxd.browser.view import BrowserView, ViewToken
 from maxd.memory import MemoryFiles
 from support.gates import FullAutoGate
 
@@ -21,9 +21,15 @@ _CLOSED = "Target page, context or browser has been closed"
 
 
 class _ClosedView:
-    epoch = 0
     url = "https://shop.example/"
     served_from_lan = False
+    track_replay = False
+
+    def token(self) -> ViewToken:
+        return ViewToken(0, 0)
+
+    def changed_since(self, token: ViewToken) -> bool:
+        return self.token() != token
 
     async def current_url(self) -> str:
         return self.url
@@ -161,7 +167,9 @@ def test_the_descriptions_say_how_to_work_the_run_tab() -> None:
     assert "absolute URLs" in specs["browser_find"]
     assert "one at a time" in specs["browser_act"]
 
-    memory = MemoryTools(cast(MemoryFiles, object()), FullAutoGate(), Path("unused"))
+    memory = MemoryTools(
+        cast(MemoryFiles, object()), FullAutoGate(), Path("unused"), Path("unused.sqlite3")
+    )
     descriptions = {spec.name: spec.description for spec in memory.registry().specs}
     assert descriptions["memory_append"].startswith("Save one lasting fact or preference")
     assert "never store secrets" in descriptions["memory_append"]

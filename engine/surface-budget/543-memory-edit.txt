@@ -1,0 +1,1 @@
++3700 task 543: memory_edit joins the served tools with its op schema, and the prompt gains the keyed-memory rules (sections, keys, forget honesty, never store temporary facts or secrets); cutting either would leave the model guessing op shapes or storing what must not be stored.

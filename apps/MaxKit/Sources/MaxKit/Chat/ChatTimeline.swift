@@ -9,6 +9,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
         case approval(String)
         case secret(String)
         case recoveryStep(String)
+        case refusedStep(UUID)
         /// The items under the last message share the scroll targets'
         /// identity type, so the scroll position can anchor on any of them.
         case typingIndicator
@@ -20,6 +21,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
     case approval(ChatApproval)
     case secret(ChatSecretRequest)
     case recoveryStep(ChatRecoveryStep)
+    case refusedStep(ChatRefusedStep)
 
     var id: ID {
         switch self {
@@ -27,6 +29,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
         case .approval(let approval): .approval(approval.id)
         case .secret(let request): .secret(request.id)
         case .recoveryStep(let step): .recoveryStep(step.id)
+        case .refusedStep(let step): .refusedStep(step.id)
         }
     }
 }
@@ -35,12 +38,15 @@ func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
     let approvals = Dictionary(grouping: transcript.approvals, by: \.afterMessageID)
     let secrets = Dictionary(grouping: transcript.secretRequests, by: \.afterMessageID)
     let steps = Dictionary(grouping: transcript.recoverySteps, by: \.afterMessageID)
-    var rows = approvals[nil, default: []].map(ChatTimelineRow.approval)
+    let refused = Dictionary(grouping: transcript.refusedSteps, by: \.afterMessageID)
+    var rows = refused[nil, default: []].map(ChatTimelineRow.refusedStep)
+    rows.append(contentsOf: approvals[nil, default: []].map(ChatTimelineRow.approval))
     rows.append(contentsOf: secrets[nil, default: []].map(ChatTimelineRow.secret))
 
     for message in transcript.messages where isChatReplyVisible(message, in: transcript) {
         rows.append(.message(message))
         rows.append(contentsOf: steps[message.id, default: []].map(ChatTimelineRow.recoveryStep))
+        rows.append(contentsOf: refused[message.id, default: []].map(ChatTimelineRow.refusedStep))
         rows.append(contentsOf: approvals[message.id, default: []].map(ChatTimelineRow.approval))
         rows.append(contentsOf: secrets[message.id, default: []].map(ChatTimelineRow.secret))
     }
@@ -83,6 +89,7 @@ func showsChatTypingIndicator(_ transcript: ChatTranscript) -> Bool {
 /// loads, and with a quiet prompt in a new chat.
 func showsChatEmptyState(_ transcript: ChatTranscript) -> Bool {
     transcript.messages.isEmpty && transcript.approvals.isEmpty
-        && transcript.secretRequests.isEmpty && !transcript.isRunning
+        && transcript.secretRequests.isEmpty && transcript.refusedSteps.isEmpty
+        && !transcript.isRunning
         && transcript.failure == nil
 }

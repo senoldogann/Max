@@ -3,9 +3,14 @@
 A download a run's tab starts is copied into ``<runs_dir>/<run_id>/downloads``
 under a safe, unique name and reported with its size; Chrome's progress
 events cancel one past the cap mid-transfer, and the finished size is
-checked again before the copy. Max never opens a download. A file chooser
-is intercepted, so no native dialog appears: it waits as the run's pending
-chooser until ``browser_upload`` answers it or a newer one replaces it.
+checked again before the copy. Max never opens a download. Where the
+file came from is kept under the name it got, with the kept file's
+device and inode (task 398; see ``_source_url``), so an upload can tell
+whether the very file that was kept is going back to its site; only
+that URL's origin is ever derived from it.
+A file chooser is intercepted, so no native dialog appears: it waits as
+the run's pending chooser until ``browser_upload`` answers it or a
+newer one replaces it.
 """
 
 import asyncio
@@ -15,6 +20,7 @@ from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import cast
+from urllib.parse import urlsplit
 
 from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Locator, Page
 from playwright.async_api import Error as PlaywrightError
@@ -33,7 +39,7 @@ from maxd.browser.driver.files_logic import (
     too_large_notice,
     unique_name,
 )
-from maxd.browser.driver.inputs import FileInputs, InputFrame
+from maxd.browser.driver.inputs import FileInputCheck, FileInputs, InputFrame
 from maxd.browser.driver.types import (
     BrowserConfig,
     BrowserDriverError,
@@ -63,6 +69,35 @@ def _logged[T](task: "asyncio.Task[T]") -> None:
         _LOG.warning("browser_files_step_failed", extra={"error": str(error)})
 
 
+def _source_url(download: Download) -> str | None:
+    """The URL a download came from, for its origin, or ``None`` (task 398).
+
+    An http(s) or ``file:`` download came from the site that served
+    it, not the page that linked to it: site B linking to site A's
+    statement leaves the tab on B, and the file is A's all the same;
+    a redirecting URL is the serving site's by the time it starts. A
+    ``blob:`` download carries its maker's origin inside its URL
+    (``blob:<origin>/<id>``), that frame's origin even inside a
+    cross-origin iframe. A ``data:`` download is always unknown:
+    its URL names no site, and the download event does not say which
+    frame or window made it, so the tab it lands in cannot be
+    credited with it -- not even when every frame in the tab is one
+    site's, because another window can navigate an adopted popup to
+    a ``data:`` download while the popup still shows that site, and
+    a snapshot of the tab races that navigation anyway. Crediting
+    the top page would let site A's file go back to site B unasked.
+    Any other scheme is unknown too.
+    """
+    scheme = urlsplit(download.url).scheme.lower()
+    if scheme in ("http", "https", "file"):
+        return download.url
+    if scheme == "blob":
+        inner = download.url[len("blob:") :]
+        if urlsplit(inner).scheme.lower() in ("http", "https", "file"):
+            return inner
+    return None
+
+
 async def _discard(download: Download) -> None:
     try:
         await download.cancel()
@@ -86,6 +121,12 @@ class RunFiles:
         self._watching: dict[str, set[Page]] = {}
         self._too_large: dict[str, Counter[tuple[Page, str, str]]] = {}
         self._choosers: dict[str, FileChooser] = {}
+        #: Run id -> kept file name -> (source URL or ``None``, the
+        #: kept file's device, its inode), the URL read when the
+        #: download started (task 398; see ``_source_url``). The
+        #: identity is part of the record: a different file later
+        #: renamed over the kept name is not the download.
+        self._download_sources: dict[str, dict[str, tuple[str | None, int, int]]] = {}
         self._naming = asyncio.Lock()
 
     def run_dir(self, run_id: str) -> Path:
@@ -177,6 +218,17 @@ class RunFiles:
         """The run's pending file chooser, if a page opened one."""
         return self._choosers.get(run_id)
 
+    def download_sources(self, run_id: str) -> dict[str, tuple[str | None, int, int]]:
+        """Kept download name -> (source URL or ``None``, device, inode).
+
+        A copy: the caller derives each origin from the URL with the
+        same function it uses for the upload's destination, so the two
+        compare alike, and trusts it only for a file whose device and
+        inode are the recorded ones (task 398). A file with no entry,
+        or a different identity under a kept name, is of unknown origin.
+        """
+        return dict(self._download_sources.get(run_id, {}))
+
     async def answer(
         self,
         run_id: str,
@@ -184,6 +236,7 @@ class RunFiles:
         files: list[FilePayload],
         page: Page,
         refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         """Give ``files`` to the chooser, if still the run's and on its current tab.
 
@@ -193,7 +246,7 @@ class RunFiles:
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
         del self._choosers[run_id]
-        await self._inputs.answer_chooser(chooser, files, refusal)
+        await self._inputs.answer_chooser(chooser, files, refusal, detached)
 
     async def screenshot(self, page: Page, marks: tuple[RefMark, ...] = ()) -> bytes:
         """A PNG of the page's viewport, carrying the snapshot's ref marks (task 559).
@@ -271,8 +324,8 @@ class RunFiles:
         """The URL of ``handle``'s frame now (see inputs.py)."""
         return await self._inputs.handle_frame_url(handle)
 
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless ``handle`` is a file input; return its ``multiple``."""
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> FileInputCheck:
+        """Refuse unless ``handle`` is a file input; return the check."""
         return await self._inputs.check_file_input(handle, ref)
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
@@ -312,6 +365,7 @@ class RunFiles:
         self._started.pop(run_id, None)
         self._too_large.pop(run_id, None)
         self._choosers.pop(run_id, None)
+        self._download_sources.pop(run_id, None)
 
     def clear(self) -> None:
         for run_id in tuple(self._watching):
@@ -324,12 +378,17 @@ class RunFiles:
     def _on_download(self, run_id: str, page: Page, download: Download) -> None:
         self._started[run_id] = self.started(run_id) + 1
         name = safe_file_name(download.suggested_filename)
-        task = asyncio.ensure_future(self._save(run_id, page, download, name))
+        # Where the file came from, read now, when the download
+        # starts: the tab may navigate while it is still arriving.
+        source = _source_url(download)
+        task = asyncio.ensure_future(self._save(run_id, page, download, name, source))
         saving = self._saving.setdefault(run_id, {})
         saving[task] = name
         task.add_done_callback(lambda done: saving.pop(done, None))
 
-    async def _save(self, run_id: str, page: Page, download: Download, name: str) -> None:
+    async def _save(
+        self, run_id: str, page: Page, download: Download, name: str, source_url: str | None
+    ) -> None:
         key = (page, download.url, download.suggested_filename)
         try:
             failure = await download.failure()
@@ -353,10 +412,17 @@ class RunFiles:
             if size > self._max_bytes:
                 self._note(run_id, too_large_notice(name, self._max_bytes))
                 return
-            final = await self._keep(run_id, download, name)
+            kept, device, inode = await self._keep(run_id, download, name)
             if self._publish is not None:
-                await asyncio.to_thread(self._publish, run_id, final)
-            self._note(run_id, saved_notice(final, size))
+                await asyncio.to_thread(self._publish, run_id, kept)
+            # Recorded before the notice, with no await between: a
+            # file the run is told about always has its source recorded,
+            # and the record for a kept name never changes (the next
+            # download of the same name is kept under a new one). The
+            # kept file's identity goes with it, so a different file
+            # renamed over the name does not inherit the origin.
+            self._download_sources.setdefault(run_id, {})[kept] = (source_url, device, inode)
+            self._note(run_id, saved_notice(kept, size))
         except PlaywrightError as error:
             _LOG.warning("browser_download_failed", extra={"error": str(error)})
             self._note(run_id, failed_notice(name, "the browser lost it"))
@@ -368,11 +434,13 @@ class RunFiles:
             with suppress(PlaywrightError):
                 await download.delete()
 
-    async def _keep(self, run_id: str, download: Download, name: str) -> str:
-        """Copy the finished download into the run's folder; return the name it got."""
+    async def _keep(self, run_id: str, download: Download, name: str) -> tuple[str, int, int]:
+        """Copy the download into the run's folder; return its name and
+        (device, inode), stated under the naming lock (task 398)."""
         folder = self.downloads_dir(run_id)
         async with self._naming:
             folder.mkdir(parents=True, exist_ok=True)
             final = unique_name(name, frozenset(path.name for path in folder.iterdir()))
             await download.save_as(folder / final)
-        return final
+            info = (folder / final).stat()
+        return final, info.st_dev, info.st_ino

@@ -13,7 +13,10 @@ extension ChatSession {
     /// replaced; a typed one is kept with `text` on a new line, as
     /// `composerDraft(inserting:existingDraft:)` decides.
     public func insertIntoComposer(_ text: String) {
+        let hadDraft = !draft.isEmpty
         setDraft(composerDraft(inserting: text, existingDraft: draft))
+        // Suggested text never arms a skill the owner did not put here.
+        if !hadDraft { markRestoredSkillDraftForReview() }
         isComposerFocusRequested = true
     }
 

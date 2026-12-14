@@ -94,6 +94,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "claude_model_choice",
                 "live_remote_input",
                 "scheduler_hold",
+                "run_resume",
                 "run_artifacts",
             ],
             # The limits the attachments feature enforces, from one place.

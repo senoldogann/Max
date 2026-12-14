@@ -15,6 +15,8 @@ from maxd.desktop.service import (
     MAX_BUNDLE_IDS,
     SELF_CONTROL_DENIED,
     DesktopError,
+    DesktopRefusal,
+    hard_denied,
 )
 from maxd.desktop.view import AxNode
 from maxd.desktop.windows import DIALOG_SUBROLE, SHEET_ROLE, dialog_windows
@@ -142,7 +144,7 @@ def require_not_max(front: AppInfo | None, target: AppInfo) -> None:
     fronts = [] if front is None else [(front.bundle_id, front.pid)]
     own_pids = max_pids(fronts, MAX_BUNDLE_IDS)
     if targets_max(target.bundle_id, target.pid, MAX_BUNDLE_IDS, own_pids):
-        raise DesktopError(SELF_CONTROL_DENIED)
+        raise DesktopRefusal(SELF_CONTROL_DENIED, hard_denied(target.bundle_id or ""))
 
 
 def require_not_protected(ax: AX, root: object, bundle: str, home: Path, data_dir: Path) -> None:
@@ -150,4 +152,4 @@ def require_not_protected(ax: AX, root: object, bundle: str, home: Path, data_di
     window = attribute(ax, root, "AXFocusedWindow")
     document = attribute(ax, window, "AXDocument") if window is not None else None
     if input_refused(bundle, document, home, data_dir):
-        raise DesktopError(PROTECTED_INPUT_DENIED)
+        raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
