@@ -5,7 +5,7 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Claude, Reports and Setup, follow after a separator.
+/// Mac-only built sections, Engine, Quick ask, Claude, Reports and Setup, follow after a separator.
 /// Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
@@ -80,7 +80,7 @@ struct MacSettingsView: View {
         case .devices:
             connected { client, token in
                 Form {
-                    MacDevicesSection(client: client)
+                    MacDevicesSection(client: client, showEngineSettings: { selection = .engine })
                         .id(token)
                 }
                 .formStyle(.grouped)
@@ -92,6 +92,11 @@ struct MacSettingsView: View {
             }
         case .appearance:
             AppearanceSettingsScreen()
+        case .engine:
+            connected { client, token in
+                MacEngineSettingsPane(client: client)
+                    .id(token)
+            }
         case .claude:
             connected { client, token in
                 MacClaudeSettingsPane(client: client)
@@ -199,8 +204,8 @@ struct MacSettingsView: View {
     }
 }
 
-/// Devices, Permissions, Appearance, Dictation and About mirror the iOS catalog.
-/// Claude, Reports and Setup exist only on the Mac.
+/// One sidebar section. Devices, Permissions, Appearance, Dictation and About
+/// mirror the iOS catalog; Engine, Quick ask, Claude, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
@@ -208,6 +213,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     case claude
     case about
     case dictation
+    case engine
     case quickAsk
     case reports
     case setup
@@ -221,14 +227,14 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     }
 
     /// The sections whose screens only the Mac has, after the mirrored ones.
-    static var macOnly: [MacSettingsPane] { [.quickAsk, .claude, .reports, .setup] }
+    static var macOnly: [MacSettingsPane] { [.engine, .quickAsk, .claude, .reports, .setup] }
 
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
         case .devices, .permissions, .appearance, .dictation, .about:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .quickAsk, .claude, .reports, .setup:
+        case .engine, .quickAsk, .claude, .reports, .setup:
             nil
         }
     }
@@ -238,6 +244,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.title
         }
         switch self {
+        case .engine:
+            return String(localized: "Engine")
         case .quickAsk:
             return String(localized: "Quick ask")
         case .claude:
@@ -256,6 +264,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.icon
         }
         switch self {
+        case .engine:
+            return .plug
         case .quickAsk:
             return .chat
         case .claude:
