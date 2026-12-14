@@ -405,11 +405,12 @@ public actor MaxClient {
         )
     }
 
-    /// One run's recorded steps, grouped by agent (task 539). Behind
-    /// the `activity_run_steps` feature: call only when the engine
-    /// lists it.
-    public func listRunSteps(runID: String) async throws -> RunSteps {
-        try await perform(.get, path: "v1/runs/\(runID)/steps")
+    /// One run's recorded steps, grouped by agent (task 539). The route
+    /// is listed in `guarded-routes.json`: throws `EngineCapabilityMissing`
+    /// without a request when `engine` does not list `activity_run_steps`.
+    public func listRunSteps(runID: String, engine: VersionOut) async throws -> RunSteps {
+        try engine.require(.activityRunSteps)
+        return try await perform(.get, path: "v1/runs/\(runID)/steps")
     }
 
     // MARK: - Feed and ideas

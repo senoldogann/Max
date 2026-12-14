@@ -59,6 +59,10 @@ struct RunSheet: View {
             if let outcome = item.outcome, !outcome.isEmpty {
                 MaxTheme.verbatim(outcome, style: .rowSubtitle)
             }
+            if let refusal = activityRefusalText(for: item, locale: .current) {
+                // The last refused step (task 387), as the row shows it.
+                MaxTheme.verbatim(refusal, style: .caption, color: .textSecondary)
+            }
             MaxTheme.verbatim(
                 activityRowTimeText(item.time, calendar: .current, locale: .current),
                 style: .caption
