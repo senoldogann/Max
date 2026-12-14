@@ -7,6 +7,7 @@ from typing import Protocol
 
 from maxd.agent.run_context import RunContext
 from maxd.memory.diff import LineChange, LineCounts
+from maxd.shell.classify import ShellKind, primary_kind
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,10 +24,28 @@ class ToolTarget:
     change: LineChange | LineCounts | None = field(default=None, repr=False)
     #: The page was served from a local address though its URL names a public host.
     local_network: bool = False
+    #: A shell command and the folder it runs in, for the card: the owner
+    #: approves the command itself, so unlike typed text it is shown.
+    #: ``shell_kinds`` is its classification (the union of its segments'
+    #: kinds, review-424-r4) and ``tainted`` whether the conversation
+    #: carries untrusted text (task 319).
+    command: str | None = field(default=None, repr=False)
+    cwd: str | None = None
+    shell_kinds: frozenset[ShellKind] = frozenset()
+    tainted: bool = False
     #: The drop zone an upload was dropped on (task 504): its role and
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: For a browser_upload of files the run downloaded: the origin
+    #: each file came from, distinct, in file order. ``None``
+    #: is a download whose origin Max does not know (task 398).
+    downloaded_from: tuple[str | None, ...] = ()
+
+    @property
+    def shell_kind(self) -> ShellKind | None:
+        """The primary shell kind, for readers that name only one."""
+        return primary_kind(self.shell_kinds)
 
 
 @dataclass(frozen=True, slots=True)

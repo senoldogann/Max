@@ -10,6 +10,7 @@ from maxd.api.auth import require_device_token
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalStatus,
     ApprovalTitleKey,
@@ -30,6 +31,9 @@ class ApprovalDetailOut(ResponseModel):
     label: str
     value: str
     sensitive: bool = False
+    #: ``command`` rows chunk a shell command; notifications read this,
+    #: never the label (review-424-r3). Additive.
+    kind: ApprovalDetailKind = "detail"
 
 
 class ApprovalTitleArgsOut(ResponseModel):

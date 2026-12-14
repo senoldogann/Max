@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalResolution,
     ApprovalTitleKey,
@@ -19,6 +20,7 @@ class ApprovalDetailEvent(ResponseModel):
     label: str
     value: str
     sensitive: bool = False
+    kind: ApprovalDetailKind = "detail"
 
 
 class ApprovalTitleArgsEvent(ResponseModel):

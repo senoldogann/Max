@@ -12,6 +12,7 @@ from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
+from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
@@ -41,6 +42,7 @@ from maxd.api.responses import (
 )
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
+from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.attachments.limits import MAX_PER_MESSAGE
@@ -56,6 +58,7 @@ from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
+from maxd.store.run_resume import provider_supports_resume
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -297,7 +300,7 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
-def _version_router(settings: Settings) -> APIRouter:
+def _version_router(settings: Settings, *, teach_enabled: bool) -> APIRouter:
     # Version discovery stays reachable for an older app (so it can be
     # told to update), but still device-authenticated as before.
     versioned = APIRouter(dependencies=[Depends(require_device_token)])
@@ -311,7 +314,9 @@ def _version_router(settings: Settings) -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
-            features=list(VERSION_FEATURES),
+            features=[*VERSION_FEATURES, TEACH_FEATURE]
+            if teach_enabled
+            else list(VERSION_FEATURES),
             attachment_limits=attachment_limits(),
         )
 
@@ -334,13 +339,23 @@ def register_routes(
     protected = APIRouter(
         dependencies=[Depends(require_device_token), Depends(require_api_version)]
     )
-    versioned = _version_router(settings)
+    versioned = _version_router(settings, teach_enabled=parts.teach_enabled)
+    register_browser_teach(protected, app.router, parts.teach, parts.teach_enabled)
     attachments = parts.attachments
 
-    register_conversations(protected, parts.conversation_store, parts.run_store, attachments)
+    resume_supported = provider_supports_resume(settings.provider)
+    register_conversations(
+        protected,
+        parts.conversation_store,
+        parts.run_store,
+        attachments,
+        chat_deleted=parts.chat_deleted,
+        resume_supported=resume_supported,
+    )
     _register_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
+    register_run_resume(protected, parts.launcher)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_approvals(protected, parts.approval_broker)
@@ -355,7 +370,7 @@ def register_routes(
         system_zone,
         parts.launcher.resume_queue,
     )
-    register_activity(protected, ActivityStore(settings.database_path))
+    register_activity(protected, ActivityStore(settings.database_path, resume_supported))
     register_feed(protected, settings.database_path)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files)
