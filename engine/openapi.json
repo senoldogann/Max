@@ -2994,7 +2994,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3062,7 +3064,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3154,6 +3158,16 @@
             "type": "string",
             "title": "File",
             "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
           }
         },
         "type": "object",
@@ -3185,6 +3199,16 @@
           "file": {
             "type": "string",
             "title": "File",
+            "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
             "default": ""
           }
         },

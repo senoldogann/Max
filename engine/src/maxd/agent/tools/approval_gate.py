@@ -208,6 +208,8 @@ def _redacted_presentation(
             control=redact(args.control),
             goal=redact(args.goal),
             file=redact(args.file),
+            entry=redact(args.entry),
+            username=redact(args.username),
         ),
         details=tuple(
             replace(detail, value=redact(detail.value)) for detail in presentation.details

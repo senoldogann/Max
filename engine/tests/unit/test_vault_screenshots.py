@@ -9,16 +9,25 @@ injected with a session that raises.
 """
 
 import asyncio
+from collections.abc import Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.upload_read import UploadFiles
-from maxd.browser.driver import BrowserDriverError
+from maxd.agent.tools.vault import VaultTools
+from maxd.browser.driver import BrowserDriverError, ElementRef, FillSecretResult
+from maxd.browser.driver.types import Screenshot
 from maxd.browser.service import BrowserService
 from maxd.browser.view import ViewToken
+from maxd.store import initialize_database
+from maxd.store.conversations import ConversationStore
+from maxd.store.runs import RunStore
+from maxd.vault.store import VaultStore
+from support.fake_vault_helper import FakeVaultHelper
 from support.gates import FullAutoGate
 
 _SECRET = "s3cret-value-123"
@@ -78,5 +87,134 @@ def test_a_screenshot_is_refused_when_the_mask_cannot_be_built(tmp_path: Path) -
         assert shot.is_error
         assert "mask" in shot.text
         assert shot.images == ()
+
+    asyncio.run(run())
+
+
+class _FillView:
+    """One tab the fill and the screenshot tools share; its URL can move."""
+
+    def __init__(self, url: str) -> None:
+        self.url = url
+
+    def token(self) -> ViewToken:
+        return ViewToken(0, 0)
+
+    def changed_since(self, token: ViewToken) -> bool:
+        return self.token() != token
+
+    async def current_url(self) -> str:
+        return self.url
+
+    async def served_locally(self) -> bool:
+        return False
+
+    def issued_ref(self, ref: str) -> ElementRef | None:
+        return ElementRef("textbox", "Password") if ref == "e5" else None
+
+    def issued_url(self) -> str:
+        return self.url
+
+    async def screenshot(self, element: object, approved: object) -> Screenshot:
+        return Screenshot(b"png", Path("screenshot-1.png"))
+
+    async def screenshot_masked(self, refs: object, approved: object) -> Screenshot:
+        return Screenshot(b"masked", Path("screenshot-2.png"))
+
+
+class _FillSession:
+    def __init__(self, view: _FillView) -> None:
+        self._view = view
+
+    async def current_url(self, run_id: str) -> str:
+        return self._view.url
+
+    async def approved_snapshot(self, run_id: str, approved: object) -> SimpleNamespace:
+        return SimpleNamespace(url=self._view.url, served_from=None, secret_refs=frozenset({"e5"}))
+
+
+class _FillBrowser:
+    """Just enough of BrowserService for the fill and screenshot tools."""
+
+    engine_ports: tuple[int, ...] = ()
+
+    def __init__(self, view: _FillView) -> None:
+        self._view = view
+        self._session = _FillSession(view)
+        self._lock = asyncio.Lock()
+
+    def has_tab(self, run_id: str) -> bool:
+        return True
+
+    def actions(self, run_id: str) -> asyncio.Lock:
+        return self._lock
+
+    def view(self, run_id: str) -> _FillView:
+        return self._view
+
+    async def session(self) -> _FillSession:
+        return self._session
+
+    async def fill_secret(
+        self,
+        run_id: str,
+        ref: str,
+        expected: ElementRef,
+        host: str,
+        secret: str,
+        expected_url: str,
+        live: Callable[[], bool],
+    ) -> FillSecretResult:
+        return FillSecretResult(True, None, len(secret))
+
+
+def test_a_screenshot_on_the_filled_host_is_refused_for_the_run(tmp_path: Path) -> None:
+    """Task 359, decided by t3: after a fill on a host, a screenshot on
+    that host is refused for the rest of the run — the page may show the
+    filled value and masking cannot prove it does not. Another host is
+    unaffected (its screenshot still masks), and the owner can take
+    control and look."""
+
+    async def run() -> None:
+        database_path = tmp_path / "vault.db"
+        initialize_database(database_path)
+        store = VaultStore(database_path, FakeVaultHelper(protocol_version=1))
+        entry = await store.create(
+            kind="password",
+            label="Shop login",
+            blob='{"password": "s3cret-value-123"}',
+            host="shop.example",
+            username_hint="ada",
+            card_brand=None,
+            card_last4=None,
+            source="owner",
+            now="2026-12-12T04:30:00+00:00",
+        )
+        runs = RunStore(database_path)
+        conversation = ConversationStore(database_path).create_conversation(None)
+        run_id = runs.create_run(conversation.id).id
+        view = _FillView("https://shop.example/login")
+        browser = cast(BrowserService, _FillBrowser(view))
+        vault = VaultTools(store, browser, runs, FullAutoGate())
+        files = BrowserFileTools(
+            browser, FullAutoGate(), UploadFiles.on_this_mac(tmp_path, tmp_path / "data")
+        )
+        run_context = RunContext(run_id, "full_auto", None, "fixture-chat")
+        filled = await vault.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+        assert not filled.is_error, filled.text
+
+        shot = await files.screenshot(run_context, {})
+        assert shot.is_error
+        assert "may show the filled value" in shot.text
+        assert "take control" in shot.text
+        assert shot.images == ()
+        element = await files.screenshot(run_context, {"ref": "e5"})
+        assert element.is_error
+        assert "may show the filled value" in element.text
+
+        view.url = "https://other.example/"
+        other = await files.screenshot(run_context, {})
+        assert not other.is_error, other.text
+        assert len(other.images) == 1
 
     asyncio.run(run())

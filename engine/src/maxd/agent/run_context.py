@@ -26,7 +26,9 @@ class RunActivity:
     keeps each filled value in memory for redaction — it does not "drop it"
     — so every model-bound string for the rest of the run has the value
     stripped out of it. The values never leave this object except into the
-    page they were filled in.
+    page they were filled in. The hosts those fills landed on join them
+    (task 359): a screenshot on a filled host is refused for the rest of
+    the run, because the page may show the filled value.
     """
 
     presented: list[MessageItem] = field(default_factory=list)
@@ -45,6 +47,9 @@ class RunActivity:
     #: assertion, a %r log line, a traceback with locals) must never
     #: show a filled password (task 310, third review).
     _secrets: list[str] = field(default_factory=list, repr=False)
+    #: Hosts a fill landed on this run, normalized (lowercase, no
+    #: trailing dot), for the screenshot refusal (task 359).
+    _filled_hosts: set[str] = field(default_factory=set, repr=False)
 
     def begin(self) -> bool:
         """Count one tool call and report whether another was already running."""
@@ -78,6 +83,32 @@ class RunActivity:
         """Whether this run registered a filled secret: its screenshots mask secret fields."""
         with self._lock:
             return bool(self._secrets)
+
+    def add_filled_host(self, host: str) -> None:
+        """Remember a host a fill landed on: no screenshot there this run."""
+        with self._lock:
+            self._filled_hosts.add(_normalized_host(host))
+
+    def filled_on_host(self, host: str) -> bool:
+        """Whether this run filled a secret on ``host`` (task 359)."""
+        with self._lock:
+            return _normalized_host(host) in self._filled_hosts
+
+    def screenshot_refusal(self, host: str) -> str | None:
+        """Why a screenshot on ``host`` is refused, or ``None`` (task 359).
+
+        Decided by t3: masking cannot prove the page does not show the
+        filled value somewhere the mask does not cover, so no
+        screenshot on a filled host for the rest of the run. Other
+        hosts are unaffected; the owner can take control and look.
+        """
+        if not self.filled_on_host(host):
+            return None
+        return (
+            "Max did not allow this screenshot: a saved password was filled on "
+            f"{host} in this run, and the page may show the filled value. "
+            "The owner can take control and look at the page directly."
+        )
 
     def redact(self, text: str) -> str:
         """``text`` with every filled value (and its forms) redacted."""
@@ -113,3 +144,8 @@ class RunContext:
 
     #: Trusted runtime metadata, not part of the tool token identity.
     schedule_goal: str | None = field(default=None, repr=False, compare=False)
+
+
+def _normalized_host(host: str) -> str:
+    """A host as fills and screenshots compare it: lowercase, no trailing dot."""
+    return host.strip().lower().rstrip(".")

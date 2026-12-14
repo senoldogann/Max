@@ -135,3 +135,28 @@ def test_repr_of_a_run_never_shows_a_filled_secret() -> None:
     run.activity.add_secret("canary-password-310")
     assert "canary-password-310" not in repr(run)
     assert "canary-password-310" not in repr(run.activity)
+
+
+def test_node_options_inspect_refuses_to_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Task 359: the Playwright driver is a Node process inheriting
+    NODE_OPTIONS; --inspect opens its inspector, which can read the
+    protocol messages carrying a filled secret, so maxd refuses to
+    start with it, next to the DEBUG check."""
+    monkeypatch.delenv("DEBUG", raising=False)
+    monkeypatch.delenv("PWDEBUG", raising=False)
+    monkeypatch.delenv("DEBUGP", raising=False)
+    for value in (
+        "--inspect",
+        "--inspect=9229",
+        "--inspect=127.0.0.1:9229",
+        "--inspect-brk",
+        "--inspect-brk=9229",
+        "--max-old-space-size=4096 --inspect",
+    ):
+        monkeypatch.setenv("NODE_OPTIONS", value)
+        assert debug_enables_password_logging(), value
+    for value in ("", "--max-old-space-size=4096", "--require=./inspect.js"):
+        monkeypatch.setenv("NODE_OPTIONS", value)
+        assert not debug_enables_password_logging(), value
+    monkeypatch.delenv("NODE_OPTIONS", raising=False)
+    assert not debug_enables_password_logging()

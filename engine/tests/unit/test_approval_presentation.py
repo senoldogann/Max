@@ -200,3 +200,35 @@ def test_an_upload_card_shows_the_origin_not_the_bare_host() -> None:
     assert rows["Site"] == "https://site.example"
     rows = _rows("browser_act", "send", ToolTarget("http://site.example:8080/x", "click"))
     assert rows["Site"] == "site.example"
+
+
+def test_a_fill_secret_card_names_the_saved_login_not_a_control() -> None:
+    """Task 359: a fill used the generic browser_use_control card, so the
+    owner could not see which saved login Max was about to fill. The card
+    names the entry label, the username and the host, with the field ref
+    and label as detail; the secret itself never reaches the target."""
+    target = ToolTarget(
+        "https://shop.example/login",
+        "fill_secret",
+        "textbox",
+        "Password",
+        fill_entry_label="Shop login",
+        fill_username="ada",
+        fill_field_ref="e5",
+    )
+    card = approval_presentation("fill_secret", "web_browsing", target)
+    # No new title kind: the compat gate against the installed app
+    # classifies one as breaking; the summary carries the sentence.
+    assert card.title_key == "browser_use_control"
+    assert card.title_args.site == "shop.example"
+    assert card.title_args.entry == "Shop login"
+    assert card.title_args.username == "ada"
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["Site"] == "shop.example"
+    assert rows["Saved login"] == "Shop login"
+    assert rows["Username"] == "ada"
+    assert rows["Field"] == 'e5 "Password"'
+    assert rows["Category"] == "Web browsing"
+    # The card survives the store's round trip unchanged.
+    saved: JsonObject = {"presentation": presentation_json(card)}
+    assert presentation_from_stored("fill_secret", "web_browsing", saved) == card
