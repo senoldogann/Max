@@ -18,6 +18,9 @@ struct MaxMacApp: App {
     /// Owned by the app and fed by the status poller, so approval polling runs
     /// while Max runs, whichever window is open; the root view hears its clicks.
     @State private var approvalNotifier: ApprovalNotifier
+    /// Owned by the app and fed by the status poller; the root view
+    /// keeps its visible chat current (task 229).
+    @State private var runNotifier: RunNotifier
     /// Shared so Settings can reopen the welcome window with the same state.
     @State private var onboardingSession = OnboardingSession()
     /// Owned by the app and started with it, so a device asking to pair is
@@ -48,12 +51,14 @@ struct MaxMacApp: App {
         _appearance = State(initialValue: appearance)
         MacAppearance.apply(appearance.settings.mode)
         let approvalNotifier = ApprovalNotifier()
+        let runNotifier = RunNotifier()
         let statusPoller = MaxStatusPoller(
-            approvals: approvalNotifier, finishedRuns: RunNotifier()
+            approvals: approvalNotifier, finishedRuns: runNotifier
         )
         statusPoller.start()
         _statusPoller = State(initialValue: statusPoller)
         _approvalNotifier = State(initialValue: approvalNotifier)
+        _runNotifier = State(initialValue: runNotifier)
         let pairingNotifier = PairingNotifier()
         pairingNotifier.start()
         _pairingNotifier = State(initialValue: pairingNotifier)
@@ -76,6 +81,7 @@ struct MaxMacApp: App {
             MaxWindowContent(minHeight: 480) {
                 MacRootView(
                     approvalNotifier: approvalNotifier,
+                    runNotifier: runNotifier,
                     quickAsk: quickAsk.pending,
                     engineConnectionGeneration: engineInstall.connectionGeneration,
                     reportCenter: reportCenter,
