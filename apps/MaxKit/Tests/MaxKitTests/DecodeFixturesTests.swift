@@ -89,6 +89,31 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The test is copied into the stable MaxKit, which predates the Skills pilot.
+    // The head's SkillClientTests exercise the real decoders.
+    private struct SkillMirror: Decodable {
+        let id: String
+        let slug: String
+        let revision: Int
+        let title: String?
+        let instructions: String?
+    }
+
+    private struct SkillProposalMirror: Decodable {
+        let id: String
+        let digest: String
+        let slug: String?
+        let title: String?
+        let instructions: String?
+        let status: String
+        let skillID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id, digest, slug, title, instructions, status
+            case skillID = "skill_id"
+        }
+    }
+
     private struct EngineSettingsMirror: Decodable {
         struct Values: Decodable {
             let claudeModel: String?
@@ -118,6 +143,24 @@ final class DecodeFixturesTests: XCTestCase {
         enum CodingKeys: String, CodingKey {
             case restartFollows = "restart_follows"
             case path
+        }
+    }
+
+    // The baseline MaxKit predates Teach. Its phase is closed in the current client.
+    private struct BrowserTeachStateMirror: Decodable {
+        enum Phase: String, Decodable {
+            case recording, review, unsupported
+        }
+
+        let phase: Phase?
+        let lessonID: String?
+        let steps: Int
+        let issue: String?
+        let review: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case phase, steps, issue, review
+            case lessonID = "lesson_id"
         }
     }
 
@@ -282,12 +325,16 @@ final class DecodeFixturesTests: XCTestCase {
         case "[Device]": _ = try decoder.decode([Device].self, from: data)
         case "[SecretRequest]": _ = try decoder.decode([SecretRequestMirror].self, from: data)
         case "SecretRequest": _ = try decoder.decode(SecretRequestMirror.self, from: data)
+        case "[SkillSummary]": _ = try decoder.decode([SkillMirror].self, from: data)
+        case "SkillDetails": _ = try decoder.decode(SkillMirror.self, from: data)
+        case "SkillProposal": _ = try decoder.decode(SkillProposalMirror.self, from: data)
         case "EngineSettingsOut": _ = try decoder.decode(EngineSettingsMirror.self, from: data)
         case "ConversationChangeOut":
             _ = try decoder.decode(ConversationChangeMirror.self, from: data)
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }

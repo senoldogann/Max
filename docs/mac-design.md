@@ -157,13 +157,16 @@ segmented control with icon tabs, in this order:
    summary, source and Allow / Deny, then the decided history. This is today's
    `ApprovalsInspector` content at the new width; a waiting-notification click still opens the
    chat with this segment showing and the row highlighted.
-3. **Live view** (`monitor`): the browser / desktop segmented choice and the live frame, as
-   `LivePanelView` draws today. Under the picture, its status line ("Live · HD · \<site\>", or
-   "You have control" while the owner holds the run), then "Take control" / "Hand back" as the
-   28 pt accent capsule and "Expand". A double click on the picture or "Expand" opens the live
-   viewer in its own window on the same shared streams. While this panel shows, the in-chat live
-   card hides, so the picture never shows twice. Closing the inspector still stops both streams;
-   the panel exists only while shown. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
+3. **Live view** (`monitor`): the browser / desktop segmented choice. Opening the segment
+   or picking a source does not start capture; use **Open browser** or **Show desktop**.
+   A browsing run in this chat can lend its existing frame without another subscription. Leaving
+   Live view stops any stream the inspector opened, not the one the open chat still owns. Under
+   the picture, its status line ("Live · HD · \<site\>", or "You have control" while the owner
+   holds the run), then "Take control" / "Hand back" as the 28 pt accent capsule and "Expand".
+   A double click on the picture or "Expand" opens the live viewer in its own window on the same
+   shared streams; the viewer starts the picked stream at once. While this panel shows, the
+   in-chat live card hides, so the picture never shows twice. The segments carry VoiceOver
+   labels and ⌥⌘1–4 shortcuts.
 4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
    stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
    `MemoryInspector`.

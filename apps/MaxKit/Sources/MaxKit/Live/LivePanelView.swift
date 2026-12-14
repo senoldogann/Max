@@ -22,15 +22,18 @@ public enum LiveStreamChoice: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-/// The Browser / Desktop picker over the two live streams. Switching away
-/// from a stream stops it: the hidden view disappears, and disappearing is
-/// what sends stop to the engine. The choice is the caller's, so the Mac
-/// inspector's status line and buttons under the panel name the stream the
-/// owner picked, and the viewer window opens on the same one.
+/// The Browser / Desktop picker. Merely choosing a surface doesn't start
+/// its stream, except in the full viewer, which is opened to watch. A
+/// current chat can lend its browser frame without another subscription.
+/// Leaving an explicitly opened stream removes its owner. The selection is
+/// the caller's (`LivePanelSelection`), so the Mac inspector's status line
+/// and buttons under the panel name the picture it shows.
 public struct LivePanelView: View {
     private let browser: LiveViewModel
     private let desktop: DesktopLiveViewModel
-    @Binding private var choice: LiveStreamChoice
+    private let chatBrowser: LiveViewModel?
+    private let teachClient: MaxClient?
+    @Binding private var selection: LivePanelSelection
     /// False where the caller draws its own status line and control
     /// buttons under the panel (the Mac inspector).
     private let showsCaptionAndControls: Bool
@@ -41,13 +44,17 @@ public struct LivePanelView: View {
     public init(
         browser: LiveViewModel,
         desktop: DesktopLiveViewModel,
-        choice: Binding<LiveStreamChoice>,
+        selection: Binding<LivePanelSelection>,
+        chatBrowser: LiveViewModel? = nil,
+        teachClient: MaxClient? = nil,
         showsCaptionAndControls: Bool = true,
         onExpand: (() -> Void)? = nil
     ) {
         self.browser = browser
         self.desktop = desktop
-        self._choice = choice
+        self._selection = selection
+        self.chatBrowser = chatBrowser
+        self.teachClient = teachClient
         self.showsCaptionAndControls = showsCaptionAndControls
         self.onExpand = onExpand
     }
@@ -55,7 +62,10 @@ public struct LivePanelView: View {
     public var body: some View {
         // No title: the Mac inspector's segmented bar already names the panel.
         VStack(alignment: .leading, spacing: 12) {
-            Picker(localized("Live view"), selection: $choice) {
+            Picker(
+                localized("Live view"),
+                selection: Binding(get: { selection.choice }, set: { selection.select($0) })
+            ) {
                 MaxTheme.text(localized("Browser"), style: .body)
                     .tag(LiveStreamChoice.browser)
                 MaxTheme.text(localized("Desktop"), style: .body)
@@ -63,7 +73,33 @@ public struct LivePanelView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            picture
+            switch selection.presentation(hasChatBrowser: chatBrowser != nil) {
+            case .preview:
+                openButton
+            case .browser:
+                expandable(
+                    LiveBrowserView(model: browser, showsCaptionAndControls: showsCaptionAndControls)
+                        .frame(maxWidth: .infinity)
+                )
+            case .chatBrowser:
+                if let chatBrowser {
+                    expandable(
+                        LiveBrowserView(
+                            model: chatBrowser, managesStream: false,
+                            showsCaptionAndControls: showsCaptionAndControls
+                        )
+                        .frame(maxWidth: .infinity)
+                    )
+                }
+                openButton
+            case .desktop:
+                expandable(LiveDesktopView(model: desktop, showsCaption: showsCaptionAndControls))
+            }
+            // Teaching is an explicit action in its own tab; entering Live
+            // or changing its picker must not subscribe to a browser stream.
+            if selection.choice == .browser, let teachClient {
+                BrowserTeachView(client: teachClient)
+            }
         }
         // No height of its own: the caller decides what sits under the
         // picture (the inspector's status line and buttons, the viewer's
@@ -71,29 +107,29 @@ public struct LivePanelView: View {
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    /// The picked stream's picture. The double-click-to-expand gesture
-    /// exists only where the caller offers a viewer window, so it never
-    /// sits over the owner's own taps into a held page elsewhere.
+    /// A picture with the double-click-to-expand gesture, only where the
+    /// caller offers a viewer window, so it never sits over the owner's
+    /// own taps into a held page elsewhere.
     @ViewBuilder
-    private var picture: some View {
-        let stream = Group {
-            switch choice {
-            case .browser:
-                LiveBrowserView(
-                    model: browser, showsCaptionAndControls: showsCaptionAndControls
-                )
-                .frame(maxWidth: .infinity)
-            case .desktop:
-                LiveDesktopView(model: desktop, showsCaption: showsCaptionAndControls)
-            }
-        }
+    private func expandable(_ picture: some View) -> some View {
         if let onExpand {
-            stream.onTapGesture(count: 2) { onExpand() }
+            picture.onTapGesture(count: 2) { onExpand() }
         } else {
-            stream
+            picture
         }
     }
+
+    private var openButton: some View {
+        let browserSelected = selection.choice == .browser
+        return Button {
+            selection.open()
+        } label: {
+            Text(browserSelected ? localized("Open browser") : localized("Show desktop"))
+        }
+        .accessibilityIdentifier(browserSelected ? "inspector-open-browser" : "inspector-show-desktop")
+    }
 }
+
 
 /// Hosts the model's `AVSampleBufferDisplayLayer` on either platform.
 struct DesktopDisplayLayerView {

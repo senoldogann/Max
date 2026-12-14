@@ -7,6 +7,16 @@ import XCTest
 /// or biometric prompt runs here.
 final class DeviceProofFlowTests: XCTestCase {
 
+    /// Task 425 review: only a classified engine rejection means removal.
+    func testOnlyAnEngineTokenRejectionMapsToARemovedDevice() {
+        let proxy = MaxClientError.http(statusCode: 401, body: "unrelated response")
+        XCTAssertEqual(DeviceProofFlow.mapped(proxy, hasLocalKey: true) as? MaxClientError, proxy)
+        XCTAssertEqual(
+            DeviceProofFlow.mapped(.deviceTokenRejected, hasLocalKey: true) as? DeviceProofFailure,
+            .revoked
+        )
+    }
+
     // MARK: - When a proof is needed
 
     func testOnlyAskRiskyToFullAutoLoosens() {

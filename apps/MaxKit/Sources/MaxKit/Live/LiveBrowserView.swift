@@ -247,14 +247,21 @@ public final class LiveViewModel: Identifiable {
 /// same stream.
 public struct LiveBrowserView: View {
     @Bindable private var model: LiveViewModel
+    /// False where a chat's run already owns the stream (the Mac's
+    /// chat card, the inspector lending the chat's frame): this view
+    /// then draws the frame without starting or stopping it.
+    private let managesStream: Bool
     /// False where the surrounding panel draws its own status line and
     /// control buttons under the picture (the Mac inspector), so neither
     /// shows twice.
     private let showsCaptionAndControls: Bool
     @State private var isViewerOpen = false
 
-    public init(model: LiveViewModel, showsCaptionAndControls: Bool = true) {
+    public init(
+        model: LiveViewModel, managesStream: Bool = true, showsCaptionAndControls: Bool = true
+    ) {
         self.model = model
+        self.managesStream = managesStream
         self.showsCaptionAndControls = showsCaptionAndControls
     }
 
@@ -305,11 +312,13 @@ public struct LiveBrowserView: View {
                 LiveStreamNotice(kind: .waiting(localized("Waiting for the browser…")), retry: retry)
             }
         }
-        .task { await model.start() }
+        .task {
+            if managesStream { await model.start() }
+        }
         .onAppear { LiveViewVisibility.shared.viewAppeared() }
         .onDisappear {
             LiveViewVisibility.shared.viewDisappeared()
-            Task { await model.stop() }
+            if managesStream { Task { await model.stop() } }
         }
         #if os(iOS)
             .fullScreenCover(isPresented: $isViewerOpen) {

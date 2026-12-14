@@ -23,11 +23,21 @@ extension ChatScreen {
                 if let model = session.liveBrowserModel,
                     let step = liveBrowserStepText(for: session.transcript, locale: locale)
                 {
+                    // On the Mac the chat owns the browsing run's stream
+                    // (`ChatLiveBrowserOwner`), so the card only draws it.
+                    #if os(macOS)
+                    LiveBrowserCard(model: model, stepText: step, managesStream: false) {
+                        openLiveViewer()
+                    }
+                    .id(ChatTimelineRow.ID.liveBrowserCard)
+                    .modifier(LiveCardVisibility(session: session))
+                    #else
                     LiveBrowserCard(model: model, stepText: step) {
                         openLiveViewer()
                     }
                     .id(ChatTimelineRow.ID.liveBrowserCard)
                     .modifier(LiveCardVisibility(session: session))
+                    #endif
                 }
             case .desktop:
                 if let model = session.liveDesktopModel,

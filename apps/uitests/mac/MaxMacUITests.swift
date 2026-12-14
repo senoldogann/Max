@@ -19,8 +19,10 @@ final class MaxMacUITests: XCTestCase {
     }
 
     /// The inspector's live panel carries its status line and Expand
-    /// button, and its segments answer to their identifiers (task 579).
-    /// Identifiers only, never words.
+    /// button once the owner opens a stream, and its segments answer to
+    /// their identifiers (task 579). Opening the segment alone starts no
+    /// capture, so the test asks for the browser first. Identifiers only,
+    /// never words.
     @MainActor
     func testLiveInspectorPanelIdentifiers() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
@@ -34,6 +36,13 @@ final class MaxMacUITests: XCTestCase {
         let liveSegment = app.buttons["inspector-segment-live"].firstMatch
         XCTAssertTrue(liveSegment.waitForExistence(timeout: 10), "no live segment")
         liveSegment.click()
+        let openBrowser = app.buttons["inspector-open-browser"].firstMatch
+        XCTAssertTrue(openBrowser.waitForExistence(timeout: 10), "no open-browser button")
+        XCTAssertFalse(
+            app.staticTexts["live-status-line"].exists,
+            "status line showed before a stream was asked for"
+        )
+        openBrowser.click()
         XCTAssertTrue(
             app.staticTexts["live-status-line"].waitForExistence(timeout: 10),
             "live status line did not appear"

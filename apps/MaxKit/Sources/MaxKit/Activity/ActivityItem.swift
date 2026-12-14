@@ -36,6 +36,10 @@ extension ActivityMappingError: LocalizedError {
 /// says what `title` is: the run's prompt, or one of the engine's own
 /// fallbacks, so the row can format the fallbacks from the catalog instead
 /// of showing the English text the engine kept for older clients.
+/// `refusal` is the last step refused before any card in the run
+/// (task 387), so a run the app did not watch still says why a step
+/// did not happen; nil when nothing was refused, and from an older
+/// maxd that sends no key at all.
 public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -58,6 +62,10 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var actions: [ActivityActionKind] = []
     public var conversationTitle: String? = nil
     public var isMainChat: Bool = false
+    public var refusal: StepRefusal? = nil
+    /// The run was cut off and may be resumed (task 333); false from an
+    /// older engine, which sends no such key.
+    public var canResume: Bool = false
 
     public init(
         id: String,
@@ -103,6 +111,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case actions
         case conversationTitle = "conversation_title"
         case isMainChat = "is_main_chat"
+        case refusal
+        case canResume = "can_resume"
     }
 }
 
@@ -146,6 +156,8 @@ extension ActivityItem: Decodable {
         actions = rawActions.map(ActivityActionKind.init(rawValue:))
         conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle)
         isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
+        refusal = try container.decodeIfPresent(StepRefusal.self, forKey: .refusal)
+        canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
     }
 }
 
@@ -310,4 +322,14 @@ public func activityDetailText(for item: ActivityItem, locale: Locale) -> String
         )
     }
     return item.detail
+}
+
+/// The refused step's line on the row, in the given locale: the same
+/// words the chat row shows, as one line under what Max did, so a
+/// scheduled or goal run the app did not watch still says why a step
+/// did not happen. Nil when nothing in the run was refused. The
+/// activity wire carries no categories, so a policy block's line
+/// names no category here.
+public func activityRefusalText(for item: ActivityItem, locale: Locale) -> String? {
+    item.refusal.map { stepRefusalLineText($0, locale: locale) }
 }

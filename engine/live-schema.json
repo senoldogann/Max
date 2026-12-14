@@ -1,0 +1,478 @@
+{
+  "info": {
+    "title": "Max live-view socket (/v1/live)",
+    "x-max-api-version": 3
+  },
+  "client_messages": {
+    "LiveTokenMessage": {
+      "additionalProperties": true,
+      "description": "The first client message: the device token, before any control.",
+      "properties": {
+        "token": {
+          "title": "Token",
+          "type": "string"
+        }
+      },
+      "required": [
+        "token"
+      ],
+      "title": "LiveTokenMessage",
+      "type": "object"
+    },
+    "LiveWatchMessage": {
+      "additionalProperties": true,
+      "description": "Watch one stream at most this large; ``run_id`` picks the run's page.",
+      "properties": {
+        "watch": {
+          "enum": [
+            "browser",
+            "desktop"
+          ],
+          "title": "Watch",
+          "type": "string"
+        },
+        "max_width": {
+          "default": 1280,
+          "minimum": 1,
+          "title": "Max Width",
+          "type": "integer"
+        },
+        "max_height": {
+          "default": 800,
+          "minimum": 1,
+          "title": "Max Height",
+          "type": "integer"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_-]{1,64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        }
+      },
+      "required": [
+        "watch"
+      ],
+      "title": "LiveWatchMessage",
+      "type": "object"
+    },
+    "LiveStopMessage": {
+      "additionalProperties": true,
+      "description": "Stop watching; the socket stays open for another watch.",
+      "properties": {
+        "stop": {
+          "const": true,
+          "title": "Stop",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "stop"
+      ],
+      "title": "LiveStopMessage",
+      "type": "object"
+    },
+    "LiveKeyFrameMessage": {
+      "additionalProperties": true,
+      "description": "Ask for a fresh desktop key frame after a gap or a decode error.",
+      "properties": {
+        "request_key_frame": {
+          "const": true,
+          "title": "Request Key Frame",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "request_key_frame"
+      ],
+      "title": "LiveKeyFrameMessage",
+      "type": "object"
+    },
+    "LiveDesktopAckMessage": {
+      "additionalProperties": false,
+      "description": "Cumulative flow-control ack: the newest desktop frame decoded.\n\nThe sequence is the app's ``UInt64`` frame sequence; whether it\nnames a frame the host sent is the desktop window's check, not\nthe message shape's.",
+      "properties": {
+        "desktop_ack": {
+          "maximum": 18446744073709551615,
+          "minimum": 0,
+          "title": "Desktop Ack",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "desktop_ack"
+      ],
+      "title": "LiveDesktopAckMessage",
+      "type": "object"
+    },
+    "LiveHandOverMessage": {
+      "additionalProperties": false,
+      "description": "Hand control of one run to the owner, or back to the agent.\n\n``finish_step`` marks a take-over where the owner finishes the\ncurrent step themselves in the live view; it only rides on a\nhand-over to the owner.",
+      "properties": {
+        "control": {
+          "$ref": "#/components/schemas/Holder"
+        },
+        "run_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Run Id",
+          "type": "string"
+        },
+        "finish_step": {
+          "default": false,
+          "title": "Finish Step",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "control",
+        "run_id"
+      ],
+      "title": "LiveHandOverMessage",
+      "type": "object"
+    },
+    "LiveInputMessage": {
+      "additionalProperties": false,
+      "description": "One batch of the owner's pointer, wheel and key events for a\nheld run's page, in the order they happened.\n\nThe events are ``maxd.live.remote_input``'s, the same models the\nbatch is dispatched through, so the schema names every event\nshape the socket accepts.",
+      "properties": {
+        "input": {
+          "items": {
+            "$ref": "#/components/schemas/InputEvent"
+          },
+          "maxItems": 64,
+          "minItems": 1,
+          "title": "Input",
+          "type": "array"
+        },
+        "run_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "input",
+        "run_id"
+      ],
+      "title": "LiveInputMessage",
+      "type": "object"
+    }
+  },
+  "server_messages": {
+    "LiveBrowserIdleMessage": {
+      "description": "The browser has no page to show, or has one again.",
+      "properties": {
+        "browser_idle": {
+          "title": "Browser Idle",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "browser_idle"
+      ],
+      "title": "LiveBrowserIdleMessage",
+      "type": "object"
+    },
+    "LiveHandOverReplyMessage": {
+      "description": "Who holds control of the run after a hand-over message.",
+      "properties": {
+        "control": {
+          "$ref": "#/components/schemas/Holder"
+        },
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "control",
+        "run_id"
+      ],
+      "title": "LiveHandOverReplyMessage",
+      "type": "object"
+    },
+    "LiveErrorMessage": {
+      "description": "A refused message or an unavailable stream; ``code`` when one is named.",
+      "properties": {
+        "code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Code"
+        },
+        "error": {
+          "title": "Error",
+          "type": "string"
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "title": "LiveErrorMessage",
+      "type": "object"
+    },
+    "LiveVersionMismatchMessage": {
+      "description": "The API-version refusal, sent before the socket closes with 4426.",
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "error": {
+          "title": "Error",
+          "type": "string"
+        },
+        "api_version": {
+          "title": "Api Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "code",
+        "error",
+        "api_version"
+      ],
+      "title": "LiveVersionMismatchMessage",
+      "type": "object"
+    }
+  },
+  "components": {
+    "schemas": {
+      "ClickCount": {
+        "maximum": 3,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "Fraction": {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+      },
+      "Holder": {
+        "enum": [
+          "agent",
+          "owner"
+        ],
+        "title": "Holder",
+        "type": "string"
+      },
+      "InputEvent": {
+        "discriminator": {
+          "mapping": {
+            "down": "#/components/schemas/PointerDown",
+            "key": "#/components/schemas/KeyPress",
+            "move": "#/components/schemas/PointerMove",
+            "text": "#/components/schemas/TextInput",
+            "up": "#/components/schemas/PointerUp",
+            "wheel": "#/components/schemas/Wheel"
+          },
+          "propertyName": "kind"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PointerMove"
+          },
+          {
+            "$ref": "#/components/schemas/PointerDown"
+          },
+          {
+            "$ref": "#/components/schemas/PointerUp"
+          },
+          {
+            "$ref": "#/components/schemas/Wheel"
+          },
+          {
+            "$ref": "#/components/schemas/KeyPress"
+          },
+          {
+            "$ref": "#/components/schemas/TextInput"
+          }
+        ]
+      },
+      "KeyPress": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "key",
+            "title": "Kind",
+            "type": "string"
+          },
+          "key": {
+            "maxLength": 32,
+            "pattern": "^(?:(?:Shift|Control|Alt|Meta|ControlOrMeta)\\+){0,4}(?:[!-~]|[A-Z][A-Za-z0-9]{1,15})$",
+            "title": "Key",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "key"
+        ],
+        "title": "KeyPress",
+        "type": "object"
+      },
+      "MouseButton": {
+        "enum": [
+          "left",
+          "right"
+        ],
+        "type": "string"
+      },
+      "PointerDown": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "down",
+            "title": "Kind",
+            "type": "string"
+          },
+          "x": {
+            "$ref": "#/components/schemas/Fraction"
+          },
+          "y": {
+            "$ref": "#/components/schemas/Fraction"
+          },
+          "button": {
+            "$ref": "#/components/schemas/MouseButton"
+          },
+          "clicks": {
+            "$ref": "#/components/schemas/ClickCount"
+          }
+        },
+        "required": [
+          "kind",
+          "x",
+          "y",
+          "button",
+          "clicks"
+        ],
+        "title": "PointerDown",
+        "type": "object"
+      },
+      "PointerMove": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "move",
+            "title": "Kind",
+            "type": "string"
+          },
+          "x": {
+            "$ref": "#/components/schemas/Fraction"
+          },
+          "y": {
+            "$ref": "#/components/schemas/Fraction"
+          }
+        },
+        "required": [
+          "kind",
+          "x",
+          "y"
+        ],
+        "title": "PointerMove",
+        "type": "object"
+      },
+      "PointerUp": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "up",
+            "title": "Kind",
+            "type": "string"
+          },
+          "x": {
+            "$ref": "#/components/schemas/Fraction"
+          },
+          "y": {
+            "$ref": "#/components/schemas/Fraction"
+          },
+          "button": {
+            "$ref": "#/components/schemas/MouseButton"
+          },
+          "clicks": {
+            "$ref": "#/components/schemas/ClickCount"
+          }
+        },
+        "required": [
+          "kind",
+          "x",
+          "y",
+          "button",
+          "clicks"
+        ],
+        "title": "PointerUp",
+        "type": "object"
+      },
+      "TextInput": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "text",
+            "title": "Kind",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text"
+        ],
+        "title": "TextInput",
+        "type": "object"
+      },
+      "Wheel": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "const": "wheel",
+            "title": "Kind",
+            "type": "string"
+          },
+          "x": {
+            "$ref": "#/components/schemas/Fraction"
+          },
+          "y": {
+            "$ref": "#/components/schemas/Fraction"
+          },
+          "dx": {
+            "$ref": "#/components/schemas/WheelDelta"
+          },
+          "dy": {
+            "$ref": "#/components/schemas/WheelDelta"
+          }
+        },
+        "required": [
+          "kind",
+          "x",
+          "y",
+          "dx",
+          "dy"
+        ],
+        "title": "Wheel",
+        "type": "object"
+      },
+      "WheelDelta": {
+        "maximum": 4000.0,
+        "minimum": -4000.0,
+        "type": "number"
+      }
+    }
+  }
+}

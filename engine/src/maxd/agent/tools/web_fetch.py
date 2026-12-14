@@ -82,7 +82,7 @@ def _named_media_type(media_type: str) -> str | None:
     return media_type
 
 
-def _fenced(address: str, heading: str, body: str, budget: int) -> str:
+def fenced_text(address: str, heading: str, body: str, budget: int) -> str:
     """``body`` inside the browser tools' fence, fitted to ``budget`` characters.
 
     The fence breaks every closing tag in the text, which makes the text
@@ -151,8 +151,8 @@ class WebFetchTools:
         except ValidationError:
             return ToolResult("Give web_fetch an address and mode text or extract.", True)
         decision = await self._gate.check(run, "web_fetch", ToolTarget(request.url, "look"))
-        if refusal := decision.refusal("Web access denied."):
-            return ToolResult(refusal, True)
+        if refusal := decision.refused_result("Web access denied."):
+            return refusal
         try:
             fetched = await self._fetcher.get(request.url)
         except FetchError as error:
@@ -217,4 +217,4 @@ class WebFetchTools:
             )
         prefix = "\n".join(notes) + "\n\n" if notes else ""
         address = _header_line(fetched.url)
-        return prefix + _fenced(address, heading, body, MAX_RESULT_CHARS - len(prefix))
+        return prefix + fenced_text(address, heading, body, MAX_RESULT_CHARS - len(prefix))

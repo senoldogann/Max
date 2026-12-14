@@ -10,7 +10,9 @@ public struct LiveViewerSheet: View {
     let browser: LiveViewModel
     let desktop: DesktopLiveViewModel
     /// Which stream the viewer opens on: the picture the owner was watching.
-    @State private var choice: LiveStreamChoice
+    /// The viewer is opened to watch, so it asks for the stream at once,
+    /// and again whenever the owner picks the other one.
+    @State private var selection: LivePanelSelection
     /// False in the Mac's separate viewer window, whose traffic lights
     /// already close it.
     let showsCloseButton: Bool
@@ -32,7 +34,7 @@ public struct LiveViewerSheet: View {
     ) {
         self.browser = browser
         self.desktop = desktop
-        self._choice = State(initialValue: choice)
+        self._selection = State(initialValue: LivePanelSelection(choice: choice, opensOnSelect: true))
         self.showsCloseButton = showsCloseButton
         self.pendingSecret = pendingSecret
         self.onSaveSecret = onSaveSecret
@@ -67,7 +69,7 @@ public struct LiveViewerSheet: View {
                     onCancel: { onCancelSecret(pendingSecret.id) }
                 )
             }
-            LivePanelView(browser: browser, desktop: desktop, choice: $choice)
+            LivePanelView(browser: browser, desktop: desktop, selection: $selection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(MaxTheme.Spacing.screenMargin)

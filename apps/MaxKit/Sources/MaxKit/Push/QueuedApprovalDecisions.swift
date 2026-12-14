@@ -79,7 +79,7 @@ public func approvalDecisionSendOutcome(for error: Error) -> ApprovalDecisionSen
         return statusCode == 426 ? .retryLater : .refused
     case .tailnetUnreachable:
         return .retryLater
-    case .policy, .invalidResponse, .invalidURL, .decodingFailed, .streamEndedEarly:
+    case .policy, .invalidResponse, .invalidURL, .decodingFailed, .streamEndedEarly, .deviceTokenRejected:
         return .refused
     }
 }

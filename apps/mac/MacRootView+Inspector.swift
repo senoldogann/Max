@@ -6,6 +6,7 @@ import SwiftUI
 /// members are internal, not private, because the root's body, the
 /// columns and the rail call them from their files.
 extension MacRootView {
+    /// A waiting-notification click: the chat, with the Approvals panel open.
     /// With an approval id, from an activity row, the panel opens on that row.
     func openApprovalsPanel(approvalID: String?) {
         highlightedApprovalID = approvalID

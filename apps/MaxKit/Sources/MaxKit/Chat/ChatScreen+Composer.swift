@@ -12,14 +12,26 @@ extension ChatScreen {
         VStack(spacing: 8) {
             if session.editingMessageID != nil {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
+            } else if SkillSlashDraft(session.draft).isSlashLeading {
+                SkillComposerLane(session: session)
             }
             Composer(
                 text: draftBinding,
                 placeholder: composerPlaceholder,
                 onSend: {
+                    let text = session.draft
+                    let scope = session.skillScope
+                    let pin = session.skillPin
+                    let dictated = session.draftIsDictated
+                    let edit = session.editingMessageID
+                    let isNewSlash = edit == nil && SkillSlashDraft(text).isSlashLeading
                     Task {
-                        await session.send(
-                            spoken: session.draftIsDictated,
+                        guard session.draft == text, session.draftIsDictated == dictated,
+                              session.editingMessageID == edit,
+                              !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
+                        else { return }
+                        await session.sendFromComposer(
+                            spoken: dictated,
                             language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
                         )
                     }
@@ -42,6 +54,16 @@ extension ChatScreen {
         .padding(.bottom, 10)
         // On the Mac, the composer's edges line up with the transcript column.
         .readableColumn()
+        #if os(macOS)
+            // The open chat owns its browsing run's stream on the Mac,
+            // whether the card or the inspector draws the frame.
+            .background {
+                if showsLiveBrowserCard(session.transcript), let model = session.liveBrowserModel {
+                    ChatLiveBrowserOwner(model: model)
+                        .id(model.id)
+                }
+            }
+        #endif
         // The card, the mini player and the viewer need their shared
         // models before they can render a frame: create both when a live
         // picture first shows, and keep them with the session after.

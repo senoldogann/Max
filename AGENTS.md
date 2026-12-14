@@ -46,7 +46,10 @@ From `engine/`:
 - OpenAPI contract: `engine/openapi.json` is committed; after a wire change run
   `uv run python scripts/generate_openapi.py` and commit the result. A breaking removal (path, field or
   enum value) also needs a line in `engine/accepted-breaking-changes.md` (`- removed … — reason`);
-  regenerating alone does not accept it, and the tests fail otherwise.
+  regenerating alone does not accept it, and the tests fail otherwise. The live socket's JSON messages
+  are the same contract in `engine/live-schema.json` (FastAPI leaves the WebSocket out of
+  `openapi.json`): after changing a model in `engine/src/maxd/live/messages.py` run
+  `uv run python scripts/generate_live_schema.py` from `engine/` and commit the result.
 - Prompt surface: `engine/tests/evals/prompt_surface/` holds one file per system prompt and per served
   tool's schema, plus the prompt version id; after changing a prompt template, SOUL.md or MEMORY.md template,
   or a tool's description or schema, run `uv run python scripts/generate_prompt_surface.py` from `engine/` and
@@ -79,6 +82,10 @@ From `engine/`:
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
   - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
     empty the vault is unavailable, with no fallback and no cached values.
+  - The shell spawn helper path comes from `MAX_SHELL_HELPER_PATH` (set by MaxAgent from its own
+    bundle location, `Contents/Helpers/MaxShellHelper` in Max.app); when it is missing, empty or
+    not executable the shell tools are unavailable, with no fallback spawn. Running maxd directly
+    for shell work means setting it to a built helper by hand.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 - Every fix comes with a regression test that fails before the fix.
 - The test docstring says where the bug was found.

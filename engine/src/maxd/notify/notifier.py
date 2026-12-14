@@ -18,6 +18,7 @@ from maxd.notify.payloads import (
     disabled_payload,
     failed_payload,
     finished_payload,
+    has_command_row,
     secret_payload,
     soul_changed_payload,
 )
@@ -83,7 +84,11 @@ class PushNotifier:
         expires = int(time.time() + self._approval_seconds)
         self._start(
             lambda: approval_payload(
-                approval.id, approval.summary, approval.run_id, approval.conversation_id
+                approval.id,
+                approval.summary,
+                approval.run_id,
+                approval.conversation_id,
+                actionable=not has_command_row(approval.details),
             ),
             PushOptions(expires, approval.id),
         )
@@ -185,13 +190,13 @@ class PushNotifier:
             lambda: finished_payload(record.id, record.conversation_id, title, summary), PLAIN
         )
 
-    def soul_changed(self, run_id: str) -> None:
+    def soul_changed(self, run_id: str, conversation_id: str) -> None:
         """Tell the owner once per run that it changed SOUL.md; later writes in
         the same run send nothing."""
         if run_id in self._soul_runs:
             return
         self._soul_runs.append(run_id)
-        self._start(lambda: soul_changed_payload(run_id), PLAIN)
+        self._start(lambda: soul_changed_payload(run_id, conversation_id), PLAIN)
 
     async def wait_idle(self) -> None:
         """Wait for the pushes still in flight; tests and close use this."""

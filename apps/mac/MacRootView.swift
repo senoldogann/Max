@@ -96,7 +96,10 @@ struct MacRootView: View {
         .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
         .modifier(MacScreenDiagnostics(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
-        .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
+        .modifier(MacReportHooks(
+            center: reportCenter, connection: connection, selection: selection,
+            visibleInspector: showInspector && showsInspectorToggle ? inspectorPanel : nil
+        ))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
@@ -384,7 +387,6 @@ struct MacRootView: View {
 
     // MARK: - Inspector
 
-    /// A waiting-notification click: the chat, with the Approvals panel open.
     /// The menu bar asked for the live view: the chat, with the Live
     /// segment showing. A request that arrived before this window
     /// existed is answered on appear, once.

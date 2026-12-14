@@ -14,7 +14,7 @@ from maxd.action_identity import ActionIdentity
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.replay_capture import capture, keep_capture, replayable
 from maxd.agent.tools.replay_guard import REPLAY_BATCH
@@ -33,7 +33,7 @@ from maxd.browser.replay_recipe import ReplayBatch
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
-from maxd.browser.view import BrowserView
+from maxd.browser.view import BrowserView, ViewToken
 from maxd.local_network import is_engine_url
 
 _LOG = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ def text_result(text: str) -> ToolResult:
 
 @dataclass(frozen=True, slots=True)
 class _Plan:
-    epoch: int
+    token: ViewToken
     targets: tuple[ToolTarget, ...]
     identities: tuple[ActionIdentity, ...]
 
@@ -188,17 +188,21 @@ class BrowserTools:
             return ToolResult(ENGINE_PAGE, True)
         async with self._browser.actions(run.run_id):
             view = self._view(run.run_id)
-            previous_epoch = view.epoch
+            previous = view.token()
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions(run.run_id):
-            if view.epoch != previous_epoch:
+            if view.changed_since(previous):
                 return changed()
             try:
-                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
-                    return ToolResult(denied, True)
+                if denied := await refused_result_off_loop(
+                    decision, "Max did not allow navigation."
+                ):
+                    return denied
                 await self._browser.session()
-                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
-                    return ToolResult(denied, True)
+                if denied := await refused_result_off_loop(
+                    decision, "Max did not allow navigation."
+                ):
+                    return denied
                 return text_result(await view.navigate(url))
             except PlaywrightError as error:
                 reason = log_browser_failure("browser_navigate", error)
@@ -237,6 +241,9 @@ class BrowserTools:
         )
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
+        # Recorded before the planning awaits: a page change
+        # during them is reported, not absorbed into the plan.
+        token = view.token()
         url = view.issued_url()
         if url == "about:blank":
             return ToolResult("Open or look at a page before using browser_act.", True)
@@ -263,7 +270,9 @@ class BrowserTools:
                     fields=live.fields,
                 )
             )
-        return _Plan(view.epoch, tuple(targets), tuple(identities))
+        if view.changed_since(token):
+            return changed()
+        return _Plan(token, tuple(targets), tuple(identities))
 
     @staticmethod
     async def _still_replay(view: BrowserView, batch: ReplayBatch, steps: list[Step]) -> bool:
@@ -280,6 +289,7 @@ class BrowserTools:
         except ValidationError:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
         view = self._view(run.run_id)
+        decisions: list[GateDecision] = []
         replay = REPLAY_BATCH.get()
         if replay is not None and len(steps) != len(replay.steps):
             return changed()
@@ -299,11 +309,12 @@ class BrowserTools:
                 risky_batch, self._gate, run, "browser_act", planned.targets
             ):
                 return ToolResult(RISKY_BATCH, True)
-            decisions: list[GateDecision] = []
             for target in planned.targets:
                 decision = await self._gate.check(run, "browser_act", target)
-                if denied := await refusal_off_loop(decision, "Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := await refused_result_off_loop(
+                    decision, "Max did not allow this action."
+                ):
+                    return denied
                 decisions.append(decision)
             # A step the gate passed as a commit may have its own confirm()
             # accepted; every other dialog is dismissed.
@@ -312,7 +323,7 @@ class BrowserTools:
                 for target in planned.targets
             ]
             async with self._browser.actions(run.run_id):
-                if view.epoch != planned.epoch:
+                if view.changed_since(planned.token):
                     return changed()
                 if replay is not None and not await self._still_replay(view, replay, steps):
                     return changed()
@@ -326,17 +337,30 @@ class BrowserTools:
                 return result
         except BrowserDriverError as error:
             _LOG.warning("browser_tool_failed", extra={"tool": "browser_act", "error": error.code})
-            return ToolResult("The browser could not complete these steps. Look again.", True)
+            return ToolResult(
+                "The browser could not complete these steps. Look again.",
+                True,
+                refusal=next(
+                    (
+                        refusal
+                        for decision in decisions
+                        if (refusal := decision.dispatch_refusal()) is not None
+                    ),
+                    None,
+                ),
+            )
         except PlaywrightError as error:
             log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
 
-    async def _probe_check(self, view: BrowserView, url: str, epoch: int) -> Reading | ToolResult:
+    async def _probe_check(
+        self, view: BrowserView, url: str, token: ViewToken
+    ) -> Reading | ToolResult:
         """The checks on the page the model last saw, read under the actions
         lock; a page that moved on since then is reported as changed."""
         try:
             async with self._browser.actions(view.run_id):
-                if view.epoch != epoch:
+                if view.changed_since(token):
                     return changed()
                 await self._browser.session()
                 if await view.current_url() != url:
@@ -358,11 +382,11 @@ class BrowserTools:
             return ToolResult("Give browser_check a timeout in seconds.", True)
         view = self._view(run.run_id)
         async with self._browser.actions(run.run_id):
-            previous_epoch = view.epoch
+            previous = view.token()
             url = view.issued_url()
         if url == "about:blank":
             return ToolResult("Open or look at a page before using browser_check.", True)
-        reading = await self._probe_check(view, url, previous_epoch)
+        reading = await self._probe_check(view, url, previous)
         if isinstance(reading, ToolResult):
             return reading
         # The gate is consulted before any press, outside the actions lock so
@@ -371,21 +395,26 @@ class BrowserTools:
         front = front_check(reading.checks)
         authorized: tuple[str, str] | None = None
         live: Callable[[], bool] | None = None
+        decision: GateDecision | None = None
         if front is not None and front.role in ("checkbox", "hold", "widget") and not front.passed:
             decision = await self._gate.check(
                 run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)
             )
-            if denied := await refusal_off_loop(decision, "Max did not allow this check."):
-                return ToolResult(denied, True)
+            if denied := await refused_result_off_loop(decision, "Max did not allow this check."):
+                return denied
             authorized = (front.kind, front.role)
             live = decision.live
         try:
             async with self._browser.actions(run.run_id):
-                if view.epoch != previous_epoch or await view.current_url() != url:
+                if view.changed_since(previous) or await view.current_url() != url:
                     return changed()
                 outcome = await view.check(timeout_s, authorized, live)
         except CheckRefusedError as error:
-            return ToolResult(str(error), True)
+            return ToolResult(
+                str(error),
+                True,
+                refusal=decision.dispatch_refusal() if decision is not None else None,
+            )
         except BrowserDriverError as error:
             _LOG.warning(
                 "browser_tool_failed", extra={"tool": "browser_check", "error": error.code}

@@ -1,0 +1,43 @@
+{
+  "name": "generate_image",
+  "description": "Draw a picture as SVG (kind 'svg') or an HTML page drawing on a canvas (kind 'html'); it becomes a PNG attached to your reply, and you see it. Nothing loads from the network or this Mac.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "kind": {
+        "enum": [
+          "svg",
+          "html"
+        ],
+        "title": "Kind",
+        "type": "string"
+      },
+      "code": {
+        "maxLength": 200000,
+        "minLength": 1,
+        "title": "Code",
+        "type": "string"
+      },
+      "width": {
+        "default": 1024,
+        "maximum": 2048,
+        "minimum": 16,
+        "title": "Width",
+        "type": "integer"
+      },
+      "height": {
+        "default": 1024,
+        "maximum": 2048,
+        "minimum": 16,
+        "title": "Height",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "kind",
+      "code"
+    ],
+    "title": "_Request",
+    "type": "object"
+  }
+}

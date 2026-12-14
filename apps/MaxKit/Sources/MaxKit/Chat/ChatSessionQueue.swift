@@ -34,14 +34,35 @@ extension ChatSession {
     /// A new chat has no conversation yet: the first send creates it, so a
     /// chat the owner never sends in never reaches maxd or the drawer.
     public func send(spoken: Bool, language: String) async {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, canCompose else { return }
+        let parsed = SkillSlashDraft(draft)
         if editingMessageID != nil {
-            // The composer is an edit of a sent message, not a new turn; an edit needs maxd.
-            guard !isReadOnly else { return }
+            guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  canCompose, !isReadOnly, !isDiscarded else { return }
+            // The edit route exists on engines without the slash envelope.
+            // Unlike Send as text, it cannot fail closed when maxd rolls back.
+            guard !parsed.isSlashLeading else {
+                transcript.failure = String(localized: "Send slash-leading text as a new message.", bundle: .module)
+                return
+            }
             await sendEdit(spoken: spoken, language: language)
             return
         }
+        guard !parsed.isSlashLeading else {
+            skillIssue = .unavailable
+            return
+        }
+        await queueDraft(spoken: spoken, language: language, slash: nil, replaceReviewed: false)
+    }
+
+    func queueDraft(
+        spoken: Bool, language: String, slash: PendingSlashSend?, replaceReviewed: Bool = true
+    ) async {
+        let captured = draft
+        let text = slash == nil ? captured.trimmingCharacters(in: .whitespacesAndNewlines) : captured
+        let scope = skillScope
+        let selection = selectionGeneration
+        guard editingMessageID == nil, !text.isEmpty, canCompose, !isDiscarded,
+              slash == nil || !isReadOnly else { return }
         let conversationID: String
         do {
             guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
@@ -58,19 +79,22 @@ extension ChatSession {
         // A session the root replaced meanwhile sends nothing: the text is
         // still in the draft it handed over.
         guard !isDiscarded, self.conversationID == conversationID,
-              draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, canCompose
+              draft == captured, canCompose, editingMessageID == nil,
+              slash == nil || (!isReadOnly && scope == skillScope && selection == selectionGeneration && supportsSkills)
         else { return }
-        guard loadedPendingPosts else {
+        guard loadedPendingPosts, slash == nil || pendingStore != nil else {
             transcript.failure = pendingSaveError()
             return
         }
-        let retry = retryPost
+        let retry = retryPost.flatMap {
+            $0.conversationID == conversationID && (replaceReviewed || $0.slash == nil) ? $0 : nil
+        }
         let post = PendingChatSend(
-            id: retry?.text == text && retry?.conversationID == conversationID
+            id: retry?.repeats(conversationID: conversationID, text: text, slash: slash) == true
                 ? (retry?.id ?? UUID()) : UUID(),
             conversationID: conversationID, text: text,
             date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
-            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated
+            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash
         )
         do {
             try pendingStore?.save(post)
@@ -84,8 +108,8 @@ extension ChatSession {
             if retry.id != post.id { acknowledgePending(retry.id) }
             posts.removeAll { $0.id == retry.id }
             transcript.messages.removeAll { $0.id == retry.id }
+            retryPost = nil
         }
-        retryPost = nil
         restoreDraft("", dictated: false)
         transcript = queuingOwnerMessage(id: post.id, text: text, at: post.date, in: transcript)
         posts.append(post)
@@ -101,7 +125,8 @@ extension ChatSession {
             if !transcript.messages.contains(where: { $0.id == post.id }) {
                 transcript = queuingOwnerMessage(id: post.id, text: post.text, at: post.date, in: transcript)
             }
-            if post.phase == .review || (post.phase == .postedWithID && engineHasQueue == false) {
+            if post.phase == .review || (post.slash != nil ? engineHasSkills == false
+                : post.phase == .postedWithID && engineHasQueue == false) {
                 markPendingForReview(post)
             }
         }
@@ -125,26 +150,41 @@ extension ChatSession {
         else { return }
         restoreDraft(post.text, dictated: post.dictated)
         retryPost = post
+        if let issue = post.skillIssue { skillIssue = issue }
+        if post.slash != nil { invalidateSkillCatalog() }
     }
 
     func flushPendingPosts() {
         guard postTask == nil, !isReadOnly, acceptsPosts, isForegroundActive,
-              let engineHasQueue,
-              let post = posts.first(where: {
-                  mayPostNow($0, held: heldRecoveredIDs, queueSupported: engineHasQueue)
-              })
+              let engineHasQueue
         else { return }
-        if !engineHasQueue, replyTask != nil { return }
+        holdUnsupportedSlashPosts()
+        guard let post = posts.first(where: {
+            pendingChatRoute($0, held: heldRecoveredIDs, queueSupported: engineHasQueue, skillsSupported: engineHasSkills) != nil
+        }), let route = pendingChatRoute(
+            post, held: heldRecoveredIDs, queueSupported: engineHasQueue, skillsSupported: engineHasSkills
+        )
+        else { return }
+        if route == .legacy, replyTask != nil { return }
         postTask = Task { [weak self] in
             guard let self else { return }
-            if !engineHasQueue, !(await self.unfinishedLegacyRunsAllow(post)) {
+            if route == .legacy, !(await self.unfinishedLegacyRunsAllow(post)) {
                 self.postTask = nil
                 return
             }
-            await self.postMessage(post, queueSupported: engineHasQueue)
+            await self.postMessage(post)
             self.postTask = nil
             self.flushPendingPosts()
         }
+    }
+
+    private func holdUnsupportedSlashPosts() {
+        let unsupported = posts.filter {
+            guard $0.phase != .review, !isRecovered($0, held: heldRecoveredIDs) else { return false }
+            if $0.slash != nil { return engineHasSkills == false }
+            return SkillSlashDraft($0.text).isSlashLeading
+        }
+        for post in unsupported { deferPendingForReview(post, skillIssue: .unavailable) }
     }
 
     private func unfinishedLegacyRunsAllow(_ post: PendingChatSend) async -> Bool {
@@ -157,15 +197,18 @@ extension ChatSession {
     /// or cleared on a replaced session, or one recovered or handed over
     /// since the flush, is neither saved nor posted; the flush after this
     /// picks the next one.
-    private func postMessage(_ picked: PendingChatSend, queueSupported: Bool) async {
+    private func postMessage(_ picked: PendingChatSend) async {
         guard acceptsPosts, isForegroundActive, !isReadOnly,
               let post = posts.first(where: { $0.id == picked.id }),
-              mayPostNow(post, held: heldRecoveredIDs, queueSupported: queueSupported)
+              let engineHasQueue,
+              let route = pendingChatRoute(
+                post, held: heldRecoveredIDs, queueSupported: engineHasQueue, skillsSupported: engineHasSkills
+              )
         else { return }
         var attempt = post
         // Mark before sending. Only servers that honor the stable ID are
         // safe to replay after the POST's outcome became ambiguous.
-        attempt.phase = queueSupported ? .postedWithID : .review
+        attempt.phase = route == .legacy ? .review : .postedWithID
         do {
             try pendingStore?.save(attempt)
         } catch {
@@ -175,13 +218,7 @@ extension ChatSession {
         updatePending(attempt)
         let accepted: CreatedRun
         do {
-            if queueSupported {
-                accepted = try await client.sendQueuedMessage(
-                    conversationID: post.conversationID, text: post.text, messageID: post.id
-                )
-            } else {
-                accepted = try await client.sendMessage(conversationID: post.conversationID, text: post.text)
-            }
+            accepted = try await dispatch(post, route: route)
         } catch {
             await postFailed(post, error: error)
             return
@@ -214,6 +251,24 @@ extension ChatSession {
         writeCache()
     }
 
+    private func dispatch(_ post: PendingChatSend, route: PendingChatRoute) async throws -> CreatedRun {
+        switch route {
+        case .skill(let invocation):
+            try await client.invokeSkill(
+                conversationID: post.conversationID, messageID: post.id, skillID: invocation.skillID,
+                revision: invocation.revision, text: invocation.arguments
+            )
+        case .literal:
+            try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
+        case .queued:
+            try await client.sendQueuedMessage(
+                conversationID: post.conversationID, text: post.text, messageID: post.id
+            )
+        case .legacy:
+            try await client.sendMessage(conversationID: post.conversationID, text: post.text)
+        }
+    }
+
     func acknowledgePending(_ id: UUID) {
         posts.removeAll { $0.id == id }
         do {
@@ -223,9 +278,10 @@ extension ChatSession {
         }
     }
 
-    func deferPendingForReview(_ post: PendingChatSend) {
+    func deferPendingForReview(_ post: PendingChatSend, skillIssue: SkillDraftIssue? = nil) {
         var held = post
         held.phase = .review
+        held.skillIssue = skillIssue ?? held.skillIssue
         do {
             try pendingStore?.save(held)
         } catch {
@@ -240,7 +296,8 @@ extension ChatSession {
               let index = transcript.messages.firstIndex(where: { $0.id == post.id })
         else { return }
         transcript.messages[index].runState = nil
-        transcript.messages[index].failure = String(localized: "Check this message before resending.", bundle: .module)
+        transcript.messages[index].failure = post.skillIssue?.ownerText
+            ?? String(localized: "Check this message before resending.", bundle: .module)
         transcript.messages[index].needsSendReview = true
     }
 
@@ -249,135 +306,19 @@ extension ChatSession {
     }
 
     private func reloadAcceptedQueue(in id: String) async throws {
+        // The same in-flight race as the Done refetch: a message accepted
+        // while this fetch runs is not in the stored list yet, and a card
+        // anchored under a streamed segment must not lose its message.
+        let shownBeforeFetch = Set(transcript.messages.map(\.id))
+        let pendingBeforeFetch = Set(posts.map(\.id))
         let stored = try await client.messages(conversationID: id)
         guard conversationID == id, replyTask == nil else { return }
-        transcript.messages = try chatMessages(from: stored)
-        restorePendingBubbles()
-    }
-
-    func detachReply() {
-        replyGeneration = UUID()
-        pendingReply = .empty
-        replyTask?.cancel()
-        replyTask = nil
-    }
-
-    func followQueuedReplies() {
-        guard replyTask == nil, !isReadOnly, !isDiscarded, let id = conversationID,
-            let owner = transcript.messages.first(where: {
-                $0.role == .owner && $0.runID != nil
-                    && ($0.runState?.isUnfinished ?? false)
-            }),
-            let runID = owner.runID
-        else { return }
-        let generation = replyGeneration
-        transcript = followingReply(for: owner.id, in: transcript)
-        replyTask = Task { [weak self] in
-            guard let self else { return }
-            await self.followReply(runID, in: id, generation: generation)
-            guard self.replyGeneration == generation else { return }
-            self.replyTask = nil
-            self.followQueuedReplies()
-            if self.replyTask == nil {
-                // No change poll runs while a reply streams: catch up on
-                // what the other device did meanwhile. A next stream
-                // defers this to its own end.
-                await self.catchUpAfterStream(id: id)
-            }
-            self.flushPendingPosts()
-        }
-    }
-
-    private func followReply(_ runID: String, in id: String, generation: UUID) async {
-        speechBuffer = ""
-        pendingReply = .empty
-        let language = spokenRuns.removeValue(forKey: runID)
-        var startedSpeech = false
-        var completed = false
-        do {
-            for try await event in client.events(runID: runID) {
-                guard conversationID == id, replyGeneration == generation else { return }
-                if case .done = event { completed = true }
-                receive(event)
-                if let language {
-                    if !startedSpeech {
-                        startedSpeech = true
-                        speaker.stop()
-                    }
-                    speak(event, language: language)
-                }
-            }
-        } catch {
-            guard conversationID == id, replyGeneration == generation, !Task.isCancelled else { return }
-            publishPendingReply()
-            if language != nil { stopSpeaking() }
-            if isConnectionError(error) {
-                // Let the version watch recover from stored state on reconnect.
-                transcript = losingRunStream(transcript)
-                await applyConnectionSignal(.unreachable, error: error, saveCache: true)
-            } else {
-                transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
-                // A run maxd no longer has may have gone with its chat: any
-                // 404 here asks the chat's own load, which knows.
-                if isNotFoundAnswer(error),
-                    await leaveChatIfGone(id: id, generation: generation)
-                {
-                    return
-                }
-            }
-        }
-        publishPendingReply()
-        writeCache()
-        if completed {
-            await reloadFinishedReply(in: id, generation: generation)
-        }
-    }
-
-    /// One read of the stored chat after a run's Done. The reply's cards are
-    /// written with the stored message at the end of the run and no stream
-    /// event carries them, so this refetch is what puts them under the reply
-    /// without leaving the chat. A chat maxd no longer has is left as a
-    /// deleted one. Any other failed read, or an engine that still has no
-    /// message stored, keeps what the stream drew.
-    private func reloadFinishedReply(in id: String, generation: UUID) async {
-        let stored: [MessageOut]
-        do {
-            stored = try await client.messages(conversationID: id)
-        } catch {
-            guard conversationID == id, replyGeneration == generation else { return }
-            if chatLoadFailure(for: error) == .gone {
-                await leaveDeletedChat(id: id)
-            }
-            return
-        }
-        guard conversationID == id, replyGeneration == generation else { return }
-        guard let messages = try? chatMessages(from: stored), !messages.isEmpty else { return }
-        transcript.messages = messages
-        restorePendingBubbles()
-        writeCache()
-    }
-
-    /// Folds one run event into the transcript. The transcript is assigned
-    /// only when the fold changed it, so a delta for the hidden reply
-    /// segment re-renders nothing.
-    func receive(_ event: RunEvent) {
-        let step = streaming(
-            event, at: .now, into: transcript, pending: pendingReply, locale: .current
+        transcript = mergingRefetchedMessages(
+            try chatMessages(from: stored), into: transcript,
+            shownBeforeFetch: shownBeforeFetch, pendingBeforeFetch: pendingBeforeFetch,
+            pendingNow: Set(posts.map(\.id))
         )
-        pendingReply = step.pending
-        if step.transcript != transcript {
-            transcript = step.transcript
-        }
-    }
-
-    /// Puts the held-back reply text into the transcript, for a stream that
-    /// stopped without an event completing the segment.
-    func publishPendingReply() {
-        let published = publishingPendingReply(pendingReply, in: transcript)
-        pendingReply = .empty
-        if published != transcript {
-            transcript = published
-        }
+        restorePendingBubbles()
     }
 }
 

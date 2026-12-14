@@ -38,9 +38,10 @@ struct MacInspector: View {
     let viewerState: LiveViewerWindowState
 
     @Environment(\.openWindow) private var openWindow
-    /// Which stream the live panel shows; the status line and buttons
-    /// under it name this one, and the viewer window opens on it.
-    @State private var liveChoice: LiveStreamChoice = .browser
+    /// Which stream the live panel shows and whether the owner asked
+    /// for it; the status line and buttons under it name this one, and
+    /// the viewer window opens on it.
+    @State private var liveSelection = LivePanelSelection(choice: .browser)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -148,21 +149,26 @@ struct MacInspector: View {
     private var livePanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             LivePanelView(
-                browser: live, desktop: desktop, choice: $liveChoice,
+                browser: live, desktop: desktop, selection: $liveSelection,
+                chatBrowser: chatBrowser, teachClient: client,
                 showsCaptionAndControls: false, onExpand: expand
             )
-            MaxTheme.verbatim(liveStatusText, style: .caption)
-                .accessibilityIdentifier("live-status-line")
-            HStack(spacing: 8) {
-                controlButton
-                Button("Expand") { expand() }
-                    .buttonStyle(MacSecondaryButtonStyle())
-                    .accessibilityIdentifier("live-expand")
-                Spacer(minLength: 0)
-            }
-            if let error = live.controlErrorMessage {
-                MaxTheme.verbatim(error, style: .caption)
-                    .accessibilityIdentifier("live-control-error")
+            // Before the owner asks for a picture there is nothing live
+            // to describe or hold: the panel's own button asks for it.
+            if livePresentation != .preview {
+                MaxTheme.verbatim(liveStatusText, style: .caption)
+                    .accessibilityIdentifier("live-status-line")
+                HStack(spacing: 8) {
+                    controlButton
+                    Button("Expand") { expand() }
+                        .buttonStyle(MacSecondaryButtonStyle())
+                        .accessibilityIdentifier("live-expand")
+                    Spacer(minLength: 0)
+                }
+                if let error = shownBrowser.controlErrorMessage {
+                    MaxTheme.verbatim(error, style: .caption)
+                        .accessibilityIdentifier("live-control-error")
+                }
             }
             Spacer(minLength: 0)
         }
@@ -174,18 +180,39 @@ struct MacInspector: View {
         .task(id: chatSession.runningRunID) {
             chatSession.syncLiveControl(to: live)
         }
+        // Leaving Live view stops any stream the inspector opened; coming
+        // back starts nothing until the owner asks again.
+        .onDisappear { liveSelection.close() }
+    }
+
+    /// The open chat's browser, lent to the panel while its run browses:
+    /// the chat already owns that stream, so the panel adds no viewer.
+    private var chatBrowser: LiveViewModel? {
+        showsLiveBrowserCard(chatSession.transcript) ? chatSession.liveBrowserModel : nil
+    }
+
+    /// What the panel shows now: nothing yet, the inspector's own browser
+    /// stream, the chat's lent one, or the desktop.
+    private var livePresentation: LivePanelSelection.Presentation {
+        liveSelection.presentation(hasChatBrowser: chatBrowser != nil)
+    }
+
+    /// The browser model behind the picture: the chat's while it lends
+    /// one, so the status line and the control name the frame on screen.
+    private var shownBrowser: LiveViewModel {
+        livePresentation == .chatBrowser ? chatBrowser ?? live : live
     }
 
     /// The status line's words for the picked stream. The desktop has no
     /// site and no owner control; its line is the live picture's alone.
     private var liveStatusText: String {
-        switch liveChoice {
+        switch liveSelection.choice {
         case .browser:
             return liveStatusLine(
                 live: String(localized: "Live"),
-                frameWidth: live.latestFrame?.width,
+                frameWidth: shownBrowser.latestFrame?.width,
                 site: chatSession.transcript.browserHost,
-                youHaveControl: live.canSendInput
+                youHaveControl: shownBrowser.canSendInput
                     ? String(localized: "You have control") : nil
             )
         case .desktop:
@@ -204,25 +231,29 @@ struct MacInspector: View {
     /// what the picture is.
     @ViewBuilder
     private var controlButton: some View {
-        if liveChoice == .browser, live.canTakeControl {
+        let browser = shownBrowser
+        if liveSelection.choice == .browser, browser.canTakeControl {
             Button("Take control") {
-                Task { await live.takeControl(finishStep: false) }
+                Task { await browser.takeControl(finishStep: false) }
             }
             .buttonStyle(MacPrimaryButtonStyle())
             .accessibilityIdentifier("live-take-control")
-        } else if liveChoice == .browser, live.canSendInput {
+        } else if liveSelection.choice == .browser, browser.canSendInput {
             Button("Hand back") {
-                Task { await live.handBack() }
+                Task { await browser.handBack() }
             }
             .buttonStyle(MacPrimaryButtonStyle())
             .accessibilityIdentifier("live-hand-back")
         }
     }
 
-    /// Opens the separate viewer window on the stream being watched.
+    /// Opens the separate viewer window on the stream being watched: the
+    /// chat's lent browser when that is the picture, so no second
+    /// subscription opens for the same frame.
     private func expand() {
         viewerState.present(
-            browser: live, desktop: desktop, chatSession: chatSession, choice: liveChoice
+            browser: shownBrowser, desktop: desktop, chatSession: chatSession,
+            choice: liveSelection.choice
         )
         openWindow(id: LiveViewerWindowState.windowID)
     }
