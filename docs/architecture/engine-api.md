@@ -108,6 +108,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   It also carries `categories`, the nonempty array of every applicable permission category in catalog
   order (the same array `approval_requested` events carry); the single `category` is the most specific
   one, kept for older readers.
+  **Secret cards:** the `request_secret` tool asks the owner for a password, API key or code on a
+  private card in chat (task 576); the run waits like it waits for an approval, with the same timeout
+  and stop behavior, and the `secret_requested` / `secret_resolved` run events carry the card's copy
+  and outcome only. `GET /v1/secret-requests?status=pending` lists open cards,
+  `POST /v1/secret-requests/{id}/save` takes `{"value": ..., "proof": ...}` and
+  `POST /v1/secret-requests/{id}/cancel` cancels. A save is proved like an approval allow (target
+  `secret_request:{id}`, purpose `secret_save`); a cancel needs no proof. The value crosses only into
+  the vault seam (`maxd/secret_requests/vault_seam.py`): it is never stored, evented, logged, pushed
+  or returned, and the model learns only the saved entry ref or the cancellation. Until tasks 309/310
+  wire the signed vault helper behind the seam, a save answers 503 `vault_unavailable` and the card
+  stays pending.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
   `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends

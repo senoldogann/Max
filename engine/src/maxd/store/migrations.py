@@ -350,4 +350,33 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    # Migration 21 (task 576): secret cards the owner answers in chat.
+    # The row holds only what the card may show and how it ended; there
+    # is no value column, because the typed secret goes from the app
+    # to the vault seam and is never stored, evented or logged by the
+    # engine. `entry_ref` is the opaque vault ref once saved.
+    # Additive only.
+    """
+    CREATE TABLE secret_requests (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        label TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        site TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('password', 'api_key', 'code')),
+        status TEXT NOT NULL
+            CHECK (status IN ('pending', 'saved', 'cancelled', 'expired')),
+        entry_ref TEXT,
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id),
+        decided_credential_kind TEXT
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof')),
+        CHECK ((status = 'saved') = (entry_ref IS NOT NULL))
+    );
+    CREATE INDEX secret_requests_status_created
+        ON secret_requests(status, created_at);
+    CREATE UNIQUE INDEX secret_request_once_pending
+        ON secret_requests(run_id) WHERE status = 'pending';
+    """,
 )

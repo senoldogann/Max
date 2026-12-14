@@ -579,6 +579,12 @@
                       "$ref": "#/components/schemas/ApprovalResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/SecretRequestedEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SecretResolvedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/StartedEvent"
                     }
                   ],
@@ -592,6 +598,8 @@
                       "error": "#/components/schemas/ErrorEvent",
                       "approval_requested": "#/components/schemas/ApprovalRequestedEvent",
                       "approval_resolved": "#/components/schemas/ApprovalResolvedEvent",
+                      "secret_requested": "#/components/schemas/SecretRequestedEvent",
+                      "secret_resolved": "#/components/schemas/SecretResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
                     }
                   },
@@ -793,6 +801,198 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/secret-requests": {
+      "get": {
+        "summary": "List Secret Requests",
+        "operationId": "list_secret_requests_v1_secret_requests_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SecretRequestStatus"
+              },
+              "default": [
+                "pending"
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SecretRequestOut"
+                  },
+                  "title": "Response List Secret Requests V1 Secret Requests Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/secret-requests/{request_id}/save": {
+      "post": {
+        "summary": "Save Secret",
+        "operationId": "save_secret_v1_secret_requests__request_id__save_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretRequestOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 16384 bytes."
+          },
+          "422": {
+            "description": "Invalid secret input."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$defs": {
+                  "ProofBody": {
+                    "additionalProperties": false,
+                    "description": "The proof a loosening PATCH carries; extra fields are refused.\n\nOne shape for every loosening route (``docs/device-proof.md``\nsection 3): the client sends only the new value and this object.",
+                    "properties": {
+                      "challenge_id": {
+                        "title": "Challenge Id",
+                        "type": "string"
+                      },
+                      "signature": {
+                        "title": "Signature",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "challenge_id",
+                      "signature"
+                    ],
+                    "title": "ProofBody",
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "format": "password",
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "title": "Value",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "proof": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ProofBody"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "title": "SecretSaveBody",
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/secret-requests/{request_id}/cancel": {
+      "post": {
+        "summary": "Cancel Secret",
+        "operationId": "cancel_secret_v1_secret_requests__request_id__cancel_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretRequestOut"
                 }
               }
             }
@@ -4717,6 +4917,207 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SchedulePatch"
+      },
+      "SecretKind": {
+        "type": "string",
+        "enum": [
+          "password",
+          "api_key",
+          "code"
+        ]
+      },
+      "SecretRequestOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SecretKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SecretRequestStatus"
+          },
+          "entry_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Ref"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_device": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Device"
+          },
+          "decided_credential_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecidedCredentialKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "label",
+          "reason",
+          "site",
+          "kind",
+          "status",
+          "entry_ref",
+          "created_at",
+          "decided_at",
+          "decided_by_device"
+        ],
+        "title": "SecretRequestOut"
+      },
+      "SecretRequestStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "saved",
+          "cancelled",
+          "expired"
+        ]
+      },
+      "SecretRequestedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "secret_requested",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SecretKind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "label",
+          "reason",
+          "site",
+          "kind"
+        ],
+        "title": "SecretRequestedEvent",
+        "description": "The private card asking the owner for a secret. Copy only:\nthe value the owner types is never in an event."
+      },
+      "SecretResolution": {
+        "type": "string",
+        "enum": [
+          "saved",
+          "cancelled",
+          "expired"
+        ]
+      },
+      "SecretResolvedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "secret_resolved",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SecretResolution"
+          },
+          "entry_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "status"
+        ],
+        "title": "SecretResolvedEvent"
       },
       "SettingsBody": {
         "properties": {

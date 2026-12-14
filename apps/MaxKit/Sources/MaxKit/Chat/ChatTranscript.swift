@@ -65,6 +65,9 @@ public struct ChatTranscript: Equatable, Sendable {
     public var messages: [ChatMessage]
     /// The approval cards asked in this chat, in the order Max asked them.
     public var approvals: [ChatApproval]
+    /// The secret cards asked in this chat, in the order Max asked them.
+    /// The typed values are never here; see `ChatSecretRequest`.
+    public var secretRequests: [ChatSecretRequest] = []
     /// The reply segment still being collected from text deltas. It stays
     /// hidden until a non-text event or the end of the run completes it,
     /// then the whole bubble pops in at once.
@@ -117,6 +120,16 @@ public struct ChatTranscript: Equatable, Sendable {
     /// Whether Max is waiting on the owner to allow or deny an action.
     public var hasPendingApproval: Bool {
         approvals.contains { $0.status == .pending }
+    }
+
+    /// Whether Max is waiting on the owner to type a secret.
+    public var hasPendingSecretRequest: Bool {
+        secretRequests.contains { $0.status == .pending }
+    }
+
+    /// The secret card waiting on the owner, for the live viewer's banner.
+    public var pendingSecretRequest: ChatSecretRequest? {
+        secretRequests.first { $0.status == .pending }
     }
 
     /// A transcript with these messages and no run.
@@ -196,6 +209,10 @@ public func applying(
         next = requestingApproval(request, in: next)
     case .approvalResolved(let id, let status):
         next = resolvingApproval(id: id, status: status, in: next)
+    case .secretRequested(let request):
+        next = requestingSecret(request, in: next)
+    case .secretResolved(let id, let status, _):
+        next = resolvingSecret(id: id, status: status, in: next)
     case .done:
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
@@ -239,7 +256,7 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
     AvatarSnapshot(
         isConnected: isConnected,
         isVoiceActive: false,
-        isAwaitingApproval: transcript.hasPendingApproval,
+        isAwaitingApproval: transcript.hasPendingApproval || transcript.hasPendingSecretRequest,
         pendingReactions: transcript.pendingReactions,
         activeToolName: transcript.activeToolName,
         streamedTextLength: transcript.streamedTextLength,
@@ -349,7 +366,7 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
     transcript.collectingReplyID = id
 }
 
-private func replyInsertionIndex(_ transcript: ChatTranscript) -> Int {
+func replyInsertionIndex(_ transcript: ChatTranscript) -> Int {
     let messages = transcript.messages
     if let owner = messages.firstIndex(where: { $0.id == transcript.runOwnerMessageID }),
        let followingOwner = messages[(owner + 1)...].firstIndex(where: { $0.role == .owner })

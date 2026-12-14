@@ -19,6 +19,8 @@ BLOCKED_CATEGORY = "RUN_BLOCKED"
 #: Localization keys for the fixed titles. The apps look them up in their
 #: string catalog, so the engine never ships an English title to the screen.
 APPROVAL_TITLE_KEY = "Max is waiting for you"
+#: The secret card's push title; the body names the site, never a value.
+SECRET_TITLE_KEY = "Max needs a secret from you"
 BLOCKED_TITLE_KEY = "Max is blocked"
 #: The fallback title of a finished run with no prompt left, and the body
 #: of a finished run with no reply left. Both resolve on the phone.
@@ -35,6 +37,7 @@ DISABLED_BODY_KEY = "It failed 10 times in a row, so Max turned this schedule of
 
 #: The custom key every payload carries, so a client decodes without guessing.
 KIND_APPROVAL = "approval"
+KIND_SECRET_REQUEST = "secret_request"
 KIND_RUN_FINISHED = "run_finished"
 KIND_RUN_BLOCKED = "run_blocked"
 KIND_SOUL_CHANGED = "soul_changed"
@@ -78,6 +81,23 @@ def approval_payload(approval_id: str, summary: str) -> JsonObject:
         "approval_id": approval_id,
         "summary": body,
     }
+
+
+def secret_payload(request_id: str, site: str, conversation_id: str | None = None) -> JsonObject:
+    """A push that a secret card waits in the chat, naming the site
+    that asked. No value exists yet, and none ever rides a push. The
+    conversation id lets a tap open the chat holding the card."""
+    body = _body(site)
+    alert: JsonObject = {"title-loc-key": SECRET_TITLE_KEY, "body": body}
+    payload: JsonObject = {
+        "aps": _aps(alert, None),
+        "kind": KIND_SECRET_REQUEST,
+        "request_id": request_id,
+        "site": body,
+    }
+    if conversation_id is not None:
+        payload["conversation_id"] = conversation_id
+    return payload
 
 
 def finished_payload(

@@ -101,7 +101,19 @@ public struct ChatScreen: View {
         }
         .sheet(isPresented: $showingBrowserSheet) {
             if let model = session.liveBrowserModel {
-                ChatBrowserSheet(model: model)
+                // A secret card waiting on the owner banners over the
+                // full-screen viewer too, so opening the browser never
+                // hides the question the run is waiting on.
+                ChatBrowserSheet(
+                    model: model,
+                    pendingSecret: session.transcript.pendingSecretRequest,
+                    onSaveSecret: { id, value in
+                        Task { await session.saveSecret(id: id, value: value) }
+                    },
+                    onCancelSecret: { id in
+                        Task { await session.cancelSecret(id: id) }
+                    }
+                )
             }
         }
     }
@@ -273,6 +285,16 @@ public struct ChatScreen: View {
             ApprovalCard(approval: approval) { allow in
                 Task { await session.decideApproval(id: approval.id, allow: allow) }
             }
+        case .secret(let request):
+            SecretRequestCard(
+                request: request,
+                onSave: { value in
+                    Task { await session.saveSecret(id: request.id, value: value) }
+                },
+                onCancel: {
+                    Task { await session.cancelSecret(id: request.id) }
+                }
+            )
         }
     }
 

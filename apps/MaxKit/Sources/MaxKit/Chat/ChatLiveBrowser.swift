@@ -101,6 +101,15 @@ public struct ChatStatusLine: Equatable, Sendable {
 /// idle chat say nothing: the typing dots and the empty chrome already
 /// say that.
 public func chatStatusLine(for transcript: ChatTranscript, locale: Locale) -> ChatStatusLine? {
+    if transcript.hasPendingSecretRequest {
+        return ChatStatusLine(
+            text: String(
+                localized: LocalizedStringResource(
+                    "Information needed", locale: locale, bundle: .module)
+            ),
+            needsApproval: true
+        )
+    }
     if transcript.hasPendingApproval {
         return ChatStatusLine(
             text: String(

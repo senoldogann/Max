@@ -22,6 +22,7 @@ from maxd.store.approvals import expire_run_approvals
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.run_wake import notify_run_changed
+from maxd.store.secret_requests import expire_run_secret_requests
 
 
 def _utc_now() -> str:
@@ -324,6 +325,7 @@ class RunStore:
                 ).fetchone(),
             )
             expire_run_approvals(connection, run_id, now)
+            expire_run_secret_requests(connection, run_id, now)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
