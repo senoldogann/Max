@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -86,9 +87,9 @@ def _act(
     step: Step | None = None,
 ) -> None:
     async def run() -> None:
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
-            view = await service.look("test.editor")
+            view = await service.look("test.editor", None)
             assert "[a1]" in view
             if before_input is not None:
                 before_input()
