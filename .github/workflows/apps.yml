@@ -135,10 +135,39 @@ jobs:
       - name: Check the Mac signing guard
         run: apps/scripts/test-check-mac-entitlements.sh
 
+      - name: Check the screen tour export
+        run: apps/scripts/test-mac-screen-tour.sh
+
+      - name: Check the iPhone to Mac parity matrix
+        run: apps/scripts/test-check-mac-parity.sh
+
       - name: End-to-end UI tests (Mac) against a scripted maxd
         env:
           UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
         run: apps/scripts/run-ui-tests.sh mac
+
+      # The screen tour of every Mac page, light and dark, en and tr. It runs
+      # even when a phase above failed, so a red run still comes with the pages
+      # that were reached. Its PNGs are exported from the result bundles
+      # whether it passes or fails, and the upload below keeps them either way.
+      # It is not part of the pass/fail set: it walks the app and saves the
+      # evidence, and the findings are read from the artifact, not from this
+      # step's status.
+      - name: Mac screen tour (every page, light and dark, en and tr)
+        if: always()
+        continue-on-error: true
+        env:
+          UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
+        run: apps/scripts/mac-screen-tour.sh
+
+      - name: Keep the Mac screen tour
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-screen-tour
+          path: ${{ runner.temp }}/max-ui-artifacts/mac-screen-tour
+          if-no-files-found: warn
+          retention-days: 14
 
       # A failed phase keeps its app log, result bundle and maxd output in the
       # folder above, and the run prints and summarises each one; a passing
