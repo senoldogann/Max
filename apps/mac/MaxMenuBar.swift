@@ -162,8 +162,7 @@ struct MaxMenuBar: View {
     }
 
     private func openMainWindow() {
-        openWindow(id: "main")
-        NSApp.activate()
+        openWindow.openMaxMainWindow()
     }
 }
 

@@ -118,7 +118,7 @@ final class ReplySpeechTests: XCTestCase {
             session: URLSession(configuration: configuration),
             diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
-        let session = ChatSession(client: client, speaker: speaker, cacheStore: nil)
+        let session = ChatSession(client: client, speaker: speaker, cacheStore: nil, lastReached: nil)
         await session.start()
         XCTAssertTrue(session.isConnected)
         return session

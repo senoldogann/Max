@@ -1,4 +1,4 @@
-"""Ideas: a failed daily attempt costs one try per day, and the owner's language."""
+"""Ideas: the daily allowance is read from its file, and the owner's language."""
 
 import asyncio
 import logging
@@ -11,9 +11,10 @@ import pytest
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.prompt import OWNER_LANGUAGE_INSTRUCTION, base_system_prompt
-from maxd.api.idea_generation import IdeaGeneration
+from maxd.api.idea_generation import IdeaGeneration, daily_due
 from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob
+from maxd.ideas.models import ChatIdea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.schedules.scheduler import SystemClock
@@ -90,7 +91,7 @@ def test_an_unreadable_zone_is_logged_once_a_day_not_every_tick(
     assert launcher.jobs == []
 
 
-def test_a_failed_daily_job_is_attempted_once_per_day(
+def test_a_failed_daily_job_is_logged_once_a_day_and_spends_nothing(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     generation, launcher = _generation(tmp_path)
@@ -102,7 +103,7 @@ def test_a_failed_daily_job_is_attempted_once_per_day(
         for minute in range(39):
             asyncio.run(generation.daily(_NOW.replace(minute=minute)))
 
-    assert generation.checked_day == _NOW.date()
+    assert generation.store.allowance().last_attempt is None
     assert launcher.jobs == []
     records = _warnings(caplog)
     assert len(records) == 1
@@ -121,7 +122,7 @@ def test_a_missing_memory_file_is_not_an_error(
         asyncio.run(generation.daily(_NOW))
 
     assert _warnings(caplog) == []
-    assert generation.checked_day is None  # Nothing to suggest; the day is kept.
+    assert generation.store.allowance().last_attempt is None  # Nothing to suggest.
     assert launcher.jobs == []
 
 
@@ -137,9 +138,11 @@ def test_manual_refresh_runs_at_once_after_a_failed_daily(
     memory.rmdir()
     _ = memory.write_text("The owner hosts a book club.", encoding="utf-8")
 
-    assert asyncio.run(generation.start(_NOW, False)) is None  # Today's attempt is spent.
-    assert asyncio.run(generation.start(_NOW, True)) is not None  # A manual refresh is not.
-    assert len(launcher.jobs) == 1
+    # The failed attempt recorded nothing, so the next daily tick retries;
+    # a manual refresh is never gated either.
+    assert asyncio.run(generation.start(_NOW, False)) is not None
+    assert asyncio.run(generation.start(_NOW, True)) is not None
+    assert len(launcher.jobs) == 2
 
 
 def test_ideas_prompt_carries_the_chat_language_instruction(tmp_path: Path) -> None:
@@ -155,3 +158,56 @@ def test_ideas_prompt_carries_the_chat_language_instruction(tmp_path: Path) -> N
     assert "in UTC" not in launcher.jobs[0].system_prompt
     for provider in ("claude-subscription", "opencode-go", "scripted"):
         assert OWNER_LANGUAGE_INSTRUCTION in base_system_prompt(provider)
+
+
+def test_a_full_list_does_not_spend_the_day(tmp_path: Path) -> None:
+    """Task 518 (M61): reserve refusing for a full list left checked_day
+    spent, so dismissing an idea the same day never retried."""
+    generation, launcher = _generation(tmp_path)
+    generation.store.add(
+        [
+            ChatIdea(kind="chat", title=f"Idea {n}", why="Useful.", prompt=f"Do {n}")
+            for n in range(20)
+        ],
+        _NOW,
+        "Europe/Istanbul",
+    )
+    assert asyncio.run(generation.start(_NOW, False)) is None
+    assert launcher.jobs == []
+    first = generation.store.list_open()[0]
+    assert generation.store.dismiss(first.id) is not None
+    assert asyncio.run(generation.start(_NOW + timedelta(minutes=1), False)) is not None
+    assert len(launcher.jobs) == 1
+
+
+def test_a_job_that_cannot_be_built_is_retried_on_the_next_tick(tmp_path: Path) -> None:
+    """Task 518 (M61): a _job failure spent the in-memory day; with the
+    allowance read from its file, the next tick tries again."""
+    generation, launcher = _generation(tmp_path)
+    memory = tmp_path / "MEMORY.md"
+    memory.unlink()
+    memory.mkdir()
+    with pytest.raises(OSError):
+        asyncio.run(generation.start(_NOW, False))
+    memory.rmdir()
+    _ = memory.write_text("The owner hosts a book club.", encoding="utf-8")
+    assert asyncio.run(generation.start(_NOW + timedelta(minutes=1), False)) is not None
+    assert len(launcher.jobs) == 1
+
+
+def test_daily_due_is_pure() -> None:
+    """Task 518 (M61): one pure function of the stored state and the clock."""
+    day = _NOW.date()
+    cases = [
+        # (local hour, last attempt, open count, due)
+        (8, None, 0, False),  # before the daily hour
+        (9, None, 0, True),
+        (9, day - timedelta(days=1), 0, True),
+        (9, day, 0, False),  # today's attempt is recorded
+        (9, day + timedelta(days=1), 0, False),  # a later day was recorded
+        (23, None, 19, True),
+        (9, None, 20, False),  # the open list is full
+    ]
+    for hour, last_attempt, open_count, due in cases:
+        local = _NOW.replace(hour=hour)
+        assert daily_due(local, last_attempt, open_count) is due, (hour, last_attempt, open_count)

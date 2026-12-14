@@ -127,8 +127,16 @@ public struct ChatScreen: View {
     @ViewBuilder
     private var readOnlyStatus: some View {
         if session.isReadOnly, let savedAt = session.cacheSavedAt {
+            // One instant for the cause and for the times the line shows.
+            let now = Date.now
             ChatOfflineRow(
-                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
+                notice: chatOfflineNotice(
+                    cause: session.lostCause(now: now),
+                    savedAt: savedAt,
+                    now: now,
+                    calendar: calendar,
+                    locale: locale
+                ),
                 isRetrying: session.isLoading,
                 onRetry: { Task { await session.start() } }
             )
@@ -269,6 +277,9 @@ public struct ChatScreen: View {
         switch row {
         case .message(let message):
             messageRow(message, separator: separators[message.id])
+        case .recoveryStep(let step):
+            ChatRecoveryRow(step: step, locale: locale)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .approval(let approval):
             ApprovalCard(approval: approval) { allow in
                 Task { await session.decideApproval(id: approval.id, allow: allow) }
