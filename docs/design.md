@@ -200,7 +200,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
-  the waiting turn. Mac and iPhone use the same timeline and send behavior.
+  the waiting turn. Mac and iPhone use the same timeline and send behavior. A long press on the phone and a right
+  click on the Mac open the message menu: "Edit" and "Ask again" on the owner's message, "Ask again" on a reply.
+  Edit moves the message's text into the composer, which says "Editing your message" in a `surfaceMuted` row
+  above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
+  it again.
   While a run in this chat drives the browser, the transcript's last item is one live browser card: a globe header
   with the "Browser" title and the current step in a 48 pt tile, the live frame at the stream's aspect ratio, and an
   "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active

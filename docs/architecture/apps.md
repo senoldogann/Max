@@ -48,10 +48,20 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `SpeechTranscriber`); the locale model downloads during onboarding. Spoken replies use `AVSpeechSynthesizer` with
   an enhanced voice, sentence by sentence as the reply streams. Push-to-talk in v1. A cold start shows the cached
   chat at once, then refreshes it in one parallel round (version, chat list, the cached chat's messages). When the
-  Mac is unreachable the app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
+  Mac is unreachable the app shows cached history read-only. The cache belongs to one pairing (endpoint and token):
+  another pairing's cache is never shown, and unpairing deletes the cache and the pending-message journal.
+  Installed through Xcode or TestFlight internal testing; no App Store.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
   background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
   app (see the Browser bullet). Dictation as on iOS.
+- **Revising a message:** both apps use the shared chat timeline, so the message menu is one: a long press on
+  the phone and a right click on the Mac offer "Edit" and "Ask again" on the owner's message, and "Ask again" on
+  a reply. Edit puts the message's text in the composer and marks the composer as editing (a row above it says
+  so and offers Cancel); sending takes the edit route and the cut transcript replaces the old turns. Ask again
+  takes the regenerate route at once. Edit waits for an empty composer, so a half-typed message is never thrown
+  away. The menu is offered only while the chat is idle, the engine advertises
+  `message_edit` in its version features, the message reached the engine, and the chat is not read-only; the app never replays a
+  revision by itself, so an ambiguous failure is left to the next load.
 - **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat
   session polls the device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed
   send, mean the engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is
