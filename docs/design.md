@@ -257,8 +257,12 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 - **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot), titles in `textPrimary`;
   rows = square checkbox (24 pt, radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis-vertical`
   (20 pt, `textSecondary`); the checkbox and the menu each answer to a 44 pt square without moving off the margins.
-  Done goals sit in a collapsed "Completed · n" section whose header row opens it, with a `chevron-right` that turns
-  90° when open. A divider closes every section. "Create a goal" lists 56 pt category rows: the category glyph in
+  The menu can discuss the goal in Chat (an editable, unsent title and progress draft appended to existing
+  text), mark it done or undo completion, add a subgoal, edit it, or delete it. A subgoal can be detached
+  without deleting it. Subgoals are indented under parents, preserving order among siblings. A completed
+  parent with unfinished descendants stays visible until the whole branch is done. Completed branches sit
+  in a collapsed "Completed · n" section with a `chevron-right` that turns 90° when open.
+  A divider closes every section. "Create a goal" lists 56 pt category rows: the category glyph in
   `textSecondary`, the label in `body`, a trailing `plus`. The create and edit sheet is a medium sheet: the title
   field and a muted card with the category menu and the tracking switch, then Cancel and Save as equal capsules.
 - **Ideas / Feed:** `screenTitle`; rows = 56 pt illustration + `rowTitle` (two lines max) + `rowSubtitle`
@@ -360,9 +364,12 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
   starts at the same inset. A chat row's context menu renames it or deletes it ("Delete chat…"), and ⌫ asks the
   same only while that row has keyboard focus, never while typing in search or the composer; deleting the open
-  chat opens the newest remaining chat, or a new one.
-- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
-  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
+  chat opens the newest remaining chat, or a new one. Settings is one row pinned at the foot of the sidebar, below
+  the chats while they scroll above it: the `settings` glyph and its word at the destinations' metrics, opening
+  the Settings window.
+- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) at the trailing edge of the window toolbar, beside the
+  panel it opens in both its states, with a badge counting waiting approvals; opening it while approvals wait
+  shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.

@@ -114,6 +114,22 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     }
 }
 
+/// One conversation's change token, as returned by
+/// `GET /v1/conversations/{id}/change`. Opaque: the chat records it and
+/// reloads when a later token differs, so a message, a claim or a
+/// finish on another device shows within one watch poll.
+public struct ConversationChangeOut: Codable, Equatable, Sendable {
+    public var changeToken: String
+
+    public init(changeToken: String) {
+        self.changeToken = changeToken
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case changeToken = "change_token"
+    }
+}
+
 /// One message, as returned by the message routes.
 ///
 /// `failure` is set on the owner's message when its run ended in error before
@@ -302,6 +318,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
+    public var goalHierarchy: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -320,6 +337,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
         case features
+        case goalHierarchy = "goal_hierarchy"
     }
 }
 
@@ -332,6 +350,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// Polling `GET /v1/conversations/{id}/change` for messages posted from
+    /// another device; absent from older engines, which the live-update
+    /// poll then leaves alone.
+    case conversationChange = "conversation_change"
     /// A schedule's runs append to its home chat: messages carry
     /// `kind`, schedules carry `conversation_id`, and the chat list
     /// holds the home chat once (tasks 565-567).

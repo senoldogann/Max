@@ -428,4 +428,12 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE UNIQUE INDEX secret_request_once_pending
         ON secret_requests(run_id) WHERE status = 'pending';
     """,
+    # Migration 26 (task 244): nullable links and completion history.
+    """
+    ALTER TABLE goals ADD COLUMN parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
+        CHECK (parent_id IS NULL OR parent_id <> id);
+    ALTER TABLE goals ADD COLUMN previous_status TEXT
+        CHECK (previous_status IN ('tracking', 'active'));
+    CREATE INDEX goals_parent_id ON goals(parent_id);
+    """,
 )

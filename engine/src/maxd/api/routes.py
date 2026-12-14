@@ -59,6 +59,7 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: take-over. An app sends them only when this name is listed.
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
+    "conversation_change",
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
