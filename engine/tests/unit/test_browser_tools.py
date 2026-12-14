@@ -10,6 +10,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 from maxd.memory import MemoryFiles
@@ -33,10 +34,10 @@ class _ClosedView:
     async def navigate(self, url: str) -> str:
         raise TargetClosedError(_CLOSED)
 
-    async def look(self) -> str:
+    async def look_approved(self, approved: ApprovedRead) -> str:
         raise TargetClosedError(_CLOSED)
 
-    async def find(self, text: str) -> str:
+    async def find(self, text: str, approved: ApprovedRead) -> str:
         return (
             f'<web_content nonce="n" url="https://shop.example/">\n{text}\n</web_content nonce="n">'
         )

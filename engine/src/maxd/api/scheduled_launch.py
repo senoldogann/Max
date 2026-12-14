@@ -20,12 +20,13 @@ from maxd.api.run_execute import RunPlan, StartFailure
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage
 from maxd.schedules.history import HistoryTurn, bounded_scheduled_history
+from maxd.schedules.models import ApprovalMode
 from maxd.store import ConversationStore, Run
 from maxd.store.conversations import Message
 from maxd.store.goals import ScheduleStore
 
 #: Builds the run plan for a history: ``RunLauncher._chat_plan``.
-type ChatPlan = Callable[[Callable[[], str], list[ChatMessage], bool], RunPlan]
+type ChatPlan = Callable[[Callable[[], str], list[ChatMessage], ApprovalMode | None, bool], RunPlan]
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,4 +96,7 @@ def scheduled_claim(
     )
     history = [ChatMessage(turn.role, turn.text) for turn in turns]
     zone = partial(str, schedule.timezone) if schedule is not None else system_zone
-    return ScheduledClaim(chat_plan(zone, history, True), failure)
+    # chat_mode None: a scheduled run keeps the base prompt, as when
+    # the slot spawned directly (task 439); scheduled=True adds the
+    # firing frame.
+    return ScheduledClaim(chat_plan(zone, history, None, True), failure)

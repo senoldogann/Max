@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import cast
 
@@ -389,5 +389,85 @@ def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path)
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while launched < 2:
                 await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+
+
+def _started_tidy(
+    tmp_path: Path, launch: Callable[[str], asyncio.Task[None]]
+) -> tuple[MemoryConsolidation, list[asyncio.Task[None]]]:
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
+    (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+    consolidation = MemoryConsolidation(
+        tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN
+    )
+    tasks: list[asyncio.Task[None]] = []
+
+    def start(snapshot: str) -> asyncio.Task[None]:
+        task = launch(snapshot)
+        tasks.append(task)
+        return task
+
+    consolidation.start_with(start, None, _never_refuses)
+    consolidation.changed(17000)
+    assert len(tasks) == 1
+    return consolidation, tasks
+
+
+def test_a_cancelled_tidy_cannot_write_after_it_ended(tmp_path: Path) -> None:
+    """State machine audit M65 (task 519): a cancelled tidy left its
+    snapshot and wrote flag behind, so a rewrite landing after the
+    cancel was still accepted."""
+
+    async def scenario() -> None:
+        release = asyncio.Event()
+
+        async def run() -> None:
+            await release.wait()
+
+        consolidation, tasks = _started_tidy(tmp_path, lambda _snapshot: asyncio.create_task(run()))
+        assert consolidation.snapshot_text() == "a" * 17000
+        tasks[0].cancel()
+        # The cancel has been asked for; the tidy is ending, so its
+        # rewrite is refused and the file is unchanged.
+        assert consolidation.rewrite("tidier") is not None
+        assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "a" * 17000
+        with pytest.raises(asyncio.CancelledError):
+            await tasks[0]
+        await asyncio.sleep(0)
+        assert consolidation.snapshot_text() is None
+        assert consolidation.rewrite("tidier") is not None
+        assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "a" * 17000
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("ending", ["success", "error"])
+def test_a_finished_tidy_leaves_no_in_flight_value(tmp_path: Path, ending: str) -> None:
+    """Task 519: on every exit the in-flight tidy is gone, so no
+    snapshot or wrote flag outlives the run that owned it."""
+
+    async def scenario() -> None:
+        release = asyncio.Event()
+
+        async def run() -> None:
+            await release.wait()
+            if ending == "error":
+                raise RuntimeError("fixture tidy failure")
+
+        consolidation, tasks = _started_tidy(tmp_path, lambda _snapshot: asyncio.create_task(run()))
+        if ending == "success":
+            assert consolidation.rewrite("tidier") is None
+            assert consolidation.rewrite("twice") is not None
+        release.set()
+        if ending == "error":
+            with pytest.raises(RuntimeError, match="fixture tidy failure"):
+                await tasks[0]
+        else:
+            await tasks[0]
+        await asyncio.sleep(0)
+        assert consolidation.snapshot_text() is None
+        assert consolidation.rewrite("late") is not None
 
     asyncio.run(scenario())

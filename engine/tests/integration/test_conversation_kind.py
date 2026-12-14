@@ -1,7 +1,7 @@
 """A conversation's kind is stored, not derived from its runs (task 565).
 
 The owner asked why schedules and engine jobs land in separate chats that
-fill the chat list. Migration 21 stores ``conversations.kind``
+fill the chat list. Migration 22 stores ``conversations.kind``
 (``chat``/``schedule``/``engine``) and backfills it from ``title_kind``
 and the old run-derived origin; the API ``origin`` is mapped from the
 kind, engine chats leave the list, and each engine job kind reuses one
@@ -27,12 +27,12 @@ def _kinds(path: Path) -> dict[str, str]:
         return dict(connection.execute("SELECT id, kind FROM conversations").fetchall())
 
 
-def test_migration_21_backfills_kind_from_title_kind_and_runs(
+def test_migration_22_backfills_kind_from_title_kind_and_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
     shipped = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:20])
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:21])
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         connection.executemany(

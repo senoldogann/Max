@@ -3,10 +3,16 @@ name: apps
 # Runs on every pull request so "build and test the apps" can be required on main:
 # when no app inputs changed, the jobs are skipped, and skipped jobs pass.
 # The UI suites launch a real maxd, so API and store changes are app inputs too.
+# macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
+# MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
+# the lead runs them locally before landing. A main push runs every job with no change filter: the
+# concurrency group cancels older main runs, so the newest one must cover every commit since the last.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,13 +32,13 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ engine/openapi.json .github/workflows/apps.yml .github/scripts/
 
   maxkit:
     name: MaxKit tests
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     # macos-latest currently resolves to the macos-26-arm64 image with Xcode 26.x
     # (Swift 6.3), which is what the apps need. Pin the image here if that changes.
     runs-on: macos-latest
@@ -52,6 +58,73 @@ jobs:
         # lookups fall back to the keys; Swift Build compiles it, as Swift 6.4 does by default.
         run: swift test --build-system swiftbuild
 
+  # The four app and engine pairings run for real: a headless probe
+  # (apps/MaxProbe, its own package over MaxKit's public API) runs one
+  # scripted session against each engine, built against the baseline
+  # tag's MaxKit and against this checkout's. Same API version: the
+  # session passes. Different versions: the probe reports
+  # update-needed naming the side to update, and the engine's 426
+  # names the same side; the driver derives the expected side from
+  # the versions, so a wrong side in either message turns this red.
+  probe-pairs:
+    name: probe pairs (app and engine)
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+
+      - name: Name the baseline pairing
+        id: pairing
+        run: |
+          PYTHONPATH=engine/tests:engine/src uv run --quiet --project engine python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          from support.api_compat_baseline import baseline, newest_stable_tag
+
+          tag = newest_stable_tag()
+          _schema, baseline_api = baseline(tag)
+          head_api = json.loads(Path("engine/openapi.json").read_text())["info"][
+              "x-max-api-version"
+          ]
+          print(f"tag={tag}")
+          print(f"baseline_api={baseline_api}")
+          print(f"head_api={head_api}")
+          PY
+
+      - name: Build the probe against this checkout's MaxKit
+        run: swift build --build-system swiftbuild --package-path apps/MaxProbe
+
+      - name: Build the probe against the baseline tag's MaxKit
+        run: |
+          git worktree add "$RUNNER_TEMP/baseline" "${{ steps.pairing.outputs.tag }}"
+          cp -R apps/MaxProbe "$RUNNER_TEMP/baseline/apps/MaxProbe"
+          swift build --build-system swiftbuild --package-path "$RUNNER_TEMP/baseline/apps/MaxProbe"
+
+      - name: Run the four probe pairings
+        run: |
+          head_probe="$(swift build --build-system swiftbuild --package-path apps/MaxProbe --show-bin-path)/MaxProbe"
+          baseline_probe="$(swift build --build-system swiftbuild --package-path "$RUNNER_TEMP/baseline/apps/MaxProbe" --show-bin-path)/MaxProbe"
+          uv run --project engine python engine/scripts/run_probe_pairs.py \
+            --baseline-api "${{ steps.pairing.outputs.baseline_api }}" \
+            --head-api "${{ steps.pairing.outputs.head_api }}" \
+            --baseline-probe "$baseline_probe" \
+            --head-probe "$head_probe" \
+            --baseline-engine-dir "$RUNNER_TEMP/baseline/engine" \
+            --head-engine-dir engine \
+            --work-dir "$RUNNER_TEMP/probe-pairs" \
+            --port 18780
+
   # The UI suites build the iOS app only for the Simulator. Parts of MaxKit are
   # compiled only for macOS and the Simulator, so a reference to them from shared
   # code builds there and fails for a real iPhone; this job is the only one that
@@ -59,7 +132,7 @@ jobs:
   ios-device:
     name: iOS device build
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 20
 
@@ -94,7 +167,7 @@ jobs:
   ui-mac:
     name: ui tests (mac)
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     # Every phase runs even after one fails, so a red run can take longer than
     # a green one (14 min Mac, 19 min iOS); the budget leaves room for the
@@ -130,10 +203,39 @@ jobs:
       - name: Check the Mac signing guard
         run: apps/scripts/test-check-mac-entitlements.sh
 
+      - name: Check the screen tour export
+        run: apps/scripts/test-mac-screen-tour.sh
+
+      - name: Check the iPhone to Mac parity matrix
+        run: apps/scripts/test-check-mac-parity.sh
+
       - name: End-to-end UI tests (Mac) against a scripted maxd
         env:
           UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
         run: apps/scripts/run-ui-tests.sh mac
+
+      # The screen tour of every Mac page, light and dark, en and tr. It runs
+      # even when a phase above failed, so a red run still comes with the pages
+      # that were reached. Its PNGs are exported from the result bundles
+      # whether it passes or fails, and the upload below keeps them either way.
+      # It is not part of the pass/fail set: it walks the app and saves the
+      # evidence, and the findings are read from the artifact, not from this
+      # step's status.
+      - name: Mac screen tour (every page, light and dark, en and tr)
+        if: always()
+        continue-on-error: true
+        env:
+          UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
+        run: apps/scripts/mac-screen-tour.sh
+
+      - name: Keep the Mac screen tour
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac-screen-tour
+          path: ${{ runner.temp }}/max-ui-artifacts/mac-screen-tour
+          if-no-files-found: warn
+          retention-days: 14
 
       # A failed phase keeps its app log, result bundle and maxd output in the
       # folder above, and the run prints and summarises each one; a passing
@@ -156,7 +258,7 @@ jobs:
   ui-ios:
     name: ui tests (ios)
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     # Every phase runs even after one fails, so a red run can take longer than
     # a green one (14 min Mac, 19 min iOS); the budget leaves room for the

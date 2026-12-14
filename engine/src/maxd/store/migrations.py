@@ -350,7 +350,14 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
-    # Migration 21 (task 565): a conversation's kind is stored, set at
+    # Migration 21 (task 340): owner steering. A queued owner message a
+    # running chat run took in at a tool boundary ends done without its
+    # own reply; steered_into names the run that received it. Nullable,
+    # so every other run keeps NULL. Additive only.
+    """
+    ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
+    """,
+    # Migration 22 (task 565): a conversation's kind is stored, set at
     # creation, instead of deriving its origin from its runs. Backfill:
     # engine where title_kind names an engine job, schedule where the old
     # derivation (a run with a schedule_id) said scheduled, chat
@@ -368,7 +375,7 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX conversations_kind_title_kind
         ON conversations(kind, title_kind, created_at, id);
     """,
-    # Migration 22 (task 566): every schedule runs in one home chat.
+    # Migration 23 (task 566): every schedule runs in one home chat.
     # ``schedules.conversation_id`` points at it; deleting the home
     # chat nulls the pointer (ON DELETE SET NULL) and the next run
     # creates a fresh dedicated chat. Existing schedules keep NULL
@@ -376,7 +383,7 @@ MIGRATIONS: tuple[str, ...] = (
     # scheduled run's user turn is stored with kind
     # 'scheduled_event' so history bounding and the API can tell it
     # from an owner turn without a join; every other message keeps
-    # NULL. If task 319's migrations land first, this renumbers.
+    # NULL.
     """
     ALTER TABLE schedules ADD COLUMN conversation_id TEXT
         REFERENCES conversations(id) ON DELETE SET NULL;

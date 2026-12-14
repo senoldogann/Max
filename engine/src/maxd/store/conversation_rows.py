@@ -13,7 +13,7 @@ from maxd.engine_message_copy import EngineMessageKind, engine_message_kind
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys
 
-#: What a conversation is, stored at creation (migration 21): the owner
+#: What a conversation is, stored at creation (migration 22): the owner
 #: started it (``chat``), a schedule owns it (``schedule``), or an engine
 #: job (ideas, memory tidy) runs in it (``engine``). It never changes with
 #: the runs inside: a scheduled run in an owner chat leaves it a chat.
@@ -73,8 +73,10 @@ class Message:
     items_json: str | None = None
     items_schema: int | None = None
     #: ``scheduled_event`` on a scheduled run's user turn (migration
-    #: 22), null on every owner or engine message.
+    #: 23), null on every owner or engine message.
     kind: str | None = None
+    #: The running run this owner message steered (task 340), when it did.
+    steered_into: str | None = None
 
 
 type ConversationRow = tuple[
@@ -87,12 +89,24 @@ def row_to_conversation(row: ConversationRow) -> Conversation:
 
 
 type MessageRow = tuple[
-    str, str, str, str, str, str | None, str | None, int, int, str | None, int | None, str | None
+    str,
+    str,
+    str,
+    str,
+    str,
+    str | None,
+    str | None,
+    int,
+    int,
+    str | None,
+    int | None,
+    str | None,
+    str | None,
 ]
 
 
 def row_to_message(row: MessageRow) -> Message:
-    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10], row[11])
+    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10], row[11], row[12])
 
 
 # Per-conversation correlated lookups over the

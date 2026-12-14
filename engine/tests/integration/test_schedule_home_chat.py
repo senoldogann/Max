@@ -24,7 +24,7 @@ from maxd.api.scheduled_launch import scheduled_claim
 from maxd.providers.base import ChatMessage, Done, ProviderPrompt
 from maxd.schedules.due import DueSlot
 from maxd.schedules.home import home_chat_id
-from maxd.schedules.models import ScheduleSpec
+from maxd.schedules.models import ApprovalMode, ScheduleSpec
 from maxd.store import ConversationStore, RunStore, db, initialize_database, migrations
 from maxd.store.chat_queue import accept_chat_message, claim_next_chat_message, finish_chat_message
 from maxd.store.conversation_delete import delete_conversation
@@ -258,12 +258,12 @@ def test_the_tool_result_names_the_home_chat(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_migration_22_adds_the_home_pointer_and_message_kind(
+def test_migration_23_adds_the_home_pointer_and_message_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
     shipped = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:21])
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:22])
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         connection.execute(
@@ -351,7 +351,12 @@ def test_the_sixth_run_history_drops_the_first_turn(tmp_path: Path) -> None:
     assert claimed is not None
     seen: list[ChatMessage] = []
 
-    def plan(zone: Callable[[], str], history: list[ChatMessage], scheduled: bool) -> RunPlan:
+    def plan(
+        zone: Callable[[], str],
+        history: list[ChatMessage],
+        chat_mode: ApprovalMode | None,
+        scheduled: bool,
+    ) -> RunPlan:
         seen.extend(history)
         return RunPlan(lambda: ProviderPrompt(history, ""), None, lambda event: event)
 

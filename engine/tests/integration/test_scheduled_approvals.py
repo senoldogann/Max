@@ -45,6 +45,7 @@ from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.run_store import finish_run
 from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -395,7 +396,7 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
 
         # Once it ends, the same row carries the outcome; the wait is not a second row.
         approvals.expire(pending.id)
-        RunStore(settings.database_path).finish_run(run_id, "done")
+        finish_run(RunStore(settings.database_path), run_id, Done())
         response = client.get("/v1/activity", params={"limit": 10})
         assert response.status_code == 200
         [item] = cast(list[JsonObject], response.json())
