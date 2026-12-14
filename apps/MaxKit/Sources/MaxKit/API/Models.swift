@@ -395,17 +395,6 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case browserTeach = "browser_teach"
 }
 
-extension VersionOut {
-    /// The optional capabilities this engine lists, in this build's names.
-    ///
-    /// Nil from an engine that predates `features`, where every one reads as
-    /// off, the same way the chat's own capability flags are read. A name from
-    /// a newer engine is skipped: this build has no use for it.
-    public var engineFeatures: Set<EngineFeature>? {
-        features.map { names in Set(names.compactMap(EngineFeature.init(rawValue:))) }
-    }
-}
-
 /// The engine health check.
 public struct HealthOut: Codable, Equatable, Sendable {
     public var status: String
