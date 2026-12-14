@@ -14,6 +14,7 @@ from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.browser_profile import BrowserProfileActions, register_browser_profile
+from maxd.api.browser_profiles import register_browser_profiles
 from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
@@ -79,6 +80,7 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
+#: ``browser_profiles``: the profile routes for Max's own Chrome (task 556).
 #: ``chrome_sign_in_import``: importing the owner's Chrome sign-ins into
 #: Max's own profile, and the sign-in window (task 555).
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
@@ -91,6 +93,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
+    "browser_profiles",
     "chrome_sign_in_import",
     "scheduler_hold",
     "run_resume",
@@ -465,5 +468,6 @@ def register_routes(
     register_local_claude_schedule(
         app.router, parts.schedules, parts.schedules_changed, settings.provider, parts.hook_secrets
     )
+    register_browser_profiles(app.router, parts.browser)
     register_exchange(app.router, parts.pairing, False)
     register_exchange(tailnet.router, parts.pairing, True)

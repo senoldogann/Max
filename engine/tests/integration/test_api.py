@@ -93,6 +93,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_home_chat",
                 "claude_model_choice",
                 "live_remote_input",
+                "browser_profiles",
                 "chrome_sign_in_import",
                 "scheduler_hold",
                 "run_resume",

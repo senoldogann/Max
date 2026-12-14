@@ -1,9 +1,16 @@
-"""One browser profile for Max tools and the live view, one tab per run."""
+"""Max's Chrome for the tools and the live view, one tab per run.
+
+Several profiles, one in use (task 556): the choice persists in the data
+directory, switching closes the current Chrome and the next browser work
+starts on the chosen profile, whose own user data directory carries its
+own profile lock.
+"""
 
 import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncGenerator, Callable
+from dataclasses import replace
 from pathlib import Path
 
 from playwright.async_api import CDPSession, Page
@@ -14,6 +21,7 @@ from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.profile.errors import BrowserInUseError
 from maxd.browser.profile.holder import refuse_launch_over_held_profile
+from maxd.browser.profiles import INCOGNITO_PROFILE, ProfileStore, ProfileView
 from maxd.browser.view import BrowserView
 from maxd.live.handoff import OwnerControl
 
@@ -44,6 +52,11 @@ class BrowserService:
         self._lifecycle = asyncio.Lock()
         self._run_locks: dict[str, asyncio.Lock] = {}
         self._config = config
+        data_dir = config.data_dir if config.data_dir is not None else config.profile_dir.parent
+        self._profiles = ProfileStore(data_dir, config.profile_dir)
+        if session is None:
+            config = self._config_for(self._profiles.in_use())
+            self._config = config
         self._session = session if session is not None else ChromeSession(config)
         self._views: dict[str, BrowserView] = {}
         self._keep: dict[str, asyncio.Task[None]] = {}
@@ -174,6 +187,50 @@ class BrowserService:
             self._forget_tabs()
             await self._session.close()
             yield
+
+    def _config_for(self, name: str) -> BrowserConfig:
+        """The launch config for profile ``name``: its own directory (and
+        so its own profile lock), its zoom, Incognito's emptying."""
+        return replace(
+            self._config,
+            profile_dir=self._profiles.profile_dir(name),
+            zoom_percent=self._profiles.zoom_percent(name),
+            incognito=name == INCOGNITO_PROFILE,
+        )
+
+    async def profiles(self) -> tuple[ProfileView, ...]:
+        """Default, Incognito and the added profiles, one in use."""
+        return await asyncio.to_thread(self._profiles.list_profiles)
+
+    async def add_profile(self, name: str) -> tuple[ProfileView, ...]:
+        return await asyncio.to_thread(self._profiles.add, name)
+
+    async def delete_profile(self, name: str) -> tuple[ProfileView, ...]:
+        async with self._lifecycle:
+            return await asyncio.to_thread(self._profiles.delete, name)
+
+    async def set_profile_zoom(self, name: str, percent: int) -> tuple[ProfileView, ...]:
+        """Set a profile's zoom; it draws at it from its next start, so a
+        Chrome already running on it is left as it is."""
+        async with self._lifecycle:
+            views = await asyncio.to_thread(self._profiles.set_zoom, name, percent)
+            if name == self._profiles.in_use():
+                self._config = replace(self._config, zoom_percent=percent)
+            return views
+
+    async def set_profile(self, name: str) -> tuple[ProfileView, ...]:
+        """Switch the profile in use: the current Chrome closes (its tabs
+        with it) and the next browser work starts on ``name``. The choice
+        persists, so a restart comes back on the same profile."""
+        async with self._lifecycle:
+            if self._closed:
+                raise BrowserServiceClosed("Max browser service is closed")
+            views = await asyncio.to_thread(self._profiles.select, name)
+            self._forget_tabs()
+            await self._session.close()
+            self._config = self._config_for(name)
+            self._session = ChromeSession(self._config)
+            return views
 
     def view(self, run_id: str) -> BrowserView:
         """The calling run's own view; never another run's."""

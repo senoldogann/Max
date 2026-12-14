@@ -19,7 +19,14 @@
   the profile its preferences say the last run crashed (`browser/profile/preferences.py`, with `--hide-crash-
   restore-bubble`), so session cookies — imported or signed in — survive the start instead of being deleted by it.
   Max does not attach to the owner's running Chrome: runs stay in Max's own profile, each run in its own tabs
-  under the one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  under the one profile lock. Several profiles, one in use (task 556, ported from Dot's `profiles.py` at
+  c72dfdb3e): Default is the profile Max always had (`chrome-profile`), Incognito's folder (`chrome-incognito`) is
+  emptied before Chrome starts on it and after it closes so it keeps nothing, and added profiles live a folder each
+  under `chrome-profiles`. Each profile is its own user data directory, so Chrome's `SingletonLock` — the profile
+  lock — covers each profile separately; switching closes the current Chrome before the next starts. The choice and
+  each profile's zoom (written into the profile's preferences before Chrome starts on it) live in
+  `browser-profiles.json` and survive a restart; the Mac app reaches them through the `browser_profiles` feature
+  routes, never the phone listener. The sign-in import and the sign-in window work on the Default profile. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns

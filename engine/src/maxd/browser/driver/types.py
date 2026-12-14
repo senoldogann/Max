@@ -118,6 +118,14 @@ class BrowserConfig:
     profile_dir: Path
     #: Each run's files: ``<runs_dir>/<run_id>/downloads`` and ``/screenshots``.
     runs_dir: Path
+    #: The data directory the profile choice lives in (task 556); ``None``
+    #: derives it from ``profile_dir``'s parent, as tests lay it out.
+    data_dir: Path | None = None
+    #: The profile in use draws pages at this zoom from its next start.
+    zoom_percent: int = 100
+    #: The Incognito profile: its folder is emptied before Chrome starts on
+    #: it and after it closes, so it keeps nothing (task 556).
+    incognito: bool = False
     channel: str | None = "chrome"
     headless: bool = False
     viewport_width: int = 1280
@@ -146,6 +154,7 @@ class BrowserConfig:
         """
         return cls(
             profile_dir=settings.chrome_profile_dir,
+            data_dir=settings.data_dir,
             headless=settings.test_mode,
             runs_dir=settings.runs_dir,
             engine_ports=frozenset({settings.port, settings.tailnet_port}),
