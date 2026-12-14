@@ -61,6 +61,9 @@ public struct ChatScreen: View {
     /// composer's surface and the offline row keep their opaque `surface` fills.
     private var composerArea: some View {
         VStack(spacing: 8) {
+            if session.editingMessageID != nil {
+                ChatEditingRow(onCancel: { session.cancelEditingMessage() })
+            }
             Composer(
                 text: draftBinding,
                 placeholder: session.isReadOnly ? localized("Max is offline") : localized("Message"),
@@ -265,6 +268,53 @@ public struct ChatScreen: View {
         }
     }
 
+    /// The bubble, with the message's menu when this message can be revised.
+    /// A menu is attached only when it has something in it, so a chat that
+    /// cannot revise a message opens no empty menu.
+    @ViewBuilder
+    private func messageBubble(_ message: ChatMessage) -> some View {
+        let bubble = MessageBubble(
+            message,
+            popsIn: popsIn(message),
+            numberedQuestionID: numberedQuestionID(for: message),
+            onChooseQuestion: { question, option in answer(question, option) },
+            onPopped: {
+                // Mark it after the pop, so the mark cannot cut it short.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    poppedReplyIDs.insert(message.id)
+                }
+            }
+        )
+        .equatable()
+        if session.canRevise(message) {
+            bubble.contextMenu { messageMenu(message) }
+        } else {
+            bubble
+        }
+    }
+
+    /// What the owner can do with one message: edit their own text, or ask for
+    /// another answer to the turn, from either side of it.
+    @ViewBuilder
+    private func messageMenu(_ message: ChatMessage) -> some View {
+        if message.role.isOwner {
+            Button {
+                session.beginEditingMessage(message.id)
+            } label: {
+                Text(localized("Edit"))
+            }
+            // The message's text goes into the composer, so it waits for an
+            // empty one: a half-typed message is never thrown away.
+            .disabled(!session.canMoveToComposer)
+        }
+        Button {
+            Task { await session.askAgain(messageID: message.id) }
+        } label: {
+            Text(localized("Ask again"))
+        }
+    }
+
     /// One message with what hangs under it: its time separator above, and
     /// the waiting caption, the failure and the review button below, on the
     /// message's own side.
@@ -274,20 +324,7 @@ public struct ChatScreen: View {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
-            MessageBubble(
-                message,
-                popsIn: popsIn(message),
-                numberedQuestionID: numberedQuestionID(for: message),
-                onChooseQuestion: { question, option in answer(question, option) },
-                onPopped: {
-                    // Mark it after the pop, so the mark cannot cut it short.
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(450))
-                        poppedReplyIDs.insert(message.id)
-                    }
-                }
-            )
-            .equatable()
+            messageBubble(message)
             if message.runState == .queued {
                 MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
                     .frame(maxWidth: .infinity, alignment: .trailing)
