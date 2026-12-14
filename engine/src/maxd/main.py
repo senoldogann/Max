@@ -23,6 +23,7 @@ from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
+from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.owner_control import controlled_tools
@@ -68,6 +69,7 @@ from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
+from maxd.store.mail_drafts import MailDraftStore
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
 from maxd.store.secret_requests import SecretRequestStore
@@ -193,6 +195,7 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(MailTools.on_this_mac(gate, MailDraftStore(settings.database_path)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))

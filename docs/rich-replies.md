@@ -290,6 +290,19 @@ full-width rows with dashed outlines.
   is never the only way in.
 - The answer state is not colour only: a check mark and the word "selected" carry it too.
 
+## Mail cards (task 612)
+
+Two item types carry Apple Mail, built by the engine only (`maxd.rich_items`):
+
+- `mail_draft`: `subject`, `to`, `preview` (the start of Max's own text) and the draft's
+  `message_id` when Mail listed it in time. `mail_draft` puts it on the reply.
+- `mail_reply`: `sender`, `subject` and the reply's `message_id`, posted into the chat that saved
+  the draft it answers.
+
+Both apps draw one card (`MailCardBlock`) whose only action opens the mail in Mail
+(`message://%3C<id>%3E`, or Mail itself without an id); a draft says it is not sent. There is no
+send button: sending stays the owner's, in Mail. An older app shows the `fallback` line.
+
 ## Link previews
 
 A URL in an owner bubble or a Max bubble gets a small card under the text: site icon, title,

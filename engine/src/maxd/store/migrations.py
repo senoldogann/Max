@@ -499,4 +499,24 @@ MIGRATIONS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     );
     """,
+    # Task 612: Apple Mail drafts Max saved, so a reply to one comes back
+    # to the chat that drafted it. A row holds the draft's Message-ID and
+    # where it was made, never an address, a subject or a body. A routed
+    # reply keeps its own Message-ID so it is posted once. Additive only.
+    """
+    CREATE TABLE mail_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        message_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX mail_drafts_created ON mail_drafts(created_at);
+    CREATE TABLE mail_draft_replies (
+        reply_message_id TEXT PRIMARY KEY NOT NULL,
+        draft_id TEXT NOT NULL REFERENCES mail_drafts(id),
+        created_at TEXT NOT NULL
+    );
+    CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+    """,
 )

@@ -103,6 +103,10 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "schedule_create",
         "calendar_events",
         "reminders_list",
+        # Task 612: Mail is loaded on request, like the calendar.
+        "mail_search",
+        "mail_read",
+        "mail_draft",
         "web_fetch",
         "vault_list",
         "fill_secret",

@@ -125,6 +125,11 @@ def _tool_category(tool: str) -> CategoryId | None:
         return "web_browsing"
     if tool.startswith("desktop_"):
         return "desktop_control"
+    if tool.startswith("mail_"):
+        # Max reads and drafts in Apple Mail by controlling the app
+        # (task 612), so Mac control governs it: a Block refuses every
+        # Mail call and an Ask asks before Max touches Mail.
+        return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
     return None

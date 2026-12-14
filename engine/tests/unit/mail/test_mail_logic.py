@@ -1,0 +1,180 @@
+"""Pure Mail pieces (task 612): refs, parsing, error words, scripts, the runner."""
+
+import json
+import subprocess
+import sys
+from datetime import UTC, datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from maxd.mail import runner as runner_module
+from maxd.mail.logic import (
+    NOT_ALLOWED,
+    NOT_RESPONDING,
+    TIMED_OUT,
+    UNREADABLE,
+    MailError,
+    format_search,
+    parse_draft,
+    parse_read,
+    parse_replies,
+    parse_search,
+    script_error,
+)
+from maxd.mail.refs import MailRef, clean_message_id, decode_ref, encode_ref, header_message_ids
+from maxd.mail.runner import Osascript, ScriptFailed, error_number
+from maxd.mail.scripts import (
+    SCRIPT_BODIES,
+    draft_script,
+    read_script,
+    replies_script,
+    search_script,
+)
+
+
+def test_a_ref_round_trips_and_anything_else_is_refused() -> None:
+    ref = MailRef("sent", "abc.123@mail.example")
+    assert decode_ref(encode_ref(ref)) == ref
+    for bad in ("", "m1.", "m1.!!!", "x1." + encode_ref(ref)[3:], "m1.WyJmb28iLCJhQGIiXQ"):
+        assert decode_ref(bad) is None
+    assert clean_message_id("<a@b>") == "a@b"
+    assert clean_message_id("a b@c") is None
+    assert clean_message_id("<a<b@c>") is None
+    assert header_message_ids("<a@b>\n <c@d> <a@b> junk") == ("a@b", "c@d")
+
+
+def test_search_output_is_parsed_strictly_and_listed_with_refs() -> None:
+    stdout = json.dumps(
+        {
+            "messages": [
+                {
+                    "message_id": "<one@x>",
+                    "subject": "Invoice",
+                    "sender": "Ayşe <ayse@x.example>",
+                    "received": "2026-12-12T07:00:00.000Z",
+                    "unread": True,
+                },
+                {
+                    "message_id": "bad id",
+                    "subject": "dropped",
+                    "sender": "",
+                    "received": None,
+                    "unread": False,
+                },
+            ],
+            "total": 7,
+        }
+    )
+    result = parse_search(stdout, "inbox")
+    assert [item.ref for item in result.messages] == [MailRef("inbox", "one@x")]
+    text = format_search(result, ZoneInfo("Europe/Istanbul"))
+    assert "2026-12-12 10:00" in text and "unread" in text and "1 of 7" in text
+    assert encode_ref(MailRef("inbox", "one@x")) in text
+    with pytest.raises(MailError, match="could not be read"):
+        parse_search('{"messages": "nope", "total": 1}', "inbox")
+    with pytest.raises(MailError):
+        parse_search("not json", "inbox")
+
+
+def test_read_draft_and_reply_outputs_parse() -> None:
+    assert parse_read('{"found": false}') is None
+    read = parse_read(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "a@b.example",
+                "to": ["me@x.example"],
+                "cc": [],
+                "subject": "Hi",
+                "received": "2026-12-12T07:00:00Z",
+                "body": "Hello",
+            }
+        )
+    )
+    assert read is not None and read.received == datetime(2026, 12, 12, 7, tzinfo=UTC)
+    assert parse_draft('{"ok": false, "reason": "not_found"}') is None
+    with pytest.raises(MailError):
+        parse_draft('{"ok": false, "reason": "other"}')
+    saved = parse_draft('{"ok": true, "message_id": "<d@x>", "subject": "S", "to": ["a@b.c"]}')
+    assert saved is not None and saved.message_id == "d@x"
+    assert parse_replies('{"running": false}') is None
+    replies = parse_replies(
+        json.dumps(
+            {
+                "running": True,
+                "messages": [
+                    {
+                        "message_id": "<r@y>",
+                        "in_reply_to": "<d@x>",
+                        "references": "<z@q> <d@x>",
+                        "sender": "s",
+                        "subject": "Re: S",
+                        "received": None,
+                    }
+                ],
+            }
+        )
+    )
+    assert replies is not None and replies[0].refers_to == ("d@x", "z@q")
+
+
+def test_osascript_failures_become_fixed_words_by_number_alone() -> None:
+    assert error_number("execution error: Error: Not authorized (-1743)\n") == -1743
+    assert error_number("no number") is None
+    assert str(script_error(-1743)) == NOT_ALLOWED
+    assert str(script_error(-600)) == NOT_RESPONDING
+    assert str(script_error(-1712)) == TIMED_OUT
+    assert str(script_error(None)) == UNREADABLE
+
+
+def test_no_script_can_send_mail() -> None:
+    """The board's rule for task 612: a send is never possible from Max."""
+    for body in SCRIPT_BODIES:
+        folded = body.casefold()
+        assert ".send(" not in folded and "send(" not in folded
+        assert "sendmessage" not in folded
+
+
+def test_inputs_travel_as_one_json_literal_never_as_code() -> None:
+    hostile = "x'); Mail.send(); ('" + chr(0x2028) + "</script>"
+    script = draft_script(
+        to=("a@b.example",), cc=(), subject=hostile, body=hostile, reply_to=None, reply_all=False
+    )
+    first_line = script.splitlines()[0]
+    assert first_line.startswith("const input = {") and first_line.endswith("};")
+    literal = json.loads(first_line.removeprefix("const input = ").removesuffix(";"))
+    assert literal["subject"] == hostile
+    assert first_line.isascii()
+    for built in (
+        search_script("inbox", hostile, None, 5),
+        read_script(MailRef("inbox", "a@b"), 10),
+        replies_script(("a@b",), datetime(2026, 12, 1, tzinfo=UTC), 5),
+    ):
+        assert hostile not in built
+
+
+def test_the_runner_sends_the_script_on_stdin_never_in_argv(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: list[tuple[list[str], str]] = []
+
+    def fake_run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        seen.append((args, str(kwargs["input"])))
+        return subprocess.CompletedProcess(args, 1, "", "secret subject words (-1743)")
+
+    monkeypatch.setattr(sys, "platform", "darwin")
+    monkeypatch.setattr(runner_module.subprocess, "run", fake_run)
+    with pytest.raises(ScriptFailed) as failed:
+        Osascript().run('const input = {"subject": "private"};', 5)
+    assert failed.value.number == -1743
+    assert "secret" not in str(failed.value)
+    args, stdin = seen[0]
+    assert args == ["/usr/bin/osascript", "-l", "JavaScript"]
+    assert "private" in stdin
+
+
+def test_the_runner_refuses_off_a_mac(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "platform", "linux")
+    with pytest.raises(ScriptFailed):
+        Osascript().run("1", 5)

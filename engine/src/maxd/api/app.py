@@ -2,7 +2,9 @@
 
 import asyncio
 import logging
+import sys
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 
@@ -11,7 +13,7 @@ from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
 from maxd.api.go_run import public_go_tools
 from maxd.api.idea_generation import IdeaGeneration
-from maxd.api.lifespan import engine_lifespan
+from maxd.api.lifespan import BackgroundLoop, engine_lifespan
 from maxd.api.listeners import McpTransportRoute
 from maxd.api.parts import EngineParts
 from maxd.api.routes import MAX_MESSAGE_TEXT_LENGTH as MAX_MESSAGE_TEXT_LENGTH
@@ -26,6 +28,8 @@ from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
+from maxd.mail.adapter import AppleMail
+from maxd.mail.replies import MailReplyWatch
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation
 from maxd.pairing.sessions import DeviceSessions
@@ -47,6 +51,7 @@ from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize
 from maxd.store.approvals import ApprovalStore
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.mail_drafts import MailDraftStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 from maxd.store.secret_requests import SecretRequestStore
@@ -271,6 +276,20 @@ def _build_parts(
     )
 
 
+def background_loops(settings: Settings, mcp: LocalMcp | None) -> tuple[BackgroundLoop, ...]:
+    """The loops beside the scheduler: the Mail reply sweep (task 612).
+
+    Only a run with Max's tools can save a Mail draft, and only a Mac
+    has Mail, so the sweep runs only there.
+    """
+    if mcp is None or sys.platform != "darwin":
+        return ()
+    watch = MailReplyWatch(
+        MailDraftStore(settings.database_path), AppleMail.on_this_mac(), lambda: datetime.now(UTC)
+    )
+    return (("mail-reply-sweep", watch.run_forever),)
+
+
 def _build_surfaces(
     settings: Settings,
     provider: Provider | None,
@@ -297,6 +316,7 @@ def _build_surfaces(
             parts.pairing,
             parts.desktop,
             parts.attachments,
+            background_loops(settings, mcp),
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)

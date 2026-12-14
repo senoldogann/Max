@@ -1,4 +1,4 @@
--- user_version 29
+-- user_version 30
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -31,6 +31,12 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index mail_draft_replies_draft on mail_draft_replies
+CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+
+-- index mail_drafts_created on mail_drafts
+CREATE INDEX mail_drafts_created ON mail_drafts(created_at);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
@@ -86,6 +92,15 @@ CREATE INDEX secret_requests_status_created
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_mail_draft_replies_1 on mail_draft_replies
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_1 on mail_drafts
+-- (implicit);
+
+-- index sqlite_autoindex_mail_drafts_2 on mail_drafts
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -199,6 +214,22 @@ CREATE TABLE goals (
     , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
+
+-- table mail_draft_replies on mail_draft_replies
+CREATE TABLE mail_draft_replies (
+        reply_message_id TEXT PRIMARY KEY NOT NULL,
+        draft_id TEXT NOT NULL REFERENCES mail_drafts(id),
+        created_at TEXT NOT NULL
+    );
+
+-- table mail_drafts on mail_drafts
+CREATE TABLE mail_drafts (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        message_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL
+    );
 
 -- table messages on messages
 CREATE TABLE messages (

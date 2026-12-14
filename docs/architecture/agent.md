@@ -38,7 +38,8 @@
   `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
   `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
   `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
-  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
+  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`,
+  and the three Mail tools of task 612)
   stay deferred. Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
@@ -86,6 +87,19 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **Apple Mail (task 612):** `mail_search` (inbox, sent or drafts, by subject or sender, newest
+  first), `mail_read` (one message by the opaque ref a search returned) and `mail_draft` (a new
+  mail, or a reply to a ref) run JavaScript for Automation through `osascript`, the script on
+  stdin and every input one JSON literal, so no word of a mail is in argv or spliced into code.
+  All three are Mac control in the policy (a Block refuses, an Ask asks; the card is the Mail
+  app's). Reads come back in a nonce `mail` fence. A draft is saved into the owner's own Drafts
+  and stops there: no tool, script or argument can send, and the reply shows a `mail_draft` card
+  the apps open in Mail (`message://<Message-ID>`) to edit and send. The draft's Message-ID, chat
+  and run are stored (`mail_drafts`, no address, subject or body); a sweep every five minutes,
+  only while a draft from the last 30 days exists and only while Mail is already running, posts
+  a reply that names a draft in In-Reply-To or References into the drafting chat once, as an
+  assistant message with a `mail_reply` card. Errors are fixed words chosen by osascript's error
+  number; no mail text reaches a log, a step or diagnostics. Gmail and Outlook stay with task 247.
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
   calls and short results are stored as a digest with its assistant message (migration 27) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the

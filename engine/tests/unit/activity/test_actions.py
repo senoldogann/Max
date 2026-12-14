@@ -48,6 +48,9 @@ EXPECTED_TOOLS = {
     "ask_owner",
     "calendar_events",
     "reminders_list",
+    "mail_search",
+    "mail_read",
+    "mail_draft",
     "web_fetch",
     "request_secret",
 }

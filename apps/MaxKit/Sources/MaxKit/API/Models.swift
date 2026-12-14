@@ -164,7 +164,7 @@ public struct QuestionOptionOut: Codable, Equatable, Sendable {
     }
 }
 
-/// One typed item on a message. v1 carries card lists and a question; a later
+/// One typed item on a message. v1 carries card lists, a question and mail cards; a later
 /// type joins this model with its own optional payload, and an unknown type
 /// decodes to an item with no payload and is dropped by the mapper.
 public struct MessageItemOut: Codable, Equatable, Sendable {
@@ -174,6 +174,17 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
     public var cards: [CardOut]?
     public var question: String?
     public var options: [QuestionOptionOut]?
+    /// `mail_draft` and `mail_reply` (task 612): the mail's subject.
+    public var subject: String?
+    /// `mail_draft`: the draft's recipients.
+    public var to: [String]?
+    /// `mail_draft`: the start of the draft's text.
+    public var preview: String?
+    /// `mail_reply`: who sent the reply.
+    public var sender: String?
+    /// `mail_draft` and `mail_reply`: the mail's Message-ID, without angle
+    /// brackets; absent on a draft Mail did not list in time.
+    public var messageID: String?
 
     public init(
         id: String,
@@ -181,7 +192,12 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         fallback: String,
         cards: [CardOut]? = nil,
         question: String? = nil,
-        options: [QuestionOptionOut]? = nil
+        options: [QuestionOptionOut]? = nil,
+        subject: String? = nil,
+        to: [String]? = nil,
+        preview: String? = nil,
+        sender: String? = nil,
+        messageID: String? = nil
     ) {
         self.id = id
         self.type = type
@@ -189,6 +205,16 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
         self.cards = cards
         self.question = question
         self.options = options
+        self.subject = subject
+        self.to = to
+        self.preview = preview
+        self.sender = sender
+        self.messageID = messageID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, fallback, cards, question, options, subject, to, preview, sender
+        case messageID = "message_id"
     }
 }
 

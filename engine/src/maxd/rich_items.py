@@ -107,9 +107,59 @@ class PageItem(BaseModel):
     html: str = Field(min_length=1, max_length=65_536)
 
 
+MAX_MAIL_SUBJECT = 200
+MAX_MAIL_ADDRESS = 320
+MAX_MAIL_RECIPIENTS = 20
+MAX_MAIL_PREVIEW = 280
+MAX_MAIL_SENDER = 200
+#: RFC 5322 caps a header line at 998 characters.
+MAX_MAIL_MESSAGE_ID = 998
+
+
+class MailDraftItem(BaseModel):
+    """One entry of the stored array: a draft Max saved in Apple Mail (task 612).
+
+    The draft sits in the owner's own Drafts; Max never sends it. The app
+    opens it in Mail by ``message_id`` (``message://<id>``), or opens Mail
+    when the id is unknown. ``preview`` is the start of Max's own text.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=128)
+    type: Literal["mail_draft"]
+    fallback: str = Field(default="", max_length=8192)
+    subject: str = Field(default="", max_length=MAX_MAIL_SUBJECT)
+    to: list[Annotated[str, Field(max_length=MAX_MAIL_ADDRESS)]] = Field(
+        default_factory=list[str], max_length=MAX_MAIL_RECIPIENTS
+    )
+    preview: str = Field(default="", max_length=MAX_MAIL_PREVIEW)
+    message_id: str | None = Field(default=None, min_length=1, max_length=MAX_MAIL_MESSAGE_ID)
+
+
+class MailReplyItem(BaseModel):
+    """One entry of the stored array: a reply to a draft Max saved (task 612).
+
+    Posted into the chat that drafted it; the app opens the reply in Mail.
+    ``sender`` and ``subject`` are the reply's own header words, bounded.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=128)
+    type: Literal["mail_reply"]
+    fallback: str = Field(default="", max_length=8192)
+    sender: str = Field(default="", max_length=MAX_MAIL_SENDER)
+    subject: str = Field(default="", max_length=MAX_MAIL_SUBJECT)
+    message_id: str = Field(min_length=1, max_length=MAX_MAIL_MESSAGE_ID)
+
+
 #: Every item type a message may carry. A new type joins this union, and its
 #: ``type`` literal is what the app and the OpenAPI schema discriminate on.
-MessageItem = Annotated[CardsItem | QuestionItem | PageItem, Field(discriminator="type")]
+MessageItem = Annotated[
+    CardsItem | QuestionItem | PageItem | MailDraftItem | MailReplyItem,
+    Field(discriminator="type"),
+]
 
 _ITEMS: TypeAdapter[list[MessageItem]] = TypeAdapter(list[MessageItem])
 
@@ -217,4 +267,48 @@ def page_item(tool_call_id: str, title: str, html: str) -> PageItem:
         fallback=title,
         title=title,
         html=html,
+    )
+
+
+def _bounded(text: str, limit: int) -> str:
+    flat = " ".join(text.split())
+    return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
+
+
+def mail_draft_fallback(subject: str, to: Sequence[str]) -> str:
+    """The plain line a reader with no mail card shows for a draft."""
+    recipients = ", ".join(to)
+    head = f"Draft in Mail: {subject or '(no subject)'}"
+    return f"{head} — to {recipients}" if recipients else head
+
+
+def mail_draft_item(
+    tool_call_id: str, subject: str, to: Sequence[str], body: str, message_id: str | None
+) -> MailDraftItem:
+    """Build the stored entry for one saved draft."""
+    clean_subject = _bounded(subject, MAX_MAIL_SUBJECT)
+    recipients = [address[:MAX_MAIL_ADDRESS] for address in to[:MAX_MAIL_RECIPIENTS]]
+    return MailDraftItem(
+        id=tool_call_id,
+        type="mail_draft",
+        fallback=mail_draft_fallback(clean_subject, recipients),
+        subject=clean_subject,
+        to=recipients,
+        preview=_bounded(body, MAX_MAIL_PREVIEW),
+        message_id=message_id,
+    )
+
+
+def mail_reply_item(item_id: str, sender: str, subject: str, message_id: str) -> MailReplyItem:
+    """Build the stored entry for one routed reply."""
+    clean_sender = _bounded(sender, MAX_MAIL_SENDER)
+    clean_subject = _bounded(subject, MAX_MAIL_SUBJECT)
+    return MailReplyItem(
+        id=item_id,
+        type="mail_reply",
+        fallback=f"Reply in Mail from {clean_sender or 'unknown sender'}:"
+        f" {clean_subject or '(no subject)'}",
+        sender=clean_sender,
+        subject=clean_subject,
+        message_id=message_id,
     )

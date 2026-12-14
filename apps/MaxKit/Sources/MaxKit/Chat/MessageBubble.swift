@@ -58,7 +58,7 @@ public struct MessageBubble: View {
     /// Whether the reply draws anything beside its text, and so needs the
     /// whole lane width and separate children for VoiceOver.
     private var hasItems: Bool {
-        !message.cardLists.isEmpty || !message.questions.isEmpty
+        !message.cardLists.isEmpty || !message.questions.isEmpty || !message.mailCards.isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -134,6 +134,9 @@ public struct MessageBubble: View {
             if isLast {
                 ForEach(message.cardLists) { list in
                     CardsBlock(list)
+                }
+                ForEach(message.mailCards) { card in
+                    MailCardBlock(card)
                 }
                 ForEach(message.questions) { question in
                     QuestionBlock(

@@ -20,6 +20,9 @@ A conversation is **tainted** once untrusted text has entered it.
 - **Sources:**
   - every `browser_*` tool, `web_search` and `web_fetch`;
   - `desktop_look` text;
+  - `mail_search` and `mail_read` (task 612; the hook is `TAINT_SOURCES` in
+    `engine/src/maxd/agent/tools/mail.py`), and a reply notice posted into a chat, whose sender and
+    subject are a stranger's words;
   - `file_read` outside the Max workspace;
   - memory written while the conversation is tainted.
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.

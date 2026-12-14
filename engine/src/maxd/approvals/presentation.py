@@ -275,6 +275,10 @@ def approval_presentation(
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
+        case "mail_search" | "mail_read":
+            return _desktop(category, target, look=True)
+        case "mail_draft":
+            return _desktop(category, target, look=False)
         case "memory_recall" | "memory_write" | "memory_append":
             return _memory(category, target)
         case "goal_list" | "schedule_list":
