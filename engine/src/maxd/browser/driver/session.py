@@ -26,10 +26,10 @@ from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.page_events import PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
+from maxd.browser.driver.run_tabs import RunTabs
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import close_context_and_driver
 from maxd.browser.driver.tab_ledger import TabLedger
-from maxd.browser.driver.tabs import TabBookkeeping
 from maxd.browser.driver.types import (
     ActResult,
     BrowserConfig,
@@ -52,7 +52,7 @@ from maxd.teardown import finish_teardown
 _LOG = logging.getLogger(__name__)
 
 
-class ChromeSession(TabBookkeeping):
+class ChromeSession(RunTabs):
     """A Playwright persistent context on a given profile directory, driven
     over the pipe (no remote debugging port). A run's tabs open on its first
     browser action and close at its end."""
