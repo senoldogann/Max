@@ -103,8 +103,10 @@ public struct ApprovalDecisionQueue {
     /// each delivered or refused entry out as it goes. The first
     /// `retryLater` stops the pass with that entry and the rest still
     /// queued, so an unreachable Mac is asked once, not once per entry.
-    /// The caller guards against two flushes running at once.
-    public func flush(
+    /// The caller guards against two flushes running at once. It runs on
+    /// the caller's actor (`nonisolated(nonsending)`), so `send` and the
+    /// queue never cross an isolation boundary.
+    nonisolated(nonsending) public func flush(
         send: (QueuedApprovalDecision) async -> ApprovalDecisionSendOutcome
     ) async {
         for decision in pending() {
