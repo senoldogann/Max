@@ -240,9 +240,10 @@ def _check_stale_evidence(
     # when a quote is carried, else the engine-filled evidence_at. It is
     # compared with the newest evidence already stored for the key, never
     # the write's wall-clock time, so a key changed earlier in the same
-    # turn may change again. A remove is never stale: forgetting (or
-    # taking out a wrong fact) must always be possible.
-    if op.kind == "remove":
+    # turn may change again. A forget is never stale: forgetting must
+    # always be possible. Any other remove on older evidence is
+    # (task 543 review, round 3).
+    if op.kind == "remove" and op.reason == "forget":
         return
     evidence = quote_time(op.quote, owner_messages) or op.evidence_at
     if evidence is None:

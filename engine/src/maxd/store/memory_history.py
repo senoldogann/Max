@@ -10,16 +10,13 @@ wins as it is, with the dropped ops reported by kind and key, never by
 text. A dropped forget still blanks its key's history up to the forget.
 
 A forget writes its own ``memory_tombstones`` row, pending with its
-batch, and blanks the forgotten text out of committed history up to the
-forget: its key's rows, and any row under another key carrying the same
-text (see ``memory_blanking``). One row per forget, never overwritten, so a crashed second
-forget cannot take the first tombstone with it. The row keeps the
-forgotten text's hash: the same fact cannot return under a different
-key on evidence older than the forget, and only an owner quote sent
-after the forget lifts it. A lift is recorded as an ``undo`` row in the
-lifting batch, carrying the text hash only when that text itself was
-re-stated. Blanking runs under ``secure_delete`` and the WAL is
-checkpoint-truncated after a blanking commit.
+batch, and blanks the forgotten text out of committed history up to
+the forget (see ``memory_blanking``). One row per forget, never
+overwritten, so a crashed second forget cannot take the first with it.
+The row keeps the text's hash: the same fact cannot return under
+another key on evidence older than the forget; only an owner quote sent
+after the forget lifts it, recorded as an ``undo`` row in the lifting
+batch. Blanking runs under ``secure_delete``, then a WAL truncate.
 """
 
 import logging
@@ -34,7 +31,7 @@ from maxd.memory.entry_content import text_hash
 
 __all__ = ["DroppedPending", "MemoryHistoryStore", "Tombstone", "text_hash"]
 from maxd.store.db import connect, initialize_database
-from maxd.store.memory_blanking import ForgetMark, blank_forgotten, checkpoint
+from maxd.store.memory_blanking import blank_forgotten, checkpoint, mark_of
 
 _LOG = logging.getLogger(__name__)
 
@@ -174,14 +171,15 @@ class MemoryHistoryStore:
         file_before: str,
         file_after: str,
         now: datetime,
+        live_texts: frozenset[str] = frozenset(),
     ) -> None:
         """The batch's rows, pending, before the file replace.
 
         ``lifts`` are the tombstones this batch lifts, as (key hash,
         text hash or None for a key-only lift); each becomes a pending
         ``undo`` row in the same batch, so a crash settles it with the
-        write that earned it. A forget row inserts its own tombstone;
-        committed rows are never overwritten.
+        write that earned it. A forget inserts its tombstone, ``key_only``
+        when the file keeps its text (``live_texts``, text hashes).
         """
         stamp = now.astimezone(UTC).isoformat()
         with closing(self._connect()) as connection, connection:
@@ -211,13 +209,15 @@ class MemoryHistoryStore:
                     ),
                 )
                 if row.op == "remove" and row.reason == "forget":
+                    hashed_text = text_hash(row.before) if row.before else None
                     self._insert_stone(
                         connection,
                         batch_id,
                         "forget",
                         key_hash(row.key),
-                        text_hash(row.before) if row.before else None,
+                        hashed_text,
                         stamp,
+                        key_only=hashed_text in live_texts,
                     )
             for hashed, hashed_text in lifts:
                 self._insert_stone(connection, batch_id, "undo", hashed, hashed_text, stamp)
@@ -230,12 +230,14 @@ class MemoryHistoryStore:
         hashed: str,
         hashed_text: str | None,
         stamp: str,
+        *,
+        key_only: bool = False,
     ) -> None:
         connection.execute(
             "INSERT INTO memory_tombstones"
-            " (key_hash, kind, text_hash, state, batch_id, forgotten_at)"
-            " VALUES (?, ?, ?, 'pending', ?, ?)",
-            (hashed, kind, hashed_text, batch_id, stamp),
+            " (key_hash, kind, text_hash, key_only, state, batch_id, forgotten_at)"
+            " VALUES (?, ?, ?, ?, 'pending', ?, ?)",
+            (hashed, kind, hashed_text, int(key_only), batch_id, stamp),
         )
 
     def insert_textless_pending(
@@ -291,10 +293,10 @@ class MemoryHistoryStore:
             batch_ids,
         )
         forgotten = connection.execute(
-            "SELECT key_hash, text_hash, forgotten_at FROM memory_tombstones"
+            "SELECT key_hash, text_hash, forgotten_at, key_only FROM memory_tombstones"
             " WHERE state = 'committed' AND kind = 'forget'"
         ).fetchall()
-        return blank_forgotten(connection, (ForgetMark(*row) for row in forgotten))
+        return blank_forgotten(connection, (mark_of(row) for row in forgotten))
 
     def reconcile(
         self, memory_sha256: str, soul_sha256: str, now: datetime
@@ -368,11 +370,11 @@ class MemoryHistoryStore:
         """
         marks = ",".join("?" * len(drop))
         forgotten = connection.execute(
-            f"SELECT key_hash, text_hash, forgotten_at FROM memory_tombstones"
+            f"SELECT key_hash, text_hash, forgotten_at, key_only FROM memory_tombstones"
             f" WHERE batch_id IN ({marks}) AND state = 'pending' AND kind = 'forget'",
             drop,
         ).fetchall()
-        _ = blank_forgotten(connection, (ForgetMark(*row) for row in forgotten))
+        _ = blank_forgotten(connection, (mark_of(row) for row in forgotten))
         connection.execute(f"DELETE FROM memory_changes WHERE batch_id IN ({marks})", drop)
         connection.execute(
             f"DELETE FROM memory_tombstones WHERE batch_id IN ({marks}) AND state = 'pending'",

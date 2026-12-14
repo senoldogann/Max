@@ -21,7 +21,8 @@ from maxd.agent.prompt import cap_memory_text, section
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.memory import MEMORY_BUDGET_BYTES
 from maxd.memory.diff import LineChange, LineCounts, line_change
-from maxd.memory.entries import Applied, Op, line_hash, parse, prompt_copy
+from maxd.memory.entries import Applied, Entry, Op, Row, line_hash, parse, prompt_copy
+from maxd.memory.entry_content import text_hash
 from maxd.memory.files import MemoryFile, MemorySnapshot
 
 MAX_CONTENT_BYTES = 64 * 1024
@@ -149,6 +150,27 @@ def refusal_result(applied: Applied, *, via_append: bool = False) -> ToolResult:
     )
 
 
+def _forget_line(row: Row, entries: tuple[Entry, ...]) -> str:
+    """One forget's line. Key and section only, never the forgotten
+    text: this result is digested into history, prompts and run events.
+    When another entry still holds the same text, only the key was
+    forgotten, and the line says so (task 543 review, round 3)."""
+    hashed = text_hash(row.before) if row.before else None
+    holders = sorted({e.key for e in entries if e.key != row.key and text_hash(e.text) == hashed})
+    if holders:
+        return (
+            f"Forgotten {row.key} from {row.section_before}: that entry and its "
+            f"history are gone, but the same text is still kept under "
+            f"{', '.join(holders)}, which was not forgotten. Tell the owner that "
+            "honestly, in one line, and ask whether to forget it there too."
+        )
+    return (
+        f"Forgotten {row.key} from {row.section_before}. It is out of "
+        "memory, its history and its backups; it may still sit in "
+        "past chats. Tell the owner that honestly, in one line."
+    )
+
+
 def success_result(applied: Applied, snapshot: MemorySnapshot) -> ToolResult:
     """What landed, in one line per op, with the forget honesty note."""
     if not applied.rows:
@@ -158,15 +180,10 @@ def success_result(applied: Applied, snapshot: MemorySnapshot) -> ToolResult:
             False,
         )
     lines: list[str] = []
+    entries = parse(snapshot.data.decode("utf-8")).entries
     for row in applied.rows:
         if row.op == "remove" and row.reason == "forget":
-            # Key and section only, never the forgotten text: this
-            # result is digested into history, prompts and run events.
-            lines.append(
-                f"Forgotten {row.key} from {row.section_before}. It is out of "
-                "memory, its history and its backups; it may still sit in "
-                "past chats. Tell the owner that honestly, in one line."
-            )
+            lines.append(_forget_line(row, entries))
         elif row.op == "remove":
             lines.append(f"Removed {row.key} from {row.section_before}.")
         elif row.op == "move":

@@ -66,13 +66,17 @@
   skipped, since no card may appear without a chat. Under taint, `memory_edit` asks in every mode (the taint ask lands with task 319; until then the Memory category alone decides).
 - **Forget, undo, history.** "Forget that" removes the entry and writes a tombstone for its key hash and
   text hash, so an older chat cannot re-teach it under the same or a different key; only a newer owner quote
-  that itself states the re-added text (folded as the text hash folds) lifts it, and when unsure the forget
-  stays. The forget blanks history up to it: every row of its key and any row under another key carrying the
-  same text. It scrubs from every backup each version of the key that history holds, and any line under the
-  key. A remove is never refused as stale evidence, and stale evidence compares with the newest evidence
-  time stored for the key, so a key changed earlier in the same turn can still change or be forgotten. The
-  reply names the key and section, never the text, and says it is out of memory, its history and its
-  backups but may still sit in past chats. Every committed change is a history row — actor, op, section, before and after, why — and the Soul
+  that itself states the re-added text as whole words (folded as the text hash folds) lifts it, and when
+  unsure the forget stays. The forget blanks history up to it: every row of its key and any row under another
+  key carrying the same text. It scrubs from every backup each version of the key that history holds, and
+  any line under the key; a version also goes from an entry line whose whole text hashes as it, and from a
+  line that is not a keyed entry when it holds the version as a substring. When another live entry still
+  holds the forgotten text, the forget goes by its key alone: that entry's history rows and backup lines
+  stay, since it was never forgotten, and the forget is not refused. A forget is never refused as stale
+  evidence; any other remove is, and stale evidence compares with the newest evidence time stored for the
+  key, so a key changed earlier in the same turn can still change or be forgotten. The reply names the key
+  and section, never the text, and says it is out of memory, its history and its backups but may still sit
+  in past chats; when another entry still holds the same text, it names that entry's key instead. Every committed change is a history row — actor, op, section, before and after, why — and the Soul
   and Memory screen lists Recent changes with Undo on each row where undo is offered; a forget is not
   undoable. The owner's editor and Undo are not assistant actions and are not gated. All writers, the editor
   and Undo end in one atomic replace under one lock, after the checks; backups keep the ten latest copies

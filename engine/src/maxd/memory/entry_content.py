@@ -335,6 +335,11 @@ def text_hash(text: str) -> str:
 def quote_carries(quote: str | None, text: str) -> bool:
     """Whether an owner quote spells out ``text`` itself, folded as
     :func:`text_hash` folds. Only such a quote may lift a forget: a
-    later, unrelated owner sentence must not bring the fact back."""
+    later, unrelated owner sentence must not bring the fact back. The
+    text must sit in the quote as a run of whole words."""
     wanted = _hash_form(text)
-    return bool(quote and wanted and wanted in _hash_form(quote))
+    if not (quote and wanted):
+        return False
+    # Whole words only: "has a catapult" does not carry "Has a cat."
+    # (task 543 review, round 3).
+    return re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", _hash_form(quote)) is not None

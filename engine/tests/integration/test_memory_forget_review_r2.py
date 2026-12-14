@@ -9,99 +9,42 @@ backup taken outside the write lock.
 
 import asyncio
 import sqlite3
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
-from maxd.agent.tools.memory import MemoryTools
-from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory import consolidation as consolidation_module
 from maxd.memory import files as files_module
 from maxd.memory.backups import back_up, scrub_backups
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.memory.writer import MemoryWriter
-from maxd.store.db import initialize_database
 from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
-from support.gates import FullAutoGate
+from support.memory_review import BASE, add, edit, forget, history_texts, owner, setup
 
-RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 ADDRESS = (
     "# Memory\n\n## About you\n\n- Lives at 5 Elm Street. _said · 2026-12-01 · home-address_\n"
 )
 CITY = "# Memory\n\n## About you\n\n- Lives in Helsinki. _said · 2026-12-01 · home-city_\n"
-BASE = datetime.now(UTC)
-
-
-def _setup(tmp_path: Path, memory: str) -> tuple[MemoryFiles, ToolRegistry]:
-    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
-    files.ensure_seeded()
-    _ = (tmp_path / "MEMORY.md").write_text(memory, encoding="utf-8")
-    initialize_database(tmp_path / "maxd.sqlite3")
-    tools = MemoryTools(files, FullAutoGate(), tmp_path / "backups", tmp_path / "maxd.sqlite3")
-    return files, tools.registry()
-
-
-def _owner(tmp_path: Path, text: str, at: datetime) -> None:
-    with sqlite3.connect(tmp_path / "maxd.sqlite3") as connection:
-        _ = connection.execute(
-            "INSERT OR IGNORE INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
-            ("fixture-chat", "chat", at.isoformat()),
-        )
-        _ = connection.execute(
-            "INSERT INTO messages (id, conversation_id, role, text, created_at)"
-            " VALUES (?, ?, 'user', ?, ?)",
-            (f"m-{at.isoformat()}-{len(text)}", "fixture-chat", text, at.isoformat()),
-        )
-
-
-def _edit(registry: ToolRegistry, ops: list[JsonObject]) -> ToolResult:
-    return asyncio.run(registry.call(RUN, "memory_edit", {"ops": list(ops)}))
-
-
-def _forget(registry: ToolRegistry, key: str) -> ToolResult:
-    return _edit(registry, [{"kind": "remove", "key": key, "reason": "forget"}])
-
-
-def _add(key: str, text: str, quote: str | None = None) -> JsonObject:
-    op: JsonObject = {
-        "kind": "add",
-        "section": "About you",
-        "key": key,
-        "text": text,
-        "source": "said",
-    }
-    if quote is not None:
-        op["quote"] = quote
-    return op
-
-
-def _history_texts(tmp_path: Path) -> list[str]:
-    with sqlite3.connect(tmp_path / "maxd.sqlite3") as connection:
-        rows = connection.execute("SELECT before_text, after_text FROM memory_changes").fetchall()
-    return [text for row in rows for text in row if text]
 
 
 def test_unrelated_later_owner_message_does_not_lift_a_forget(tmp_path: Path) -> None:
     """review-543-r2 finding 1: any later owner sentence lifted a forget."""
-    files, registry = _setup(tmp_path, ADDRESS)
-    _owner(tmp_path, "forget where I live", BASE - timedelta(hours=1))
-    assert not _forget(registry, "home-address").is_error
-    _owner(tmp_path, "thanks, that is great", BASE + timedelta(hours=1))
+    files, registry = setup(tmp_path, ADDRESS)
+    owner(tmp_path, "forget where I live", BASE - timedelta(hours=1))
+    assert not forget(registry, "home-address").is_error
+    owner(tmp_path, "thanks, that is great", BASE + timedelta(hours=1))
     for key in ("home-address", "address"):
-        result = _edit(
-            registry, [_add(key, "Lives at 5 Elm Street.", quote="thanks, that is great")]
-        )
+        result = edit(registry, [add(key, "Lives at 5 Elm Street.", quote="thanks, that is great")])
         assert result.is_error and "forgotten" in result.text, result.text
     assert "Elm" not in files.read().memory
     # A newer quote that spells out the fact itself still lifts it.
-    _owner(tmp_path, "please remember: lives at 5 Elm Street", BASE + timedelta(hours=2))
-    lifted = _edit(
+    owner(tmp_path, "please remember: lives at 5 Elm Street", BASE + timedelta(hours=2))
+    lifted = edit(
         registry,
-        [_add("home-address", "Lives at 5 Elm Street.", quote="lives at 5 Elm Street")],
+        [add("home-address", "Lives at 5 Elm Street.", quote="lives at 5 Elm Street")],
     )
     assert not lifted.is_error, lifted.text
     assert "Elm" in files.read().memory
@@ -109,22 +52,22 @@ def test_unrelated_later_owner_message_does_not_lift_a_forget(tmp_path: Path) ->
 
 def test_forget_blanks_the_same_text_under_other_keys(tmp_path: Path) -> None:
     """review-543-r2 finding 2: history under other keys kept the text."""
-    _, registry = _setup(tmp_path, CITY)
-    _owner(tmp_path, "update my city entry", BASE - timedelta(hours=1))
-    outdated = _edit(registry, [{"kind": "remove", "key": "home-city", "reason": "outdated"}])
+    _, registry = setup(tmp_path, CITY)
+    owner(tmp_path, "update my city entry", BASE - timedelta(hours=1))
+    outdated = edit(registry, [{"kind": "remove", "key": "home-city", "reason": "outdated"}])
     assert not outdated.is_error, outdated.text
-    assert not _edit(registry, [_add("city", "Lives in Helsinki.")]).is_error
-    _owner(tmp_path, "forget my city", BASE + timedelta(hours=1))
-    assert not _forget(registry, "city").is_error
-    assert not any("Helsinki" in text for text in _history_texts(tmp_path))
+    assert not edit(registry, [add("city", "Lives in Helsinki.")]).is_error
+    owner(tmp_path, "forget my city", BASE + timedelta(hours=1))
+    assert not forget(registry, "city").is_error
+    assert not any("Helsinki" in text for text in history_texts(tmp_path))
     assert b"Helsinki" not in (tmp_path / "maxd.sqlite3").read_bytes()
 
 
 def test_forget_scrubs_older_versions_from_backups(tmp_path: Path) -> None:
     """review-543-r2 finding 3: a backup kept an older version of the key."""
-    files, registry = _setup(tmp_path, "# Memory\n\n## About you\n\n- Lives in Helsinki\n")
-    _owner(tmp_path, "I live in Kallio now", BASE - timedelta(hours=1))
-    update = _edit(
+    files, registry = setup(tmp_path, "# Memory\n\n## About you\n\n- Lives in Helsinki\n")
+    owner(tmp_path, "I live in Kallio now", BASE - timedelta(hours=1))
+    update = edit(
         registry,
         [
             {
@@ -138,8 +81,8 @@ def test_forget_scrubs_older_versions_from_backups(tmp_path: Path) -> None:
     assert not update.is_error, update.text
     backups = list((tmp_path / "backups").glob("MEMORY-*.md"))
     assert any("- Lives in Helsinki\n" in path.read_text(encoding="utf-8") for path in backups)
-    _owner(tmp_path, "forget where I live", BASE + timedelta(hours=1))
-    result = _forget(registry, "l-640ec2")
+    owner(tmp_path, "forget where I live", BASE + timedelta(hours=1))
+    result = forget(registry, "l-640ec2")
     assert not result.is_error, result.text
     assert "Helsinki" not in files.read().memory
     for path in (tmp_path / "backups").glob("MEMORY-*.md"):
@@ -164,30 +107,30 @@ def test_scrub_matches_by_key_and_by_text_hash(tmp_path: Path) -> None:
 
 def test_same_turn_change_then_update_and_forget(tmp_path: Path) -> None:
     """review-543-r2 finding 4: same-turn changes were refused as stale."""
-    files, registry = _setup(tmp_path, CITY)
-    _owner(tmp_path, "I live in Oslo now... no wait, forget it", BASE - timedelta(hours=1))
-    assert not _edit(registry, [_add("city", "Lives in Oslo.")]).is_error
-    update = _edit(
+    files, registry = setup(tmp_path, CITY)
+    owner(tmp_path, "I live in Oslo now... no wait, forget it", BASE - timedelta(hours=1))
+    assert not edit(registry, [add("city", "Lives in Oslo.")]).is_error
+    update = edit(
         registry,
         [{"kind": "update", "key": "city", "text": "Lives in Oslo, Norway.", "source": "said"}],
     )
     assert not update.is_error, update.text
-    forget = _forget(registry, "city")
-    assert not forget.is_error, forget.text
+    forgot = forget(registry, "city")
+    assert not forgot.is_error, forgot.text
     assert "Oslo" not in files.read().memory
 
 
-def test_remove_is_never_refused_as_stale_evidence(tmp_path: Path) -> None:
+def test_forget_is_never_refused_as_stale_evidence(tmp_path: Path) -> None:
     """review-543-r2 finding 4: forgetting must always be possible."""
-    files, registry = _setup(tmp_path, CITY)
-    _owner(tmp_path, "I live in Oslo now", BASE + timedelta(hours=2))
-    assert not _edit(registry, [_add("city", "Lives in Oslo.")]).is_error
+    files, registry = setup(tmp_path, CITY)
+    owner(tmp_path, "I live in Oslo now", BASE + timedelta(hours=2))
+    assert not edit(registry, [add("city", "Lives in Oslo.")]).is_error
     # An older message is the newest one this check sees for the forget.
     with sqlite3.connect(tmp_path / "maxd.sqlite3") as connection:
         _ = connection.execute("DELETE FROM messages")
-    _owner(tmp_path, "forget that", BASE - timedelta(hours=2))
-    forget = _forget(registry, "city")
-    assert not forget.is_error, forget.text
+    owner(tmp_path, "forget that", BASE - timedelta(hours=2))
+    forgot = forget(registry, "city")
+    assert not forgot.is_error, forgot.text
     assert "Oslo" not in files.read().memory
 
 

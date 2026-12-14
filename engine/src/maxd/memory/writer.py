@@ -9,11 +9,9 @@ leave, replace the file atomically, commit the rows, snapshot. A crash
 between pending and replace, or between replace and commit, is settled
 by the next reconcile from the file hashes the pending rows carry.
 
-A backup is due only before a review, an owner save, an op that
-normalizes a tail-less line, and a SOUL.md write; ``back_up`` keeps the
-ten latest copies plus the newest of each of the last seven local days.
-A forget scrubs every version of its key out of every backup before the
-replace.
+When a backup is due, see ``backups``. A forget scrubs every version of
+its key out of every backup before the replace; a text another live
+entry still holds goes by key alone.
 
 A quote's evidence is the time of the owner message carrying it, never
 the chat's latest message: an old quote lifts no tombstone, and neither
@@ -175,6 +173,7 @@ class MemoryWriter:
         if actor == "review" or self._normalizes(text, applied.rows):
             back_up(self._backups, "memory", before.data, now)
         after_text = normalize_trailing_newline(applied.text)
+        live = frozenset(text_hash(entry.text) for entry in parse(after_text).entries)
         batch = uuid4().hex
         self._store.insert_pending(
             batch,
@@ -189,6 +188,7 @@ class MemoryWriter:
             before.sha256,
             sha256(after_text.encode("utf-8")).hexdigest(),
             now,
+            live,
         )
         self._inject("pending")
         # Before the replace, so a scrub failure fails the write
@@ -197,11 +197,13 @@ class MemoryWriter:
         forgets = [row for row in applied.rows if row.op == "remove" and row.reason == "forget"]
         if forgets:
             # Every version history holds for the key, not just the
-            # current line: a backup may keep an older one.
+            # current line: a backup may keep an older one. A text
+            # another live entry still holds goes by key alone, so that
+            # entry's backup lines stay (task 543 review, round 3).
             texts = {row.before for row in forgets if row.before}
             texts.update(text for row in forgets for text in self._store.key_texts(row.key))
-            keys = frozenset(row.key for row in forgets)
-            scrub_backups(self._backups, tuple(sorted(texts)), keys)
+            kept = tuple(sorted(text for text in texts if text_hash(text) not in live))
+            scrub_backups(self._backups, kept, frozenset(row.key for row in forgets))
         snapshot = self._files.replace_locked(
             "memory", after_text, lambda: self._still("memory", before)
         )

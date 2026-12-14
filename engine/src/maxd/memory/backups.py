@@ -84,18 +84,28 @@ def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -
 def _scrubbed(text: str, forgotten_texts: tuple[str, ...], forgotten_keys: frozenset[str]) -> str:
     """``text`` without every line carrying a forgotten text or key."""
     hashes = {text_hash(forgotten) for forgotten in forgotten_texts}
-    lines = split_lines(text)
+    entries = parse(text).entries
+    keyed = {entry.line for entry in entries if not entry.derived}
     gone = {
         entry.line
-        for entry in parse(text).entries
+        for entry in entries
         if entry.key in forgotten_keys or text_hash(entry.text) in hashes
     }
+    # The substring and bare-line tests read only lines that are not
+    # keyed entries: an entry line goes by its key or its whole text,
+    # never because another entry's text contains a forgotten one
+    # (task 543 review, round 3).
     return "".join(
         line
-        for index, line in enumerate(lines)
+        for index, line in enumerate(split_lines(text))
         if index not in gone
-        and not any(forgotten in line for forgotten in forgotten_texts)
-        and text_hash(line.strip().removeprefix("- ")) not in hashes
+        and (
+            index in keyed
+            or (
+                not any(forgotten in line for forgotten in forgotten_texts)
+                and text_hash(line.strip().removeprefix("- ")) not in hashes
+            )
+        )
     )
 
 
@@ -106,9 +116,9 @@ def scrub_backups(
 ) -> None:
     """Rewrite every MEMORY.md backup without the forgotten lines.
 
-    A line goes when it carries a forgotten text (as a substring, or
-    spelled so its text hash matches) or is an entry under a forgotten
-    key, whatever else the line held: these are recovery copies, and the
+    An entry line goes when it is under a forgotten key or its text
+    hashes as a forgotten text; any other line goes when it carries a
+    forgotten text as a substring or hashes as one: these are recovery copies, and the
     owner's forget outranks keeping them whole. The caller passes every
     version of the key history still holds, so an older version a
     backup kept goes too (task 543 review, round 2). A backup left empty

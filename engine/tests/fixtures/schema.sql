@@ -236,6 +236,7 @@ CREATE TABLE memory_tombstones (
         key_hash TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('forget', 'undo')),
         text_hash TEXT,
+        key_only INTEGER NOT NULL DEFAULT 0 CHECK (key_only IN (0, 1)),
         state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
         batch_id TEXT NOT NULL,
         forgotten_at TEXT NOT NULL

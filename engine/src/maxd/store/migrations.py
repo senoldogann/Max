@@ -507,7 +507,9 @@ MIGRATIONS: tuple[str, ...] = (
     # leaves a tombstone row (one per forget, never overwritten; a lift
     # adds an 'undo' row) keyed by the entry key's hash, with the
     # forgotten text's hash so the same fact cannot return under a
-    # different key on older evidence. Additive only.
+    # different key on older evidence. A forget whose text another live
+    # entry still holds is key_only: it blanks and scrubs by its key
+    # alone (task 543). Additive only.
     """
     CREATE TABLE memory_changes (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -535,6 +537,7 @@ MIGRATIONS: tuple[str, ...] = (
         key_hash TEXT NOT NULL,
         kind TEXT NOT NULL CHECK (kind IN ('forget', 'undo')),
         text_hash TEXT,
+        key_only INTEGER NOT NULL DEFAULT 0 CHECK (key_only IN (0, 1)),
         state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
         batch_id TEXT NOT NULL,
         forgotten_at TEXT NOT NULL

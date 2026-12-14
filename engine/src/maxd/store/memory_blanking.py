@@ -4,7 +4,10 @@ A forget blanks every committed row of its key up to the forget, and
 every committed row up to the forget whose before or after text is the
 forgotten text (by :func:`text_hash`) under any other key: a removed
 duplicate, an old update's before text, an outdated removal (task 543
-review, round 2). Later rows keep their text. The match is computed in
+review, round 2). A ``key_only`` forget, whose text another live entry
+still held when it landed, blanks its own key's rows alone: the other
+key was never forgotten, so its history keeps its text (task 543
+review, round 3). Later rows keep their text. The match is computed in
 Python over the candidate rows; the update runs in the caller's
 transaction, under ``secure_delete``.
 """
@@ -22,11 +25,18 @@ _LOG = logging.getLogger("maxd.store.memory_history")
 
 @dataclass(frozen=True, slots=True)
 class ForgetMark:
-    """One forget to blank for: its key hash, text hash and stamp."""
+    """One forget to blank for: its key hash, text hash, stamp, and
+    whether it blanks by its key alone."""
 
     key_hash: str
     text_hash: str | None
     forgotten_at: str
+    key_only: bool = False
+
+
+def mark_of(row: tuple[str, str | None, str, int]) -> ForgetMark:
+    """A tombstone row (key hash, text hash, stamp, key_only) as a mark."""
+    return ForgetMark(row[0], row[1], row[2], bool(row[3]))
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,7 +65,8 @@ def rows_to_blank(rows: Iterable[HistoryText], marks: Iterable[ForgetMark]) -> t
         for mark in marks:
             if row.created_at > mark.forgotten_at:
                 continue
-            if row.key_hash == mark.key_hash or (mark.text_hash and mark.text_hash in hashes):
+            by_text = not mark.key_only and mark.text_hash and mark.text_hash in hashes
+            if row.key_hash == mark.key_hash or by_text:
                 chosen.append(row.row_id)
                 break
     return tuple(chosen)
