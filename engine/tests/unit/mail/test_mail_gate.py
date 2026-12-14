@@ -182,9 +182,7 @@ def test_a_reply_draft_card_names_the_original_and_reply_all(tmp_path: Path) -> 
     """review-522-r2, finding 1: the reply-all flag decides who receives the
     reply, so the card names it and the message being replied to."""
     ref = encode_ref(MailRef("inbox", "orig@x"))
-    rows = _mail_rows(
-        tmp_path, "mail_draft", {"reply_to": ref, "body": "Yes", "reply_all": True}
-    )
+    rows = _mail_rows(tmp_path, "mail_draft", {"reply_to": ref, "body": "Yes", "reply_all": True})
     assert rows["Reply to"] == "orig@x"
     assert rows["Reply all"] == "yes"
     assert "Subject" not in rows and "To" not in rows

@@ -125,7 +125,9 @@ def test_captions_taint_the_conversation_and_a_drawing_does_not() -> None:
     assert taints_conversation("web_fetch")
     assert taints_conversation("browser_look")
     assert not taints_conversation("generate_image")
-    assert not taints_conversation("memory_recall")
+    # One registry (task 612, review-522-r1 finding 5): an earlier chat can
+    # carry a page's words, so reading it back is a source too.
+    assert taints_conversation("memory_recall")
 
 
 def test_captions_and_the_watch_page_are_parsed_off_the_event_loop(

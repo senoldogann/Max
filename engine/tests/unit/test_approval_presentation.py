@@ -1,11 +1,14 @@
 """The approval card presentation: one pure mapping per gated tool."""
 
+import json
+
 import pytest
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.presentation import (
     approval_presentation,
     change_fits_card,
+    presentation_from_json,
     presentation_from_stored,
     presentation_json,
 )
@@ -16,6 +19,29 @@ from maxd.memory.diff import LineChange, LineCounts, line_change
 
 def _rows(tool: str, category: ApprovalCategory, target: ToolTarget) -> dict[str, str]:
     return {d.label: d.value for d in approval_presentation(tool, category, target).details}
+
+
+def test_a_mail_card_chunks_long_recipients_under_the_stored_row_limit() -> None:
+    """review-522-r2, finding 1: a stored row is read back cut to 300
+    characters, so ten long recipients on one row lost addresses the
+    owner was approving."""
+    to = tuple(f"person{index}@{'a' * 100}.example" for index in range(10))
+    card = approval_presentation(
+        "mail_draft",
+        "desktop_control",
+        ToolTarget(
+            "",
+            "draft",
+            app_bundle_id="com.apple.mail",
+            mail_to=to,
+            mail_subject="s",
+            mail_body="b",
+        ),
+    )
+    stored = presentation_from_json(json.loads(json.dumps(presentation_json(card))))
+    assert stored is not None
+    assert all(len(detail.value) <= 300 for detail in stored.details)
+    assert "".join(d.value for d in stored.details if d.label.startswith("To")) == ", ".join(to)
 
 
 def test_browser_act_shows_site_button_and_field_names_only() -> None:

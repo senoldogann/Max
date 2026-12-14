@@ -22,8 +22,8 @@ def test_every_served_tool_is_classed_as_a_source_or_own_text() -> None:
     assert not TAINT_SOURCES & OWN_TEXT_TOOLS
     assert served - TAINT_SOURCES - OWN_TEXT_TOOLS == set()
     assert OWN_TEXT_TOOLS - served == set()
-    # web_search is the provider's own tool: a source Max does not serve.
-    assert TAINT_SOURCES - served == {"web_search"}
+    # Every source is served: task 351 made web_search Max's own tool too.
+    assert TAINT_SOURCES - served == set()
 
 
 def test_mail_reads_are_sources_and_a_draft_is_not() -> None:

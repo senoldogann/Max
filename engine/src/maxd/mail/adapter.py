@@ -9,8 +9,8 @@ text chosen by the error number alone.
 from datetime import datetime
 
 from maxd.mail.logic import (
-    IncomingReply,
     MailMessage,
+    ReplyScan,
     SavedDraft,
     SearchResult,
     parse_draft,
@@ -68,6 +68,8 @@ class AppleMail:
         )
         return parse_draft(self._run(script))
 
-    def replies(self, drafts: tuple[str, ...], since: datetime) -> tuple[IncomingReply, ...] | None:
-        """Inbox messages since ``since`` that name a draft; ``None`` when Mail is closed."""
-        return parse_replies(self._run(replies_script(drafts, since, REPLY_SCAN_LIMIT)))
+    def replies(
+        self, drafts: tuple[str, ...], since: datetime, until: datetime
+    ) -> ReplyScan | None:
+        """Inbox messages in the window that name a draft; ``None`` when Mail is closed."""
+        return parse_replies(self._run(replies_script(drafts, since, until, REPLY_SCAN_LIMIT)))

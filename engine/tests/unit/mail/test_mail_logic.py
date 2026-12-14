@@ -15,6 +15,7 @@ from maxd.mail.logic import (
     TIMED_OUT,
     UNREADABLE,
     MailError,
+    ReplyScan,
     format_message,
     format_search,
     parse_draft,
@@ -117,7 +118,16 @@ def test_read_draft_and_reply_outputs_parse() -> None:
             }
         )
     )
-    assert replies is not None and replies[0].refers_to == ("d@x", "z@q")
+    assert replies is not None and replies.messages[0].refers_to == ("d@x", "z@q")
+    assert not replies.truncated
+
+
+def test_a_full_reply_window_says_it_truncated() -> None:
+    """review-522-r2, finding 4: the scan keeps the newest messages of a
+    window, so it must say when older ones were left unscanned."""
+    assert parse_replies('{"running": true, "messages": [], "truncated": true}') == ReplyScan(
+        (), truncated=True
+    )
 
 
 def test_osascript_failures_become_fixed_words_by_number_alone() -> None:
@@ -150,7 +160,12 @@ def test_inputs_travel_as_one_json_literal_never_as_code() -> None:
     for built in (
         search_script("inbox", hostile, None, 5),
         read_script(MailRef("inbox", "a@b"), 10),
-        replies_script(("a@b",), datetime(2026, 12, 1, tzinfo=UTC), 5),
+        replies_script(
+            ("a@b",),
+            datetime(2026, 12, 1, tzinfo=UTC),
+            datetime(2026, 12, 2, tzinfo=UTC),
+            5,
+        ),
     ):
         assert hostile not in built
 

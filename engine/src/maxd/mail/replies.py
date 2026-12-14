@@ -45,6 +45,13 @@ SWEEP_OVERLAP = timedelta(hours=1)
 #: exists (review-522-r2, finding 4): a big inbox must not make the
 #: first batch of ``allHeaders`` time out forever.
 FIRST_SWEEP_WINDOW = timedelta(hours=24)
+#: How much of a sweep one Mail call looks at; the pass pages through a
+#: longer window in these slices, oldest first, moving the mark after
+#: each one (review-522-r2, finding 4).
+SWEEP_SLICE = timedelta(hours=6)
+#: A window this short is scanned whole even if it says it truncated: more
+#: than a call's limit of messages in one minute of one inbox is not real.
+MIN_SPLIT_WINDOW = timedelta(minutes=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +110,21 @@ def reply_notice(routed: RoutedReply) -> ReplyNotice:
     return ReplyNotice(MAIL_REPLY_TEXT, encode_items([item]), ITEMS_SCHEMA)
 
 
+def sweep_windows(since: datetime, until: datetime) -> list[tuple[datetime, datetime]]:
+    """The window ``since``..``until`` as slices, oldest first."""
+    windows: list[tuple[datetime, datetime]] = []
+    start = since
+    while start < until:
+        end = min(start + SWEEP_SLICE, until)
+        windows.append((start, end))
+        start = end
+    # A remainder shorter than one split merges into the slice before it, so
+    # a sweep never spends a Mail call on a few milliseconds of inbox.
+    if len(windows) > 1 and until - windows[-1][0] < MIN_SPLIT_WINDOW:
+        windows[-2:] = [(windows[-2][0], until)]
+    return windows
+
+
 def sweep_since(
     drafts: Sequence[PendingDraft], last_sweep: datetime | None, now: datetime
 ) -> datetime:
@@ -159,19 +181,31 @@ class MailReplyWatch:
         drafts = self._store.pending(started - timedelta(days=WATCH_DAYS))
         if not drafts or self._cut_short(stops):
             return 0
-        found = self._mail.replies(
-            tuple(draft.message_id for draft in drafts),
-            sweep_since(drafts, self._store.last_sweep(), started),
-        )
-        if found is None:
-            return 0
+        ids = tuple(draft.message_id for draft in drafts)
+        # Each window is marked done only after its replies are delivered, so
+        # a Stop everything, a Block or shutdown mid-pass resumes from the
+        # last window it finished and never re-scans from the oldest draft.
+        windows = sweep_windows(sweep_since(drafts, self._store.last_sweep(), started), started)
         posted = 0
-        for routed in route_replies(found, drafts):
+        while windows:
             if self._cut_short(stops):
                 return posted
-            if self._store.deliver(routed.draft, routed.reply.message_id, reply_notice(routed)):
-                posted += 1
-        self._store.set_last_sweep(started)
+            start, end = windows.pop(0)
+            scan = self._mail.replies(ids, start, end)
+            if scan is None:
+                return posted
+            if scan.truncated and end - start > MIN_SPLIT_WINDOW:
+                # The call keeps the newest messages of a window: scan the
+                # older half first, so none of its messages goes unseen.
+                middle = start + (end - start) / 2
+                windows[:0] = [(start, middle), (middle, end)]
+                continue
+            for routed in route_replies(scan.messages, drafts):
+                if self._cut_short(stops):
+                    return posted
+                if self._store.deliver(routed.draft, routed.reply.message_id, reply_notice(routed)):
+                    posted += 1
+            self._store.set_last_sweep(end)
         return posted
 
     async def sweep_once(self) -> None:

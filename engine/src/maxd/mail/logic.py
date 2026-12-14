@@ -90,6 +90,7 @@ class _ReplyRow(_Strict):
 class _RepliesOut(_Strict):
     running: bool
     messages: list[_ReplyRow] = []
+    truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +128,19 @@ class IncomingReply:
     sender: str
     subject: str
     received: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyScan:
+    """One scan of a sweep window.
+
+    ``truncated`` is set when the window held more messages than one call
+    returns; the sweep then pages through it in halves, so no message in
+    the window goes unscanned (review-522-r2, finding 4).
+    """
+
+    messages: tuple[IncomingReply, ...]
+    truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,7 +205,7 @@ def parse_draft(stdout: str) -> SavedDraft | None:
     return SavedDraft(message_id, out.subject, tuple(out.to))
 
 
-def parse_replies(stdout: str) -> tuple[IncomingReply, ...] | None:
+def parse_replies(stdout: str) -> ReplyScan | None:
     """Candidate replies, or ``None`` when Mail is not running."""
     out = _parsed(_RepliesOut, stdout)
     if not out.running:
@@ -205,7 +219,7 @@ def parse_replies(stdout: str) -> tuple[IncomingReply, ...] | None:
         replies.append(
             IncomingReply(message_id, refers, row.sender, row.subject, _moment(row.received))
         )
-    return tuple(replies)
+    return ReplyScan(tuple(replies), out.truncated)
 
 
 def _when(moment: datetime | None, zone: tzinfo) -> str:

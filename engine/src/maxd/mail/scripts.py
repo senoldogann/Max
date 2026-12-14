@@ -135,7 +135,9 @@ function header(all, name) {
 }
 function run() {
   if (!Mail.running()) return JSON.stringify({running: false});
-  const found = Mail.inbox.messages.whose({dateReceived: {_greaterThan: new Date(input.since_ms)}});
+  const found = Mail.inbox.messages.whose({dateReceived: {
+    _greaterThan: new Date(input.since_ms), _lessThan: new Date(input.until_ms)
+  }});
   // One Apple Event per field for every message, never one per message;
   // Mail is checked before each, so a Mail the owner quits stays quit.
   const fields = ['messageId', 'dateReceived', 'allHeaders', 'sender', 'subject'];
@@ -159,7 +161,9 @@ function run() {
       received: iso(columns.dateReceived[i])
     });
   }
-  return JSON.stringify({running: true, messages: rows});
+  // The newest messages are kept: a window could hold more than the limit,
+  // so it says so and the sweep pages through it in halves (review-522-r2).
+  return JSON.stringify({running: true, messages: rows, truncated: order.length > input.limit});
 }
 """
 
@@ -217,8 +221,16 @@ def draft_script(
     )
 
 
-def replies_script(drafts: tuple[str, ...], since: datetime, limit: int) -> str:
-    return _script(_REPLIES, {"drafts": list(drafts), "since_ms": _ms(since), "limit": limit})
+def replies_script(drafts: tuple[str, ...], since: datetime, until: datetime, limit: int) -> str:
+    return _script(
+        _REPLIES,
+        {
+            "drafts": list(drafts),
+            "since_ms": _ms(since),
+            "until_ms": _ms(until),
+            "limit": limit,
+        },
+    )
 
 
 #: Every script body, for the test that proves none of them can send.

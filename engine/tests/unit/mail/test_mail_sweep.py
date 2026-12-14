@@ -188,6 +188,11 @@ def test_the_next_sweep_starts_from_the_last_one(tmp_path: Path) -> None:
     """review-522-r1, finding 8: every sweep began at the oldest pending draft,
     up to 30 days back, so a busy inbox pushed replies past the scan limit."""
     database, _ = _chat_with_draft(tmp_path)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute(
+            "UPDATE mail_drafts SET created_at = ?",
+            (datetime(2026, 12, 20, 7, tzinfo=UTC).isoformat(),),
+        )
     moments = iter(
         [datetime(2026, 12, 20, 9, tzinfo=UTC), datetime(2026, 12, 20, 9, 5, tzinfo=UTC)]
     )
@@ -199,10 +204,10 @@ def test_the_next_sweep_starts_from_the_last_one(tmp_path: Path) -> None:
         SweepGuard(lambda: False, lambda: False, lambda: False, lambda: 0),
     )
     _ = watch.sweep()
+    after_first = len(mail.scripts)
     _ = watch.sweep()
-    first, second = (
-        json.loads(script.splitlines()[0][14:-1])["since_ms"] for script in mail.scripts
-    )
+    first = json.loads(mail.scripts[0].splitlines()[0][14:-1])["since_ms"]
+    second = json.loads(mail.scripts[after_first].splitlines()[0][14:-1])["since_ms"]
     assert second == int((datetime(2026, 12, 20, 8, tzinfo=UTC)).timestamp() * 1000)
     assert second > first
 
@@ -251,6 +256,40 @@ def test_the_last_sweep_mark_survives_a_restart(tmp_path: Path) -> None:
     (script,) = restarted_mail.scripts
     since = json.loads(script.splitlines()[0][14:-1])["since_ms"]
     assert since == int(datetime(2026, 12, 20, 8, tzinfo=UTC).timestamp() * 1000)
+
+
+class _Scripted:
+    """Answers each Mail call in turn, so a paging sweep can be steered."""
+
+    def __init__(self, *answers: str) -> None:
+        self.answers = list(answers)
+        self.scripts: list[str] = []
+
+    def run(self, script: str, timeout: float) -> str:
+        self.scripts.append(script)
+        return self.answers.pop(0)
+
+
+def test_a_window_that_truncates_pages_through_and_loses_no_reply(tmp_path: Path) -> None:
+    """review-522-r2, finding 4: one call keeps only the newest 200 messages,
+    so a first window of 30 days lost the replies in its older part for
+    good; the sweep now splits such a window and moves the mark slice by
+    slice."""
+    database, chat = _chat_with_draft(tmp_path)
+    old = datetime.now(UTC) - timedelta(hours=12)
+    with closing(sqlite3.connect(database)) as connection, connection:
+        connection.execute("UPDATE mail_drafts SET created_at = ?", (old.isoformat(),))
+    truncated = json.dumps({"running": True, "messages": [], "truncated": True})
+    empty = json.dumps({"running": True, "messages": []})
+    runner = _Scripted(truncated, empty, empty, _found("r9@y"))
+    watch = MailReplyWatch(MailDraftStore(database), AppleMail(runner), datetime.now)
+    assert watch.sweep() == 1
+    assert len(ConversationStore(database).list_messages(chat)) == 1
+    # The truncated 6 h window became two 3 h calls, then the newer 6 h one.
+    assert len(runner.scripts) == 4
+    since = [json.loads(script.splitlines()[0][14:-1])["since_ms"] for script in runner.scripts]
+    assert since == sorted(since)
+    assert MailDraftStore(database).last_sweep() is not None
 
 
 def test_a_block_landing_mid_sweep_stops_the_deliver(tmp_path: Path) -> None:
