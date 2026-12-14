@@ -49,6 +49,22 @@
         }
       }
     },
+    "A memory file this version of Max does not know yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A memory file this version of Max does not know yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Max sürümünün henüz tanımadığı bir bellek dosyası."
+          }
+        }
+      }
+    },
     "Action" : {
       "localizations" : {
         "en" : {
@@ -461,6 +477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu iş bitmeden Max yeniden başladı."
+          }
+        }
+      }
+    },
+    "Memory file" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory file"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafıza dosyası"
           }
         }
       }
