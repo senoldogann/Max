@@ -42,6 +42,26 @@ struct SpeechDictationCapturing: DictationCapturing {
     }
 }
 
+/// The recognizer a capture ends when it is cancelled (task 498). The protocol exists so a
+/// test can count that ending without a microphone; `SpeechAnalyzer` is the only live one.
+protocol SpeechAnalyzerEnding: Sendable {
+    /// Finalizes what it has and stops, ending the analyzer's own tasks.
+    func endNow() async
+}
+
+extension SpeechAnalyzer: SpeechAnalyzerEnding {
+    func endNow() async {
+        await cancelAndFinishNow()
+    }
+}
+
+/// Ends a cancelled capture's analyzer on its own task: `cancel()` cannot await, and
+/// cancelling the analysis and results tasks does not end the analyzer.
+@MainActor
+func endAnalyzerAfterCancel(_ analyzer: any SpeechAnalyzerEnding) {
+    Task { await analyzer.endNow() }
+}
+
 /// One live capture: the feed's engine runs, the analyzer reads its stream, and the
 /// transcriber's results become `pieces`.
 @MainActor
@@ -91,11 +111,15 @@ final class SpeechDictationCaptureSession: DictationCaptureSession {
     }
 
     /// Stops the microphone and the analysis, and ends `pieces` here rather than waiting
-    /// for the transcriber's results to notice the cancellation.
+    /// for the transcriber's results to notice the cancellation. Cancelling the two tasks
+    /// does not end the analyzer: a `finish()` that threw can leave it, and its transcriber,
+    /// running after the dictation looks idle (task 498). So the analyzer is ended here too,
+    /// once the microphone is stopped, on its own task because this call cannot await.
     func cancel() {
         analysisTask.cancel()
         resultsTask.cancel()
         feed.stop()
         piecesContinuation.finish()
+        endAnalyzerAfterCancel(analyzer)
     }
 }
