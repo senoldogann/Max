@@ -14,7 +14,6 @@ hub owns the watchers, the lock and the watchdog loop; it provides
 import asyncio
 import base64
 import binascii
-import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -35,6 +34,7 @@ from maxd.live.browser_stream import (
     next_send_time,
 )
 from maxd.live.frames import FrameType, LiveFrame, StreamKind, encode_frame
+from maxd.teardown import finish_teardown
 
 logger = logging.getLogger(__name__)
 
@@ -120,11 +120,17 @@ class BrowserCapture:
             await cdp_send(cdp, "Page.enable", {})
             await self._seed_blank_state(cdp)
             await self._send_start(cdp, width, height)
-        except BaseException:
+        except BaseException as error:
             self._cdp = None
             self._captured_page = None
-            with contextlib.suppress(PlaywrightError):
-                await cdp.detach()
+            # Nobody references the session after this, so the detach
+            # runs to completion even if the caller is cancelled again
+            # while it waits, bounded like the stop teardown's detach.
+            await finish_teardown(
+                stop_step("live_browser_detach_failed", cdp.detach()),
+                pending=error,
+                on_failure=self._teardown_failed,
+            )
             raise
         self._capturing = True
         self._max_width = width
@@ -201,27 +207,17 @@ class BrowserCapture:
             watchdog.cancel()
         if cdp is None:
             return
-        # The two teardown steps run as one task the caller waits
-        # for, even when it is cancelled, so the CDP session is
-        # always detached; the caller then sees its cancellation.
-        # stop_step bounds each step, so the wait is bounded too.
-        # asyncio.wait never cancels the teardown task and never
-        # raises its exception, so the wait needs no shield and
-        # the caller's cancel count is never touched.
-        teardown = asyncio.ensure_future(self._teardown_cdp(cdp))
-        cancelled = False
-        while not teardown.done():
-            try:
-                await asyncio.wait((teardown,))
-            except asyncio.CancelledError:
-                cancelled = True
-        if cancelled:
-            if not teardown.cancelled() and (error := teardown.exception()) is not None:
-                # The caller's cancellation is what it sees; an
-                # unexpected teardown failure is still named.
-                logger.warning("live_browser_teardown_failed", extra={"error": str(error)})
-            raise asyncio.CancelledError
-        teardown.result()
+        # The two teardown steps finish even when the caller is
+        # cancelled, so the CDP session is always detached; the
+        # caller then sees its cancellation. stop_step bounds each
+        # step, so the wait is bounded too.
+        await finish_teardown(self._teardown_cdp(cdp), on_failure=self._teardown_failed)
+
+    @staticmethod
+    def _teardown_failed(error: BaseException) -> None:
+        # The caller's cancellation is what it sees; an unexpected
+        # teardown failure is still named.
+        logger.warning("live_browser_teardown_failed", extra={"error": str(error)})
 
     async def _teardown_cdp(self, cdp: CDPSession) -> None:
         await stop_step("live_browser_stop_failed", cdp_send(cdp, "Page.stopScreencast", {}))
