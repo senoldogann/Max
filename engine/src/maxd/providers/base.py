@@ -18,6 +18,7 @@ from maxd.approvals.types import ApprovalRequested, ApprovalResolved
 from maxd.attachments.records import PromptAttachment
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
+from maxd.step_refused import StepRefused
 from maxd.tool_steps import ToolStepEvent
 
 ErrorCode = Literal[
@@ -170,6 +171,7 @@ RunEvent = (
     | ApprovalResolved
     | VaultFill
     | ToolStepEvent
+    | StepRefused
     | SecretRequested
     | SecretResolved
 )
