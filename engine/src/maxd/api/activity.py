@@ -12,9 +12,26 @@ from maxd.activity import (
     ActivityState,
     ActivityTitleKind,
 )
+from maxd.api.approvals import ApprovalTitleArgsOut
+from maxd.approvals.types import ApprovalTitleKey
 from maxd.run_error_detail import RunErrorDetail, error_detail
+from maxd.step_refused import RefusalReason
 from maxd.store.activity import ActivityStore
 from maxd.store.conversations import EngineTitleKind
+
+
+class ActivityRefusalOut(BaseModel):
+    """The last step refused before any card in a run (task 387).
+
+    ``reason`` is the closed refusal kind; ``title_key`` and
+    ``title_args`` name the step the way its approval card would have,
+    so the apps word it in the owner's language. No page text, path or
+    typed value rides here. Additive: older clients ignore the field.
+    """
+
+    reason: RefusalReason
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgsOut = ApprovalTitleArgsOut()
 
 
 class ActivityItemOut(BaseModel):
@@ -68,6 +85,10 @@ class ActivityItemOut(BaseModel):
     actions: list[ActivityActionKind]
     conversation_title: str | None
     is_main_chat: bool
+    #: The run was cut off and may be resumed (task 333); additive.
+    can_resume: bool = False
+    #: The last pre-card refusal in the run (task 387); additive.
+    refusal: ActivityRefusalOut | None = None
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -102,6 +123,16 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 actions=list(item.actions),
                 conversation_title=item.conversation_title,
                 is_main_chat=item.is_main_chat,
+                can_resume=item.can_resume,
+                refusal=(
+                    ActivityRefusalOut(
+                        reason=item.refusal.reason,
+                        title_key=item.refusal.title_key,
+                        title_args=ApprovalTitleArgsOut.model_validate(item.refusal.title_args),
+                    )
+                    if item.refusal is not None
+                    else None
+                ),
             )
             for item in items
         ]

@@ -22,6 +22,7 @@ from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
+from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
@@ -29,11 +30,15 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
+from maxd.agent.tools.refusal_recording import recording_refusals
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
+from maxd.agent.tools.shell import ShellTools
 from maxd.agent.tools.vault_wiring import guarded_vault_registry
+from maxd.agent.tools.watch_video import WatchVideoTools
 from maxd.agent.tools.web_fetch import WebFetchTools
+from maxd.agent.tools.web_search import WebSearchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -65,12 +70,14 @@ from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
+from maxd.step_refused import StepRefused
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
+from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.vault.debug_guard import debug_enables_password_logging
 
@@ -154,6 +161,7 @@ def tool_registry(
     memory_tools: MemoryTools,
     replay_trail: ReplayTrail | None = None,
     secret_broker: SecretBroker | None = None,
+    shell_tools: ShellTools | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
@@ -161,13 +169,25 @@ def tool_registry(
     The daemon passes its shared secret broker, so the card the tool
     opens is the one the device routes settle; without one (the eval
     harness) the tool still renders, over an unavailable vault seam.
+    The daemon passes its shell tools too, so shutdown kills their jobs.
+
+    The whole registry sits inside the refusal-recording wrapper
+    (task 387): a step refused before any card records one
+    ``step_refused`` run event, in its own transaction, before the
+    refusal returns to the model. The sink appends through the run
+    store, which writes nothing once the run is terminal.
     """
     secrets = secret_broker or SecretBroker(
         SecretRequestStore(settings.database_path),
         APPROVAL_TIMEOUT_SECONDS,
         UnavailableSecretVault(),
     )
-    return (
+    runs = RunStore(settings.database_path)
+
+    def record_refusal(run_id: str, event: StepRefused) -> None:
+        runs.append_event(run_id, event)
+
+    return recording_refusals(
         controlled_tools(
             browser,
             desktop,
@@ -194,12 +214,27 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(WebSearchTools.on_this_mac(gate).registry())
+        .combined((shell_tools or _shell_tools(settings, gate)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
+        .combined(WatchVideoTools.on_this_mac(gate).registry())
+        .combined(GenerateImage.on_this_mac(settings).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
-        .combined(RequestSecret(secrets).registry())
+        .combined(RequestSecret(secrets).registry()),
+        record_refusal,
+    )
+
+
+def _shell_tools(settings: Settings, gate: Gate) -> ShellTools:
+    # Taint is task 319; until its real signal lands every run counts as
+    # tainted (review-424), so every command asks in every mode, safe
+    # ones and Full Auto included, and the sandbox denies the network.
+    # Landing 319 replaces this with the conversation's real signal.
+    return ShellTools.on_this_mac(
+        gate, home=Path.home(), data_dir=settings.data_dir, tainted=lambda run: True
     )
 
 
@@ -222,10 +257,15 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)
     gate = ApprovalGate(broker, tokens, policy)
+    shell_tools = _shell_tools(settings, gate)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-        consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
-        memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
+        memory_tools = MemoryTools(
+            memory_files, gate, settings.data_dir / BACKUP_DIR_NAME, settings.database_path
+        )
+        consolidation = MemoryConsolidation(
+            settings.data_dir, memory_files, policy, COOLDOWN, memory_tools.writer
+        )
         memory_tools.on_memory_change(consolidation.changed)
         trail = ReplayTrail()
         registry = tool_registry(
@@ -236,6 +276,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             memory_tools,
             replay_trail=trail,
             secret_broker=secret_broker,
+            shell_tools=shell_tools,
         )
         scheduled_actions = ScheduledActions(
             ReplayRunner(browser, registry),
@@ -268,6 +309,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             broker,
             MemoryMaintenance(consolidation, tidy),
             secret_broker,
+            shell_tools,
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
@@ -290,7 +332,10 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             if notifier is not None:
                 await notifier.close()
     finally:
-        await desktop.close()
+        try:  # No background shell job outlives maxd (review-424-r2).
+            await shell_tools.close()
+        finally:
+            await desktop.close()
 
 
 async def _run(

@@ -80,8 +80,6 @@ def _launcher(
         RunToolAccess(
             "http://127.0.0.1:1/mcp",
             tokens,
-            web_search=True,
-            policy=PolicyStore(settings.database_path),
         ),
         broker,
         limits,
@@ -218,8 +216,6 @@ def test_the_watchdog_counts_approval_waits(tmp_path: Path) -> None:
             RunToolAccess(
                 "http://127.0.0.1:1/mcp",
                 tokens,
-                web_search=True,
-                policy=PolicyStore(settings.database_path),
             ),
             broker,
             _limits(60, _APPROVAL_WAIT_LIMIT_SECONDS),

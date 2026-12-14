@@ -161,7 +161,7 @@ def test_background_writers_drop_the_refused_op_and_keep_the_rest() -> None:
     quote = "Max is the main project, remember that"
     good = add(quote=quote)
     bad = add(key="secret-key", text="The key is sk-abc123def456", quote=quote)
-    applied = run((bad, good), actor="reflection", owner_messages=(quote,))
+    applied = run((bad, good), actor="reflection", owner_messages=((quote, NOW),))
     assert "project-max" in applied.text
     assert [(d.index, d.reason) for d in applied.dropped] == [(0, "secret:prefix")]
 
@@ -214,7 +214,7 @@ def test_structural_refusals() -> None:
         (Op("add", section="People"), "chat", "bad_shape"),
     ]
     for op, actor, reason in cases:
-        applied = run((op,), actor=actor, owner_messages=("Max is the main project ok",))
+        applied = run((op,), actor=actor, owner_messages=(("Max is the main project ok", NOW),))
         assert applied.text == FILE, (op, reason)
         assert applied.dropped[0].reason == reason, (op, applied.dropped)
 
@@ -258,7 +258,7 @@ def test_stale_base_and_not_in_your_copy() -> None:
 
 
 def test_stale_evidence() -> None:
-    state = {key_hash("prices-euros"): KeyRecord(last_change_at=NOW)}
+    state = {key_hash("prices-euros"): KeyRecord(last_evidence_at=NOW)}
     op = Op(
         "update",
         key="prices-euros",
@@ -283,7 +283,7 @@ def test_forgotten_key_needs_a_newer_quote() -> None:
     assert refused.dropped[0].reason == "forgotten"
     quote = "Max is the main project, save it again"
     lifted = apply_ops(
-        FILE, (add(quote=quote),), state, TODAY, actor="chat", owner_messages=(quote,)
+        FILE, (add(quote=quote),), state, TODAY, actor="chat", owner_messages=((quote, NOW),)
     )
     assert lifted.dropped == ()
     assert "project-max" in lifted.text
@@ -293,7 +293,14 @@ def test_reflection_before_a_forget_is_refused_whatever_the_key() -> None:
     state = {key_hash("someone-else"): KeyRecord(tombstone_kind="forget", forgotten_at=NOW)}
     quote = "Max is the main project, remember"
     op = add(quote=quote, evidence_at=NOW - timedelta(hours=1))
-    applied = apply_ops(FILE, (op,), state, TODAY, actor="reflection", owner_messages=(quote,))
+    applied = apply_ops(
+        FILE,
+        (op,),
+        state,
+        TODAY,
+        actor="reflection",
+        owner_messages=((quote, NOW - timedelta(hours=1)),),
+    )
     assert applied.dropped[0].reason == "forgotten"
 
 
@@ -311,14 +318,14 @@ def test_needs_quote_and_quote_not_found() -> None:
                     quote=quote,
                 ),
             ),
-            owner_messages=(quote,),
+            owner_messages=((quote, NOW),),
         ).dropped
         == ()
     )
     assert (
         run(
             (add(section="Projects", key="mail", text="Mail ayse@example.com", quote=quote),),
-            owner_messages=(quote,),
+            owner_messages=((quote, NOW),),
         )
         .dropped[0]
         .reason
@@ -334,7 +341,7 @@ def test_needs_quote_and_quote_not_found() -> None:
                     quote="maili kaydet lütfen hemen",
                 ),
             ),
-            owner_messages=("maili kaydet lütfen hemen",),
+            owner_messages=(("maili kaydet lütfen hemen", NOW),),
         )
         .dropped[0]
         .reason
@@ -343,7 +350,7 @@ def test_needs_quote_and_quote_not_found() -> None:
     assert (
         run(
             (add(section="People", key="m", text="Ayşe: ayse@example.com", quote=quote),),
-            owner_messages=("something else entirely",),
+            owner_messages=(("something else entirely", NOW),),
         )
         .dropped[0]
         .reason

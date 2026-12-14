@@ -20,8 +20,9 @@ from maxd.providers.base import RunEvent as EventPayload
 from maxd.providers.events import event_from_dict, event_to_dict
 from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
-from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
+from maxd.store.run_errors import terminal_error, terminal_errors
+from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.secret_requests import expire_run_secret_requests
 
@@ -159,44 +160,11 @@ class RunStore:
     def terminal_error(self, run_id: str) -> Error | None:
         """The last ``error`` event of a run, or ``None`` when it has none."""
         self.initialize()
-        with closing(connect(self.database_path)) as connection:
-            row = cast(
-                "tuple[str] | None",
-                connection.execute(
-                    "SELECT data FROM run_events WHERE run_id = ? AND type = 'error'"
-                    " ORDER BY id DESC LIMIT 1",
-                    (run_id,),
-                ).fetchone(),
-            )
-        if row is None:
-            return None
-        event = event_from_dict(cast(JsonObject, json.loads(row[0])))
-        return event if isinstance(event, Error) else None
+        return terminal_error(self.database_path, run_id)
 
     def terminal_errors(self, run_ids: list[str]) -> dict[str, Error]:
-        """The last ``error`` event of each run, in one indexed read.
-
-        The messages route used to ask per failed run, and each ask
-        scanned ``run_events``; the (run_id, id) index serves this.
-        """
-        if not run_ids:
-            return {}
-        placeholders = ", ".join("?" for _ in run_ids)
-        with closing(connect(self.database_path)) as connection:
-            rows = cast(
-                "list[tuple[str, str]]",
-                connection.execute(
-                    "SELECT run_id, data FROM run_events"
-                    f" WHERE run_id IN ({placeholders}) AND type = 'error' ORDER BY id ASC",
-                    run_ids,
-                ).fetchall(),
-            )
-        errors: dict[str, Error] = {}
-        for run_id, data in rows:
-            event = event_from_dict(cast(JsonObject, json.loads(data)))
-            if isinstance(event, Error):
-                errors[run_id] = event
-        return errors
+        """The last ``error`` event of each run, in one indexed read."""
+        return terminal_errors(self.database_path, run_ids)
 
     def append_event(self, run_id: str, event: EventPayload) -> int:
         """Persist one event and return its monotonic event id.
@@ -340,18 +308,17 @@ class RunStore:
             if cursor.rowcount == 0:
                 return False
             # The update matched this row, so it is there to read.
-            (created_at,) = cast(
-                "tuple[str]",
+            created_at, conversation_id = cast(
+                "tuple[str, str]",
                 connection.execute(
-                    "SELECT created_at FROM runs WHERE id = ?", (run_id,)
+                    "SELECT created_at, conversation_id FROM runs WHERE id = ?", (run_id,)
                 ).fetchone(),
             )
             expire_run_approvals(connection, run_id, now)
             expire_run_secret_requests(connection, run_id, now)
-            connection.execute(
-                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-                (run_id, data["type"], json.dumps(data), now),
-            )
+            # A stopped run has no text, but what it drew still reaches the owner.
+            insert_reply(connection, run_id, conversation_id, "", now)
+            insert_terminal_event(connection, run_id, data, now)
         # Every end state reaches the sink here, once: a stop, the watchdog,
         # a crashed run and restart recovery. Before the notify, so a notify
         # that raises after the commit still leaves the run its line.
@@ -388,29 +355,15 @@ class RunStore:
             )
             if changed.rowcount != 1:
                 return False
-            if reply:
-                folded, turkish = search_keys(reply)
-                connection.execute(
-                    "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                    " search_text, search_text_tr, items_json, items_schema, tool_digest)"
-                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (
-                        uuid.uuid4().hex,
-                        run.conversation_id,
-                        reply,
-                        now,
-                        run.id,
-                        folded,
-                        turkish,
-                        items_json,
-                        items_schema,
-                        tool_digest,
-                    ),
-                )
-            connection.execute(
-                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-                (run.id, data["type"], json.dumps(data), now),
+            insert_reply(
+                connection,
+                run.id,
+                run.conversation_id,
+                reply,
+                now,
+                ReplyItems(items_json, items_schema, tool_digest),
             )
+            insert_terminal_event(connection, run.id, data, now)
         # The natural end of a chat, scheduled or private run: the same single
         # place a stopped run ends, so a run has exactly one of these lines.
         # Before the notify, as in try_end_run.
