@@ -69,27 +69,50 @@ def _logged[T](task: "asyncio.Task[T]") -> None:
         _LOG.warning("browser_files_step_failed", extra={"error": str(error)})
 
 
-def _source_url(download: Download) -> str | None:
+def _origin_key(url: str) -> tuple[str, str] | None:
+    """``url``'s origin as a comparable key, or ``None`` if it has none
+    Max can spell: scheme and authority for http(s), the ``file:``
+    origin for a local page."""
+    split = urlsplit(url)
+    scheme = split.scheme.lower()
+    if scheme == "file":
+        return (scheme, "")
+    if scheme in ("http", "https") and split.netloc:
+        return (scheme, split.netloc.lower())
+    return None
+
+
+def _source_url(page: Page, download: Download) -> str | None:
     """The URL a download came from, for its origin, or ``None`` (task 398).
 
-    An http(s) download came from the site that served it, not the
-    page that linked to it: site B linking to site A's statement
-    leaves the tab on B, and the file is A's all the same; a
-    redirecting URL is the serving site's by the time it starts. A
+    An http(s) or ``file:`` download came from the site that served
+    it, not the page that linked to it: site B linking to site A's
+    statement leaves the tab on B, and the file is A's all the same;
+    a redirecting URL is the serving site's by the time it starts. A
     ``blob:`` download carries its maker's origin inside its URL
     (``blob:<origin>/<id>``), that frame's origin even inside a
-    cross-origin iframe. A ``data:`` download names no site, and
-    neither does any other scheme: ``None``, unknown, never the top
-    page's URL, which would let an iframe's file go back to the top
-    site unasked.
+    cross-origin iframe. A ``data:`` download names no site: the
+    download event does not say which frame made it, so it is
+    credited to the top page only when every frame in the tab is
+    that page's own origin -- a file a page made for itself, given
+    back to the same page, goes unasked as before. With a frame of
+    another (or no spellable) origin in the tab, whose file it is
+    cannot be told, so ``None``, unknown: crediting the top page
+    would let a cross-origin iframe's file go back to the top site
+    unasked. Any other scheme is unknown too.
     """
     scheme = urlsplit(download.url).scheme.lower()
-    if scheme in ("http", "https"):
+    if scheme in ("http", "https", "file"):
         return download.url
     if scheme == "blob":
         inner = download.url[len("blob:") :]
         if urlsplit(inner).scheme.lower() in ("http", "https", "file"):
             return inner
+        return None
+    if scheme == "data":
+        top = _origin_key(page.url)
+        if top is not None and all(_origin_key(frame.url) == top for frame in page.frames):
+            return page.url
     return None
 
 
@@ -374,7 +397,7 @@ class RunFiles:
         name = safe_file_name(download.suggested_filename)
         # Where the file came from, read now, when the download
         # starts: the tab may navigate while it is still arriving.
-        source = _source_url(download)
+        source = _source_url(page, download)
         task = asyncio.ensure_future(self._save(run_id, page, download, name, source))
         saving = self._saving.setdefault(run_id, {})
         saving[task] = name

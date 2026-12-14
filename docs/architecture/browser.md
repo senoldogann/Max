@@ -52,9 +52,11 @@
   with the kept file's device and inode: the download's own URL for an http(s) download, so a page on
   site B linking to site A's statement records A, not the B page the tab stayed on, and a URL that
   redirects to A records A; the origin inside the URL for a `blob:` download a page made, which is the
-  making frame's origin even inside a cross-origin iframe; and no site for a `data:` download, whose
-  URL names none. The top page is never credited. The record is trusted only for a file whose device
-  and inode are the recorded ones, so a download renamed over another download's name inherits no
+  making frame's origin even inside a cross-origin iframe; and, for a `data:` download, whose URL
+  names no site and whose making frame the download event does not name, the top page only when
+  every frame in the tab is that page's own origin -- with a frame of another origin present it
+  records no site, so an iframe's file is never credited to the top page. The record is trusted
+  only for a file whose device and inode are the recorded ones, so a download renamed over another download's name inherits no
   origin. Any other file, including one from the owner's `~/Downloads`,
   is a Send, one absolute path per call, shown in full (as resolved on disk, with its size) on the
   approval card; and a download given to a different origin than it came from, or one whose origin is
