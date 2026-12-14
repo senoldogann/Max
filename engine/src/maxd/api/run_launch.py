@@ -8,7 +8,12 @@ from datetime import datetime
 from functools import partial
 
 from maxd.agent.local_time import system_zone
-from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.agent.prompt import (
+    PROMPT_VERSION,
+    TOOL_FREE_BASE_PROMPT,
+    base_system_prompt,
+    chat_working_prompt,
+)
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
@@ -39,7 +44,7 @@ from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, 
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
-from maxd.schedules.models import ScheduleOut
+from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
@@ -363,7 +368,11 @@ class RunLauncher:
             raise
 
     def _chat_plan(
-        self, zone: Callable[[], str], history: list[ChatMessage], scheduled: bool = False
+        self,
+        zone: Callable[[], str],
+        history: list[ChatMessage],
+        chat_mode: ApprovalMode | None,
+        scheduled: bool,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
         base = (
@@ -372,7 +381,13 @@ class RunLauncher:
             else base_system_prompt(self.settings.provider)
         )
         prompt = partial(
-            owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
+            owner_prompt,
+            self.settings.data_dir,
+            chat_working_prompt(base, chat_mode),
+            self._now,
+            zone,
+            history,
+            scheduled,
         )
         return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
 
@@ -527,7 +542,7 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(system_zone, history)
+        plan = self._chat_plan(system_zone, history, run.approval_mode, False)
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
@@ -611,7 +626,9 @@ class RunLauncher:
         # The owner can open a scheduled run, so its pushes go out. Its context
         # block reads the time in the schedule's zone, the one its cron uses,
         # and its provider prompt carries the firing frame.
-        plan = partial(self._chat_plan, partial(str, schedule.timezone), scheduled=True)
+        plan = partial(
+            self._chat_plan, partial(str, schedule.timezone), chat_mode=None, scheduled=True
+        )
         started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
         if started is None:
             # Edited or deleted between the scheduler's snapshot and the
