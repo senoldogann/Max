@@ -83,10 +83,12 @@ final class DeleteChatTests: XCTestCase {
 
     func testDeletingTheOpenChatOpensTheNewestRemainingAndRecaches() async throws {
         DeleteEngine.reset(deleteStatus: 204)
+        let client = makeClient()
         let store = try makeCacheStore()
-        try store.save(cache(conversationID: "c-old"))
+        try store.save(cache(conversationID: "c-old", scope: client.pendingChatScope()))
         let session = ChatSession(
-            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-old")
@@ -102,10 +104,12 @@ final class DeleteChatTests: XCTestCase {
 
     func testDeletingTheLastChatOpensANewOneAndDropsTheCache() async throws {
         DeleteEngine.reset(deleteStatus: 204)
+        let client = makeClient()
         let store = try makeCacheStore()
-        try store.save(cache(conversationID: "c-old"))
+        try store.save(cache(conversationID: "c-old", scope: client.pendingChatScope()))
         let session = ChatSession(
-            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-old")
@@ -123,7 +127,8 @@ final class DeleteChatTests: XCTestCase {
         DeleteEngine.reset(deleteStatus: 204)
         let store = try makeCacheStore()
         let session = ChatSession(
-            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-newer")
@@ -155,9 +160,10 @@ final class DeleteChatTests: XCTestCase {
         return ChatCacheStore(directory: directory)
     }
 
-    private func cache(conversationID: String) -> ChatCache {
+    /// A cache written by the pairing `scope`, as a start reads it.
+    private func cache(conversationID: String, scope: String) -> ChatCache {
         ChatCache(
-            version: ChatCache.currentVersion, conversationID: conversationID,
+            version: ChatCache.currentVersion, scope: scope, conversationID: conversationID,
             messages: [], savedAt: Date(timeIntervalSince1970: 0)
         )
     }

@@ -5,19 +5,18 @@ import Observation
 import UserNotifications
 import os
 
-/// Polls maxd for pending approvals and posts a local notification when a
-/// new one appears while the main window is not key, so a scheduled run
-/// waiting on the owner is noticed with no chat open.
+/// Posts a local notification when an approval starts waiting while the main
+/// window is not key, so a scheduled run waiting on the owner is noticed with
+/// no chat open, and answers it from the banner.
 ///
-/// Owned by the app and started when the app starts, so polling runs for
-/// the life of the app, not of one window: a scheduled run can wait while
-/// only Settings or the menu bar is open. It connects on its own and
-/// reconnects when polls keep failing, because maxd may have restarted and
-/// written a new local token. Each approval notifies at most once: its id
-/// is remembered before the notification is posted, and the remembered ids
-/// survive a relaunch in UserDefaults, so a pending approval never
-/// notifies twice. Permission is asked the first time an approval
-/// arrives, never at launch.
+/// Owned by the app; `MaxStatusPoller` hands it each poll's pending list, so
+/// the app keeps one polling loop for the bar, the Dock badge and the banners.
+/// It keeps its own client for the decisions a banner sends, which can arrive
+/// long after a poll. Each approval notifies at most once: its id is
+/// remembered before the notification is posted, and the remembered ids
+/// survive a relaunch in UserDefaults, so a pending approval never notifies
+/// twice. Permission is asked the first time an approval arrives, never at
+/// launch.
 @MainActor
 @Observable
 final class ApprovalNotifier: NSObject {
@@ -26,16 +25,20 @@ final class ApprovalNotifier: NSObject {
     /// while no root view was on screen to hear the bump.
     private(set) var openRequestCount = 0
     private(set) var pendingOpenRequest = false
+    /// Bumped when a finished run's notification is clicked, so the
+    /// root view can open its home chat scrolled to that run (task
+    /// 567); the pending request covers a click with no root view up.
+    private(set) var runOpenRequestCount = 0
+    private(set) var pendingRunOpenRequest: (conversationID: String, runID: String?)?
     /// Bumped after a decision made from a notification, so an open panel
     /// reloads without waiting for its next poll.
     private(set) var decisionCount = 0
-    /// How many approvals waited at the last successful poll: the badge on
-    /// the main window's inspector toggle. A failed poll keeps the last count.
+    /// How many approvals the last poll listed: the badge on the main
+    /// window's inspector toggle. A lost engine leaves the last count, which
+    /// the Approvals panel replaces with its own error.
     private(set) var pendingCount = 0
 
     private var client: MaxClient?
-    private var pollTask: Task<Void, Never>?
-    private var failedPolls = 0
     /// Ids of approvals already seen, so they never notify again; kept in
     /// UserDefaults, so a relaunch does not re-post every pending approval.
     private var seenIDs: Set<String> = []
@@ -86,45 +89,32 @@ final class ApprovalNotifier: NSObject {
         center.setNotificationCategories([category])
     }
 
-    /// Starts polling, once. Later calls are no-ops, so opening the main
-    /// window never starts a second poller.
-    func start() {
-        guard pollTask == nil else { return }
-        pollTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                await pollOnce()
-                try? await Task.sleep(for: .seconds(5))
-            }
-        }
-    }
-
     /// True once per notification click that no root view has handled yet.
     func consumeOpenRequest() -> Bool {
         defer { pendingOpenRequest = false }
         return pendingOpenRequest
     }
 
-    /// One poll: notify about approvals never seen before, and take down
-    /// notifications whose approval is no longer pending. A failed poll
-    /// changes nothing; the next one retries. After three failed polls in
-    /// a row the next one rereads maxd's token. Queued decisions go out
-    /// once a poll succeeds, so they are sent with a token maxd accepts.
-    private func pollOnce() async {
-        guard let client = connectedClient() else { return }
-        let pending: [Approval]
-        do {
-            pending = try await client.listApprovals(status: .pending, limit: 30)
-        } catch {
-            logger.warning("approval poll failed: \(error.localizedDescription, privacy: .public)")
-            failedPolls += 1
-            if failedPolls >= 3 {
-                self.client = nil
-                failedPolls = 0
-            }
-            return
-        }
-        failedPolls = 0
+    /// The finished run whose notification was clicked, once.
+    func consumeRunOpenRequest() -> (conversationID: String, runID: String?)? {
+        defer { pendingRunOpenRequest = nil }
+        return pendingRunOpenRequest
+    }
+
+    /// A click on a finished run's notification: focus the main window
+    /// and ask the root view to open the run's home chat at that run.
+    private func openRun(conversationID: String, runID: String?) {
+        pendingRunOpenRequest = (conversationID, runID)
+        runOpenRequestCount += 1
+        NSApp.activate()
+        AppWindows.main?.makeKeyAndOrderFront(nil)
+    }
+
+    /// One poll's pending list: notify about approvals never seen before, take
+    /// down banners whose approval is no longer pending, and send the decisions
+    /// that were queued while maxd could not be reached, with the token maxd
+    /// accepts now.
+    func applyPolled(_ pending: [Approval]) async {
         pendingCount = pending.count
         // Saved on every exit below, so a relaunch never re-posts an
         // approval this poll already remembered.
@@ -136,8 +126,8 @@ final class ApprovalNotifier: NSObject {
         // The remembered ids only cover what is still pending: a decided
         // approval never comes back, so its id leaves the stored set.
         seenIDs = seenIDs.intersection(pending.map(\.id))
-        guard !fresh.isEmpty, !isMainWindowKey else { return }
-        guard await permissionGranted() else { return }
+        guard !fresh.isEmpty, !AppWindows.mainIsKey else { return }
+        guard await NotificationPermission.granted() else { return }
         for approval in fresh {
             await post(approval)
         }
@@ -160,24 +150,6 @@ final class ApprovalNotifier: NSObject {
         UNUserNotificationCenter.current().removeDeliveredNotifications(
             withIdentifiers: decided.map { "approval-\($0)" }
         )
-    }
-
-    /// Asks for permission when it has never been asked, which is the first
-    /// approval's arrival; after that the system's answer stands.
-    private func permissionGranted() async -> Bool {
-        let center = UNUserNotificationCenter.current()
-        let settings = await center.notificationSettings()
-        switch settings.authorizationStatus {
-        case .authorized:
-            return true
-        case .notDetermined:
-            let granted = try? await center.requestAuthorization(
-                options: [.alert, .sound]
-            )
-            return granted == true
-        default:
-            return false
-        }
     }
 
     private func post(_ approval: Approval) async {
@@ -297,20 +269,7 @@ final class ApprovalNotifier: NSObject {
         pendingOpenRequest = true
         openRequestCount += 1
         NSApp.activate()
-        mainWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    private var mainWindow: NSWindow? {
-        NSApp.windows.first { $0.identifier?.rawValue.contains("main") == true }
-            ?? NSApp.windows.first { $0.canBecomeMain && $0.isVisible }
-            ?? NSApp.windows.first { $0.canBecomeMain }
-    }
-
-    private var isMainWindowKey: Bool {
-        if let mainWindow {
-            return mainWindow.isKeyWindow
-        }
-        return NSApp.keyWindow != nil
+        AppWindows.main?.makeKeyAndOrderFront(nil)
     }
 }
 
@@ -332,9 +291,23 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
     ) {
         let actionID = response.actionIdentifier
         let content = response.notification.request.content
+        if content.categoryIdentifier == RunNotifier.categoryID {
+            // A scheduled run finished: open its home chat at that run.
+            let conversationID = content.userInfo[RunNotifier.conversationIDKey] as? String
+            let runID = content.userInfo[RunNotifier.runIDKey] as? String
+            Task { @MainActor in
+                if let conversationID, !conversationID.isEmpty {
+                    self.openRun(conversationID: conversationID, runID: runID)
+                } else {
+                    NSApp.activate()
+                }
+            }
+            completionHandler()
+            return
+        }
         guard content.categoryIdentifier == Self.categoryID else {
             // Another notifier's banner, such as a device asking to pair:
-            // bring Max forward, where that notifier's own UI waits.
+            // bring Max forward, where the app shows its own news.
             Task { @MainActor in NSApp.activate() }
             completionHandler()
             return

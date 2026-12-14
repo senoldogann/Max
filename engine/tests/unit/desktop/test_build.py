@@ -146,6 +146,11 @@ def test_values_by_role_and_secure_fields_never_carry_theirs() -> None:
                 AxNode(role="AXSlider", key=215, title="Volume", value=0.5),
                 AxNode(role="AXTextField", key=216, title="Search", value="x" * 200),
                 AxNode(role="AXTextArea", key=217, title="Body", value="y" * 5000),
+                # Task 250 re-check N7: a huge value is counted for every
+                # text role, not only AXTextArea.
+                AxNode(role="AXStaticText", key=305, title="Note", value="z" * 5000),
+                AxNode(role="AXTextField", key=306, title="Field", value="w" * 5000),
+                AxNode(role="AXPopUpButton", key=307, title="Choice", value="v" * 5000),
                 AxNode(
                     role="AXTextField",
                     key=304,
@@ -161,8 +166,11 @@ def test_values_by_role_and_secure_fields_never_carry_theirs() -> None:
     assert values["Wi-Fi"] == "on"
     assert values["Details"] == "collapsed"
     assert values["Volume"] == "0.5"
-    assert values["Search"] == "x" * 80
+    assert values["Search"] == "x" * 200  # carried whole; rendering clips it
     assert values["Body"] == "<5000 chars>"
+    assert values["Note"] == "<5000 chars>"
+    assert values["Field"] == "<5000 chars>"
+    assert values["Choice"] == "<5000 chars>"
     assert values["Password"] == ""
     assert "hunter2" not in render(view)
     assert "securefield" in render(view)

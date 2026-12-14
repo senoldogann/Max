@@ -155,6 +155,8 @@ _ALIASES = {
     "policy-category": "policy",
     "memory-write": "memory",
     "message-send-queued": "message-send",
+    "secret-save": "secret-requests",
+    "secret-cancel": "secret-requests",
     "ideas-refresh": "message-send",
 }
 

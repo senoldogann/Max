@@ -52,6 +52,56 @@ final class DecodeFixturesTests: XCTestCase {
         let stopped: [String]
     }
 
+    // The secret-card and settings types arrived after the baseline
+    // tag, and this file is copied into the baseline worktree, so it
+    // decodes their fixtures as mirrors of the wire shape instead of
+    // the MaxKit types. MaxKit's own tests pin the real decoders.
+    private struct SecretRequestMirror: Decodable {
+        let id: String
+        let runID: String
+        let label: String
+        let reason: String
+        let site: String
+        let kind: String
+        let status: String
+        let entryRef: String?
+        let createdAt: String
+        let decidedAt: String?
+        let decidedByDevice: Int?
+        let decidedCredentialKind: String?
+        let conversationID: String?
+
+        enum CodingKeys: String, CodingKey {
+            case id
+            case runID = "run_id"
+            case label
+            case reason
+            case site
+            case kind
+            case status
+            case entryRef = "entry_ref"
+            case createdAt = "created_at"
+            case decidedAt = "decided_at"
+            case decidedByDevice = "decided_by_device"
+            case decidedCredentialKind = "decided_credential_kind"
+            case conversationID = "conversation_id"
+        }
+    }
+
+    private struct EngineSettingsMirror: Decodable {
+        struct Values: Decodable {
+            let claudeModel: String?
+            let claudeEffort: String?
+
+            enum CodingKeys: String, CodingKey {
+                case claudeModel = "claude_model"
+                case claudeEffort = "claude_effort"
+            }
+        }
+
+        let values: Values
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
@@ -201,6 +251,9 @@ final class DecodeFixturesTests: XCTestCase {
         case "PairingCode": _ = try decoder.decode(PairingCode.self, from: data)
         case "[PendingDevice]": _ = try decoder.decode([PendingDevice].self, from: data)
         case "[Device]": _ = try decoder.decode([Device].self, from: data)
+        case "[SecretRequest]": _ = try decoder.decode([SecretRequestMirror].self, from: data)
+        case "SecretRequest": _ = try decoder.decode(SecretRequestMirror.self, from: data)
+        case "EngineSettingsOut": _ = try decoder.decode(EngineSettingsMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }

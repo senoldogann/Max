@@ -134,6 +134,23 @@ ROUTES: tuple[Route, ...] = (
     _route("device-rename", "PATCH", "/v1/devices/{device_id}", "Void", "void"),
     _route("push-token", "PUT", "/v1/devices/me/push-token", "Void", "void"),
     _route("report", "PUT", "/v1/reports/{id}", "Void", "void"),
+    _route("secret-requests", "GET", "/v1/secret-requests", "[SecretRequest]", "json"),
+    _route(
+        "secret-save",
+        "POST",
+        "/v1/secret-requests/{request_id}/save",
+        "SecretRequest",
+        "json",
+    ),
+    _route(
+        "secret-cancel",
+        "POST",
+        "/v1/secret-requests/{request_id}/cancel",
+        "SecretRequest",
+        "json",
+    ),
+    _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
+    _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
 )
 
 #: Routes in the schema MaxKit does not call. Each needs its reason;
@@ -143,10 +160,10 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
-    ("GET", "/v1/settings"): "settings are read by the Mac app, not MaxKit",
     ("PUT", "/v1/settings"): "settings are written by the Mac app, not MaxKit",
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
+    ("PUT", "/v1/schedules/{schedule_id}/claude"): "no MaxKit call site sets a schedule's model yet",
 }
 
 
@@ -199,6 +216,7 @@ _ERROR_CODES = (
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
 _TEXT_KINDS = ("ideas_prompt", "ideas_ready", "memory_tidy_prompt")
+_EFFORTS = ("default", "low", "medium", "high")
 
 ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].kind", ("chat", "scheduled", "interrupted", "failed")),
@@ -285,6 +303,10 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].approval_mode", ("full_auto", "ask_risky")),
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
+    _slot("schedules", "[].effort", _EFFORTS),
+    _slot("secret-requests", "[].kind", ("password", "api_key", "code")),
+    _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
+    _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),
     _slot("message-send", ".run_state", _RUN_STATES),
     _slot("message-edit", ".run_state", _RUN_STATES),
     _slot("message-regenerate", ".run_state", _RUN_STATES),

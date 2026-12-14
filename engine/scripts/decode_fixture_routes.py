@@ -79,6 +79,25 @@ class Capture:
         self.bodies[name] = body
         return body
 
+    def synthesise_body(self, name: str, body: Json, status: int = 200) -> Json:
+        """Record ``name`` with a body built here, marked synthesised."""
+        route = next(item for item in ROUTES if item.name == name)
+        (self.out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
+        self.entries = [e for e in self.entries if e["name"] != name]
+        self.entries.append(
+            {
+                "name": name,
+                "file": f"{name}.json",
+                "route": f"{route.method} {route.template}",
+                "swift_type": route.swift_type,
+                "kind": route.kind,
+                "source": "synthesised",
+                "status": status,
+            }
+        )
+        self.bodies[name] = body
+        return body
+
     def call(
         self,
         client: Client,
@@ -192,6 +211,7 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     )
     _capture_runs(client, capture, conversation_id)
     _capture_revisions(client, capture)
+    _capture_secret_settings(client, capture)
     _capture_policy_devices(client, capture)
 
 
@@ -460,3 +480,64 @@ def capture_schedules(client: Client, capture: Capture) -> None:
         {},
     )
     call(client, "schedule-delete", f"/v1/schedules/{schedule_id}", None, {})
+
+
+# One secret card as the routes answer it. The seeded engine has no
+# card to save or cancel (a card is raised by a run's request_secret
+# tool, and the save needs the Mac's vault), and a baseline engine
+# predates the routes, so the save and cancel fixtures are built
+# here and marked synthesised; the list is captured live where the
+# route exists.
+_SECRET_ROW: JsonObject = {
+    "id": "fixture-secret-request",
+    "run_id": "fixture-run",
+    "label": "Fixture secret",
+    "reason": "Fixture reason.",
+    "site": "fixture.example",
+    "kind": "password",
+    "status": "pending",
+    "entry_ref": None,
+    "created_at": "2026-01-01T00:00:00+00:00",
+    "decided_at": None,
+    "decided_by_device": None,
+    "decided_credential_kind": None,
+    "conversation_id": None,
+}
+
+
+def _capture_secret_settings(client: Client, capture: Capture) -> None:
+    """The secret-card list and the settings read, live where served.
+
+    Saving the Claude settings stops the engine for its restart, so
+    that fixture is synthesised rather than called; the app decodes
+    no body from it either way.
+    """
+    status, answer = http_status_json(
+        "GET",
+        client.base_url + "/v1/secret-requests?status=pending&limit=100",
+        None,
+        client.headers(client.token),
+    )
+    if status == 200:
+        capture.record(
+            next(item for item in ROUTES if item.name == "secret-requests"), status, answer
+        )
+    else:
+        capture.synthesise_body("secret-requests", [_SECRET_ROW])
+    capture.synthesise_body("secret-save", {**_SECRET_ROW, "status": "saved"})
+    capture.synthesise_body("secret-cancel", {**_SECRET_ROW, "status": "cancelled"})
+    status, answer = http_status_json(
+        "GET", client.base_url + "/v1/settings", None, client.headers(client.token)
+    )
+    if status == 200:
+        capture.record(next(item for item in ROUTES if item.name == "settings"), status, answer)
+    else:
+        capture.synthesise_body(
+            "settings",
+            {
+                "values": {"claude_model": "", "claude_effort": "default"},
+                "sources": {},
+                "file_problem": None,
+            },
+        )
+    capture.synthesise_body("settings-claude", {"status": 200})
