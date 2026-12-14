@@ -84,7 +84,7 @@ def test_a_send_a_busy_chat_and_a_replay_join_by_request_id(tmp_path: Path) -> N
     chat = ConversationStore(settings.database_path).create_conversation(None)
     runs = RunStore(settings.database_path)
     set_sink(DiagnosticsSink(log_dir, utc_now))
-    headers = {"X-Max-API": "4", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     message_id = uuid4().hex
     try:
         with TestClient(app, headers=headers) as raw:

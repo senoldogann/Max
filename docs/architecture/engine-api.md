@@ -89,6 +89,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   transaction, so a send accepted meanwhile either refuses the delete or finds no chat. Activity and Feed rows
   are read from runs, so a deleted scheduled chat leaves them too; stream readers of its runs are woken and
   end. No files belong to a conversation under the data dir, so the rows are all of it.
+  **Revising a turn:** `POST /v1/conversations/{conversation_id}/messages/{message_id}/edit` takes a new `text`
+  for one of the owner's messages, and `POST .../messages/{message_id}/regenerate` (no body) asks the same turn
+  again, named by the owner's message or by its reply. Either cuts the chat back to that turn: every later
+  message is deleted, the cut runs stay in `runs` and in Activity, and one fresh run answers the kept turn from
+  the stored history. Providers get the whole history on every run and keep no session, so the cut is the whole
+  of the provider-side reset. Both answer 201 with the run, 404 for an unknown chat or message, 422 when the
+  named message is not a turn that route can cut (a reply cannot be edited, a reply with no owner turn above it
+  cannot be re-asked), 409 while the chat has a queued or running run (the client stops it first), and 503 while
+  the engine is stopping. The cut, the new run and the message's new `run_id` commit in one write transaction. A
+  revision is not replayed automatically: an ambiguous failure is left to the chat's next load. The routes are
+  listed as the `message_edit` feature of `GET /v1/version`, and an app reaches them only when it is listed.
   `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   `status` repeats, so one request lists several statuses newest first across them all.
@@ -148,8 +159,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   repo or the phone.
 - **Settings:** each setting comes from its `MAX_*` environment variable, then `<data_dir>/settings.json`
   (version 1, strict schema), then the default; an empty environment variable or file value counts as unset.
-  The file holds only `provider`, `opencode_go_model`, `claude_model`, `claude_effort`, `public_url`,
-  `tailnet_port` and the three APNs ids; it
+  The file holds only `provider`, `opencode_go_model`, `claude_model`, `claude_effort`, `public_url`, `tailnet_port` and the three APNs ids; it
   never holds `data_dir`, `log_dir`, `host`, `port`, a key or a token, which stay in the environment or the
   Keychain. Only maxd writes it: `GET /v1/settings` returns the values, their source and `file_problem` (null
   when the file is fine; otherwise `path`, `setting` and `reason`, never a value; the name is `setting`, not
@@ -207,7 +217,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the process ends, so a second maxd on the same data directory writes one `data_dir_in_use` log line and
   exits with status 1 before it opens the store.
   Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange one shared API version, currently API 4. Only tagged
+- **Versions:** maxd and the apps exchange one shared API version, currently API 3. Only tagged
   builds are a supported pair: the contract gate (`engine/tests/support/api_compat.py`) compares
   `engine/openapi.json` with the newest `stable-*` tag's own committed copy for both pairs (old
   app with new engine, new app with old engine), and breaking differences need the API version
@@ -216,11 +226,16 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   snapshot to regenerate after a release install. What the gate cannot see is listed once, in
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
-  installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
-  and `chat_queue`.
-  Protected device routes (SSE included) require the header `X-Max-API: 4` exactly; a
+  installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
+  `chat_queue` and `features`, the optional route families this engine has. An app reaches a route
+  behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
+  does not offer the action, and adding such a route needs no API version bump; `message_edit` is the
+  first (the message revision routes). An engine that predates `features` omits it, and every feature
+  then reads as off. The contract gate classes a route added to the schema as compatible for both
+  pairs on that rule, and records that it cannot read the app's gating.
+  Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
-  `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 4}}`, where the
+  `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the
   sentence names the side to update: a higher header value says Max on the Mac is older than the
   app, a lower, missing or unparseable one keeps "This app is too old for your Mac. Update Max and
   try again." The apps show their own localized text.
@@ -229,7 +244,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   exchange, the Mac listener's local pairing and settings routes, and the run-token MCP
   endpoint. The live-view WebSocket (`/v1/live`) is a protected device route too; on a
   header mismatch it cannot answer HTTP 426, so it sends
-  `{"code": "api_version_mismatch", "error": "...", "api_version": 4}` with the same sentence rule
+  `{"code": "api_version_mismatch", "error": "...", "api_version": 3}` with the same sentence rule
   and closes with code 4426 before reading any token. Conversation responses carry
   `title_kind`. A mismatch is handled before loading conversation data.
   Open enums: the engine may grow an enum without the apps shipping a new

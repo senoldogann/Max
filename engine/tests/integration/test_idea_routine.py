@@ -149,7 +149,7 @@ def test_an_accepted_starter_is_never_offered_again_even_after_its_schedule_is_d
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
     )
     with client:
         accepted = client.post(f"/v1/ideas/{offered.id}/accept")

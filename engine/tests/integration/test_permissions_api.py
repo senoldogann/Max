@@ -17,7 +17,7 @@ def _client(tmp_path: Path) -> tuple[httpx.Client, dict[str, str]]:
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     return cast(httpx.Client, TestClient(app)), {
-        "X-Max-API": "4",
+        "X-Max-API": "3",
         "Authorization": f"Bearer {token}",
     }
 

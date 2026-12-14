@@ -24,6 +24,16 @@ final class EngineSettingsTests: XCTestCase {
         XCTAssertEqual(out.settings, EngineSettings(claudeModel: "", claudeEffort: .default))
     }
 
+    func testOnlyAnEngineAdvertisingTheFeatureOffersClaudeWrites() throws {
+        let old = Data(#"{"api_version":3,"engine_version":"1.0"}"#.utf8)
+        let updated = Data(
+            #"{"api_version":3,"engine_version":"1.0","features":["claude_model_choice"]}"#.utf8
+        )
+        let decoder = JSONDecoder()
+        XCTAssertFalse(try decoder.decode(VersionOut.self, from: old).supports(.claudeModelChoice))
+        XCTAssertTrue(try decoder.decode(VersionOut.self, from: updated).supports(.claudeModelChoice))
+    }
+
     func testAnUnknownEffortKeepsItsWireValue() {
         let level = ClaudeEffort(rawValue: "max")
         XCTAssertTrue(level.isUnknown)

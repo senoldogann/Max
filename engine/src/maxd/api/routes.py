@@ -13,7 +13,7 @@ from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
-from maxd.api.goals import register_goals, register_schedules
+from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
@@ -41,10 +41,19 @@ from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run
+from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
+
+#: Why a chat refuses a revision: a reply it has in flight owns the chat.
+CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a message."
+
+#: Optional capabilities this engine lists as ``features`` on ``GET
+#: /v1/version``. An app reaches a route behind one of them only when its name
+#: is listed, so adding such a route needs no API version bump.
+VERSION_FEATURES: tuple[str, ...] = ("message_edit", "claude_model_choice")
 
 
 class MessageText(BaseModel):
@@ -75,6 +84,13 @@ def _admitted_line(
     write_line(RunAdmitted(request_id, run_id, outcome))
 
 
+def _created_run(launcher: RunLauncher, run_id: str) -> CreatedRun:
+    """The answer both a send and a revision give: the run and its state."""
+    run = RunStore(launcher.settings.database_path).get_run(run_id)
+    state = cast(ChatRunState, run.status) if run else None
+    return CreatedRun(run_id=run_id, run_state=state)
+
+
 def _admit_message(
     launcher: RunLauncher,
     conversation_id: str,
@@ -97,10 +113,32 @@ def _admit_message(
         raise HTTPException(status_code=409, detail="message id already used") from None
     if run_id is None:
         raise HTTPException(status_code=404, detail="conversation not found")
-    run = RunStore(launcher.settings.database_path).get_run(run_id)
-    state = cast(ChatRunState, run.status) if run else None
-    _admitted_line(request_id, run_id, state, replayed)
-    return CreatedRun(run_id=run_id, run_state=state)
+    created = _created_run(launcher, run_id)
+    _admitted_line(request_id, run_id, created.run_state, replayed)
+    return created
+
+
+def _revised_message(
+    launcher: RunLauncher, conversation_id: str, message_id: UUID4, text: str | None
+) -> CreatedRun:
+    """Cut the chat back to one message and start its answer.
+
+    ``text`` is an edit of the owner's message; ``None`` asks the same turn
+    again. Each refusal the store raises answers with the API's own words.
+    """
+    try:
+        run_id = launcher.revise(conversation_id, message_id.hex, text)
+    except EngineClosing:
+        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except ChatBusy:
+        raise HTTPException(status_code=409, detail=CHAT_BUSY) from None
+    except NotRevisable as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except MessageNotFound:
+        raise HTTPException(status_code=404, detail="message not found") from None
+    if run_id is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    return _created_run(launcher, run_id)
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
@@ -129,6 +167,21 @@ def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None
             message_id,
             request_id_of(request.headers.get("x-max-request-id")),
         )
+
+    @protected.post(
+        "/v1/conversations/{conversation_id}/messages/{message_id}/edit", status_code=201
+    )
+    async def edit_message(
+        conversation_id: str, message_id: UUID4, body: MessageText
+    ) -> CreatedRun:
+        return _revised_message(launcher, conversation_id, message_id, body.text)
+
+    @protected.post(
+        "/v1/conversations/{conversation_id}/messages/{message_id}/regenerate",
+        status_code=201,
+    )
+    async def regenerate_message(conversation_id: str, message_id: UUID4) -> CreatedRun:
+        return _revised_message(launcher, conversation_id, message_id, None)
 
 
 def _register_run_stop_routes(
@@ -163,7 +216,7 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
-def _version_router() -> APIRouter:
+def _version_router(settings: Settings) -> APIRouter:
     # Version discovery stays reachable for an older app (so it can be
     # told to update), but still device-authenticated as before.
     versioned = APIRouter(dependencies=[Depends(require_device_token)])
@@ -176,6 +229,8 @@ def _version_router() -> APIRouter:
             engine_version=__version__,
             engine_build=engine_build,
             chat_queue=True,
+            push_available=settings.apns_configured,
+            features=list(VERSION_FEATURES),
         )
 
     return versioned
@@ -197,7 +252,7 @@ def register_routes(
     protected = APIRouter(
         dependencies=[Depends(require_device_token), Depends(require_api_version)]
     )
-    versioned = _version_router()
+    versioned = _version_router(settings)
 
     register_conversations(protected, parts.conversation_store, parts.run_store)
     _register_message_route(protected, parts.launcher)
@@ -232,5 +287,8 @@ def register_routes(
         surface.include_router(protected)
     register_local_pairing(app.router, parts.pairing, settings.public_url)
     register_settings(app.router, settings, parts.run_store, restart)
+    register_local_claude_schedule(
+        app.router, parts.schedules, parts.schedules_changed, settings.provider
+    )
     register_exchange(app.router, parts.pairing, False)
     register_exchange(tailnet.router, parts.pairing, True)

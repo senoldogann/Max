@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from threading import Lock
 
-from maxd.rich_items import CardsItem
+from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
 
 
@@ -20,8 +20,9 @@ class RunActivity:
     results are not back yet.
     """
 
-    presented: list[CardsItem] = field(default_factory=list)
+    presented: list[MessageItem] = field(default_factory=list)
     _in_flight: int = 0
+    _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
 
     def begin(self) -> bool:
@@ -34,13 +35,26 @@ class RunActivity:
         with self._lock:
             self._in_flight = max(0, self._in_flight - 1)
 
-    def add(self, item: CardsItem) -> None:
+    def add(self, item: MessageItem) -> None:
         with self._lock:
             self.presented.append(item)
 
-    def items(self) -> tuple[CardsItem, ...]:
+    def items(self) -> tuple[MessageItem, ...]:
         with self._lock:
             return tuple(self.presented)
+
+    def end_turn(self) -> None:
+        """Mark the reply finished, so the run stops reading the provider stream.
+
+        ``ask_owner`` sets it: a question followed by prose buries the choices.
+        The engine stops here, never the model.
+        """
+        with self._lock:
+            self._turn_ended = True
+
+    def turn_ended(self) -> bool:
+        with self._lock:
+            return self._turn_ended
 
 
 @dataclass(frozen=True, slots=True)

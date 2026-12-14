@@ -7,7 +7,7 @@ the browser/desktop/memory cases also run over a real LocalMcp request.
 import asyncio
 import socket
 import sqlite3
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -61,7 +61,7 @@ class _Driver:
         self.applied.append(f"focus:{app}")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append(f"open:{app}")
         return app
 
@@ -273,7 +273,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 "/v1/policy/categories/send",
                 json={"choice": "block"},
                 headers={
-                    "X-Max-API": "4",
+                    "X-Max-API": "3",
                     "Authorization": f"Bearer {token}",
                     "If-Match": f'"{revision}"',
                 },

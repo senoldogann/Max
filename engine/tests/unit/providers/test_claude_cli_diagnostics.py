@@ -114,9 +114,14 @@ def test_browser_failure_logs_action_and_trace_without_typed_values(
 
 
 def test_mcp_wait_is_set_in_the_child_environment(tmp_path: Path) -> None:
-    [event] = _fake_run(tmp_path, 'printf "tool timeout: %s" "$MCP_TOOL_TIMEOUT" >&2\nexit 3\n')
+    script = (
+        'printf "tool timeout: %s tool search: %s" '
+        '"$MCP_TOOL_TIMEOUT" "$ENABLE_TOOL_SEARCH" >&2\nexit 3\n'
+    )
+    [event] = _fake_run(tmp_path, script)
     assert isinstance(event, Error)
-    assert "tool timeout: 720000" in event.message
+    # Tool search is pinned on for Max's runs (task 343), whatever the shell set.
+    assert "tool timeout: 720000 tool search: true" in event.message
 
 
 _PRINT_TOOLS = """\
@@ -131,8 +136,13 @@ exit 3
 @pytest.mark.parametrize(
     ("connection", "tools"),
     [
-        (McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True), "WebSearch"),
-        (McpConnection("http://127.0.0.1:8770/memory-mcp", _TOKEN, web_search=False), ""),
+        (
+            McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True),
+            "WebSearch,ToolSearch",
+        ),
+        # A run with Max's tools but no web search still gets ToolSearch, so its
+        # rarely used definitions stay deferred (task 343).
+        (McpConnection("http://127.0.0.1:8770/memory-mcp", _TOKEN, web_search=False), "ToolSearch"),
         (None, ""),
     ],
     ids=["chat", "memory-tidy", "text-job"],

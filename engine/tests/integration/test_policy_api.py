@@ -22,7 +22,7 @@ def _client(tmp_path: Path) -> tuple[httpx.Client, Settings, dict[str, str]]:
     return (
         cast(httpx.Client, TestClient(app)),
         settings,
-        {"X-Max-API": "4", "Authorization": f"Bearer {token}"},
+        {"X-Max-API": "3", "Authorization": f"Bearer {token}"},
     )
 
 
@@ -170,7 +170,7 @@ def test_run_pending_and_revoked_credentials_never_reach_the_routes(
     with client:
         assert client.get("/v1/policy").status_code == 401
         for token, expected in cases:
-            auth = {"X-Max-API": "4", "Authorization": f"Bearer {token}"}
+            auth = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
             assert client.get("/v1/policy", headers=auth).status_code == expected
             patched = client.patch(
                 "/v1/policy/categories/send",

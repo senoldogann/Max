@@ -100,7 +100,7 @@ def test_paused_client_buffers_one_window_then_resumes_on_fresh_key(
         async with (
             _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
             connect(
-                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "4"}
+                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
             ) as websocket,
             asyncio.timeout(HANG_GUARD_SECONDS),
         ):
@@ -148,7 +148,7 @@ def test_backgrounded_client_that_flushes_gets_a_key(
         async with (
             _serve(tmp_path, monkeypatch, _ticker_hub()) as (endpoint, token),
             connect(
-                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "4"}
+                endpoint, proxy=None, max_queue=1, additional_headers={"X-Max-API": "3"}
             ) as websocket,
             asyncio.timeout(HANG_GUARD_SECONDS),
         ):
@@ -216,7 +216,7 @@ def test_last_disconnect_releases_exclusive_capture_before_next_viewer(
             for _ in range(2):
                 released.clear()
                 async with (
-                    connect(endpoint, proxy=None, additional_headers={"X-Max-API": "4"}) as viewer,
+                    connect(endpoint, proxy=None, additional_headers={"X-Max-API": "3"}) as viewer,
                     asyncio.timeout(HANG_GUARD_SECONDS),
                 ):
                     await viewer.send(json.dumps({"token": token}))

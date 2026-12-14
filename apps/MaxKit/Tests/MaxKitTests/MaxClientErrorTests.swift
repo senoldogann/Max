@@ -169,7 +169,7 @@ private final class VersionHeaderEngine: URLProtocol {
         let path = request.url?.path ?? ""
         Self.headersByPath[path] = request.value(forHTTPHeaderField: "X-Max-API")
         let body = path == "/v1/version"
-            ? #"{"api_version":4,"engine_version":"test"}"#
+            ? #"{"api_version":3,"engine_version":"test"}"#
             : "[]"
         let response = HTTPURLResponse(
             url: request.url!,

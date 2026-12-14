@@ -64,23 +64,26 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
 
         wrong_token = client.get(
             "/v1/version",
-            headers={"X-Max-API": "4", "Authorization": "Bearer wrong"},
+            headers={"X-Max-API": "3", "Authorization": "Bearer wrong"},
             timeout=HANG_GUARD_SECONDS,
         )
         assert wrong_token.status_code == 401
 
         version = client.get(
             "/v1/version",
-            headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
             timeout=HANG_GUARD_SECONDS,
         )
         assert version.status_code == 200
         assert version.json() == {
-            "api_version": 4,
+            "api_version": 3,
             "engine_version": __version__,
             # A development checkout has no build-id file.
             "engine_build": None,
             "chat_queue": True,
+            # No APNs settings in this test, so no pushes from this Mac.
+            "push_available": False,
+            "features": ["message_edit", "claude_model_choice"],
         }
     finally:
         client.close()
@@ -105,25 +108,25 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
         # Version discovery: header-exempt, still device-authenticated.
         assert http.get("/v1/version").status_code == 401
         version = http.get("/v1/version", headers=auth)
-        assert version.status_code == 200 and version.json()["api_version"] == 4
+        assert version.status_code == 200 and version.json()["api_version"] == 3
         wrong = http.get("/v1/version", headers={**auth, "X-Max-API": "2"})
         assert wrong.status_code == 200
-        # Protected routes require exactly X-Max-API: 4.
+        # Protected routes require exactly X-Max-API: 3.
         for headers in (auth, {**auth, "X-Max-API": "2"}, {**auth, "X-Max-API": "03"}):
             refused = http.get("/v1/conversations", headers=headers)
             assert refused.status_code == 426
             assert refused.json()["detail"]["code"] == "api_version_mismatch"
             assert "Update Max" in refused.json()["detail"]["error"]
-            assert refused.json()["detail"]["api_version"] == 4
+            assert refused.json()["detail"]["api_version"] == 3
         # A newer app names the Mac as the side to update (task 365);
         # an unparseable value keeps the app-too-old sentence.
-        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "5"})
+        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "4"})
         assert newer.status_code == 426
         assert "Update Max on the Mac" in newer.json()["detail"]["error"]
         garbage = http.get("/v1/conversations", headers={**auth, "X-Max-API": "four"})
         assert garbage.status_code == 426
         assert "too old" in garbage.json()["detail"]["error"]
-        ok = http.get("/v1/conversations", headers={**auth, "X-Max-API": "4"})
+        ok = http.get("/v1/conversations", headers={**auth, "X-Max-API": "3"})
         assert ok.status_code == 200
         # SSE streams are protected routes too.
         stream = http.get("/v1/runs/any-run/events", headers=auth)
@@ -152,7 +155,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
         with client.websocket_connect("/v1/live") as websocket:
             message = websocket.receive_json()
             assert message["code"] == "api_version_mismatch"
-            assert message["api_version"] == 4
+            assert message["api_version"] == 3
             try:
                 websocket.receive_json()
                 raise AssertionError("socket stayed open")

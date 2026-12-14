@@ -1555,6 +1555,16 @@
         }
       }
     },
+    "Update Max on this Mac to change Claude’s model and effort." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude modelini ve düşünme düzeyini değiştirmek için bu Mac’te Max’i güncelle."
+          }
+        }
+      }
+    },
     "Try again" : {
       "localizations" : {
         "en" : {
@@ -2613,6 +2623,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarih bilinmiyor"
+          }
+        }
+      }
+    },
+    "Can approve" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can approve"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylayabilir"
+          }
+        }
+      }
+    },
+    "This device can approve permission changes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device can approve permission changes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz izin değişikliklerini onaylayabilir."
           }
         }
       }

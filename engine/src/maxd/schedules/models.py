@@ -120,7 +120,9 @@ def _server_fills_zone(schema: JsonDict) -> None:
     _ = schema.pop("default", None)
 
 
-class ScheduleSpec(_Model):
+class ScheduleInput(_Model):
+    """The stable fields shared by a create request and a stored schedule."""
+
     goal_id: Line | None = None
     prompt: Prompt
     kind: ScheduleKind
@@ -137,10 +139,6 @@ class ScheduleSpec(_Model):
     needs_desktop: StrictBool = False
     approval_mode: ApprovalMode = "ask_risky"
     provider: ProviderName = "claude-subscription"
-    #: The Claude model and effort this schedule's runs use. Absent follows the
-    #: settings; an empty model and ``default`` effort ask the CLI for its own.
-    model: ModelName | None = None
-    effort: Effort | None = None
     enabled: StrictBool = True
 
     @field_validator("run_at", mode="before")
@@ -200,6 +198,22 @@ class ScheduleSpec(_Model):
                     "ScheduleSpec", "cron", "One-off schedules do not use cron.", self.cron
                 )
         return self
+
+
+class ScheduleSpec(ScheduleInput):
+    """The stored schedule, including its optional Claude choices."""
+
+    #: The Claude model and effort this schedule's runs use. Absent follows the
+    #: settings; an empty model and ``default`` effort ask the CLI for its own.
+    model: ModelName | None = None
+    effort: Effort | None = None
+
+
+class ScheduleClaudeChoice(_Model):
+    """Replace both overrides; null follows the engine settings."""
+
+    model: ModelName | None
+    effort: Effort | None
 
 
 class ProofBody(_Model):
@@ -292,7 +306,7 @@ def schedule_edit_proof_target(schedule_id: str, spec: ScheduleSpec) -> str:
     return f"schedule:{schedule_id}:{hashlib.sha256(canonical.encode()).hexdigest()}"
 
 
-class ScheduleCreate(ScheduleSpec):
+class ScheduleCreate(ScheduleInput):
     """The create body: a Full Auto schedule carries a device proof.
 
     Creating in ``full_auto`` is a loosening (``docs/device-proof.md``
@@ -313,8 +327,6 @@ class SchedulePatch(_Model):
     needs_desktop: StrictBool | None = None
     approval_mode: ApprovalMode | None = None
     provider: ProviderName | None = None
-    model: ModelName | None = None
-    effort: Effort | None = None
     enabled: StrictBool | None = None
     proof: ProofBody | None = None
 

@@ -93,14 +93,21 @@ class SettingsBody(BaseModel):
     version: int | None = None
     provider: str | None = None
     opencode_go_model: str | None = None
-    claude_model: str | None = None
-    claude_effort: str | None = None
     public_url: str | None = None
     tailnet_port: int | None = None
     apns_key_id: str | None = None
     apns_team_id: str | None = None
     apns_topic: str | None = None
     restart_now: bool = False
+
+
+class ClaudeSettingsBody(BaseModel):
+    """Only Claude settings, separate from the stable API 3 write body."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    claude_model: str | None = None
+    claude_effort: str | None = None
 
 
 def _values(settings: Settings) -> dict[str, str | int | None]:
@@ -128,7 +135,7 @@ def _cleared(key: str) -> str:
     return DEFAULT_EFFORT if key == "claude_effort" else ""
 
 
-def _sent(body: SettingsBody) -> dict[str, object]:
+def _sent(body: SettingsBody | ClaudeSettingsBody) -> dict[str, object]:
     """The values the body sets; a JSON null clears a text setting."""
     sent: dict[str, object] = {}
     for key in body.model_fields_set:
@@ -182,7 +189,14 @@ def register_settings(
                     ]
                 },
             )
-        values = _checked(_sent(body))
+        return save(_checked(_sent(body)), body.restart_now)
+
+    @router.put("/v1/settings/claude")
+    async def put_claude_settings(body: ClaudeSettingsBody, _local: _LOCAL) -> SettingsPutOut:
+        """Save the Claude choice without restarting over an active run."""
+        return save(_checked(_sent(body)), False)
+
+    def save(values: dict[str, str | int], restart_now: bool) -> SettingsPutOut:
         path = settings.settings_path
         current = read_settings_file(path)
         for problem in current.problems:
@@ -198,7 +212,7 @@ def register_settings(
         # chat admission runs on this loop thread, so the three are one
         # step. A suspension point here would let a message in after the
         # check and have the restart cancel its run.
-        if not body.restart_now and runs.list_in_flight():
+        if not restart_now and runs.list_in_flight():
             raise HTTPException(
                 status_code=409,
                 detail="A run is active. Send restart_now to restart the engine now.",

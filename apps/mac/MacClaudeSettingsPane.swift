@@ -5,7 +5,7 @@ import SwiftUI
 /// run asks for, read from and saved to the engine's own settings file.
 ///
 /// The engine holds the value, so this pane only shows what `GET /v1/settings`
-/// answers and saves with `PUT /v1/settings`; that write stops maxd so launchd
+/// answers and saves with `PUT /v1/settings/claude`; that write stops maxd so launchd
 /// starts it again with the new values, which the footer says before saving.
 struct MacClaudeSettingsPane: View {
     let client: MaxClient
@@ -15,6 +15,7 @@ struct MacClaudeSettingsPane: View {
     @State private var saved: EngineSettings?
     @State private var failure: String?
     @State private var isLoading = true
+    @State private var unavailable = false
     @State private var isSaving = false
     @State private var restarted = false
 
@@ -23,6 +24,8 @@ struct MacClaudeSettingsPane: View {
             if isLoading {
                 ProgressView()
                     .frame(maxWidth: .infinity)
+            } else if unavailable {
+                Text("Update Max on this Mac to change Claude’s model and effort.")
             } else {
                 Section {
                     TextField("Model", text: $model, prompt: Text("Claude Code’s default"))
@@ -86,8 +89,15 @@ struct MacClaudeSettingsPane: View {
 
     private func load() async {
         isLoading = true
+        defer { isLoading = false }
         failure = nil
+        unavailable = false
         do {
+            let version = try await client.serverInfo()
+            guard version.supports(.claudeModelChoice) else {
+                unavailable = true
+                return
+            }
             let settings = try await client.engineSettings()
             model = settings.claudeModel
             effort = settings.claudeEffort
@@ -95,7 +105,6 @@ struct MacClaudeSettingsPane: View {
         } catch {
             failure = ownerFacingErrorText(for: error)
         }
-        isLoading = false
     }
 
     private func save() async {

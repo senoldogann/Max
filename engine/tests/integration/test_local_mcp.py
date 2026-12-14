@@ -108,6 +108,9 @@ def _text(result: types.CallToolResult) -> str:
 
 async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) -> None:
     tools = await client.list_tools()
+    # Task 343: browser tools are core, so each asks Claude Code to load its
+    # definition upfront instead of deferring it behind ToolSearch.
+    assert all(tool.meta == {"anthropic/alwaysLoad": True} for tool in tools.tools)
     assert {tool.name for tool in tools.tools} == {
         "browser_navigate",
         "browser_look",
@@ -337,7 +340,7 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             asyncio.timeout(HANG_GUARD_SECONDS),
             httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{settings.port}",
-                headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
                 timeout=HANG_GUARD_SECONDS,
                 trust_env=False,
             ) as client,

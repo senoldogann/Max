@@ -15,6 +15,11 @@ extension ChatSession {
     /// while its post was unanswered (sent or cleared on a replaced
     /// session) or that is recovered text this session holds is neither
     /// saved nor offered.
+    ///
+    /// A post that never reached maxd (the connection dropped, or the engine
+    /// was stopping) on an engine that keys the message by its id stays in
+    /// the queue as it is: the same PUT is safe to repeat, so it goes out
+    /// when the connection is back and the owner has nothing to review.
     func postFailed(_ post: PendingChatSend, error: any Error) async {
         // The live session that replaced this one handles the journal entry.
         guard !isDiscarded else { return }
@@ -22,7 +27,10 @@ extension ChatSession {
             await leaveDeletedChat(id: post.conversationID)
             return
         }
-        if let live = posts.first(where: { $0.id == post.id }), !isRecovered(live, held: heldRecoveredIDs) {
+        let retriable = (isConnectionError(error) || isEngineStopping(error)) && engineHasQueue == true
+        if let live = posts.first(where: { $0.id == post.id }), !isRecovered(live, held: heldRecoveredIDs),
+           !retriable
+        {
             deferPendingForReview(live)
             if conversationID == live.conversationID, draft.isEmpty {
                 restoreDraft(live.text, dictated: live.dictated)

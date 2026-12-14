@@ -1,13 +1,13 @@
 import Foundation
 import XCTest
 
-/// The API version every protected maxd route wants: `X-Max-API: 4`.
+/// The API version every protected maxd route wants: `X-Max-API: 3`.
 /// `GET /v1/version` and the local pairing routes are exempt; `/v1/policy`
 /// and `/v1/devices` are not, so both test helpers send it on every call.
 /// The engine refuses a protected route with 426 without it.
 enum MaxdAPI {
     static let versionHeader = "X-Max-API"
-    static let version = "4"
+    static let version = "3"
 }
 
 /// The local maxd's permission policy over plain HTTP, authenticated with
