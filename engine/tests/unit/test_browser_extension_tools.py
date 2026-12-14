@@ -21,7 +21,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver.extension_rules import ExtensionRefusedError, LoadedExtension
 from maxd.browser.driver.types import BrowserDriverError
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 _ID = "a" * 32
 _LOADED = LoadedExtension(_ID, "Demo", "1.0", "/src/demo", "/profile/max-extensions/demo")
 
