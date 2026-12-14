@@ -206,8 +206,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
-  the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
-  yapalım?" in a new chat. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  the side of the message it belongs to. An empty chat shows a spinner while it loads and, in a new chat, the
+  mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
+  it waits; Reduce Motion holds it still, and the first message takes it
+  away. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
   gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;
@@ -387,6 +389,10 @@ Live view, Soul and Memory) at the right.
   never while typing in search or the composer; deleting the open chat opens the newest
   remaining chat, or a new one. Settings is the one entry at the foot of the rail, below the
   destinations: the `settings` glyph at the rail's metrics, opening the Settings window.
+- **Mascot:** the rail keeps its own mascot (capped at 56 pt) in every
+  state. The large mascot has one place at a time: the inspector header
+  while the panel is open, and the middle of an empty chat while it is
+  closed; a chat with messages shows no large mascot.
 - **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
   connection state), then Activity, Approvals, Live view and Soul and Memory as an icon
   capsule bar on `background`, the choice remembered per window. Wide windows push the

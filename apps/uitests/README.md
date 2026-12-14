@@ -251,6 +251,12 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
   and the one Settings entry (`rail-settings`) sits at the foot of the
   rail (task 534). The Settings flows below open the window from that
   rail icon (`E2EHarness.openSettings`).
+- `MaxMacMascotUITests` — the large mascot (`mascot-chat-empty`) centres
+  an empty chat while the inspector is closed, stands down for the
+  inspector header's (`mascot-inspector`) while it is open, returns on
+  close, and leaves once a message lands; the rail mascot
+  (`rail-avatar`) stays throughout, in light and dark, with screenshots
+  attached (task 537).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line
