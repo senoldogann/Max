@@ -185,7 +185,7 @@ private struct Probe {
                 sawDone = true
             case .error(_, let message, _):
                 throw ProbeFailure("the reply run failed: \(message)")
-            case .started, .toolCall, .usage, .approvalRequested, .approvalResolved:
+            case .started, .toolCall, .usage, .approvalRequested, .approvalResolved, .recoveryStep:
                 break
             }
         }
@@ -216,7 +216,7 @@ private struct Probe {
                 sawDone = true
             case .error(_, let message, _):
                 throw ProbeFailure("the approval run failed: \(message)")
-            case .started, .textDelta, .toolCall, .usage:
+            case .started, .textDelta, .toolCall, .usage, .recoveryStep:
                 break
             }
         }
