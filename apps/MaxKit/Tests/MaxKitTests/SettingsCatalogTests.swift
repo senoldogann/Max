@@ -5,7 +5,8 @@ import XCTest
 final class SettingsCatalogTests: XCTestCase {
 
     /// Only the built rows are listed, in one group: Devices, Permissions,
-    /// Appearance, About. A row for an unbuilt screen returns when it is built.
+    /// Appearance, Dictation, About. A row for an unbuilt screen returns
+    /// when it is built.
     func testGroupsListOnlyTheBuiltRows() {
         let titles = SettingsCatalog.groups.map { $0.map(\.title) }
 
@@ -14,6 +15,7 @@ final class SettingsCatalogTests: XCTestCase {
                 String(localized: "Devices", bundle: .module),
                 String(localized: "Permissions", bundle: .module),
                 String(localized: "Appearance", bundle: .module),
+                String(localized: "Dictation", bundle: .module),
                 String(localized: "About", bundle: .module),
             ],
         ])
@@ -28,6 +30,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(icons[String(localized: "Devices", bundle: .module)], .smartphone)
         XCTAssertEqual(icons[String(localized: "Permissions", bundle: .module)], .hand)
         XCTAssertEqual(icons[String(localized: "Appearance", bundle: .module)], .brush)
+        XCTAssertEqual(icons[String(localized: "Dictation", bundle: .module)], .microphone)
         XCTAssertEqual(icons[String(localized: "About", bundle: .module)], .info)
     }
 
@@ -38,6 +41,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(englishString("Devices"), "Devices")
         XCTAssertEqual(englishString("Permissions"), "Permissions")
         XCTAssertEqual(englishString("Appearance"), "Appearance")
+        XCTAssertEqual(englishString("Dictation"), "Dictation")
         XCTAssertEqual(englishString("About"), "About")
     }
 
@@ -53,7 +57,8 @@ final class SettingsCatalogTests: XCTestCase {
     func testRoutedIdentifiersAreEnglishInEveryLanguage() {
         let identifiers = Set(SettingsCatalog.rows.map(\.id))
 
-        XCTAssertEqual(identifiers, ["Devices", "Permissions", "Appearance", "About"])
+        XCTAssertEqual(
+            identifiers, ["Devices", "Permissions", "Appearance", "Dictation", "About"])
     }
 }
 

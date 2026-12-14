@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Callable
 
 import pytest
 
@@ -52,7 +53,7 @@ class Driver:
         self.applied.append("focus")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append("open")
         return self.opens_as.get(app, app)
 

@@ -5,17 +5,7 @@ import XCTest
 /// The outbox round trip against a stub engine: the files land first,
 /// a 201 deletes the entry, and a 404, a 507 and a 401 each keep it
 /// in their state until a later flush delivers it.
-final class ReportOutboxTests: XCTestCase {
-
-    /// A fixed moment in the past, so a backing-off entry never
-    /// schedules a real retry inside the test run.
-    private let now = Date(timeIntervalSince1970: 1_766_000_000)
-
-    override func setUp() {
-        super.setUp()
-        ReportEngine.statuses = []
-        ReportEngine.requests = []
-    }
+final class ReportOutboxTests: ReportOutboxTestCase {
 
     /// The Mac's Application Support is the user's shared folder: the
     /// outbox stays inside Max's own, apart from maxd's `reports`.
@@ -280,98 +270,5 @@ final class ReportOutboxTests: XCTestCase {
 
         XCTAssertEqual(result, .queued(.waiting))
         XCTAssertEqual(ReportEngine.requests.count, 0)
-    }
-
-    // MARK: - Helpers
-
-    private func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("report-outbox-\(UUID().uuidString)")
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: directory)
-        }
-        return directory
-    }
-
-    private func makeClient() -> MaxClient {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ReportEngine.self]
-        return MaxClient(
-            baseURL: URL(string: "http://maxd.test")!,
-            deviceToken: "test-token",
-            session: URLSession(configuration: configuration),
-            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
-        )
-    }
-
-    private func makeReport(screenshot: Bool) throws -> ProblemReport {
-        try ProblemReport(
-            id: UUID(),
-            createdAt: now,
-            note: "The chat stopped answering.",
-            platform: .ios,
-            appVersion: "0.1.0",
-            appBuild: "17",
-            osVersion: "26.0",
-            deviceModel: "iPhone18,2",
-            apiVersion: 3,
-            connection: .lost,
-            screen: "chat",
-            conversationID: nil,
-            events: [],
-            previousSessionEvents: [],
-            screenshotJPEG: screenshot
-                ? Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0xD9]) : nil
-        )
-    }
-}
-
-/// A stub maxd for report intake: answers the queued statuses in
-/// order and records every request, body included.
-private final class ReportEngine: URLProtocol {
-    nonisolated(unsafe) static var statuses: [Int] = []
-    nonisolated(unsafe) static var requests: [(method: String, path: String, body: Data)] = []
-
-    override static func canInit(with request: URLRequest) -> Bool {
-        true
-    }
-
-    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
-        request
-    }
-
-    override func startLoading() {
-        Self.requests.append(
-            (request.httpMethod ?? "GET", request.url?.path ?? "", bodyData())
-        )
-        let status = Self.statuses.isEmpty ? 500 : Self.statuses.removeFirst()
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: status,
-            httpVersion: nil,
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("{}".utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-
-    private func bodyData() -> Data {
-        if let body = request.httpBody {
-            return body
-        }
-        guard let stream = request.httpBodyStream else { return Data() }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let read = stream.read(&buffer, maxLength: buffer.count)
-            if read <= 0 { break }
-            data.append(buffer, count: read)
-        }
-        return data
     }
 }

@@ -6,8 +6,9 @@ An upload answers the page's file chooser, or fills a file input by its ref.
 Only a file the run itself downloaded goes as web browsing; any other file
 is a send the owner approves, one per call (see
 ``maxd.agent.tools.upload_plan``), and it always asks, Full Auto included.
-Hidden files and Max's own data are refused, and a link is judged by its
-target. The card names the origin of the frame holding the input,
+Hidden files and Max's own data are refused, a symbolic link is judged by
+its target, and a file with more than one hard link is refused (task 395).
+The card names the origin of the frame holding the input,
 computed in Python from Playwright's frame URL (through the chooser's
 element or the ref), never from page script a page can overwrite; a
 frame whose URL is not http, https or file has no site to show and is
@@ -70,6 +71,7 @@ from maxd.browser.driver import (
     UploadUnconfirmedError,
 )
 from maxd.browser.driver.files_logic import format_size
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
@@ -211,7 +213,7 @@ class BrowserFileTools:
         except ValidationError:
             return ToolResult("browser_screenshot takes an optional ref.", True)
 
-        async def take(view: BrowserView) -> ToolResult:
+        async def take(view: BrowserView, approved: ApprovedRead) -> ToolResult:
             # TODO(task 310): refuse while the run's page has a password field the vault
             # filled; main has no vault fill (fill_secret) in the browser yet.
             element = None
@@ -220,7 +222,7 @@ class BrowserFileTools:
                 if issued is None or await view.current_url() != view.issued_url():
                     return ToolResult(NOT_ISSUED, True)
                 element = (ref, issued)
-            shot = await view.screenshot(element)
+            shot = await view.screenshot(element, approved)
             what = "the run's tab" if ref is None else f"the element {ref}"
             text = f"A PNG of {what}, saved in this run's folder as {shot.path.name}."
             return ToolResult(text, False, (ToolImage(shot.png, "image/png"),))

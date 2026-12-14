@@ -392,17 +392,6 @@ class RunStore:
         notify_run_changed(self.database_path, run.id)
         return True
 
-    def finish_run(self, run_id: str, status: str) -> None:
-        """Mark an in-flight run ``done`` or ``error`` with its finish time."""
-        self.initialize()
-        with closing(connect(self.database_path)) as connection, connection:
-            connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ?"
-                " WHERE id = ? AND status IN ('queued', 'running')",
-                (status, _utc_now(), run_id),
-            )
-        notify_run_changed(self.database_path, run_id)
-
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""
         self.initialize()

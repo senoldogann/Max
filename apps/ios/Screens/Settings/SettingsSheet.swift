@@ -6,8 +6,8 @@ import MaxKit
 ///
 /// The sheet is `groupedBackground` and the cards `groupedSurface`, so the cards stand
 /// out in light and dark. See `docs/design.md`, "Settings".
-/// Devices, Permissions and Appearance push their screens (Devices and Permissions on the
-/// connection). Rows for screens that are not built are not listed at all.
+/// Devices, Permissions, Appearance, Dictation and About push their screens (Devices and Permissions
+/// on the connection). Rows for screens that are not built are not listed at all.
 ///
 /// Every page, the root and each pushed page, hides the system navigation bar and pins the
 /// same custom header above its scroll view (`settingsHeader`). One header model means the
@@ -84,6 +84,8 @@ struct SettingsSheet: View {
                         onUnpaired: onUnpaired,
                         unavailableButton: unavailableButton
                     )
+                case "Dictation":
+                    DictationSettingsView()
                 default:
                     // The catalog lists only built rows, so no other row can be pushed.
                     EmptyView()

@@ -22,13 +22,18 @@ struct MaxMacApp: App {
     @State private var agentRegistration = AgentRegistration(defaults: .standard)
     /// The device's appearance settings, injected into every scene so
     /// the main window, Settings and the menu bar recolor together.
-    @State private var appearance = AppearanceSettingsStore()
+    @State private var appearance: AppearanceSettingsStore
     /// The problem-report outbox and window, shared by the Help menu,
     /// the menu bar, Settings and the root (which keeps its connection
     /// context current and flushes the outbox when Max is usable).
     @State private var reportCenter = MacReportCenter()
 
     init() {
+        // The windows take the saved choice before the first one shows, so a
+        // pinned dark window never opens light first.
+        let appearance = AppearanceSettingsStore()
+        _appearance = State(initialValue: appearance)
+        MacAppearance.apply(appearance.settings.mode)
         let approvalNotifier = ApprovalNotifier()
         approvalNotifier.start()
         _approvalNotifier = State(initialValue: approvalNotifier)
@@ -62,7 +67,7 @@ struct MaxMacApp: App {
                 // and the light ink accent of dark mode would turn the system's
                 // white-on-tint controls unreadable.
                 .appearanceSettings(appearance)
-                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+                .macAppearance(appearance.settings.mode)
                 .onReceive(
                     NotificationCenter.default.publisher(
                         for: NSApplication.willTerminateNotification
@@ -84,7 +89,7 @@ struct MaxMacApp: App {
         Window("Welcome to Max", id: "onboarding") {
             MacOnboardingView(session: onboardingSession, agent: agentRegistration, engineInstall: engineInstall)
                 .appearanceSettings(appearance)
-                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+                .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 600, height: 620)
         .windowResizability(.contentMinSize)
@@ -94,7 +99,7 @@ struct MaxMacApp: App {
         Window("Report a Problem", id: MacReportCenter.windowID) {
             MacReportWindowView(center: reportCenter)
                 .appearanceSettings(appearance)
-                .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+                .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 520, height: 600)
         .windowResizability(.contentMinSize)
@@ -105,7 +110,7 @@ struct MaxMacApp: App {
                 reportCenter: reportCenter
             )
             .appearanceSettings(appearance)
-            .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+            .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 860, height: 640)
 
@@ -119,7 +124,7 @@ struct MaxMacApp: App {
                 inspectorPanel: $inspectorPanel
             )
             .appearanceSettings(appearance)
-            .preferredColorScheme(colorScheme(for: appearance.settings.mode))
+            .macAppearance(appearance.settings.mode)
         } label: {
             Image(nsImage: menuSession.status.icon.templateImage(size: 16))
                 .accessibilityLabel(menuSession.status.title)
@@ -135,11 +140,54 @@ private struct ReportProblemMenuItem: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Report a Problem…") {
+        Button {
             openWindow.openReport(center: center)
+        } label: {
+            Label {
+                Text("Report a Problem…")
+            } icon: {
+                Image(nsImage: MaxIcon.reportProblem.templateImage(size: 16))
+            }
         }
         // macOS never exposes this: a menu bar item reports its action
         // selector (`menuAction:`) as its identifier. Tests find it by place.
         .accessibilityIdentifier("help-report-problem")
+    }
+}
+
+/// Applies the Appearance choice to every Mac window.
+///
+/// `preferredColorScheme` is a one-way pin on the Mac: nil does not take a
+/// scheme off a window again, so after a switch from Light to System the
+/// windows stayed light while macOS was dark. The application's appearance
+/// takes nil, which is the system, and every window, panel and the Settings
+/// scene follows it.
+@MainActor
+private struct MacAppearance: ViewModifier {
+    let mode: AppearanceChoice
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { Self.apply(mode) }
+            .onChange(of: mode) { _, updated in Self.apply(updated) }
+    }
+
+    /// Pins every window to the choice, and hands them back to the system on
+    /// System.
+    static func apply(_ mode: AppearanceChoice) {
+        // `NSApplication.shared`, not `NSApp`: this also runs from the App's
+        // init, before AppKit has set the `NSApp` global.
+        guard let name = appearanceName(for: mode) else {
+            NSApplication.shared.appearance = nil
+            return
+        }
+        NSApplication.shared.appearance = NSAppearance(named: NSAppearance.Name(rawValue: name))
+    }
+}
+
+extension View {
+    /// Applies the Appearance choice on this Mac. See `MacAppearance`.
+    fileprivate func macAppearance(_ mode: AppearanceChoice) -> some View {
+        modifier(MacAppearance(mode: mode))
     }
 }

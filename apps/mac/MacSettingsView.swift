@@ -5,8 +5,8 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Dictation, Reports and Setup, follow after
-/// a separator. Nothing unbuilt is listed.
+/// Mac-only built sections, Reports and Setup, follow after a separator.
+/// Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
 /// Devices and Permissions share one client to Max on this Mac, read
@@ -21,7 +21,8 @@ struct MacSettingsView: View {
     let reportCenter: MacReportCenter
 
     @Environment(\.openWindow) private var openWindow
-    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
+    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
+        defaultDictationLocaleIdentifier(appLanguage: appInterfaceLocale(bundle: .main))
     @State private var selection: MacSettingsPane = .devices
     @State private var connection: SettingsConnection = .connecting
 
@@ -29,12 +30,12 @@ struct MacSettingsView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section {
-                    ForEach([MacSettingsPane.devices, .permissions, .appearance, .about]) { pane in
+                    ForEach(MacSettingsPane.mirrored) { pane in
                         sidebarRow(pane)
                     }
                 }
                 Section {
-                    ForEach([MacSettingsPane.dictation, .reports, .setup]) { pane in
+                    ForEach(MacSettingsPane.macOnly) { pane in
                         sidebarRow(pane)
                     }
                 }
@@ -186,8 +187,9 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. The first four mirror the iOS Settings rows;
-/// Dictation, Reports and Setup exist only on the Mac.
+/// One sidebar section. Devices, Permissions, Appearance, Dictation and
+/// About mirror the iOS Settings rows, in the catalog's order; Reports and
+/// Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
@@ -199,12 +201,21 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The sections that mirror the iOS Settings list: one per catalog row,
+    /// in the catalog's order, so the two apps' lists never drift apart.
+    static var mirrored: [MacSettingsPane] {
+        SettingsCatalog.rows.compactMap { MacSettingsPane(rawValue: $0.id.lowercased()) }
+    }
+
+    /// The sections whose screens only the Mac has, after the mirrored ones.
+    static var macOnly: [MacSettingsPane] { [.reports, .setup] }
+
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance, .about:
+        case .devices, .permissions, .appearance, .dictation, .about:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .dictation, .reports, .setup:
+        case .reports, .setup:
             nil
         }
     }
@@ -214,13 +225,11 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.title
         }
         switch self {
-        case .dictation:
-            return String(localized: "Dictation")
         case .reports:
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .about:
+        case .devices, .permissions, .appearance, .dictation, .about:
             return rawValue.capitalized
         }
     }
@@ -230,11 +239,9 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.icon
         }
         switch self {
-        case .dictation:
-            return .microphone
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .about:
+        case .setup, .devices, .permissions, .appearance, .dictation, .about:
             return .listChecks
         }
     }
