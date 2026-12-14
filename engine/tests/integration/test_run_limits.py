@@ -26,6 +26,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.model_choice import ModelChoice
+from maxd.notify.notifier import PushNotifier
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.due import DueSlot
@@ -98,6 +99,20 @@ class _Provider:
 def _launcher(
     settings: Settings, provider: _Provider, limits: RunLimits, tabs: _Tabs
 ) -> RunLauncher:
+    return _launcher_with(settings, provider, limits, tabs, _broker(settings))
+
+
+def _broker(settings: Settings) -> ApprovalBroker:
+    return ApprovalBroker(ApprovalStore(settings.database_path), 60)
+
+
+def _launcher_with(
+    settings: Settings,
+    provider: _Provider,
+    limits: RunLimits,
+    tabs: _Tabs,
+    broker: ApprovalBroker,
+) -> RunLauncher:
     tokens = RunTokens()
     return RunLauncher(
         settings,
@@ -109,7 +124,7 @@ def _launcher(
             web_search=True,
             policy=PolicyStore(settings.database_path),
         ),
-        ApprovalBroker(ApprovalStore(settings.database_path), 60),
+        broker,
         limits,
         SystemClock().now,
         tabs,
@@ -185,6 +200,17 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
         queued = launcher.interactive(chat.id, "two", None)
         assert crashed is not None and queued is not None
         if end_failures == 1:
+            # The done callback closes the tab only after the crash
+            # ending (and its one retry) has run, so waiting for the
+            # tab proves both attempts happened. Asserting them here,
+            # before waiting on the queued run, makes a removed retry
+            # fail at once instead of after the hang guard: without
+            # the retry the crashed row stays running and the queued
+            # message never runs (task 512).
+            await _until(lambda: crashed in tabs.closed)
+            assert attempts == [crashed, crashed]
+            crashed_row = RunStore(settings.database_path).get_run(crashed)
+            assert crashed_row is not None and crashed_row.status == "error"
             # The retry ended the crashed run, so the queued message ran.
             assert (await _finished(settings, queued)).status == "done"
             assert _terminal(settings, crashed) == [
@@ -207,6 +233,59 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
     failed = [r for r in caplog.records if r.getMessage() == "run_crash_end_failed"]
     expected = [run_id] if end_failures == 2 else []
     assert [getattr(r, "run_id", None) for r in failed] == expected
+
+
+def test_a_scheduled_run_whose_final_write_fails_counts_and_pushes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 512: the unsaved scheduled run ends transient, so it feeds
+    the failure streak and pushes like any counted failure, even
+    though the commit that would have counted it is what failed."""
+    settings = _settings(tmp_path)
+
+    def broken_finish(*args: object, **kwargs: object) -> bool:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(run_launch, "finish_existing_run", broken_finish)
+    pushes: list[tuple[str, str, int | None]] = []
+
+    class Notify:
+        async def run_ended(
+            self,
+            record: Run,
+            event: Error | Done,
+            reply: str,
+            owner_visible: bool,
+            schedule_failures: int | None = None,
+        ) -> None:
+            code = event.code if isinstance(event, Error) else "done"
+            pushes.append((record.id, code, schedule_failures))
+
+    tabs = _Tabs()
+
+    async def scenario() -> str:
+        broker = _broker(settings)
+        broker.notify = cast("PushNotifier", Notify())
+        launcher = _launcher_with(settings, _Provider(), RUN_LIMITS, tabs, broker)
+        due = _due(settings, "hello")
+        launcher.scheduled(due)
+        # The tab closes after the done callback counted the failure,
+        # so the streak is already written here; asserting it before
+        # waiting for the push fails fast if the counting is removed.
+        await _until(lambda: bool(tabs.closed))
+        with closing(connect(settings.database_path)) as db:
+            failures = db.execute(
+                "SELECT consecutive_failures FROM schedules WHERE id = ?",
+                (due.schedule.id,),
+            ).fetchone()
+        assert failures == (1,)
+        await _until(lambda: bool(pushes))
+        await launcher.close()
+        return due.schedule.id
+
+    asyncio.run(scenario())
+    assert len(pushes) == 1
+    assert pushes[0][1:] == ("transient", 1)
 
 
 # --- item 2: watchdogs for every kind --------------------------------------

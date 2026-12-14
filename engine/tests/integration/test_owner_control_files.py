@@ -10,6 +10,7 @@ import asyncio
 import re
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.owner_control import controlled_tools
@@ -34,6 +35,9 @@ class _NoDesktop:
     """A desktop driver the browser-only tests never reach."""
 
     def identify(self, app: str | None) -> str:
+        raise AssertionError("desktop not used")
+
+    def window_key(self, app: str | None) -> int | None:
         raise AssertionError("desktop not used")
 
     def resolve_open(self, app: str) -> ResolvedApp:
@@ -84,7 +88,7 @@ async def _open_page(browser: BrowserService, tmp_path: Path) -> None:
 def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None:
     async def run() -> None:
         browser = _browser(tmp_path)
-        desktop = DesktopService(_NoDesktop())
+        desktop = DesktopService(_NoDesktop(), monotonic)
         tools = controlled_tools(
             browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
         )
@@ -119,7 +123,7 @@ def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None
 def test_a_screenshot_after_a_release_is_a_fresh_view(tmp_path: Path) -> None:
     async def run() -> None:
         browser = _browser(tmp_path)
-        desktop = DesktopService(_NoDesktop())
+        desktop = DesktopService(_NoDesktop(), monotonic)
         tools = controlled_tools(
             browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
         )

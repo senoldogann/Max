@@ -177,6 +177,36 @@
         }
       }
     },
+    "Update Max on this Mac to change Claude’s model and effort." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude modelini ve düşünme düzeyini değiştirmek için bu Mac’te Max’i güncelle."
+          }
+        }
+      }
+    },
+    "Open System Settings for sleep" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uyku için Sistem Ayarları’nı aç"
+          }
+        }
+      }
+    },
+    "Power" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güç"
+          }
+        }
+      }
+    },
     "The last engine update failed. Select Try again when you are ready." : {
       "localizations" : {
         "en" : {
@@ -1555,16 +1585,6 @@
         }
       }
     },
-    "Update Max on this Mac to change Claude’s model and effort." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Claude modelini ve düşünme düzeyini değiştirmek için bu Mac’te Max’i güncelle."
-          }
-        }
-      }
-    },
     "Try again" : {
       "localizations" : {
         "en" : {
@@ -2627,6 +2647,38 @@
         }
       }
     },
+    "Can approve" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can approve"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylayabilir"
+          }
+        }
+      }
+    },
+    "This device can approve permission changes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device can approve permission changes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz izin değişikliklerini onaylayabilir."
+          }
+        }
+      }
+    },
     "This copy of Max is older than your data, so Max kept the engine that was running. Install the latest Max to update." : {
       "localizations" : {
         "en" : {
@@ -2735,38 +2787,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max oturum açıldığında açılsın"
-          }
-        }
-      }
-    },
-    "Can approve" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can approve"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Onaylayabilir"
-          }
-        }
-      }
-    },
-    "This device can approve permission changes." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This device can approve permission changes."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu cihaz izin değişikliklerini onaylayabilir."
           }
         }
       }

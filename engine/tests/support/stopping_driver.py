@@ -22,6 +22,9 @@ class StoppingDriver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def resolve_open(self, app: str) -> ResolvedApp:
         return ResolvedApp(app, app)
 

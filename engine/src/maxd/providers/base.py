@@ -94,6 +94,18 @@ class ToolCall:
     arguments_json: str | None = None
 
 
+RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryStep:
+    """A redacted outcome for a route used in a recovery sequence."""
+
+    id: str
+    channel: RecoveryChannel
+    failed: bool
+
+
 @dataclass(frozen=True, slots=True)
 class Usage:
     """Token usage for the run so far; either count may be unknown."""
@@ -122,7 +134,7 @@ class Error:
     resets_at: int | None = None
 
 
-StreamEvent = TextDelta | ToolCall | Usage | Done | Error
+StreamEvent = TextDelta | ToolCall | RecoveryStep | Usage | Done | Error
 RunEvent = StreamEvent | ApprovalRequested | ApprovalResolved
 
 
@@ -189,6 +201,8 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             if arguments_json is not None:
                 data["arguments_json"] = arguments_json
             return data
+        case RecoveryStep(id=step_id, channel=channel, failed=failed):
+            return {"type": "recovery_step", "id": step_id, "channel": channel, "failed": failed}
         case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
             return {
                 "type": "usage",
@@ -324,6 +338,15 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 name=_require_string(data, "name"),
                 arguments_json=arguments,
             )
+        case "recovery_step":
+            channel, failed = data.get("channel"), data.get("failed")
+            match channel:
+                case "web_read" | "web_search" | "browser" | "desktop" | "calendar" if isinstance(
+                    failed, bool
+                ):
+                    return RecoveryStep(_require_string(data, "id"), channel, failed)
+                case _:
+                    raise ValueError("invalid recovery step")
         case "usage":
             return Usage(
                 input_tokens=_optional_tokens(data, "input_tokens"),

@@ -101,3 +101,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `MAX_PUBLIC_URL` supplies the advertised pairing URL when configured. MagicDNS and HTTPS certificates
   are needed and the tailnet name appears in public certificate logs. Ports 443 and 10000 belong to
   another app and are never touched; Funnel stays off.
+
+### Mac app at login
+
+A login-item launch leaves Max in the menu bar, with no restored app window. Launching Max
+from the Dock, Finder or Spotlight opens its main window. The menu bar's **Open Max** command
+also brings it forward. The engine startup and notification listeners do not require a window.

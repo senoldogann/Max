@@ -95,6 +95,14 @@ struct MacSettingsView: View {
                 MacClaudeSettingsPane(client: client)
                     .id(token)
             }
+        case .about:
+            AboutScreen(
+                appVersion: readAppVersion(in: .main),
+                surface: .mac,
+                client: connection.client
+            )
+            // A reconnect builds the screen on the new client and loads again.
+            .id(connection.token)
         case .dictation:
             dictationPane
         case .reports:
@@ -187,13 +195,14 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. Devices, Permissions, Appearance and Dictation
-/// mirror the iOS Settings rows. Claude, Reports and Setup exist only on the Mac.
+/// Devices, Permissions, Appearance, Dictation and About mirror the iOS catalog.
+/// Claude, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
     case claude
+    case about
     case dictation
     case reports
     case setup
@@ -212,7 +221,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance, .dictation:
+        case .devices, .permissions, .appearance, .dictation, .about:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .claude, .reports, .setup:
             nil
@@ -230,7 +239,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .dictation:
+        case .devices, .permissions, .appearance, .dictation, .about:
             return rawValue.capitalized
         }
     }
@@ -244,7 +253,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .zap
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .dictation:
+        case .setup, .devices, .permissions, .appearance, .dictation, .about:
             return .listChecks
         }
     }
@@ -258,6 +267,22 @@ enum SettingsConnection {
     case connected(token: String, client: MaxClient)
     /// No token yet: Max has not started.
     case failed(String)
+
+    /// The token of the live connection, or nil before one is open.
+    var token: String? {
+        if case .connected(let token, _) = self {
+            return token
+        }
+        return nil
+    }
+
+    /// The live client, or nil before Max has written its token.
+    var client: MaxClient? {
+        if case .connected(_, let client) = self {
+            return client
+        }
+        return nil
+    }
 }
 
 /// Reads Max's token again. The same token keeps the current client, so

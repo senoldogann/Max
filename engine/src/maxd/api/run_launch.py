@@ -8,9 +8,14 @@ from datetime import datetime
 from functools import partial
 
 from maxd.agent.local_time import system_zone
-from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.agent.prompt import (
+    PROMPT_VERSION,
+    TOOL_FREE_BASE_PROMPT,
+    base_system_prompt,
+    chat_working_prompt,
+)
 from maxd.api.chat_advance import ChatAdvances
-from maxd.api.run_crash import crashed_run_event, end_crashed_run
+from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -40,7 +45,7 @@ from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
-from maxd.schedules.models import ScheduleOut
+from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
@@ -110,6 +115,7 @@ class RunLauncher:
         self._stopping_all = 0
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
         self._blocked_logged: set[tuple[str, str]] = set()
+        self._push_tasks: set[asyncio.Task[None]] = set()
 
     @property
     def tasks(self) -> ValuesView[asyncio.Task[None]]:
@@ -134,6 +140,8 @@ class RunLauncher:
                 stopping = shutdown_cancelled or run.id in self._stopper.finalizing()
                 event = crashed_run_event(error, stopping)
                 end_crashed_run(self.settings.database_path, run.id, event)
+                if isinstance(error, FinalWriteFailed):
+                    self._count_unsaved_schedule(run, event)
         finally:
             # Whatever the store did above, the tab closes and the queues move.
             # The keep-awake count drops last, after the queues may have
@@ -146,6 +154,43 @@ class RunLauncher:
                     self.advances.advance(run.conversation_id)
             finally:
                 self._keep_awake.run_ended()
+
+    def _count_unsaved_schedule(self, run: Run, event: Error) -> None:
+        """Feed a scheduled run whose final write failed to its streak.
+
+        The run ends ``transient``, a code the streak counts, but the
+        commit that would have counted it is the write that failed, so
+        without this the schedule neither counts the failure nor
+        pushes, and could fail every slot silently. Counting goes
+        through record_schedule_outcome, which logs a store failure
+        instead of raising: the store may be the thing that is
+        failing, and that must not break the done callback's cleanup.
+        The push mirrors _timed_out_schedule; notifier methods only
+        queue a delivery, so the queued task never waits on the
+        network.
+        """
+        if run.schedule_id is None:
+            return
+        schedule_failures = record_schedule_outcome(self.settings.database_path, run, event, False)
+        notify = self._broker.notify
+        if notify is None:
+            return
+        push = asyncio.get_running_loop().create_task(
+            self._push_unsaved_schedule(run, event, schedule_failures)
+        )
+        self._push_tasks.add(push)
+        push.add_done_callback(self._push_tasks.discard)
+
+    async def _push_unsaved_schedule(
+        self, run: Run, event: Error, schedule_failures: int | None
+    ) -> None:
+        notify = self._broker.notify
+        if notify is None:
+            return
+        try:
+            await notify.run_ended(run, event, "", True, schedule_failures)
+        except Exception as error:
+            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
 
     async def stop(self, run_id: str) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
@@ -327,6 +372,7 @@ class RunLauncher:
         self,
         zone: Callable[[], str],
         history: list[ChatMessage],
+        chat_mode: ApprovalMode | None,
         scheduled: bool,
         choice: ModelChoice,
     ) -> RunPlan:
@@ -337,7 +383,13 @@ class RunLauncher:
             else base_system_prompt(self.settings.provider)
         )
         prompt = partial(
-            owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
+            owner_prompt,
+            self.settings.data_dir,
+            chat_working_prompt(base, chat_mode),
+            self._now,
+            zone,
+            history,
+            scheduled,
         )
         return RunPlan(prompt, self._access, keep_event, choice, prompt_version=PROMPT_VERSION)
 
@@ -503,7 +555,9 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(system_zone, history, False, self.settings.claude_choice)
+        plan = self._chat_plan(
+            system_zone, history, run.approval_mode, False, self.settings.claude_choice
+        )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
@@ -591,6 +645,7 @@ class RunLauncher:
         plan = partial(
             self._chat_plan,
             partial(str, schedule.timezone),
+            chat_mode=None,
             scheduled=True,
             choice=self._choice(schedule),
         )
@@ -652,6 +707,11 @@ class RunLauncher:
             )
             if not self._stopper.active() and not self._run_tasks and not self._stop_alls:
                 break
+        # A crashed run's push is a queued delivery, not durable state, and
+        # the notifier method returns before the network is touched, so
+        # shutdown drains it instead of leaving a task pending.
+        if self._push_tasks:
+            await asyncio.gather(*self._push_tasks, return_exceptions=True)
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here
         # so engine shutdown never leaves it held. Their later run_ended
