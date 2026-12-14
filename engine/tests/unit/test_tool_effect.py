@@ -41,6 +41,8 @@ def test_read_only_tools(name: str) -> None:
         "schedule_create",
         "memory_write",
         "memory_append",
+        "calendar_create_event",
+        "reminders_create",
         "run_commands",
         "send_message",
         "delete_file",

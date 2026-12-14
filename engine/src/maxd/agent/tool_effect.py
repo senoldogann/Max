@@ -48,6 +48,8 @@ OUTWARD_TOOLS: frozenset[str] = frozenset(
         "schedule_create",
         "memory_write",
         "memory_append",
+        "calendar_create_event",
+        "reminders_create",
         "run_commands",
     }
 )
