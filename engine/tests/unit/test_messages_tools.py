@@ -58,9 +58,19 @@ def chat_db(tmp_path: Path) -> Iterator[ChatDb]:
     db.message(one, ayse, _NOW - timedelta(hours=1), "Yes", from_me=True)
     db.message(one, ayse, _NOW - timedelta(minutes=30), _PRIVATE, body_only=True)
     codes = db.chat("SMS;-;MyBank", (bank,))
-    db.message(codes, bank, _NOW - timedelta(minutes=1), "Your MyBank code is 999111")
+    db.message(
+        codes,
+        bank,
+        _NOW - timedelta(minutes=1),
+        "Your MyBank code is 999111\n\n@mybank.com #999111",
+    )
     other = db.chat("SMS;-;+15550009999", (hub,))
-    db.message(other, hub, _NOW - timedelta(minutes=4), "Your GitHub verification code: 482913")
+    db.message(
+        other,
+        hub,
+        _NOW - timedelta(minutes=4),
+        "Your GitHub verification code: 482913\n\n@github.com #482913",
+    )
     yield db
     db.close()
 
@@ -165,13 +175,14 @@ def test_message_text_never_reaches_the_log(
 def test_one_time_code_matches_the_site_of_the_open_page(chat_db: ChatDb) -> None:
     result = _call(_tools(chat_db, host="github.com"), "one_time_code", {})
     assert result == ToolResult(
-        "Code 482913 from +15550009999 in Messages, 4 min ago; it names github.com.", False
+        "Code 482913 for github.com from +15550009999 in Messages, 4 min ago.", False
     )
 
 
-def test_one_time_code_without_a_page_takes_the_newest(chat_db: ChatDb) -> None:
+def test_one_time_code_without_a_page_gives_no_code(chat_db: ChatDb) -> None:
+    """Found in review 528 r1 (H4): with no page, any service's code came back."""
     result = _call(_tools(chat_db), "one_time_code", {})
-    assert result.text.startswith("Code 999111 from MyBank")
+    assert result.is_error and "999111" not in result.text and "482913" not in result.text
 
 
 def test_one_time_code_gives_no_code_to_a_site_no_message_names(chat_db: ChatDb) -> None:

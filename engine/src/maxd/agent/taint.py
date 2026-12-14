@@ -3,9 +3,18 @@
 Conversation taint (tasks 319 and 358, docs/architecture/hands.md) is not on
 main yet. Every source calls :func:`note_untrusted_read` today so the task
 that lands taint only fills this one function: it marks the run's
-conversation tainted, and the gate reads it. Until then the gate treats
-every chat as tainted wherever a rule depends on it (``messages_send``
-always asks), which is the safe reading of an unknown.
+conversation tainted, and the gate reads it.
+
+Until then the Messages tools ask in every mode, Full Auto included, and a
+Block still refuses them (task 611, review 528 r1 M1):
+
+- ``messages_send``: the chat may hold someone else's words telling Max to
+  send, and every chat counts as tainted while taint is unknown.
+- ``messages_read`` and ``one_time_code``: they bring other people's words
+  and codes into the chat, and nothing yet makes the later ``web_fetch`` or
+  browser steps ask, so the read itself is the owner's decision.
+
+Landing taint narrows the reads to a tainted-chat rule.
 """
 
 from typing import Literal
@@ -14,6 +23,9 @@ from maxd.agent.run_context import RunContext
 
 #: The tools that bring other people's words into a chat through this seam.
 type TaintSource = Literal["messages_read", "one_time_code"]
+
+#: The calls that ask in every mode until conversation taint lands.
+_ASK_UNTIL_TAINT = frozenset({"messages_read", "messages_send", "one_time_code"})
 
 
 def note_untrusted_read(run: RunContext, source: TaintSource) -> None:
@@ -24,10 +36,6 @@ def note_untrusted_read(run: RunContext, source: TaintSource) -> None:
     del run, source
 
 
-def conversation_tainted() -> bool:
-    """Whether the run's conversation holds untrusted text.
-
-    Always true until conversation taint lands, so a rule gated on taint
-    applies everywhere rather than nowhere.
-    """
-    return True
+def asks_until_taint(tool: str) -> bool:
+    """Whether ``tool`` asks in every mode while taint is not tracked."""
+    return tool in _ASK_UNTIL_TAINT

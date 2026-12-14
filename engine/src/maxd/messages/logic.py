@@ -6,6 +6,7 @@ against a synthetic ``chat.db`` without a Mac. The SQLite reads live in
 """
 
 import re
+import unicodedata
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -104,29 +105,66 @@ def message_body(text: str | None, attributed: bytes | None) -> str:
 
 
 _PHONE = re.compile(r"\+?[0-9][0-9 ()\-.]{4,24}")
-_EMAIL = re.compile(r"[^@\s;\"\\]{1,64}@[^@\s;\"\\]{1,190}\.[^@\s;\"\\]{2,63}")
-_CHAT_ID = re.compile(r"(?:iMessage|SMS|RCS|any);[+-];[^\s;\"\\]{1,200}")
+# ASCII only (review 528 r1, M2): a Cyrillic lookalike letter or a hidden direction or
+# zero-width character would send to someone other than the card shows.
+_EMAIL = re.compile(
+    r"[A-Za-z0-9._%+\-]{1,64}@(?:[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?\.){1,8}"
+    r"[A-Za-z]{2,63}"
+)
+# One person's chat only: ``;-;`` and a phone number or email. A group
+# chat (``;+;``) is refused, since the card cannot name who would read it.
+_CHAT_ID = re.compile(r"(?:iMessage|SMS|RCS|any);-;(?P<handle>[^;]{1,200})")
+_GROUP_CHAT_ID = re.compile(r"(?:iMessage|SMS|RCS|any);\+;.*", re.DOTALL)
+#: Control characters a message may carry: a newline and a tab.
+_TEXT_CONTROLS_ALLOWED = frozenset("\n\t")
+_RECIPIENT_HELP = (
+    "to must be a phone number (+15551234567), an email address, or a one-person chat id "
+    "from messages_read."
+)
 
 
-def parse_recipient(raw: str) -> Recipient:
-    """A send target the model gave: a phone number, an email, or a chat id.
+def text_refusal(text: str) -> str | None:
+    """Why ``text`` cannot be sent, or ``None``: a NUL or other control character
+    other than a newline or tab is refused before the gate (review 528 r1, M3).
+    Format characters stay; the card shows them as escapes (H1)."""
+    if any(unicodedata.category(c) == "Cc" and c not in _TEXT_CONTROLS_ALLOWED for c in text):
+        return "text has a control character; send plain text (newlines and tabs are fine)."
+    return None
 
-    A chat id is exactly as ``messages_read`` printed it. Anything else
-    raises ``ValueError`` with a message the model can act on.
-    """
-    value = raw.strip()
-    if _CHAT_ID.fullmatch(value):
-        return Recipient("chat", value)
+
+def _handle(value: str) -> str | None:
     if _EMAIL.fullmatch(value):
-        return Recipient("handle", value.lower())
+        return value.lower()
     if _PHONE.fullmatch(value):
         digits = re.sub(r"[ ()\-.]", "", value)
         if 5 <= len(digits.lstrip("+")) <= 15:
-            return Recipient("handle", digits)
-    raise ValueError(
-        "to must be a phone number (+15551234567), an email address, or a chat id "
-        "from messages_read."
-    )
+            return digits
+    return None
+
+
+def parse_recipient(raw: str) -> Recipient:
+    """A send target the model gave: a phone number, an email, or a one-person chat id.
+
+    A chat id is exactly as ``messages_read`` printed it. Only printable
+    ASCII is taken (review 528 r1, M2): no lookalike letters, no direction
+    or zero-width characters, no control characters (M3), and no group
+    chat. Anything else raises ``ValueError`` the model can act on.
+    """
+    value = raw.strip(" ")
+    if not value.isascii() or not value.isprintable():
+        raise ValueError(
+            "to has a character outside plain ASCII (a lookalike letter, a hidden or control "
+            "character). Use the address exactly as plain text."
+        )
+    if _GROUP_CHAT_ID.fullmatch(value):
+        raise ValueError("Max does not send to group chats; send to one person instead.")
+    if chat := _CHAT_ID.fullmatch(value):
+        if _handle(chat.group("handle")) is None:
+            raise ValueError(_RECIPIENT_HELP)
+        return Recipient("chat", value)
+    if (handle := _handle(value)) is not None:
+        return Recipient("handle", handle)
+    raise ValueError(_RECIPIENT_HELP)
 
 
 def _clip(text: str, limit: int) -> str:

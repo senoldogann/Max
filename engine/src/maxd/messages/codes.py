@@ -1,18 +1,26 @@
 """One-time codes from recent incoming texts: pure extraction and site matching.
 
 A message counts only when it says it carries a code (a keyword in English
-or Turkish), and the code is the candidate nearest that keyword. When the
-run is on a page, only a message that names that page's site is returned:
-a code meant for the owner's bank must never be typed into a page some
-other site serves (the page may have been reached through an injected
-instruction). Only the code, the sender and the age leave this module;
-the message text never does.
+or Turkish), and the code is the candidate nearest that keyword. A code is
+returned only for an http(s) page, and only from a message that names that
+page's registrable domain (eTLD+1 by the public suffix list, private
+section included) as a whole token: ``mybank.com`` for
+``login.mybank.com``, never ``mybank`` alone, a lookalike suffix, a shared
+host's parent (``github.io``) or the sender (review 528 r1, H3). With no
+such page there is no code at all (H4). Two senders with different codes
+naming one domain are ambiguous, so neither is returned (L5): anyone can
+text the owner a code. Only the code, the sender and the age leave this
+module; the message text never does.
 """
 
+import ipaddress
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from functools import cache
+
+from publicsuffixlist import PublicSuffixList
 
 #: How far back a code is looked for.
 DEFAULT_WINDOW_MINUTES = 10
@@ -29,10 +37,8 @@ _CANDIDATE = re.compile(
     r"(?<![\w.,$€£₺/])(?:[A-Z]-)?(?:\d{3}[ -]\d{3}|\d{4,8})(?![\w$€£₺%]|[.,]\d)"
 )
 _CURRENCY_AFTER = re.compile(r"\s?(?:tl|try|usd|eur|gbp|lira|dollars?|euros?)\b", re.IGNORECASE)
-#: Labels that are a suffix, never the site's own name.
-_SUFFIX_LABELS = frozenset(
-    {"com", "net", "org", "co", "io", "app", "dev", "gov", "edu", "uk", "tr", "de", "www"}
-)
+#: A domain-like run of characters in a message, compared whole.
+_DOMAIN_TOKEN = re.compile(r"[a-z0-9](?:[a-z0-9.\-]*[a-z0-9])?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,7 +57,6 @@ class FoundCode:
     source: str
     sender: str
     received_at: datetime
-    site_named: bool
 
 
 def extract_code(text: str) -> str | None:
@@ -74,48 +79,56 @@ def extract_code(text: str) -> str | None:
     return re.sub(r"[ -]", "", raw)
 
 
-def site_names(host: str) -> tuple[str, ...]:
-    """The words a message would use for ``host``: its name labels, longest first.
+@cache
+def _suffixes() -> PublicSuffixList:
+    return PublicSuffixList()
 
-    ``accounts.google.com`` names ``google``; ``www.my-bank.co.uk`` names
-    ``my-bank`` and ``my bank``. Generic subdomains and suffixes are dropped.
+
+def registrable_domain(host: str | None) -> str | None:
+    """``host``'s eTLD+1 (``login.mybank.co.uk`` is ``mybank.co.uk``), or ``None``.
+
+    An IP address, a single label, a bare public suffix or a non-ASCII host
+    has none. The private section counts as a suffix, so ``evil.github.io``
+    is its own domain, never ``github.io``.
     """
-    labels = [label for label in host.lower().strip(".").split(".") if label]
-    if len(labels) < 2:
-        return tuple(labels)
-    core = labels[:-1]
-    while len(core) > 1 and core[-1] in _SUFFIX_LABELS:
-        core.pop()
-    name = core[-1]
-    names = {name, name.replace("-", " "), name.replace("-", "")}
-    return tuple(sorted((n for n in names if len(n) >= 2), key=len, reverse=True))
+    name = (host or "").strip(".").lower()
+    if not name or not name.isascii():
+        return None
+    try:
+        ipaddress.ip_address(name.strip("[]"))
+    except ValueError:
+        pass
+    else:
+        return None
+    return _suffixes().privatesuffix(name)
 
 
-def names_site(text: str, sender: str, host: str) -> bool:
-    """Whether the message or its sender names the site ``host`` serves."""
-    haystack = f"{text}\n{sender}".casefold()
+def names_domain(text: str, domain: str) -> bool:
+    """Whether ``text`` names ``domain`` as a whole token, or a subdomain of it."""
     return any(
-        re.search(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", haystack)
-        for name in site_names(host)
+        token == domain or token.endswith(f".{domain}")
+        for token in _DOMAIN_TOKEN.findall(text.casefold())
     )
 
 
-def newest_code(
-    texts: Sequence[IncomingText], now: datetime, minutes: int, host: str | None
-) -> FoundCode | None:
-    """The newest code within ``minutes`` of ``now``; matched to ``host`` when given."""
+def matching_codes(
+    texts: Sequence[IncomingText], now: datetime, minutes: int, domain: str
+) -> tuple[FoundCode, ...]:
+    """Codes within ``minutes`` of ``now`` from texts naming ``domain``, newest first."""
     since = now - timedelta(minutes=minutes)
+    found: list[FoundCode] = []
     for item in sorted(texts, key=lambda text: text.received_at, reverse=True):
         if item.received_at < since or item.received_at > now + timedelta(minutes=1):
             continue
         code = extract_code(item.text)
-        if code is None:
-            continue
-        named = host is not None and names_site(item.text, item.sender, host)
-        if host is not None and not named:
-            continue
-        return FoundCode(code, item.source, item.sender, item.received_at, named)
-    return None
+        if code is not None and names_domain(item.text, domain):
+            found.append(FoundCode(code, item.source, item.sender, item.received_at))
+    return tuple(found)
+
+
+def _ambiguous(found: Sequence[FoundCode]) -> bool:
+    """Different codes from different senders: one may be someone else's."""
+    return len({item.sender for item in found}) > 1 and len({item.code for item in found}) > 1
 
 
 def _age(found: FoundCode, now: datetime) -> str:
@@ -126,14 +139,18 @@ def _age(found: FoundCode, now: datetime) -> str:
 _SENDER_SAFE = re.compile(r"[^\w@.+\- ]")
 
 
-def describe_code(found: FoundCode | None, now: datetime, host: str | None, minutes: int) -> str:
+def describe_codes(found: Sequence[FoundCode], now: datetime, domain: str, minutes: int) -> str:
     """The tool's answer: the code and where it came from, never the message."""
-    if found is None:
-        where = f" naming {host}" if host else ""
+    if not found:
         return (
-            f"No one-time code{where} arrived in Messages in the last {minutes} minutes. "
-            "Wait for it and try again, or ask the owner for it."
+            f"No one-time code naming {domain} arrived in Messages in the last {minutes} "
+            "minutes. Wait for it and try again, or ask the owner for it."
         )
-    sender = _SENDER_SAFE.sub("", found.sender)[:80] or "unknown sender"
-    matched = f"; it names {host}" if found.site_named and host else ""
-    return f"Code {found.code} from {sender} in {found.source}, {_age(found, now)}{matched}."
+    if _ambiguous(found):
+        return (
+            f"Different senders texted different codes naming {domain}; ask the owner which "
+            "one to use."
+        )
+    newest = found[0]
+    sender = _SENDER_SAFE.sub("", newest.sender)[:80] or "unknown sender"
+    return f"Code {newest.code} for {domain} from {sender} in {newest.source}, {_age(newest, now)}."

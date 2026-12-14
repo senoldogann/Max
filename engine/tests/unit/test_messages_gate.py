@@ -2,7 +2,9 @@
 
 Until conversation taint lands every chat counts as tainted, so a send asks
 in every mode, Full Auto with Inherit included; a Block on Send refuses it
-without a card. Reading Messages has no policy category and never asks.
+without a card. Reading Messages and one-time codes ask in every mode too
+until taint lands (review 528 r1, M1), and a Mac control Block refuses
+all three (L4).
 """
 
 import asyncio
@@ -10,6 +12,8 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import cast
+
+import pytest
 
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
@@ -107,15 +111,36 @@ def test_a_block_on_send_refuses_without_a_card(tmp_path: Path) -> None:
     assert text.startswith("Blocked by permissions: send.")
 
 
-def test_a_read_never_asks(tmp_path: Path) -> None:
+@pytest.mark.parametrize("tool", ["messages_read", "one_time_code"])
+def test_a_read_asks_in_full_auto(tmp_path: Path, tool: str) -> None:
+    """Found in review 528 r1 (M1): in Full Auto a read opened no card, so chat
+    text or a code could leave through web_fetch with no card at all."""
+
     async def run() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         broker = _Broker("denied")
         gate = ApprovalGate(cast(ApprovalBroker, broker), fixture.tokens, fixture.policy)
-        decision = await gate.check(
-            fixture.run("ask_risky"), "messages_read", ToolTarget("", "messages_read")
-        )
-        assert decision.allowed and broker.requests == []
+        decision = await gate.check(fixture.run("full_auto"), tool, ToolTarget("", tool))
+        assert not decision.allowed
+        [request] = broker.requests
+        assert request.tool == tool
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize("tool", ["messages_read", "one_time_code", "messages_send"])
+def test_a_mac_control_block_refuses_messages(tmp_path: Path, tool: str) -> None:
+    """Found in review 528 r1 (L4): the owner could not Block Messages at all."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        fixture.set_policy("desktop_control", "block")
+        broker = _Broker("allowed")
+        gate = ApprovalGate(cast(ApprovalBroker, broker), fixture.tokens, fixture.policy)
+        target = ToolTarget("", "send", name="+15551234567", text="hi")
+        decision = await gate.check(fixture.run("full_auto"), tool, target)
+        assert not decision.allowed and broker.requests == []
+        assert "desktop_control" in decision.reason
 
     asyncio.run(run())
 

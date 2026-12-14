@@ -14,6 +14,7 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 """
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.message_card import message_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
@@ -260,24 +261,6 @@ def _goal(category: ApprovalCategory, target: ToolTarget, update: bool) -> Appro
     )
 
 
-def _message(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """An iMessage send (task 611): the owner approves the recipient and the text
-    itself, so the card shows both, the text bounded like a memory write's."""
-    recipient = clean_label(target.name, 100)
-    return ApprovalPresentation(
-        "desktop_control_app",
-        ApprovalTitleArgs(app="Messages", control=recipient),
-        "mail",
-        _rows(
-            _row("App", f"Messages ({clean_label(target.app_bundle_id, 160)})"),
-            _row("Action", "send"),
-            _row("To", recipient),
-            _row("Message", _excerpt(target.text or "")),
-            _category(category),
-        ),
-    )
-
-
 def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     return ApprovalPresentation(
         "generic",
@@ -335,7 +318,7 @@ def approval_presentation(
         case "shell_run":
             return _shell(category, target)
         case "messages_send":
-            return _message(category, target)
+            return message_presentation(_category(category), target)
         case _:
             return _generic(category, target)
 

@@ -7,11 +7,11 @@ import pytest
 
 from maxd.messages.codes import (
     IncomingText,
-    describe_code,
+    describe_codes,
     extract_code,
-    names_site,
-    newest_code,
-    site_names,
+    matching_codes,
+    names_domain,
+    registrable_domain,
 )
 from maxd.messages.logic import (
     Message,
@@ -57,7 +57,6 @@ def test_message_body_prefers_text_and_names_an_attachment_only_message() -> Non
     [
         ("+1 (555) 123-4567", Recipient("handle", "+15551234567")),
         ("Ayse@Example.com", Recipient("handle", "ayse@example.com")),
-        ("iMessage;+;chat123456789", Recipient("chat", "iMessage;+;chat123456789")),
         ("any;-;+15551234567", Recipient("chat", "any;-;+15551234567")),
     ],
 )
@@ -66,7 +65,13 @@ def test_parse_recipient_accepts_numbers_emails_and_chat_ids(raw: str, expected:
 
 
 @pytest.mark.parametrize(
-    "raw", ["Mom", "12", 'a"; do shell script "x', "iMessage;+;chat 1", "+1234567890123456789"]
+    "raw",
+    [
+        "Mom",
+        "12",
+        'a"; do shell script "x',
+        "+1234567890123456789",
+    ],
 )
 def test_parse_recipient_refuses_anything_else(raw: str) -> None:
     with pytest.raises(ValueError, match="phone number"):
@@ -120,41 +125,39 @@ def test_extract_code_ignores_numbers_that_are_not_codes(text: str) -> None:
     assert extract_code(text) is None
 
 
-def test_site_names_drop_subdomains_and_suffixes() -> None:
-    assert site_names("accounts.google.com") == ("google",)
-    assert set(site_names("www.my-bank.co.uk")) == {"my-bank", "my bank", "mybank"}
-    assert names_site("Your GitHub code is 1234", "", "github.com")
-    assert not names_site("Your Googleplex code is 1234", "", "google.com")
+def test_registrable_domain_is_etld_plus_one() -> None:
+    assert registrable_domain("accounts.google.com") == "google.com"
+    assert registrable_domain("www.my-bank.co.uk") == "my-bank.co.uk"
+    assert names_domain("Your code for github.com is 1234", "github.com")
+    assert not names_domain("Your code for googleplex.com is 1234", "google.com")
 
 
 def _text(minutes_ago: float, text: str, sender: str = "+15550001111") -> IncomingText:
     return IncomingText("Messages", sender, _NOW - timedelta(minutes=minutes_ago), text)
 
 
-def test_newest_code_takes_only_a_code_that_names_the_page_site() -> None:
+def test_matching_codes_take_only_a_code_that_names_the_page_domain() -> None:
     """A newer code for another service is never handed to this page."""
     texts = (
-        _text(1, "Your MyBank code is 999111"),
-        _text(3, "Your GitHub verification code is 482913"),
+        _text(1, "Your mybank.com code is 999111"),
+        _text(3, "Your github.com verification code is 482913"),
     )
-    found = newest_code(texts, _NOW, 10, "github.com")
-    assert found is not None and found.code == "482913" and found.site_named
-    assert newest_code(texts, _NOW, 10, "evil.example") is None
-    newest = newest_code(texts, _NOW, 10, None)
-    assert newest is not None and newest.code == "999111" and not newest.site_named
+    found = matching_codes(texts, _NOW, 10, "github.com")
+    assert [item.code for item in found] == ["482913"]
+    assert matching_codes(texts, _NOW, 10, "evil.example") == ()
 
 
-def test_newest_code_skips_codes_older_than_the_window() -> None:
-    assert newest_code((_text(11, "GitHub code 482913"),), _NOW, 10, None) is None
+def test_matching_codes_skip_codes_older_than_the_window() -> None:
+    assert matching_codes((_text(11, "github.com code 482913"),), _NOW, 10, "github.com") == ()
 
 
-def test_describe_code_never_repeats_the_message_text() -> None:
-    item = _text(2, "Your GitHub code is 482913. Secret note: meet at noon")
-    found = newest_code((item,), _NOW, 10, "github.com")
-    answer = describe_code(found, _NOW, "github.com", 10)
-    assert answer == "Code 482913 from +15550001111 in Messages, 2 min ago; it names github.com."
+def test_describe_codes_never_repeats_the_message_text() -> None:
+    item = _text(2, "Your github.com code is 482913. Secret note: meet at noon")
+    found = matching_codes((item,), _NOW, 10, "github.com")
+    answer = describe_codes(found, _NOW, "github.com", 10)
+    assert answer == "Code 482913 for github.com from +15550001111 in Messages, 2 min ago."
     assert "noon" not in answer
-    assert "No one-time code naming github.com" in describe_code(None, _NOW, "github.com", 10)
+    assert "No one-time code naming github.com" in describe_codes((), _NOW, "github.com", 10)
 
 
 def test_osascript_gets_the_recipient_and_text_as_arguments_never_as_script() -> None:
