@@ -72,10 +72,15 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
-#: is listed, so adding such a route needs no API version bump.
+#: is listed, so adding such a route needs no API version bump once MaxKit's
+#: guarded-routes.json names it (docs/architecture/guarded-routes.md). The
+#: contract gate reads these names with ``ast``: keep this a literal tuple.
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
+#: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
+#: run; the chat's Resume button shows only when this name is listed
+#: and the failure says ``can_resume`` (task 346).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -84,6 +89,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "claude_model_choice",
     "live_remote_input",
     "scheduler_hold",
+    "run_resume",
 )
 
 

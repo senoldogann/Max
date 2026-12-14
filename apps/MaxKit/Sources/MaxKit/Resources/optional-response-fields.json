@@ -13,11 +13,15 @@
   },
   {
     "field": "GET /v1/conversations/{conversation_id}/messages response 200[].failure.can_resume",
-    "type": "MessageFailureOut (not read)"
+    "type": "MessageFailureOut.canResume"
   },
   {
     "field": "GET /v1/activity response 200[].can_resume",
-    "type": "ActivityItem (not read)"
+    "type": "ActivityItem.canResume"
+  },
+  {
+    "field": "GET /v1/activity response 200[].refusal",
+    "type": "ActivityItem.refusal"
   },
   {
     "field": "GET /v1/schedules response 200[].hook_enabled",

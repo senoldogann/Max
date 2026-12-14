@@ -10,7 +10,11 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from maxd.api.approval_events import ApprovalRequestedEvent, ApprovalResolvedEvent
+from maxd.api.approval_events import (
+    ApprovalRequestedEvent,
+    ApprovalResolvedEvent,
+    StepRefusedEvent,
+)
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
@@ -345,6 +349,7 @@ RunEventOut = Annotated[
     | ApprovalResolvedEvent
     | VaultFillEvent
     | ToolStepEventOut
+    | StepRefusedEvent
     | SecretRequestedEvent
     | SecretResolvedEvent
     | StartedEvent,

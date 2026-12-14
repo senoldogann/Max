@@ -265,11 +265,14 @@ nothing else was loosened.
   whose `kind` is `decodeIfPresent` and reads nil from an older engine. One check per route decodes
   a detail without `kind` and finds it nil.
 - **`can_resume`** (task 491), on `MessageFailureOut` (the messages route) and `ActivityItemOut`
-  (`GET /v1/activity`). MaxKit has no property for either: Swift's synthesized decoding ignores the key, so the old engine's answer without it cannot break
-  the app. A field the app never reads is still listed, never excused by the gate: the list stays
-  the one place the claim "the new app tolerates its absence" is made, and the check decodes the row
-  without the key and compares it with the expected value, so a later non-optional `canResume`
-  throws there and fails the entry.
+  (`GET /v1/activity`). MaxKit now reads both with `decodeIfPresent(...) ?? false`, so the old
+  engine's answer without the key decodes as false; each check decodes the row without the key.
+- **`refusal`** (task 387), on `ActivityItemOut` (`GET /v1/activity`), added with a default after
+  `stable-20261214`. MaxKit's `ActivityItem.refusal` is `decodeIfPresent` and reads nil from an older
+  engine; the activity check decodes a row without it. `ActivityRefusalOut` and the
+  `step_refused` run event (moved to `api/approval_events.py` beside the approval events, keeping
+  `api/responses.py` under the line limit) derive from `ResponseModel`; the event is a new union
+  member, which the old app skips.
 - **`hook_enabled`** (task 345), on every route that answers a `ScheduleOut`: the schedule list and
   detail, create, edit and the Claude-hook switch. MaxKit's `Schedule` has no property for it, so the
   old engine's answer without it cannot break the app; one check decodes a schedule without the key.

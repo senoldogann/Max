@@ -364,11 +364,28 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   does not offer the action, and adding such a route needs no API version bump; `message_edit` (the
   message revision routes), `attachments` (the upload routes, with the limits in
   `attachment_limits`) and `conversation_change` (the engine serves
-  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) are listed
-  today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
-  `live.md`). An engine that predates `features` omits it, and every feature then reads as off. The
-  contract gate classes a route added to the schema as compatible for both pairs on that rule, and
-  records that it cannot read the app's gating.
+  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) and
+  `run_resume` (`POST /v1/runs/{run_id}/resume`, behind the chat's Resume button, which shows only
+  when the name is listed and the failure says `can_resume`) are listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  `live.md`). An engine that predates `features` omits it, and every feature then reads as off.
+  A route added at the same API version is mergeable only as a guarded route (task 526, details and
+  residual risks in [guarded-routes.md](guarded-routes.md)): (1) the engine reports a new capability on
+  `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (listed in
+  `optional-response-fields.json`, below) or a new name in `VERSION_FEATURES`; (2)
+  `apps/MaxKit/Sources/MaxKit/Resources/guarded-routes.json` names the route (`"METHOD /path"`, the
+  path template exactly as in `openapi.json`) with that capability; (3) the one MaxKit client method
+  that builds the route's request takes the version answer and throws `EngineCapabilityMissing`
+  before building anything when the capability is absent, and `GuardedRoutesTests` gets the route's
+  case. The gate reads the list from HEAD and calls the added route compatible for the new app with
+  the old engine only when the list names it, HEAD reports the capability as a plain boolean or a
+  features name, and the baseline tag's engine reports no capability of that name; otherwise the
+  route is breaking for that pair and needs an API version bump. The old app with the new engine is
+  always compatible. What the gate still cannot see: a second caller that reaches the route without
+  the client method, a capability the engine reports while the route does not work, and an older
+  engine that reports the capability by another means (see guarded-routes.md).
+  An added route no app calls (`NOT_CALLED` in `engine/scripts/decode_fixture_table.py`, proven by a
+  scan of MaxKit's call sites) is compatible for both pairs; once the app calls it, it moves to
+  `guarded-routes.json` with its capability.
   A response field is required in `openapi.json` exactly when every answer carries it, default or
   not: response models derive from `maxd.response_model.ResponseModel`, and a field the engine may
   omit is declared with `exclude_if` (task 530). So a response field added with a default breaks
@@ -376,7 +393,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `apps/MaxKit/Sources/MaxKit/Resources/optional-response-fields.json`, read from the checkout and
   proven entry by entry by `OptionalResponseFieldsTests`; capability flags on `GET /v1/version`
   take that path. A field the app never decodes is listed too, with a check that the row decodes
-  without it (`can_resume` on the messages and activity routes). A response model is never a request body.
+  without it (`hook_enabled` on the schedule routes). A response model is never a request body.
   The optional `goal_hierarchy` capability enables goal create and patch requests
   with `parent_id`; a client must omit that field unless the capability is true (including an explicit
   null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.

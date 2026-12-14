@@ -212,6 +212,7 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     )
     _capture_runs(client, capture, conversation_id)
     _capture_revisions(client, capture)
+    _capture_run_resume(capture)
     _capture_secret_settings(client, capture)
     capture_browser_teach(client, capture)
     _capture_policy_devices(client, capture)
@@ -370,6 +371,18 @@ def _capture_revisions(client: Client, capture: Capture) -> None:
     )
     _wait_run_finished(client, text(regenerated, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+
+
+def _capture_run_resume(capture: Capture) -> None:
+    """The resume route's fixture, copied from the send answer.
+
+    The seeded engine's runs finish, so it holds no cut-off run a
+    resume could continue, and a baseline predates the route
+    altogether. The answer is the same ``CreatedRun`` either way, so
+    the fixture is synthesised from ``message-send`` and marked as
+    such, the revision routes' baseline rule (task 346).
+    """
+    capture.synthesise("run-resume", "message-send")
 
 
 def _capture_policy_devices(client: Client, capture: Capture) -> None:

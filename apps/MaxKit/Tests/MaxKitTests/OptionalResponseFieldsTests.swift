@@ -67,16 +67,16 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 return row.label == "Command" && row.value == "ls" && row.kind == nil
             }
         case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.can_resume":
-            // MessageFailureOut has no can_resume property: the app never
-            // reads it, so its absence cannot break the row.
+            // MessageFailureOut decodes can_resume as false when absent.
             return {
                 let json = #"{"code":"interrupted","message":"Stopped","error_detail":null}"#
                 let row = try JSONDecoder().decode(MessageFailureOut.self, from: Data(json.utf8))
                 return row == MessageFailureOut(code: .interrupted, message: "Stopped", errorDetail: nil)
             }
-        case "GET /v1/activity response 200[].can_resume":
-            // ActivityItem has no can_resume property: the app never
-            // reads it, so its absence cannot break the row.
+        case "GET /v1/activity response 200[].can_resume",
+            "GET /v1/activity response 200[].refusal":
+            // ActivityItem decodes can_resume as false and refusal as nil
+            // when the installed engine does not send them.
             return {
                 let json =
                     #"[{"id":"activity-1","conversation_id":"conversation-1","kind":"chat","#
@@ -85,6 +85,7 @@ final class OptionalResponseFieldsTests: XCTestCase {
                     + #""engine_title_kind":"literal","actions":["browsed_web"]}]"#
                 let rows = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
                 return rows.count == 1 && rows.first?.id == "activity-1"
+                    && rows.first?.canResume == false && rows.first?.refusal == nil
             }
         case "GET /v1/schedules response 200[].hook_enabled",
             "GET /v1/schedules/{schedule_id} response 200.hook_enabled",

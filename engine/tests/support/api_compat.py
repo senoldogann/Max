@@ -22,10 +22,11 @@ close codes (its JSON messages are ``engine/live-schema.json``,
 compared by ``classify_live`` once a stable tag carries that file;
 task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
-and omitted versus null. A route added is compatible for both pairs
-by the project's rule that an app reaches a new route only when
-``GET /v1/version`` lists its feature; the gate cannot read the app's
-gating. A value added to a request enum (a parameter or a request
+and omitted versus null. A route added is compatible for the new
+app with the old engine only behind a capability the app declares in
+``guarded-routes.json`` (support.api_compat_guarded, task 526); the gate
+trusts MaxKit's per-entry test for the guard itself and cannot see a
+second caller that skips it. A value added to a request enum (a parameter or a request
 body field) is likewise compatible for both pairs: an older app
 only sends values that already existed, and a newer app sends the
 new value only where the engine serves it; removing a request
@@ -41,6 +42,7 @@ the next tag is excused by that bump, correct while only
 """
 
 from maxd.json_types import JsonObject
+from support import api_compat_guarded as _g
 from support import api_compat_rules as _r
 from support import api_compat_schema as _s
 from support import api_compat_sent as _sent
@@ -56,6 +58,8 @@ def classify(
     open_response_fields: frozenset[str],
     new_app_optional: frozenset[str] = frozenset(),
     rebaselined: frozenset[str] = frozenset(),
+    *,
+    guards: _g.Guards = _g.NO_GUARDS,
 ) -> list[Difference]:
     """Every difference between the schemas, classified for both pairs.
 
@@ -66,7 +70,8 @@ def classify(
     optional, from HEAD. ``rebaselined`` names the response fields
     measured as always sent though the unstamped baseline published
     them optional; it applies only while the baseline lacks the stamp
-    (support.api_compat_sent, task 530).
+    (support.api_compat_sent, task 530). ``guards`` excuses an added
+    route for the new app (task 526); the default excuses none.
     """
     context = Context(
         _s.schemas(baseline),
@@ -86,14 +91,7 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                # An app reaches a new route only when `GET /v1/version`
-                # lists its feature in `features`, so an engine without the
-                # route never sees the call and both pairs still work. The
-                # classifier cannot read that gating, so this rule is the
-                # project's: a route added to the schema is compatible, and
-                # every such route is behind a listed feature (see
-                # docs/architecture/engine-api.md, Versions).
-                differences += _r.both("compatible", "compatible", f"{route}: route added")
+                differences += _g.route_added(route, guards)
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])

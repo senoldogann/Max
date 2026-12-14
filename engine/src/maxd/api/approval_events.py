@@ -1,6 +1,6 @@
-"""The approval run events, split from ``maxd.api.responses`` (task 530)
-to keep that module under the line limit. The run event union there
-names both."""
+"""The approval run events and the pre-card refusal, split from
+``maxd.api.responses`` (task 530) to keep that module under the line
+limit. The run event union there names them."""
 
 from typing import Literal
 
@@ -14,6 +14,7 @@ from maxd.approvals.types import (
     ApprovalTitleKey,
 )
 from maxd.response_model import ResponseModel
+from maxd.step_refused import RefusalReason
 
 
 class ApprovalDetailEvent(ResponseModel):
@@ -54,3 +55,21 @@ class ApprovalResolvedEvent(BaseModel):
     type: Literal["approval_resolved"]
     approval_id: str
     status: ApprovalResolution
+
+
+class StepRefusedEvent(ResponseModel):
+    """One step refused before any approval card (task 387).
+
+    ``reason`` is a closed set the apps read openly, so a newer
+    engine's value decodes as unknown there; an older app skips the
+    whole event type, which is how this member joins the union
+    without an API version bump. Categories and card keys only: no
+    page text, path or typed value rides in it.
+    """
+
+    type: Literal["step_refused"]
+    tool: str
+    reason: RefusalReason
+    categories: list[ApprovalCategory]
+    title_key: ApprovalTitleKey = "generic"
+    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()

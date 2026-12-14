@@ -1,0 +1,22 @@
+"""Which tools bring untrusted text into a conversation: the hook for taint (task 319).
+
+Conversation taint is not on main yet. When it lands, it marks the
+conversation by wrapping the tool registry's handlers
+(``ToolRegistry.wrapped``, the seam the Go run already honours) and asks
+:func:`taints_conversation` which calls mark it. The list follows
+``docs/architecture/hands.md`` ("Taint", Sources): every ``browser_*`` tool,
+the CLI's ``web_search``, ``web_fetch`` and ``desktop_look``, plus
+``watch_video`` (task 331), whose captions are a video owner's words.
+``file_read`` outside the workspace and memory written under taint join
+when those tools exist.
+"""
+
+#: The tools, by name, whose results are untrusted text.
+TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
+    {"web_search", "web_fetch", "watch_video", "desktop_look"}
+)
+
+
+def taints_conversation(tool: str) -> bool:
+    """Whether a call of ``tool`` puts untrusted text into the conversation."""
+    return tool.startswith("browser_") or tool in TAINT_SOURCE_TOOLS
