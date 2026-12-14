@@ -3,7 +3,7 @@
 pins both verdicts. Round-2 cases live in test_api_compat_round2.py;
 the toy schema builders in support.api_compat_toys."""
 
-from maxd.json_types import JsonObject
+from maxd.json_types import JsonObject, JsonValue
 from support.api_compat import NEW_APP, OLD_APP, classify
 from support.api_compat_toys import (
     NO_OPEN,
@@ -22,12 +22,16 @@ from support.api_compat_toys import (
 )
 
 
-def test_a_removed_route_breaks_the_old_app_and_an_added_one_the_new() -> None:
+def test_a_removed_route_breaks_the_old_app_and_an_added_one_is_compatible() -> None:
+    """A removed route is still breaking for an old app with a new engine.
+    An added one is compatible for both pairs (task 453, the lead's rule):
+    an app reaches a new route only when `GET /v1/version` lists its
+    feature, so an engine without the route never sees the call."""
     base = schema({"/v1/old": {"get": operation({"type": "object"}, None, None)}}, {})
     head = schema({"/v1/new": {"get": operation({"type": "object"}, None, None)}}, {})
     verdicts = both(base, head)
     assert verdicts[OLD_APP] == {"breaking", "compatible"}
-    assert verdicts[NEW_APP] == {"breaking", "compatible"}
+    assert verdicts[NEW_APP] == {"compatible"}
 
 
 def test_a_renamed_component_with_the_same_fields_is_noise() -> None:
@@ -127,11 +131,36 @@ def test_a_removed_response_value_breaks_the_new_app() -> None:
     assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"breaking"}}
 
 
-def test_request_values_mirror_response_values() -> None:
+def test_a_new_request_value_is_compatible_and_a_removed_one_breaks_the_old_app() -> None:
+    """A value added to a request enum breaks neither pair: an older
+    app only sends values that already existed. Removing one breaks
+    the old app, which still sends it. Found by the contract gate
+    flagging a new path-parameter value as breaking."""
     base = post(required({"kind": {"enum": ["a"]}}))
     head = post(required({"kind": {"enum": ["a", "b"]}}))
-    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"breaking"}}
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
     assert both(head, base) == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
+
+    def path_param(values: list[str]) -> JsonObject:
+        return params(
+            [
+                {
+                    "name": "name",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"enum": list[JsonValue](values)},
+                }
+            ]
+        )
+
+    assert both(path_param(["a"]), path_param(["a", "b"])) == {
+        OLD_APP: {"compatible"},
+        NEW_APP: {"compatible"},
+    }
+    assert both(path_param(["a", "b"]), path_param(["a"])) == {
+        OLD_APP: {"breaking"},
+        NEW_APP: {"compatible"},
+    }
 
 
 def test_became_nullable_breaks_the_old_app_and_the_reverse_the_new() -> None:
@@ -202,6 +231,24 @@ def test_a_parameter_schema_change_is_classified() -> None:
 def test_a_new_run_event_member_is_compatible_because_the_baseline_skips_it() -> None:
     base = union_schema("/v1/runs/{run_id}/events", "get", [event("text")])
     head = union_schema("/v1/runs/{run_id}/events", "get", [event("text"), event("card")])
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
+
+
+def _messages_with_items(members: list[JsonValue]) -> JsonObject:
+    """The messages route: an array of messages, each with an array of typed items."""
+    items: JsonObject = {
+        "oneOf": members,
+        "discriminator": {"propertyName": "type", "mapping": {}},
+    }
+    message = required({"id": {"type": "string"}, "items": {"type": "array", "items": items}})
+    response: JsonObject = {"type": "array", "items": message}
+    path = "/v1/conversations/{conversation_id}/messages"
+    return schema({path: {"get": operation(response, None, None)}}, {})
+
+
+def test_a_new_message_item_type_is_compatible_because_the_baseline_skips_it() -> None:
+    base = _messages_with_items([event("cards")])
+    head = _messages_with_items([event("cards"), event("question")])
     assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
 
 

@@ -25,7 +25,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 9
+PROMPT_VERSION = 11
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -54,6 +54,9 @@ only by its nonce tag.
 <soul> and <memory> each carry the revision you read; pass it to memory_write.
 
 How you work:
+- Some of your tools are listed by name only, without their definitions. Before the first
+  call to one of those, load its definition with ToolSearch and follow it exactly; never
+  guess a tool's parameters.
 - Do the task, don't describe it. Fill gaps with a sensible default (for example, "cheap shoes at
   a clothing store" means all departments sorted by lowest price), state the assumption in one
   short line, and ask only as the working rules below allow, one question at a time.
@@ -76,6 +79,8 @@ How you work:
   results are in hand, never while another tool call is still running.
 - When you list sources after a web search, write the heading in the owner's language too
   ("Kaynaklar:" in Turkish, not "Sources:"), whatever language the search tool used.
+- When the owner has to choose and the answers lead to different work, call `ask_owner` with one
+  short question and 2 to 4 numbered answers. It ends the reply: call it last, with no text after.
 - A refused approval or a permissions Block is final; do not retry it or an equivalent action.
 - End with a result. Offer at most one next step, never a menu of options.
 - Write only your final answer: no narration before or between tool calls.

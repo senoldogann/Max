@@ -14,7 +14,8 @@ struct SetupChecklist: View {
     let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     @Environment(\.openURL) private var openURL
-    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
+    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
+        defaultDictationLocaleIdentifier(appLanguage: appInterfaceLocale(bundle: .main))
 
     var body: some View {
         Section {
