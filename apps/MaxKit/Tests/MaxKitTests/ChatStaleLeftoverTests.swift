@@ -1,0 +1,157 @@
+import Foundation
+import XCTest
+@testable import MaxKit
+
+/// Leftovers from the independent review of the stale-load fix (task 356):
+/// a conversation created for a chat the owner already left, the connected
+/// flag after a dropped start, and a half-streamed reply in the cache.
+/// Each test drives a held engine, so the order of answers is the test's.
+@MainActor
+final class ChatStaleLeftoverTests: StaleLoadTestCase {
+
+    private let versionJSON = #"{"api_version":3,"engine_version":"1.0","chat_queue":true}"#
+
+    /// The first send of a new chat creates its conversation and the owner
+    /// opens B meanwhile: the created chat belongs to nobody, so it is
+    /// deleted on maxd instead of staying as an empty row in the drawer.
+    /// Before the fix nothing deleted it.
+    func testAConversationCreatedAfterASwitchIsDeleted() async throws {
+        let (session, _) = try makeSession()
+        session.setDraft("hi")
+        let sending = Task { await session.send(spoken: false, language: "en") }
+        let create = try await held("POST /v1/conversations")
+        try await open(session, "B")
+
+        create.answer(HeldEngine.conversationJSON("N"))
+        let deletion = try await held("DELETE /v1/conversations/N")
+        deletion.answer(status: 204, body: "")
+        await sending.value
+
+        XCTAssertEqual(session.openConversationID, "B")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from B"])
+        XCTAssertEqual(session.draft, "hi")
+        XCTAssertTrue(session.posts.isEmpty)
+    }
+
+    /// A cold start is in flight and opening B fails with an answer from
+    /// maxd (500), then the start's result is dropped as stale. maxd
+    /// answered, so the chat is connected; before the fix nothing set the
+    /// flag and the avatar showed disconnected until something else moved
+    /// the state. The start also reports itself superseded, so a root does
+    /// not route on its version check.
+    func testAFailedOpenDuringAStartLeavesTheChatConnected() async throws {
+        let (session, _) = try makeSession()
+        let starting = Task { await session.start() }
+        let version = try await held("GET /v1/version")
+        let list = try await held("GET /v1/conversations")
+
+        let opening = Task { await session.open(conversationID: "B") }
+        try await answerMode("B")
+        try await held("GET /v1/conversations/B/messages")
+            .answer(status: 500, body: #"{"detail":"boom"}"#)
+        await opening.value
+
+        XCTAssertTrue(session.isConnected, "maxd answered the open, so the chat is connected")
+        XCTAssertEqual(session.connectionState, .live)
+        XCTAssertFalse(session.isReadOnly)
+        XCTAssertNotNil(session.transcript.failure)
+
+        version.answer(versionJSON)
+        list.answer("[]")
+        let outcome = await starting.value
+        guard case .superseded(.success(_)) = outcome else {
+            XCTFail("the dropped start did not report itself superseded: \(outcome)")
+            return
+        }
+        XCTAssertTrue(session.isConnected)
+        XCTAssertEqual(session.connectionState, .live)
+        XCTAssertFalse(session.isLoading)
+    }
+
+    /// The version check of a start the owner already moved past fails
+    /// while B is open: B stays open and connected, and the outcome says
+    /// superseded, so a root leaves B alone instead of routing the failed
+    /// check to its unavailable or offline state.
+    func testAStaleStartFailureReportsItselfSuperseded() async throws {
+        let (session, _) = try makeSession()
+        let starting = Task { await session.start() }
+        let version = try await held("GET /v1/version")
+        let list = try await held("GET /v1/conversations")
+        try await open(session, "B")
+
+        version.fail(.notConnectedToInternet)
+        list.fail(.notConnectedToInternet)
+        let outcome = await starting.value
+
+        guard case .superseded(.failure(_)) = outcome else {
+            XCTFail("the dropped start did not report itself superseded: \(outcome)")
+            return
+        }
+        XCTAssertEqual(session.openConversationID, "B")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from B"])
+        XCTAssertTrue(session.isConnected)
+        XCTAssertEqual(session.connectionState, .live)
+    }
+
+    /// A reachable poll while the state is already live still repairs the
+    /// flags a dropped start left behind. Before the fix the live-to-live
+    /// transition returned at once and the chat stayed disconnected.
+    func testAReachablePollRepairsALiveButDisconnectedChat() async throws {
+        let (session, _) = try makeSession()
+        XCTAssertEqual(session.connectionState, .live)
+        XCTAssertFalse(session.isConnected)
+
+        await session.applyConnectionSignal(.reachable, error: nil, saveCache: true)
+
+        XCTAssertTrue(session.isConnected)
+        XCTAssertFalse(session.isReadOnly)
+        XCTAssertEqual(session.connectionState, .live)
+    }
+
+    /// maxd is lost while a reply streams: the cache keeps the history up
+    /// to the owner's message, never the half reply, which a cold start
+    /// offline would paint as a finished one. Before the fix the half
+    /// reply was cached.
+    func testALostEngineDoesNotCacheTheHalfReply() async throws {
+        let (session, store) = try makeSession()
+        let events = try await openRunning(session, "A", runID: "run-a")
+        events.send(HeldEngine.eventFrame(id: 1, json: #"{"type":"text_delta","text":"half reply"}"#))
+        events.send(
+            HeldEngine.eventFrame(id: 2, json: #"{"type":"tool_call","id":"t1","name":"web_search"}"#)
+        )
+        await until("the half reply shows in A") {
+            session.transcript.messages.map(\.text) == ["from A", "half reply"]
+        }
+
+        await session.applyConnectionSignal(
+            .unreachable, error: URLError(.notConnectedToInternet), saveCache: true
+        )
+
+        XCTAssertEqual(session.connectionState, .lost)
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["from A", "half reply"])
+        try await assertCache(store, holds: "A", texts: ["from A"], after: session)
+    }
+
+    /// The reply stream itself drops with the engine: the half reply stays
+    /// on screen, and the cache the drop writes still holds no half reply.
+    func testADroppedStreamDoesNotCacheTheHalfReply() async throws {
+        let (session, store) = try makeSession()
+        let events = try await openRunning(session, "A", runID: "run-a")
+        events.send(HeldEngine.eventFrame(id: 1, json: #"{"type":"text_delta","text":"half reply"}"#))
+        events.send(
+            HeldEngine.eventFrame(id: 2, json: #"{"type":"tool_call","id":"t1","name":"web_search"}"#)
+        )
+        await until("the half reply shows in A") {
+            session.transcript.messages.map(\.text) == ["from A", "half reply"]
+        }
+
+        events.fail(.notConnectedToInternet)
+        await until("the chat went lost") { session.connectionState == .lost }
+        // The stream's own cache write follows the lost transition's.
+        await until("the half reply is still on screen") {
+            session.transcript.messages.map(\.text) == ["from A", "half reply"]
+        }
+
+        try await assertCache(store, holds: "A", texts: ["from A"], after: session)
+    }
+}

@@ -136,7 +136,20 @@ extension ChatSession {
     ) async {
         let previous = connectionState
         let next = resolveConnectionTransition(state: previous, signal: signal)
-        guard next != previous else { return }
+        guard next != previous else {
+            // Live to live is no transition, but a reachable poll still
+            // repairs flags a dropped start left behind: the state said
+            // live while the chat showed disconnected and read-only, and
+            // nothing else would ever set them (task 356).
+            if signal == .reachable, previous == .live, !isConnected || isReadOnly {
+                isConnected = true
+                isReadOnly = false
+                cacheSavedAt = nil
+                lastConnectionError = nil
+                lastUnreachableReason = nil
+            }
+            return
+        }
         switch next {
         case .live:
             guard await returnLive() else { return }
@@ -240,7 +253,10 @@ extension ChatSession {
     /// after it, because its own stream carries the rest. A fetch that ends
     /// after another chat was selected abandons the return and changes
     /// nothing: a newer selection's own load sets the screen, the flags and
-    /// the cache. A fetch that fails is sorted by `reloadFailed(_:id:)`.
+    /// the cache. Where that selection set no flags of its own, the chat
+    /// stays read-only until the next poll's reachable signal retries the
+    /// return, about two seconds later; that wait is accepted (task 356).
+    /// A fetch that fails is sorted by `reloadFailed(_:id:)`.
     private func reloadAfterReconnect() async -> ReconnectReload {
         guard !transcript.isRunning, let id = conversationID else { return .kept }
         let ticket = continuingTicket()

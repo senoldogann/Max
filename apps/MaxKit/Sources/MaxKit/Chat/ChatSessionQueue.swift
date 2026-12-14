@@ -158,6 +158,7 @@ extension ChatSession {
     /// since the flush, is neither saved nor posted; the flush after this
     /// picks the next one.
     private func postMessage(_ picked: PendingChatSend, queueSupported: Bool) async {
+        let ticket = continuingTicket(for: picked.conversationID)
         guard acceptsPosts, isForegroundActive, !isReadOnly,
               let post = posts.first(where: { $0.id == picked.id }),
               mayPostNow(post, held: heldRecoveredIDs, queueSupported: queueSupported)
@@ -188,8 +189,9 @@ extension ChatSession {
         }
         acknowledgePending(post.id)
         // A discarded session leaves the screen and the shared cache to
-        // the live one.
-        guard !isDiscarded, conversationID == post.conversationID else { return }
+        // the live one, and so does a newer selection: the ticket is the
+        // one staleness rule, here as for a load.
+        guard applies(ticket) else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
             transcript.messages[index].runID = accepted.runID
@@ -199,7 +201,7 @@ extension ChatSession {
             // A different device may own the current reply, or this may be
             // an already-finished submission whose earlier ACK was lost.
             do {
-                try await reloadAcceptedQueue(in: post.conversationID)
+                try await reloadAcceptedQueue(in: post.conversationID, ticket: ticket)
             } catch {
                 if chatLoadFailure(for: error) == .gone {
                     await leaveDeletedChat(id: post.conversationID)
@@ -248,9 +250,9 @@ extension ChatSession {
         if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }
     }
 
-    private func reloadAcceptedQueue(in id: String) async throws {
+    private func reloadAcceptedQueue(in id: String, ticket: ChatLoadTicket) async throws {
         let stored = try await client.messages(conversationID: id)
-        guard conversationID == id, replyTask == nil else { return }
+        guard applies(ticket), replyTask == nil else { return }
         transcript.messages = try chatMessages(from: stored)
         restorePendingBubbles()
     }
@@ -271,10 +273,11 @@ extension ChatSession {
             let runID = owner.runID
         else { return }
         let generation = replyGeneration
+        let ticket = continuingTicket(for: id)
         transcript = followingReply(for: owner.id, in: transcript)
         replyTask = Task { [weak self] in
             guard let self else { return }
-            await self.followReply(runID, in: id, generation: generation)
+            await self.followReply(runID, in: id, generation: generation, ticket: ticket)
             guard self.replyGeneration == generation else { return }
             self.replyTask = nil
             self.followQueuedReplies()
@@ -288,7 +291,9 @@ extension ChatSession {
         }
     }
 
-    private func followReply(_ runID: String, in id: String, generation: UUID) async {
+    private func followReply(
+        _ runID: String, in id: String, generation: UUID, ticket: ChatLoadTicket
+    ) async {
         speechBuffer = ""
         pendingReply = .empty
         let language = spokenRuns.removeValue(forKey: runID)
@@ -296,7 +301,7 @@ extension ChatSession {
         var completed = false
         do {
             for try await event in client.events(runID: runID) {
-                guard conversationID == id, replyGeneration == generation else { return }
+                guard applies(ticket), replyGeneration == generation else { return }
                 if case .done = event { completed = true }
                 receive(event)
                 if let language {
@@ -308,7 +313,7 @@ extension ChatSession {
                 }
             }
         } catch {
-            guard conversationID == id, replyGeneration == generation, !Task.isCancelled else { return }
+            guard applies(ticket), replyGeneration == generation, !Task.isCancelled else { return }
             publishPendingReply()
             if language != nil { stopSpeaking() }
             if isConnectionError(error) {
@@ -320,7 +325,7 @@ extension ChatSession {
                 // A run maxd no longer has may have gone with its chat: any
                 // 404 here asks the chat's own load, which knows.
                 if isNotFoundAnswer(error),
-                    await leaveChatIfGone(id: id, generation: generation)
+                    await leaveChatIfGone(id: id, generation: generation, ticket: ticket)
                 {
                     return
                 }
@@ -329,7 +334,7 @@ extension ChatSession {
         publishPendingReply()
         writeCache()
         if completed {
-            await reloadFinishedReply(in: id, generation: generation)
+            await reloadFinishedReply(in: id, generation: generation, ticket: ticket)
         }
     }
 
@@ -339,18 +344,20 @@ extension ChatSession {
     /// without leaving the chat. A chat maxd no longer has is left as a
     /// deleted one. Any other failed read, or an engine that still has no
     /// message stored, keeps what the stream drew.
-    private func reloadFinishedReply(in id: String, generation: UUID) async {
+    private func reloadFinishedReply(
+        in id: String, generation: UUID, ticket: ChatLoadTicket
+    ) async {
         let stored: [MessageOut]
         do {
             stored = try await client.messages(conversationID: id)
         } catch {
-            guard conversationID == id, replyGeneration == generation else { return }
+            guard applies(ticket), replyGeneration == generation else { return }
             if chatLoadFailure(for: error) == .gone {
                 await leaveDeletedChat(id: id)
             }
             return
         }
-        guard conversationID == id, replyGeneration == generation else { return }
+        guard applies(ticket), replyGeneration == generation else { return }
         guard let messages = try? chatMessages(from: stored), !messages.isEmpty else { return }
         transcript.messages = messages
         restorePendingBubbles()
@@ -379,28 +386,4 @@ extension ChatSession {
             transcript = published
         }
     }
-}
-
-/// Whether the queue may post this entry now: its phase posts on this
-/// engine, and it is not recovered text the session holds.
-func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) -> Bool {
-    post.phase.mayPost(queueSupported: queueSupported) && !isRecovered(post, held: held)
-}
-
-private func pendingSaveError() -> String {
-    String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
-}
-
-/// The transcript after the reply stream dropped with the engine: nothing
-/// on screen says Max is still at work (no running flag, tool, host or
-/// browser card), while the half-collected reply stays hidden and the
-/// owner's message keeps its run, so the reload on reconnect puts the
-/// stored outcome in their place.
-func losingRunStream(_ transcript: ChatTranscript) -> ChatTranscript {
-    var next = transcript
-    next.isRunning = false
-    next.activeToolName = nil
-    next.browserUsedInRun = false
-    next.browserHost = nil
-    return next
 }

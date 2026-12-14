@@ -445,10 +445,12 @@ public final class ChatSession {
     ///
     /// Nil when another chat was selected while the conversation was being
     /// created: it belongs to the new chat no longer open, so it is not
-    /// adopted, and a failure then is logged instead of shown. A session
-    /// the root discarded meanwhile still keeps the chat it created: maxd
-    /// has that chat, and the session replacing this one puts the carried
-    /// draft into it (task 379), so the discard alone never drops the id.
+    /// adopted, and a failure then is logged instead of shown. The created
+    /// conversation is deleted on maxd then, so no empty chat the owner
+    /// never sent in stays in the drawer (task 356). A session the root
+    /// discarded meanwhile still keeps the chat it created: maxd has that
+    /// chat, and the session replacing this one puts the carried draft
+    /// into it (task 379), so the discard alone never drops the id.
     func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
         let ticket = continuingTicket()
@@ -471,6 +473,7 @@ public final class ChatSession {
             )
         else {
             dropStaleLoad("conversation creation", failure: nil)
+            await deleteOrphanConversation(id: conversation.id)
             return nil
         }
         self.conversationID = conversation.id
@@ -479,5 +482,20 @@ public final class ChatSession {
             approvalMode = conversationApprovalMode(conversation)
         }
         return conversation.id
+    }
+
+    /// Deletes a conversation this session created for a chat the owner
+    /// already left, so it never shows as an empty row in the drawer. A
+    /// delete that fails is logged and left: the empty chat stays, and the
+    /// chat open now shows no failure for a chat it never opened.
+    private func deleteOrphanConversation(id: String) async {
+        do {
+            try await client.deleteConversation(id: id)
+        } catch {
+            let reason = ownerFacingErrorText(for: error)
+            chatCacheLogger.warning(
+                "Couldn't delete the orphan conversation: \(reason, privacy: .public)"
+            )
+        }
     }
 }

@@ -19,32 +19,52 @@ extension IOSRootView {
     func connectAndStart() async {
         chatSession?.setForegroundActive(scenePhase == .active)
         guard let session = chatSession else { return }
-        let server = await session.start()
+        let outcome = await session.start()
         guard case .connected(let client, _) = connection else { return }
-        switch server {
-        case .success(let info):
-            if let side = updateSide(compatibility(server: info, client: .current)) {
-                becomeUnavailable(
-                    reason: IOSConnection.updateReason(side: side),
-                    transition: .unavailableUpdateNeeded(side)
+        // A start a newer selection superseded routes only its update
+        // gate: its failure belongs to a check the owner already moved
+        // past, and the newer selection owns the connection. A chat it
+        // left lost still goes offline; anything else stays usable, and
+        // the session's watch drives the next move (task 356).
+        if case .superseded(.failure(_)) = outcome {
+            if session.connectionState == .lost {
+                switchToOffline(
+                    session: session, reason: session.lastConnectionError ?? ""
                 )
                 return
             }
-        case .failure(let error):
-            let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
-            switch transition {
-            case .openChat:
-                break
-            case .openOffline:
-                switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
-                return
-            case .unavailableTokenRejected:
-                becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
-                return
-            case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
-                .unavailableTailnet:
-                becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
-                return
+        } else {
+            switch outcome.server {
+            case .success(let info):
+                if let side = updateSide(compatibility(server: info, client: .current)) {
+                    becomeUnavailable(
+                        reason: IOSConnection.updateReason(side: side),
+                        transition: .unavailableUpdateNeeded(side)
+                    )
+                    return
+                }
+            case .failure(let error):
+                let transition = resolveConnectionAttempt(
+                    outcome: connectionAttemptOutcome(for: error)
+                )
+                switch transition {
+                case .openChat:
+                    break
+                case .openOffline:
+                    switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
+                    return
+                case .unavailableTokenRejected:
+                    becomeUnavailable(
+                        reason: IOSConnection.tokenRejectedReason, transition: transition
+                    )
+                    return
+                case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+                    .unavailableTailnet:
+                    becomeUnavailable(
+                        reason: ownerFacingErrorText(for: error), transition: transition
+                    )
+                    return
+                }
             }
         }
         // The connection is usable: reports leave with this client from

@@ -48,7 +48,16 @@ extension ChatSession {
 
     /// A ticket for a load that refreshes the conversation open now.
     func continuingTicket() -> ChatLoadTicket {
-        ChatLoadTicket(generation: selectionGeneration, scope: .continuing(conversationID))
+        continuingTicket(for: conversationID)
+    }
+
+    /// A ticket for work that belongs to one conversation, open now or
+    /// not: a queued send posting into its chat, a reply followed in it,
+    /// an approval switch for it. Its result applies only while no newer
+    /// selection was made and that conversation is the open one, the same
+    /// rule a refresh load follows (task 356).
+    func continuingTicket(for id: String?) -> ChatLoadTicket {
+        ChatLoadTicket(generation: selectionGeneration, scope: .continuing(id))
     }
 
     /// Whether this load's result may still be applied: never on a

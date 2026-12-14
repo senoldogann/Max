@@ -92,12 +92,12 @@ extension ChatSession {
     /// is gone, and leaves the chat if it went with the run. Returns
     /// whether it was left. Nothing changes once another chat is open or
     /// another reply is followed, nor on any other failure.
-    func leaveChatIfGone(id: String, generation: UUID) async -> Bool {
+    func leaveChatIfGone(id: String, generation: UUID, ticket: ChatLoadTicket) async -> Bool {
         do {
             _ = try await client.messages(conversationID: id)
             return false
         } catch {
-            guard conversationID == id, replyGeneration == generation,
+            guard applies(ticket), replyGeneration == generation,
                 chatLoadFailure(for: error) == .gone
             else { return false }
             await leaveDeletedChat(id: id)
