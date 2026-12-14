@@ -30,7 +30,8 @@ from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
+from maxd.memory.writer import MemoryWriter
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.private_data import (
@@ -50,6 +51,7 @@ from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize
 from maxd.store.approvals import ApprovalStore
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 from maxd.store.secret_requests import SecretRequestStore
@@ -237,6 +239,13 @@ def _build_parts(
     live_hub = BrowserLiveHub(browser.session)
     desktop = desktop_hub()
     files, token_store, conversation_store, run_store = _prepare_stores(settings)
+    memory_writer = MemoryWriter.production(
+        files,
+        MemoryHistoryStore(settings.database_path),
+        settings.data_dir / BACKUP_DIR_NAME,
+    )
+    # Settle any memory write a crash left pending, against the files.
+    memory_writer.reconcile()
     schedules = ScheduleStore(settings.database_path)
     schedules_changed = asyncio.Event()
     clock = SystemClock()
@@ -267,6 +276,7 @@ def _build_parts(
         live_hub,
         desktop,
         files,
+        memory_writer,
         token_store,
         conversation_store,
         run_store,

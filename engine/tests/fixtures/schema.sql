@@ -1,4 +1,4 @@
--- user_version 31
+-- user_version 32
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -31,6 +31,15 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index memory_changes_key on memory_changes
+CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
+
+-- index memory_changes_state on memory_changes
+CREATE INDEX memory_changes_state ON memory_changes(state, id);
+
+-- index memory_tombstones_key on memory_tombstones
+CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
@@ -233,6 +242,39 @@ CREATE TABLE goals (
     , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
+
+-- table memory_changes on memory_changes
+CREATE TABLE memory_changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        actor TEXT NOT NULL,
+        op TEXT NOT NULL,
+        key_hash TEXT NOT NULL,
+        section TEXT,
+        section_before TEXT,
+        before_text TEXT,
+        after_text TEXT,
+        source TEXT,
+        reason TEXT,
+        evidence_at TEXT,
+        file_before_sha256 TEXT NOT NULL,
+        file_after_sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        committed_at TEXT
+    );
+
+-- table memory_tombstones on memory_tombstones
+CREATE TABLE memory_tombstones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_hash TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('forget', 'undo')),
+        text_hash TEXT,
+        key_only INTEGER NOT NULL DEFAULT 0 CHECK (key_only IN (0, 1)),
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        batch_id TEXT NOT NULL,
+        forgotten_at TEXT NOT NULL
+    );
 
 -- table messages on messages
 CREATE TABLE messages (

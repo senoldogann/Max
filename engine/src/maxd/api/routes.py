@@ -412,7 +412,7 @@ def register_routes(
     register_activity(protected, ActivityStore(settings.database_path, resume_supported))
     register_feed(protected, settings.database_path)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
-    register_memory(protected, parts.files)
+    register_memory(protected, parts.files, parts.memory_writer)
     register_permissions(protected)
     register_policy(protected, PolicyStore(settings.database_path), parts.approval_broker)
     register_push_token(protected, parts.token_store)
