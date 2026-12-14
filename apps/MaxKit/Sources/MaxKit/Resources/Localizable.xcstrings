@@ -3357,6 +3357,38 @@
         }
       }
     },
+    "Adding an event to your calendar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding an event to your calendar"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takvimine etkinlik ekleme"
+          }
+        }
+      }
+    },
+    "Adding a reminder" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adding a reminder"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anımsatıcı ekleme"
+          }
+        }
+      }
+    },
     "Updating this goal’s progress" : {
       "localizations" : {
         "en" : {
