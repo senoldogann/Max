@@ -21,7 +21,9 @@ from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
+from maxd.browser.replay_store import RecipeStore
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.browser.teach_service import LESSON_SECONDS, TeachService
 from maxd.desktop.keep_awake import system_keep_awake
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
@@ -277,6 +279,13 @@ def _build_parts(
         AttachmentStore(settings.database_path, settings.attachments_dir),
         browser.owner_control,
         RunWatchers(),
+        TeachService(
+            browser.open_teach_tab,
+            RecipeStore(settings.data_dir / "browser-actions"),
+            engine_ports=browser.engine_ports,
+            seconds=LESSON_SECONDS,
+        ),
+        mcp is not None and settings.provider == "claude-subscription",
         shell_tools.kill_chat_jobs if shell_tools is not None else None,
     )
 
@@ -306,6 +315,7 @@ def _build_surfaces(
             parts.ideas,
             parts.pairing,
             parts.desktop,
+            parts.teach,
             parts.attachments,
         ),
     )
