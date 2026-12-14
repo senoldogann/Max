@@ -23,6 +23,7 @@ from maxd.schedules.models import (
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES, MAX_ENABLED_SCHEDULES
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.goal_tree import GoalHasChildrenError, validate_parent
 from maxd.store.schedule_home import home_for_new_schedule
 from maxd.store.schedule_proof import prove_patch
 
@@ -111,11 +112,17 @@ class GoalStore:
             return _goal(db.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone())
 
     def create(self, spec: GoalSpec) -> GoalOut:
-        args = spec.model_dump(mode="json") | {"id": uuid4().hex, "created_at": _now()}
+        goal_id = uuid4().hex
+        parent_id = spec.parent_id
+        args = spec.model_dump(mode="json") | {"id": goal_id, "created_at": _now()}
         with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_parent(db, goal_id, parent_id)
             row = db.execute(
-                """INSERT INTO goals(id, title, category, status, progress_note, created_at)
-                   VALUES (:id, :title, :category, :status, :progress_note, :created_at)
+                """INSERT INTO goals(
+                       id, title, category, status, progress_note, created_at, parent_id
+                   )
+                   VALUES (:id, :title, :category, :status, :progress_note, :created_at, :parent_id)
                    RETURNING *""",
                 args,
             ).fetchone()
@@ -129,11 +136,18 @@ class GoalStore:
                 return None
             before = prior.model_dump(include=set(GoalSpec.model_fields))
             spec = GoalSpec.model_validate(before | patch.model_dump(exclude_unset=True))
-            args = spec.model_dump(mode="json") | {"id": goal_id}
+            if "parent_id" in patch.model_fields_set:
+                validate_parent(db, goal_id, spec.parent_id)
+            previous = prior.status if prior.status != "done" else prior.previous_status
+            args = spec.model_dump(mode="json") | {
+                "id": goal_id,
+                "previous": previous if spec.status == "done" else None,
+            }
             return _goal(
                 db.execute(
                     """UPDATE goals SET title=:title, category=:category,
-                   status=:status, progress_note=:progress_note WHERE id=:id RETURNING *""",
+                   status=:status, progress_note=:progress_note, parent_id=:parent_id,
+                   previous_status=:previous WHERE id=:id RETURNING *""",
                     args,
                 ).fetchone()
             )
@@ -147,6 +161,9 @@ class GoalStore:
 
     def delete(self, goal_id: str) -> bool:
         with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM goals WHERE parent_id=? LIMIT 1", (goal_id,)).fetchone():
+                raise GoalHasChildrenError
             try:
                 return db.execute("DELETE FROM goals WHERE id=?", (goal_id,)).rowcount == 1
             except sqlite3.IntegrityError as error:

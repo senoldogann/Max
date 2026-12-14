@@ -6,13 +6,15 @@ import SwiftUI
 /// "Screens and components → Goals".
 public struct GoalsScreen: View {
     @Bindable private var session: GoalsSession
-    @State private var creatingCategory: GoalCategory?
+    private let onCompose: (String) -> Void
+    @State private var creatingGoal: GoalCreation?
     @State private var editingGoal: Goal?
     @State private var deletingGoal: Goal?
     @State private var showCompleted = false
 
-    public init(session: GoalsSession) {
+    public init(session: GoalsSession, onCompose: @escaping (String) -> Void) {
         self.session = session
+        self.onCompose = onCompose
     }
 
     public var body: some View {
@@ -24,8 +26,8 @@ public struct GoalsScreen: View {
             content
         }
         .task { await session.loadIfStale(now: .now) }
-        .sheet(item: $creatingCategory) { category in
-            CreateGoalSheet(session: session, category: category)
+        .sheet(item: $creatingGoal) { creation in
+            CreateGoalSheet(session: session, creation: creation)
         }
         .sheet(item: $editingGoal) { goal in
             EditGoalSheet(session: session, goal: goal)
@@ -97,7 +99,7 @@ public struct GoalsScreen: View {
                         localized("You aren’t tracking any goals yet."), style: .rowSubtitle
                     )
                 } else {
-                    goalRows(section.goals)
+                    goalRows(section)
                 }
             }
         }
@@ -132,23 +134,38 @@ public struct GoalsScreen: View {
                 showCompleted ? Text(localized("Expanded")) : Text(localized("Collapsed"))
             )
             if showCompleted {
-                goalRows(section.goals)
+                goalRows(section)
                     .transition(.opacity)
             }
         }
     }
 
-    private func goalRows(_ goals: [Goal]) -> some View {
+    private func goalRows(_ section: GoalSection) -> some View {
         LazyVStack(spacing: 0) {
-            ForEach(goals) { goal in
+            ForEach(section.goals) { goal in
                 GoalRow(
                     goal: goal,
+                    depth: section.depths[goal.id] ?? 0,
+                    isChanging: session.isChanging(goal),
                     onToggle: { Task { await session.toggle(goal) } },
+                    onDiscuss: { onCompose(goalDiscussionDraft(goal)) },
+                    onAddSubgoal: addSubgoalAction(goal),
+                    onDetach: detachAction(goal),
                     onEdit: { editingGoal = goal },
                     onDelete: { deletingGoal = goal }
                 )
             }
         }
+    }
+
+    private func addSubgoalAction(_ goal: Goal) -> (() -> Void)? {
+        guard session.supportsHierarchy else { return nil }
+        return { creatingGoal = GoalCreation(category: goal.category, parent: goal) }
+    }
+
+    private func detachAction(_ goal: Goal) -> (() -> Void)? {
+        guard session.supportsHierarchy, goal.parentID != nil else { return nil }
+        return { Task { await session.detach(goal) } }
     }
 
     private var createSection: some View {
@@ -160,7 +177,9 @@ public struct GoalsScreen: View {
             )
             VStack(spacing: 0) {
                 ForEach(GoalCategory.allCases) { category in
-                    GoalCategoryRow(category: category) { creatingCategory = category }
+                    GoalCategoryRow(category: category) {
+                        creatingGoal = GoalCreation(category: category.rawValue)
+                    }
                 }
             }
         }

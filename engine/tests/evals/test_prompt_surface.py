@@ -85,6 +85,8 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     served = {spec.name for spec in served_tools()}
     assert served >= CORE_TOOLS
     assert served - CORE_TOOLS == {
+        "browser_action_save",
+        "browser_action_run",
         "desktop_act",
         "goal_list",
         "goal_create",

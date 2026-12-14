@@ -86,6 +86,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `ask_risky`), or both, without changing the chat's last activity. `GET /v1/conversations/{conversation_id}`
   returns one conversation as the list shows it, even before its first message, so an app opening a chat reads
   its approval mode alongside its messages instead of fetching the whole list.
+  `GET /v1/conversations/{conversation_id}/change` returns `{change_token}`, an opaque token derived from the
+  chat's messages and runs that moves when a message lands or a run is claimed or finishes (404 for a chat that
+  no longer exists). A device polls it while a chat is open and reloads when it moves; see
+  `docs/chat-live-updates.md`.
   `DELETE /v1/conversations/{conversation_id}` deletes a chat and, in one transaction, everything that belongs
   to it — messages, runs, run events and approvals — answering 204, 404 for an unknown id, and 409 while the
   chat has a queued or running run (the client stops it first). That check and the deletes share one write
@@ -253,12 +257,20 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
-  `chat_queue` and `features`, the optional route families this engine has. An app reaches a route
-  behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
-  does not offer the action, and adding such a route needs no API version bump; `message_edit` is the
-  first (the message revision routes). An engine that predates `features` omits it, and every feature
-  then reads as off. The contract gate classes a route added to the schema as compatible for both
-  pairs on that rule, and records that it cannot read the app's gating.
+  `chat_queue` and `features`, the optional route families this engine has.
+  An app reaches a route behind a feature only when the engine lists that name, so a Mac whose Max
+  has not updated yet simply does not offer the action, and adding such a route needs no API version
+  bump; `message_edit` (the message revision routes) and `conversation_change` (the engine serves
+  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) are the
+  first two. An engine that predates
+  `features` omits it, and every feature then reads as off. The contract gate classes a route added
+  to the schema as compatible for both pairs on that rule, and records that it cannot read the app's
+  gating.
+  The optional `goal_hierarchy` capability enables goal create and patch requests
+  with `parent_id`; a client must omit that field unless the capability is true (including an explicit
+  null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.
+  The compatibility gate permits only these two optional request-field additions when the engine
+  advertises the capability; client tests cover omission against earlier API 3 builds.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
   `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the

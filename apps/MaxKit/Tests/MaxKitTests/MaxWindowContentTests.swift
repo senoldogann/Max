@@ -74,7 +74,7 @@
             let composer = Composer(
                 text: .constant(""),
                 placeholder: localized("Offline. Sends when Max is back."),
-                onSend: {}, onMic: {}, onStop: nil, dictation: .idle
+                onSend: {}, onMic: {}, onStop: nil, dictation: .idle, coveredByDrawer: false
             )
             XCTAssertLessThanOrEqual(size(of: composer, in: .zero).height, 56)
         }
