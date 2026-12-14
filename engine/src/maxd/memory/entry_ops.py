@@ -26,6 +26,7 @@ from maxd.memory.entries import (
     Entry,
     KeyRecord,
     Op,
+    OwnerMessage,
     ParsedMemory,
     Row,
     entry_line,
@@ -43,6 +44,7 @@ from maxd.memory.entry_content import (
     quote_covers,
     quote_trigger,
 )
+from maxd.memory.evidence import lift_time, quote_time
 
 _OP_LIMITS: dict[str, int] = {"chat": 5, "reflection": 8, "review": 12}
 _OPS_ALLOWED: dict[str, frozenset[str]] = {
@@ -57,7 +59,10 @@ _KEY_SHAPE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,5}")
 def _bad_shape(op: Op, actor: str) -> bool:
     if op.kind not in ("add", "update", "move", "remove", "merge"):
         return True
-    if actor in ("chat", "reflection") and op.evidence_at is None:
+    # A chat with no stored owner message has no evidence time: ordinary
+    # ops still proceed, but no quote can lift a forget on None evidence.
+    # Reflection always reads owner messages, so None there is bad shape.
+    if actor == "reflection" and op.evidence_at is None:
         return True
     if op.text is not None and (not op.text or op.text != op.text.strip()):
         return True
@@ -97,7 +102,9 @@ class _Refused(Exception):
         self.reason = reason
 
 
-def _check_quote(op: Op, actor: str, section: str, owner_messages: tuple[str, ...]) -> None:
+def _check_quote(
+    op: Op, actor: str, section: str, owner_messages: tuple[OwnerMessage, ...]
+) -> None:
     assert op.text is not None
     trigger = quote_trigger(op.text, section)
     if trigger and trigger[0] == "contact" and section not in QUOTE_CONTACT_SECTIONS:
@@ -108,10 +115,7 @@ def _check_quote(op: Op, actor: str, section: str, owner_messages: tuple[str, ..
         raise _Refused("needs_quote")
     if not op.quote:
         return
-    collapsed = " ".join(op.quote.split())
-    if not 8 <= len(collapsed) <= 280:
-        raise _Refused("quote_not_found")
-    if not any(collapsed in " ".join(message.split()) for message in owner_messages):
+    if quote_time(op.quote, owner_messages) is None:
         raise _Refused("quote_not_found")
     if trigger and not quote_covers(trigger[1], op.quote):
         raise _Refused("quote_not_found")
@@ -123,7 +127,7 @@ def _validate(
     parsed: ParsedMemory,
     key_state: Mapping[str, KeyRecord],
     today: date,
-    owner_messages: tuple[str, ...],
+    owner_messages: tuple[OwnerMessage, ...],
     copy_keys: frozenset[str] | None,
 ) -> dict[str, Entry]:
     """The targeted entries by key, or raise :class:`_Refused` with the reason.
@@ -166,8 +170,8 @@ def _validate(
     bases = dict(op.bases)
     if any(bases[key] != line_hash(targets[key].text) for key in targets):
         raise _Refused("stale_base")
-    _check_forgotten(op, actor, key_state)
-    _check_stale_evidence(op, key_state)
+    _check_forgotten(op, actor, key_state, owner_messages)
+    _check_stale_evidence(op, key_state, owner_messages)
     if op.kind == "update":
         assert op.key is not None
         if op.text == targets[op.key].text:
@@ -198,20 +202,24 @@ def _validate(
     return targets
 
 
-def _check_forgotten(op: Op, actor: str, key_state: Mapping[str, KeyRecord]) -> None:
-    keys = [key for key in (*_targets(op), _new_key(op)) if key]
-    for key in keys:
-        record = key_state.get(key_hash(key))
-        if record is None or record.tombstone_kind is None:
-            continue
-        lifted = (
-            bool(op.quote)
-            and op.evidence_at is not None
-            and record.forgotten_at is not None
-            and op.evidence_at > record.forgotten_at
-        )
-        if not lifted:
-            raise _Refused("forgotten")
+def _check_forgotten(
+    op: Op,
+    actor: str,
+    key_state: Mapping[str, KeyRecord],
+    owner_messages: tuple[OwnerMessage, ...],
+) -> None:
+    # Remove and move act on an entry that is in the file now (re-added
+    # after a lift, or put back by the owner): a tombstone never blocks
+    # taking it out or moving it, and no quote is asked for either.
+    if op.kind not in ("remove", "move") and op.key:
+        record = key_state.get(key_hash(op.key))
+        if record is not None and record.tombstone_kind == "forget":
+            sent = lift_time(op.quote, op.text, owner_messages)
+            lifted = (
+                sent is not None and record.forgotten_at is not None and sent > record.forgotten_at
+            )
+            if not lifted:
+                raise _Refused("forgotten")
     if actor == "reflection" and op.evidence_at is not None:
         newest = max(
             (
@@ -225,13 +233,25 @@ def _check_forgotten(op: Op, actor: str, key_state: Mapping[str, KeyRecord]) -> 
             raise _Refused("forgotten")
 
 
-def _check_stale_evidence(op: Op, key_state: Mapping[str, KeyRecord]) -> None:
-    if op.evidence_at is None:
+def _check_stale_evidence(
+    op: Op, key_state: Mapping[str, KeyRecord], owner_messages: tuple[OwnerMessage, ...]
+) -> None:
+    # The supporting message's time is the evidence: the quote's message
+    # when a quote is carried, else the engine-filled evidence_at. It is
+    # compared with the newest evidence already stored for the key, never
+    # the write's wall-clock time, so a key changed earlier in the same
+    # turn may change again. A forget is never stale: forgetting must
+    # always be possible. Any other remove on older evidence is
+    # (task 543 review, round 3).
+    if op.kind == "remove" and op.reason == "forget":
+        return
+    evidence = quote_time(op.quote, owner_messages) or op.evidence_at
+    if evidence is None:
         return
     keys = [key for key in (*_targets(op), _new_key(op)) if key]
     for key in keys:
         record = key_state.get(key_hash(key))
-        if record and record.last_change_at and op.evidence_at < record.last_change_at:
+        if record and record.last_evidence_at and evidence < record.last_evidence_at:
             raise _Refused("stale_evidence")
 
 
@@ -333,7 +353,7 @@ def apply_ops(
     today: date,
     *,
     actor: Actor,
-    owner_messages: tuple[str, ...] = (),
+    owner_messages: tuple[OwnerMessage, ...] = (),
     copy_keys: frozenset[str] | None = None,
 ) -> Applied:
     """Apply ``ops`` to ``file_text`` purely, in the design's refusal order.

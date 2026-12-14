@@ -173,7 +173,10 @@ def served_tools() -> tuple[ToolSpec, ...]:
         gate = FullAutoGate()
         browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
         memory = MemoryTools(
-            MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR), gate, settings.data_dir
+            MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR),
+            gate,
+            settings.data_dir,
+            settings.database_path,
         )
         desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
         return tool_registry(settings, browser, desktop, gate, memory).specs

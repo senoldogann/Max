@@ -23,14 +23,8 @@ that way rather than by driving a real run for each one.
 
 from dataclasses import dataclass
 
-
-@dataclass(frozen=True)
-class Route:
-    name: str
-    method: str
-    template: str
-    swift_type: str
-    kind: str
+from decode_fixture_route import SKILL_ROUTES
+from decode_fixture_route import Route as Route
 
 
 def _route(name: str, method: str, template: str, swift_type: str, kind: str) -> Route:
@@ -101,6 +95,7 @@ ROUTES: tuple[Route, ...] = (
         "CreatedRun",
         "json",
     ),
+    *SKILL_ROUTES,
     _route("approvals", "GET", "/v1/approvals", "[Approval]", "json"),
     _route("approval-decision", "POST", "/v1/approvals/{approval_id}/decision", "Approval", "json"),
     _route("goals", "GET", "/v1/goals", "[Goal]", "json"),

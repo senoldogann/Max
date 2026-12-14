@@ -70,13 +70,16 @@ class RunToolAccess:
     web_search: bool
     policy: PolicyStore
     scheduled_actions: ScheduledActions | None = None
+    private_diagnostics: bool = False
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
         web_search = self.web_search and self._search_allowed(run)
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, web_search=web_search)
+            yield McpConnection(
+                self.url, token, web_search=web_search, private_diagnostics=self.private_diagnostics
+            )
         finally:
             self.tokens.revoke(token)
 
@@ -148,8 +151,8 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Preserve tool identity, but never journal newly supplied replay field values."""
-    if isinstance(event, ToolCall) and event.name == "browser_action_run":
+    """Keep tool identity without skill proposal text or supplied replay values."""
+    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
         return ToolCall(event.id, event.name)
     return event
 
@@ -215,6 +218,8 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
+        if call is not None and call.name == "skill_propose":
+            return
         self.uses.append(
             ToolUse(
                 call.name if call is not None else "tool",

@@ -30,6 +30,8 @@ from decode_fixture_routes import (  # noqa: E402
     _capture_secret_settings,  # pyright: ignore[reportPrivateUsage]
     capture_browser_teach,
 )
+from decode_fixture_skills import capture_skills  # noqa: E402
+from decode_fixture_table import ROUTES  # noqa: E402
 from upgrade_client import ApiError, Client  # noqa: E402
 
 
@@ -183,3 +185,16 @@ def test_an_advertised_teach_status_error_is_not_hidden(
         capture_browser_teach(client, capture)
 
     assert not capture.entries
+
+
+def test_skills_fixtures_are_live_responses_from_the_inert_pilot(tmp_path: Path) -> None:
+    """Task 236 after #357: every client route needs a fixture without enabling production."""
+    capture = Capture(tmp_path)
+
+    capture_skills(tmp_path / "engine", capture)
+
+    assert set(capture.bodies) == {row.name for row in ROUTES if row.pilot_only}
+    assert all(entry["source"] == "live" for entry in capture.entries)
+    assert _entry(capture, "skill-delete")["status"] == 204
+    assert _entry(capture, "skill-literal-message")["status"] == 201
+    assert _entry(capture, "skill-invocation")["status"] == 201
