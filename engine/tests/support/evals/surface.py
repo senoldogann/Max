@@ -23,13 +23,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 
+from maxd.agent.firing_frames import HOOK_FIRING_FRAME, with_firing_frame, with_scheduled_frame
 from maxd.agent.prompt import (
     TOOL_FREE_BASE_PROMPT,
     base_system_prompt,
     build_system_prompt,
     chat_working_prompt,
     context_block,
-    with_scheduled_frame,
 )
 from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.agent.tools.memory import MemoryTools
@@ -173,7 +173,10 @@ def served_tools() -> tuple[ToolSpec, ...]:
         gate = FullAutoGate()
         browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
         memory = MemoryTools(
-            MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR), gate, settings.data_dir
+            MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR),
+            gate,
+            settings.data_dir,
+            settings.database_path,
         )
         desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
         return tool_registry(settings, browser, desktop, gate, memory).specs
@@ -187,6 +190,7 @@ def prompt_parts() -> tuple[PromptPart, ...]:
     each is rendered the way its run sends it, over the fixed day."""
     context = context_block(FIXED_MOMENT, FIXED_ZONE, FIXED_LOCALE)
     scheduled = with_scheduled_frame([ChatMessage("user", "Check the inbox")])[0].text
+    hook = with_firing_frame([ChatMessage("user", "Check the inbox")], HOOK_FIRING_FRAME)[0].text
     return (
         PromptPart(
             "claude-subscription",
@@ -205,6 +209,7 @@ def prompt_parts() -> tuple[PromptPart, ...]:
         PromptPart("opencode-go-public-read", GO_PUBLIC_PROMPT, True, frozenset({"web_fetch"})),
         PromptPart("tool-free", fixed_system_prompt(TOOL_FREE_BASE_PROMPT), False),
         PromptPart("scheduled-frame", scheduled, False),
+        PromptPart("hook-frame", hook, False),
         PromptPart(
             "memory-consolidation",
             f"{CONSOLIDATION_SYSTEM_PROMPT}\n\n{CONSOLIDATION_PROMPT}",

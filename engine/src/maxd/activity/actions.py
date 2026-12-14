@@ -61,8 +61,14 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
+    "memory_edit": "updated_memory",
     "calendar_events": "used_mac",
     "reminders_list": "used_mac",
+    # Shell work reads as using the Mac until the apps grow a dedicated
+    # kind with its own catalog words (task 321).
+    "shell_run": "used_mac",
+    "shell_poll": "used_mac",
+    "shell_kill": "used_mac",
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
     "present_items": "replied",

@@ -67,7 +67,9 @@ def test_a_correction_saves_one_lesson_inside_the_memory_fence(tmp_path: Path) -
     assert '"yanlış"' in system and "Lessons go to MEMORY.md only, never SOUL.md." in system
 
     run = fixture.run("ask_risky")
-    tools = MemoryTools(files, fixture.gate, tmp_path / "backups").registry()
+    tools = MemoryTools(
+        files, fixture.gate, tmp_path / "backups", tmp_path / "maxd.sqlite3"
+    ).registry()
     provider = ScriptedProvider(load_script(_script(tmp_path)), fixture.gate, fixture.tokens)
 
     async def scenario() -> tuple[list[ProviderEvent], list[ToolResult]]:

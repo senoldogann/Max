@@ -32,6 +32,7 @@ from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
+from maxd.agent.tools.shell import ShellTools
 from maxd.agent.tools.vault_wiring import guarded_vault_registry
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
@@ -153,6 +154,7 @@ def tool_registry(
     memory_tools: MemoryTools,
     replay_trail: ReplayTrail | None = None,
     secret_broker: SecretBroker | None = None,
+    shell_tools: ShellTools | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
@@ -160,6 +162,7 @@ def tool_registry(
     The daemon passes its shared secret broker, so the card the tool
     opens is the one the device routes settle; without one (the eval
     harness) the tool still renders, over an unavailable vault seam.
+    The daemon passes its shell tools too, so shutdown kills their jobs.
     """
     secrets = secret_broker or SecretBroker(
         SecretRequestStore(settings.database_path),
@@ -193,12 +196,23 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined((shell_tools or _shell_tools(settings, gate)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
         .combined(RequestSecret(secrets).registry())
+    )
+
+
+def _shell_tools(settings: Settings, gate: Gate) -> ShellTools:
+    # Taint is task 319; until its real signal lands every run counts as
+    # tainted (review-424), so every command asks in every mode, safe
+    # ones and Full Auto included, and the sandbox denies the network.
+    # Landing 319 replaces this with the conversation's real signal.
+    return ShellTools.on_this_mac(
+        gate, home=Path.home(), data_dir=settings.data_dir, tainted=lambda run: True
     )
 
 
@@ -217,10 +231,15 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)
     gate = ApprovalGate(broker, tokens, policy)
+    shell_tools = _shell_tools(settings, gate)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-        consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
-        memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
+        memory_tools = MemoryTools(
+            memory_files, gate, settings.data_dir / BACKUP_DIR_NAME, settings.database_path
+        )
+        consolidation = MemoryConsolidation(
+            settings.data_dir, memory_files, policy, COOLDOWN, memory_tools.writer
+        )
         memory_tools.on_memory_change(consolidation.changed)
         trail = ReplayTrail()
         registry = tool_registry(
@@ -231,6 +250,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             memory_tools,
             replay_trail=trail,
             secret_broker=secret_broker,
+            shell_tools=shell_tools,
         )
         scheduled_actions = ScheduledActions(
             ReplayRunner(browser, registry),
@@ -263,6 +283,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             broker,
             MemoryMaintenance(consolidation, tidy),
             secret_broker,
+            shell_tools,
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
@@ -285,7 +306,10 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             if notifier is not None:
                 await notifier.close()
     finally:
-        await desktop.close()
+        try:  # No background shell job outlives maxd (review-424-r2).
+            await shell_tools.close()
+        finally:
+            await desktop.close()
 
 
 async def _run(

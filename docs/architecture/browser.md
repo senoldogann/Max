@@ -218,3 +218,27 @@ waits for the owner as it would during a regular scheduled run. A firing that
 waited in its home chat keeps its original slot binding. A queued firing
 recovered after a restart has no in-memory binding and runs normally without
 a pre-model replay.
+
+
+### Teach a browser action
+
+In the Mac live-browser panel, **Start recording** opens a dedicated tab
+in Max's managed Chrome. Open a page and show Max which controls to click.
+The tab displays a recording indicator.
+**Stop recording** ends the observation before review; **Save action**
+keeps it under the name you choose. **Discard recording** saves nothing.
+The iPhone shows the lesson's status and asks you to continue on the Mac.
+There is no model-facing recording tool.
+
+The first release records direct pointer clicks on simple, unique controls in
+one top-frame page. Keyboard activation, form input (including inside page
+components), and label or unknown clicks are not supported. These interactions,
+navigation, frames, popups, file uploads, or paste stop the lesson without saving
+any of it. Values, keystrokes, filenames, cookies,
+and secret field names aren't collected.
+The preview shows types of steps, not page text. Only the canonical page
+address and target digests are kept in the existing recipe format. An
+unfinished lesson expires after ten minutes, including waiting for review.
+As with other browser actions, replay finds targets again and applies
+current permissions; past approvals don't carry forward. Teaching never
+starts a run or adds a scheduled replay.

@@ -7,7 +7,7 @@ so that module keeps room for the tab reads the open pull requests add.
 
 import asyncio
 
-from playwright.async_api import BrowserContext, Page
+from playwright.async_api import BrowserContext, CDPSession, Page
 
 from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.page_events import (
@@ -128,6 +128,19 @@ class TabBookkeeping:
         context = self._context
         assert context is not None
         return await open_background_page(context, self._config.action_timeout_ms)
+
+    async def new_teach_page(self) -> tuple[Page, CDPSession]:
+        """Open an owner lesson tab without giving any run a page reference to it."""
+        async with self._lock:
+            context = self._context
+            if context is None or not self._browser_up():
+                raise BrowserDriverError("the lesson browser is no longer available")
+            page = await context.new_page()
+            try:
+                return page, await context.new_cdp_session(page)
+            except BaseException:
+                await close_pages((page,))
+                raise
 
     def _require_page(self, run_id: str) -> Page:
         """The run's own live page, never another run's and never a new one."""
