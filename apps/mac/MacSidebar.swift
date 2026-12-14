@@ -13,9 +13,6 @@ enum MacSidebarMetrics {
     static let labelInset: CGFloat = rowPadding + iconSize + iconGap
     static let destinationHeight: CGFloat = 32
     static let cornerRadius: CGFloat = 8
-    /// The sidebar avatar is this share of the Appearance size, so the
-    /// setting still scales it without the default taking the sidebar's top.
-    static let avatarScale: CGFloat = 0.7
 }
 
 extension View {
@@ -65,26 +62,18 @@ struct MacDestinationRow: View {
     }
 }
 
-/// The top of the sidebar: Max's avatar with the name pill over its bottom
-/// edge, its dot in the avatar state's accent, and the run's status line in
-/// its own capsule under it — the iPhone header, at sidebar size.
+/// The top of the sidebar: the name pill with the avatar state's dot, and the
+/// run's status line in its own capsule under it.
+///
+/// The mascot is not here: task 537 moved it to the chat column and the
+/// inspector, so the sidebar carries Max's name and what it is doing only.
 struct MacSidebarIdentity: View {
     let avatarState: AvatarState
     let statusLine: ChatStatusLine?
-    let onReactionFinished: (AvatarState) -> Void
-    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     var body: some View {
         VStack(spacing: 6) {
-            VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
-                AvatarView(
-                    state: avatarState,
-                    size: (appearance.tokens.avatarDiameter * MacSidebarMetrics.avatarScale).rounded(),
-                    background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
-                    onReactionFinished: onReactionFinished
-                )
-                namePill
-            }
+            namePill
             if let statusLine {
                 MaxTheme.verbatim(
                     statusLine.text, style: .caption,
@@ -99,7 +88,7 @@ struct MacSidebarIdentity: View {
                 }
             }
         }
-        .padding(.top, 4)
+        .padding(.top, 8)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .combine)

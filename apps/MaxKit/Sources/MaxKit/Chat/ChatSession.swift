@@ -205,6 +205,13 @@ public final class ChatSession {
     /// The conversation the transcript shows, or nil before the first start.
     public var openConversationID: String? { conversationID }
 
+    /// Whether the chat has nothing to read: the empty prompt's place, and
+    /// on the Mac the mascot's, so the two always agree. A chat saved from
+    /// an older session keeps its history and shows the retry row instead.
+    public var showsEmptyChat: Bool {
+        showsChatEmptyState(transcript) && !isReadOnly
+    }
+
     /// Whether the ask-first switch can change the mode: in a known
     /// conversation, or in a new chat that gets its conversation on the tap.
     public var canSetApprovalMode: Bool { approvalMode != nil || conversationID == nil }

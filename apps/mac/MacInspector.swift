@@ -20,6 +20,11 @@ struct MacInspector: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // The mascot heads the panel while it is open (task 537); the
+            // chat column has none at that moment, so there is always one.
+            MacMascot(session: chatSession, placement: .inspector)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
             MacInspectorSegments(selection: $panel)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 .padding(.top, 12)

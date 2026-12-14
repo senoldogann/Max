@@ -181,13 +181,13 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the layout, and is capped at 240 pt with the middle truncated. Tapping the avatar or the context circle opens the
   profile; without a live connection the context circle hides and the avatar is not a button. Once the Mac rejects
   the iPhone's token, the whole screen is the avatar with "Bağlı değil" and the pair-again state: no tabs, menu or
-  profile. On the Mac the line sits under the sidebar avatar instead, until the Mac redesign places it for good.
+  profile. On the Mac the line sits under the sidebar's name pill instead, until the Mac redesign places it for good.
 - **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
   right-aligned `userBubble` bubbles. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
-  yapalım?" in a new chat. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  yapalım?" in a new chat; on the Mac the mascot sits centred above that line (see macOS). Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Max çevrimdışı" while
   read-only), `mic` on the right, and while Max replies a 36 pt stop circle in the chat accent after the mic; every
@@ -327,15 +327,24 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
 - **Window:** the toolbar has no title and no background on every destination; each page carries its own
   `screenTitle` and scrolls under the toolbar's buttons with the soft edge. The chat and every page sit in one
   centered reading column at most 720 pt wide (`readableColumn()`), the composer's edges level with the bubbles.
-- **Sidebar:** avatar at 70% of the Appearance size with the name pill and status line under it; destination rows
-  32 pt tall with an 18 pt `textPrimary` glyph, ⌘1 to ⌘6; a "Search chats" field (28 pt, `surfaceMuted`,
-  radius 8, clear button); every chat newest first, the open one included. Selection is one quiet `surfaceMuted`
-  rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
-  starts at the same inset. A chat row's context menu renames it or deletes it ("Delete chat…"), and ⌫ asks the
-  same only while that row has keyboard focus, never while typing in search or the composer; deleting the open
-  chat opens the newest remaining chat, or a new one.
+- **Sidebar:** the name pill with Max's state dot and the status line under it, no mascot: the mascot lives in the
+  chat column and the inspector (see Mascot below); destination rows 32 pt tall with an 18 pt `textPrimary` glyph,
+  ⌘1 to ⌘6; a "Search chats" field (28 pt, `surfaceMuted`, radius 8, clear button); every chat newest first, the
+  open one included. Selection is one quiet `surfaceMuted` rounded fill (radius 8), never the accent: the open
+  chat's row on Chat, else the destination's row. Every label starts at the same inset. A chat row's context menu
+  renames it or deletes it ("Delete chat…"), and ⌫ asks the same only while that row has keyboard focus, never
+  while typing in search or the composer; deleting the open chat opens the newest remaining chat, or a new one.
+- **Mascot:** one at a time, never two, and never in the sidebar. The chat's inspector is open: it sits centred at
+  the top of the inspector, above the panel bar. The inspector is closed: it sits in the chat column — centred
+  above the "Bugün ne yapalım?" line in an empty chat, and centred at the top of the transcript in a chat with
+  messages, scrolling with the rows and never over the text, so a long chat leaves it at its beginning. Its place
+  is a pure function of the panel state and whether the chat is empty (`chatMascotPlacement`), and both places take
+  the transcript's top edge, so opening and closing the panel moves it sideways rather than up or down. It is the
+  same `AvatarView` at the Appearance size and disc, fed by the open chat's avatar state, and no other destination
+  shows one.
 - **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
-  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
+  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`,
+  under the mascot.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.

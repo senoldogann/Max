@@ -44,6 +44,8 @@ enum E2EHarness {
         static func sidebar(_ destination: String) -> String { "sidebar-\(destination)" }
         /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView+Columns`).
         static let showInspector = "inspector-show"
+        /// The same toggle once the inspector is open.
+        static let hideInspector = "inspector-hide"
         /// Mac inspector Approvals segment (`MacInspector`).
         static let inspectorApprovals = "inspector-segment-approvals"
         /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
@@ -63,6 +65,11 @@ enum E2EHarness {
         static let ideaRow = "idea-row"
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
+        /// Mac mascot places (`MacMascot`, `ChatMascotPlacement`): the one
+        /// mascot in the inspector, or in the chat column.
+        static let mascotInspector = "mascot-inspector"
+        static let mascotChatEmpty = "mascot-chat-empty"
+        static let mascotChatTranscript = "mascot-chat-transcript"
     }
 
     /// The first element anywhere in `app` with `identifier`.

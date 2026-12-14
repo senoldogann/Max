@@ -7,18 +7,17 @@ import SwiftUI
 /// redraws only it, never `MacRootView`, the sidebar list or the detail
 /// column.
 
-/// The sidebar's avatar and the run's status line, read from the session here
-/// so a run moving on redraws only this view.
+/// The sidebar's name pill and the run's status line, read from the session
+/// here so a run moving on redraws only this view. The mascot itself shows
+/// in the chat column and the inspector (`MacMascot`), not here.
 struct MacSidebarLiveIdentity: View {
     let session: ChatSession?
 
     var body: some View {
-        MacSidebarIdentity(avatarState: session?.avatarState ?? .sleeping, statusLine: statusLine) { state in
-            session?.reactionFinished(state)
-        }
+        MacSidebarIdentity(avatarState: session?.avatarState ?? .sleeping, statusLine: statusLine)
     }
 
-    /// The chat run's status line, under the sidebar avatar for now: the Mac
+    /// The chat run's status line, under the name pill for now: the Mac
     /// redesign will place it for good once the owner approves it.
     private var statusLine: ChatStatusLine? {
         guard let session else { return nil }

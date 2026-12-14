@@ -49,11 +49,38 @@ extension MacRootView {
         MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
+    /// The chat column with Max's mascot where the window's state puts it:
+    /// the inspector while that panel is open, else above the empty chat's
+    /// prompt or at the top of the transcript. The two places read the same
+    /// panel state, so the mascot moves as the panel opens and closes and
+    /// never shows twice (task 537).
+    private func chatColumn(session: ChatSession, hasInspector: Bool) -> some View {
+        let placement = chatMascotPlacement(
+            isChatShown: selection == .chat,
+            inspectorIsOpen: hasInspector && showInspector,
+            showsEmptyChat: session.showsEmptyChat
+        )
+        return ChatScreen(
+            session: session,
+            mascot: placement.flatMap { chatColumnMascot(session: session, placement: $0) },
+            mascotPlacement: placement
+        )
+    }
+
+    /// The mascot while it is in the chat column; nil while the inspector
+    /// holds it, because the panel draws its own.
+    private func chatColumnMascot(
+        session: ChatSession, placement: ChatMascotPlacement
+    ) -> AnyView? {
+        guard placement != .inspector else { return nil }
+        return AnyView(MacMascot(session: session, placement: placement))
+    }
+
     /// The live chat with its inspector and the one toolbar toggle for it.
     private func liveChat(
         session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
     ) -> some View {
-        ChatScreen(session: session)
+        chatColumn(session: session, hasInspector: true)
             .onChange(of: session.connectionState) { _, state in
                 switch state {
                 case .lost:
@@ -109,7 +136,8 @@ extension MacRootView {
     /// offers the retry; a retry that reaches maxd turns the session live,
     /// and the root then reconnects fully so Goals and Live come back.
     private func offlineChat(session: ChatSession) -> some View {
-        ChatScreen(session: session)
+        // No inspector here, so the mascot always has its chat place.
+        chatColumn(session: session, hasInspector: false)
             .onChange(of: session.isConnected) { _, connected in
                 if connected { Task { await connect() } }
             }
