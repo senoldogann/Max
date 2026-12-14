@@ -10,6 +10,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolSpec
+from maxd.agent.tools.taint import tainting
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.approvals.broker import ApprovalBroker
 from maxd.attachments.records import PromptAttachment
@@ -26,6 +27,7 @@ from maxd.providers.base import (
     Usage,
 )
 from maxd.providers.opencode_go import GoRound, OpenCodeGo, go_history
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.policy import PolicyStore
 
 _PUBLIC_TOOLS = frozenset({"web_fetch"})
@@ -76,13 +78,19 @@ class PublicGoPrompt:
 def public_go_tools(broker: ApprovalBroker, policy: PolicyStore) -> "GoTools":
     """The one Go tool set: ``web_fetch`` behind Max's approval gate, nothing else.
 
-    Conversation taint (tasks 319 and 358) attaches here: wrap the registry with
-    ``ToolRegistry.wrapped`` before it is given to ``GoTools``, exactly as the Claude
-    registry is wrapped, so a fetched page marks the conversation before the model reads it.
+    The registry is wrapped for conversation taint exactly as the Claude
+    registry is (tasks 319 and 358), so a fetched page marks the
+    conversation before the model reads it, and a fetch chosen after
+    that asks as a send.
     """
     access = GoToolAccess()
     gate = ApprovalGate(broker, access, policy)
-    return GoTools(access, WebFetchTools.on_this_mac(gate).registry())
+    registry = (
+        WebFetchTools.on_this_mac(gate)
+        .registry()
+        .wrapped(tainting(ConversationTaintStore(policy.database_path)))
+    )
+    return GoTools(access, registry)
 
 
 def _definition(spec: ToolSpec) -> dict[str, object]:

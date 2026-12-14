@@ -25,9 +25,10 @@
     it is sent to the model as written, and Max does not detect every credential-bearing URL.
     Shell, local files, memory, desktop, browser actions and connectors are not available.
     It keeps its own configured model and never takes a run's Claude choice.
-    Conversation taint (tasks 319 and 358) is not on main yet. When it lands, `web_fetch` for Go is
-    marked through the same registry wrapper as for Claude: `public_go_tools` is the one place that
-    builds the Go registry, and a wrapped handler is what a Go call runs (tested).
+    `web_fetch` for Go is marked through the same conversation-taint registry wrapper as for
+    Claude (tasks 319 and 358): `public_go_tools` is the one place that builds the Go registry,
+    and a wrapped handler is what a Go call runs (tested), so a fetch chosen after a page was
+    read asks as a send.
     An isolated public browser profile is a separate follow-up, subject to independent review.
   - Default: `claude-subscription` (owner's decision). A schedule runs on the configured provider: creating
     or updating one pinned to another provider is refused, and a body that omits the provider gets the

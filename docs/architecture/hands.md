@@ -1,7 +1,8 @@
 # Hands: shell, files and apps (planned)
 
 Everything on this page is **planned** (tasks 316 and 321–322), except app opening (task 323), conversation taint
-for its current sources and memory writes (task 319) and the `run_commands` category (task 320), which have landed.
+for its current sources and memory writes (task 319), the `run_commands` category (task 320) and a tainted
+`web_fetch` asking as a send (task 358), which have landed.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -29,7 +30,10 @@ A conversation is **tainted** once untrusted text has entered it.
 - **Effect:**
   - every shell command outside the allowlist asks, even in full_auto (**planned**, with the shell);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration (**planned**);
-  - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
+  - memory, goal and schedule writes ask, on a card showing the full text that will be stored;
+  - `web_fetch` asks as a send, on a card showing the host first and the full address, query in full,
+    because the called server reads the whole address and an injected instruction could carry data out
+    in the query (task 358);
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
@@ -52,7 +56,14 @@ below Ask, and a Block still refuses; a tainted goal or schedule write carries t
 check, and a tainted write whose stored text does not fit the card whole (280 characters per field, one
 line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry
 `tainted: bool`, defaulted in the schema to `false` so a newer app reading an older engine's response reads it as
-absent and untainted; maxd always sends it.
+absent and untainted; maxd always sends it. While the latch is set, `web_fetch` asks in every mode too, classified
+`send` beside `web_browsing` so a Block on either refuses it and an Allow on either cannot relax it below Ask
+(task 358). The taint that counts predates the call -- the wrapper snapshots the latch before this call's own
+mark -- so a clean conversation's first fetch stays passive and taints the conversation, and the next fetch asks.
+Its card (`web_fetch_send`, a title kind the apps do not know yet, so they word it as the generic Send title)
+shows the punycode host first and then the whole address, the query in full, continuing on further rows past 280
+characters, with blank, control and hidden characters percent-encoded so the owner approves the address
+the server reads; its notification offers Open and Deny only, since the summary names only the host.
 
 Hidden means default-ignorable or blank-rendering, not only Unicode category C (`maxd.hidden_text`, one
 rule for the card check and the prompt): variation selectors, Hangul fillers and the blank Braille pattern

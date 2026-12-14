@@ -11,12 +11,15 @@ A memory write is the exception: the owner approves the text itself, so its
 card shows that text, or a short diff for a rewrite, bounded. A goal or
 schedule write is the other: its card shows the text that will be stored,
 and a tainted write whose text does not fit the card whole is refused
-before the gate (``maxd.approvals.card_fit``, task 319).
+before the gate (``maxd.approvals.card_fit``, task 319). A ``web_fetch``
+card shows the host first and then the whole address, query in full,
+because the called server reads all of it (task 358).
 """
 
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.address_rows import address_rows
 from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
 from maxd.approvals.summary import clean_label, punycode_host, site_origin
 from maxd.approvals.types import (
@@ -100,6 +103,30 @@ def _browser(
             _row("Form fields", ", ".join(field for field in fields if field)),
             _row("Key", clean_label(target.key, 40)),
             _typed_text(target),
+            _category(category),
+        ),
+    )
+
+
+def _web_fetch(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A fetch: the host first, then the full address, query in full.
+
+    While the conversation is tainted the fetch is a send (task 358)
+    and carries its own title kind, which the apps do not know yet:
+    they read it as the generic title for the category, and its
+    notification offers Open and Deny only, because the summary names
+    only the host and the query is on the card. Untainted, under a Web
+    browsing Ask, it reads as reading the site, address rows and all.
+    """
+    host = punycode_host(target.url)
+    key: ApprovalTitleKey = "web_fetch_send" if category == "send" else "browser_read_site"
+    return ApprovalPresentation(
+        key,
+        ApprovalTitleArgs(site=host),
+        _site_icon(host),
+        _rows(
+            _row("Site", host),
+            *address_rows(target.url),
             _category(category),
         ),
     )
@@ -243,6 +270,8 @@ def approval_presentation(
 ) -> ApprovalPresentation:
     """The card for one gated tool call, from its resolved target."""
     match tool:
+        case "web_fetch":
+            return _web_fetch(category, target)
         case "browser_navigate":
             return _browser(category, target, "browser_open_site")
         case "browser_look" | "browser_find" | "browser_screenshot":

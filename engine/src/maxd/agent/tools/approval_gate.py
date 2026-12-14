@@ -7,7 +7,11 @@ explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
 saved mode deciding. A SOUL.md write always asks unless blocked, and so
 does giving a page a file the run did not download itself, and so does
 a memory, goal or schedule write in a tainted conversation, which then
-carries the Memory category for that check (task 319). An
+carries the Memory category for that check (task 319). A ``web_fetch``
+in a tainted conversation asks too, classified as a send beside web
+browsing, because the called server reads the whole address, query
+included (task 358); the taint that counts predates the call, so a
+clean conversation's first fetch stays passive. An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
 multi-step act. Each check and each ``live`` reads the policy and the
@@ -141,6 +145,26 @@ def _tool_category(tool: str, tainted: bool) -> CategoryId | None:
     return None
 
 
+def _risk_categories(tool: str, target: ToolTarget, tainted: bool) -> tuple[CategoryId, ...]:
+    """The risk categories a call carries, beyond its tool category."""
+    risks: set[CategoryId] = set()
+    if tool == "memory_write" and target.name == "soul":
+        # A SOUL.md write changes standing behavior: system settings on top
+        # of memory, so a Block on either refuses it.
+        risks.add("system_settings")
+    else:
+        classified = _RISK.get(classify(classifier_target(tool, target)).category)
+        if classified is not None:
+            risks.add(classified)
+    if tool == "web_fetch" and tainted:
+        # The called server reads the whole address, path and query, so
+        # a fetch chosen after outside text entered can carry data out:
+        # it is a send beside web browsing, never instead of it, so a
+        # Block on either refuses it (task 358).
+        risks.add("send")
+    return tuple(category for category in CATEGORIES if category in risks)
+
+
 def _applicable(
     tool: str, target: ToolTarget, tainted: bool
 ) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
@@ -148,17 +172,33 @@ def _applicable(
 
     The most specific is the resolved risk category when there is one,
     else the tool category; it drives the card's summary and the single
-    ``category`` older readers see.
+    ``category`` older readers see. A tainted ``web_fetch`` is a send
+    first, however many other categories it also carries.
     """
     own = _tool_category(tool, tainted)
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
-        # of memory, so a Block on either refuses it.
-        risk: CategoryId | None = "system_settings"
+    risks = _risk_categories(tool, target, tainted)
+    found = {category for category in (own, *risks) if category is not None}
+    if tool == "web_fetch" and tainted:
+        primary: CategoryId | None = "send"
     else:
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
-    found = {category for category in (own, risk) if category is not None}
-    return tuple(category for category in CATEGORIES if category in found), risk or own
+        primary = risks[0] if risks else own
+    return tuple(category for category in CATEGORIES if category in found), primary
+
+
+def _effective_taint(run: RunContext, tool: str) -> bool:
+    """The taint the gate judges ``tool`` by.
+
+    ``web_fetch`` is judged by the taint from before its own call: the
+    wrapper marks before the handler runs, and that mark must not make
+    a clean conversation's first fetch a send (task 358). Outside a
+    wrapped call there is no snapshot and the latch decides, as it does
+    for every other tool.
+    """
+    if tool == "web_fetch":
+        before = run.taint.tainted_before_call()
+        if before is not None:
+            return before
+    return run.taint.is_set()
 
 
 def _never_asks(tool: str) -> bool:
@@ -274,24 +314,27 @@ class ApprovalGate:
         """Whether ``check`` would ask because of the target's risk category.
 
         Reads the policy fresh under the run's mode. Full Auto with
-        Inherit never asks, so its batches run whole. A Block or an
-        unreadable policy is not an ask: ``check`` refuses that step.
+        Inherit never asks, so its batches run whole -- except a tainted
+        ``web_fetch``, which asks as a send in every mode (task 358). A
+        Block or an unreadable policy is not an ask: ``check`` refuses
+        that step.
         """
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
-        if risk is None:
+        tainted = _effective_taint(run, tool)
+        risks = _risk_categories(tool, target, tainted)
+        if not risks:
             return False
-        categories, _ = _applicable(tool, target, run.taint.is_set())
+        categories, _ = _applicable(tool, target, tainted)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
             return False
         results = {
-            category: gate_result(
-                category, policy.choice_for(category), run.approval_mode, run.taint.is_set()
-            )
+            category: gate_result(category, policy.choice_for(category), run.approval_mode, tainted)
             for category in categories
         }
-        return results.get(risk) == "ask" and "block" not in results.values()
+        if "block" in results.values():
+            return False
+        return asks_when_tainted(tool, tainted) or any(results[risk] == "ask" for risk in risks)
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it.
@@ -300,7 +343,7 @@ class ApprovalGate:
         ends the run; the broker expires the open card) still writes its
         line: resolution ``expired`` when a card was open, reason ``ended``.
         """
-        tainted = run.taint.is_set()
+        tainted = _effective_taint(run, tool)
         tokens = (_ASKED.set(False), _RESOLUTION.set(None), _REASON.set(None))
         try:
             decision = await self._decide(run, tool, target)
@@ -337,7 +380,7 @@ class ApprovalGate:
         )
 
     async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        tainted = run.taint.is_set()
+        tainted = _effective_taint(run, tool)
         categories: tuple[CategoryId, ...]
         primary: CategoryId | None
         categories, primary = _applicable(tool, target, tainted)

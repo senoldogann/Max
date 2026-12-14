@@ -63,6 +63,7 @@ type ApprovalTitleKey = Literal[
     "goal_read",
     "goal_update",
     "schedule_create",
+    "web_fetch_send",
     "generic",
 ]
 
@@ -214,6 +215,7 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
             | "goal_read"
             | "goal_update"
             | "schedule_create"
+            | "web_fetch_send"
         ):
             return cast(ApprovalTitleKey, raw)
         case _:

@@ -40,7 +40,9 @@ def tainting(store: ConversationTaintStore) -> Callable[[str, Handler], Handler]
     the handler (or an error result, which can quote the page) cannot
     skip it. When the flag cannot be stored, the handler does not run
     at all: no untrusted result enters unmarked, and no side effect of
-    an untrusted tool happens unrecorded.
+    an untrusted tool happens unrecorded. The call runs inside the
+    latch's snapshot, so the gate can still tell taint that predates
+    this call from this call's own mark (``web_fetch``, task 358).
     """
 
     def wrap(name: str, handler: Handler) -> Handler:
@@ -48,15 +50,20 @@ def tainting(store: ConversationTaintStore) -> Callable[[str, Handler], Handler]
             return handler
 
         async def call(run: RunContext, arguments: JsonObject) -> ToolResult:
-            try:
-                await mark_tainted(store, run)
-            except (sqlite3.Error, OSError, RunMissingError) as error:
-                logger.error(
-                    "taint_store_failed",
-                    extra={"run_id": run.run_id, "tool": name, "error": type(error).__name__},
-                )
-                return ToolResult(WITHHELD, True)
-            return await handler(run, arguments)
+            with run.taint.call_snapshot():
+                try:
+                    await mark_tainted(store, run)
+                except (sqlite3.Error, OSError, RunMissingError) as error:
+                    logger.error(
+                        "taint_store_failed",
+                        extra={
+                            "run_id": run.run_id,
+                            "tool": name,
+                            "error": type(error).__name__,
+                        },
+                    )
+                    return ToolResult(WITHHELD, True)
+                return await handler(run, arguments)
 
         return call
 

@@ -107,7 +107,12 @@ TAINTED_CARD_REFUSAL = (
 
 #: Tools that ask the owner while the conversation is tainted, in every
 #: approval mode: an injected page must not write itself into memory, a
-#: goal or a schedule (a schedule prompt is a standing instruction).
+#: goal or a schedule (a schedule prompt is a standing instruction), and
+#: it must not carry data out in a ``web_fetch`` address, whose path and
+#: query the called server reads whole (task 358; the gate classifies a
+#: tainted fetch as a send). For ``web_fetch`` the taint that counts is
+#: the one from before the call: the fetch's own mark, landed before its
+#: handler runs, must not make a clean conversation's first fetch ask.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
         "memory_append",
@@ -115,6 +120,7 @@ _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
         "goal_create",
         "goal_update_progress",
         "schedule_create",
+        "web_fetch",
     }
 )
 
