@@ -258,7 +258,7 @@ def test_stale_base_and_not_in_your_copy() -> None:
 
 
 def test_stale_evidence() -> None:
-    state = {key_hash("prices-euros"): KeyRecord(last_change_at=NOW)}
+    state = {key_hash("prices-euros"): KeyRecord(last_evidence_at=NOW)}
     op = Op(
         "update",
         key="prices-euros",

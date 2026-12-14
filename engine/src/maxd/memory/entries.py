@@ -54,9 +54,9 @@ class Op:
 
 @dataclass(frozen=True, slots=True)
 class KeyRecord:
-    """What the store knows about one key hash: last change and tombstone."""
+    """What the store knows about one key hash: newest evidence and tombstone."""
 
-    last_change_at: datetime | None = None
+    last_evidence_at: datetime | None = None
     tombstone_kind: str | None = None  # "forget" or "undo"
     forgotten_at: datetime | None = None
 

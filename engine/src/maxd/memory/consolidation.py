@@ -191,10 +191,14 @@ class MemoryConsolidation:
             # refused during shutdown leaves no copy behind (and rotates
             # no older copy out for one).
             starter.refuse()
-            snapshot = self._files.snapshot("memory").data
-            if len(snapshot) <= MEMORY_BUDGET_BYTES:
-                return
-            back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
+            # Snapshot and backup under the write lock, so a chat forget
+            # (scrub, then replace) cannot land between them and leave a
+            # backup holding the forgotten line.
+            with self._files.locked():
+                snapshot = self._files.snapshot("memory").data
+                if len(snapshot) <= MEMORY_BUDGET_BYTES:
+                    return
+                back_up(self._data_dir / BACKUP_DIR_NAME, "memory", snapshot, now)
             task = starter.launch(snapshot.decode("utf-8"))
             # Register the finish before publishing the tidy, so a
             # failure here cannot leave an in-flight value with no exit.

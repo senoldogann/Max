@@ -11,7 +11,8 @@ text. A dropped forget still blanks its key's history up to the forget.
 
 A forget writes its own ``memory_tombstones`` row, pending with its
 batch, and blanks the forgotten text out of committed history up to the
-forget. One row per forget, never overwritten, so a crashed second
+forget: its key's rows, and any row under another key carrying the same
+text (see ``memory_blanking``). One row per forget, never overwritten, so a crashed second
 forget cannot take the first tombstone with it. The row keeps the
 forgotten text's hash: the same fact cannot return under a different
 key on evidence older than the forget, and only an owner quote sent
@@ -23,7 +24,6 @@ checkpoint-truncated after a blanking commit.
 
 import logging
 import sqlite3
-import time
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -34,6 +34,7 @@ from maxd.memory.entry_content import text_hash
 
 __all__ = ["DroppedPending", "MemoryHistoryStore", "Tombstone", "text_hash"]
 from maxd.store.db import connect, initialize_database
+from maxd.store.memory_blanking import ForgetMark, blank_forgotten, checkpoint
 
 _LOG = logging.getLogger(__name__)
 
@@ -77,23 +78,32 @@ class MemoryHistoryStore:
         return connection
 
     def key_state(self) -> dict[str, KeyRecord]:
-        """Per key hash: last committed change and the newest tombstone
-        row, which decides the key (forget blocks, undo frees)."""
+        """Per key hash: the newest committed evidence time and the
+        newest tombstone row, which decides the key (forget blocks, undo
+        frees). Evidence, not the write's wall-clock time: an op in the
+        same turn carries the same owner message's time and is not stale.
+        """
         state: dict[str, KeyRecord] = {}
         with closing(self._connect()) as connection:
-            rows = connection.execute(
-                "SELECT key_hash, MAX(created_at) FROM memory_changes"
-                " WHERE state = 'committed' GROUP BY key_hash"
-            ).fetchall()
-            for hashed, last in rows:
-                state[hashed] = KeyRecord(last_change_at=_moment(last))
+            for hashed, evidence in connection.execute(
+                "SELECT key_hash, evidence_at FROM memory_changes"
+                " WHERE state = 'committed' AND evidence_at IS NOT NULL"
+            ).fetchall():
+                moment = _moment(evidence)
+                prior = state.get(hashed)
+                if (
+                    prior is None
+                    or prior.last_evidence_at is None
+                    or moment > prior.last_evidence_at
+                ):
+                    state[hashed] = KeyRecord(last_evidence_at=moment)
             for hashed, kind, forgotten in connection.execute(
                 "SELECT key_hash, kind, forgotten_at FROM memory_tombstones"
                 " WHERE state = 'committed' ORDER BY id"
             ).fetchall():
                 prior = state.get(hashed, KeyRecord())
                 state[hashed] = KeyRecord(
-                    last_change_at=prior.last_change_at,
+                    last_evidence_at=prior.last_evidence_at,
                     tombstone_kind=kind,
                     forgotten_at=_moment(forgotten),
                 )
@@ -123,6 +133,26 @@ class MemoryHistoryStore:
                     if not (stone.key_hash == hashed and stone.text_hash == hashed_text)
                 ]
         return tuple(active)
+
+    def key_texts(self, key: str) -> tuple[str, ...]:
+        """Every text history still holds for ``key``: each committed
+        version before and after, a merge's replaced texts one by one.
+        A forget scrubs all of them out of the backups."""
+        with closing(self._connect()) as connection:
+            rows = connection.execute(
+                "SELECT before_text, after_text FROM memory_changes"
+                " WHERE key_hash = ? AND state = 'committed'",
+                (key_hash(key),),
+            ).fetchall()
+        texts = {
+            part.strip()
+            for row in rows
+            for text in row
+            if text
+            for part in str(text).split("\n")
+            if part.strip()
+        }
+        return tuple(sorted(texts))
 
     def owner_messages(self, conversation_id: str) -> tuple[OwnerMessage, ...]:
         """This chat's owner messages, oldest first, for evidence and quotes."""
@@ -243,7 +273,7 @@ class MemoryHistoryStore:
                 connection.execute("BEGIN IMMEDIATE")
                 blanked = self._commit(connection, (batch_id,), stamp)
             if blanked:
-                self._checkpoint(connection)
+                checkpoint(connection)
 
     def _commit(
         self, connection: sqlite3.Connection, batch_ids: tuple[str, ...], stamp: str
@@ -261,33 +291,10 @@ class MemoryHistoryStore:
             batch_ids,
         )
         forgotten = connection.execute(
-            "SELECT key_hash, forgotten_at FROM memory_tombstones"
+            "SELECT key_hash, text_hash, forgotten_at FROM memory_tombstones"
             " WHERE state = 'committed' AND kind = 'forget'"
         ).fetchall()
-        blanked = False
-        for hashed, forgotten_at in forgotten:
-            cursor = connection.execute(
-                "UPDATE memory_changes SET before_text = NULL, after_text = NULL"
-                " WHERE key_hash = ? AND state = 'committed'"
-                " AND created_at <= ? AND (before_text IS NOT NULL OR after_text IS NOT NULL)",
-                (hashed, forgotten_at),
-            )
-            blanked = blanked or cursor.rowcount > 0
-        return blanked
-
-    def _checkpoint(self, connection: sqlite3.Connection) -> None:
-        """Truncate the WAL after a blanking commit, retrying while a
-        reader holds it, then warn; the next blanking commit retries."""
-        for attempt in range(20):
-            try:
-                row = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-            except sqlite3.OperationalError:
-                row = (1,)
-            if row is not None and row[0] == 0:
-                return
-            if attempt < 19:
-                time.sleep(0.025)
-        _LOG.warning("memory_history_checkpoint_busy")
+        return blank_forgotten(connection, (ForgetMark(*row) for row in forgotten))
 
     def reconcile(
         self, memory_sha256: str, soul_sha256: str, now: datetime
@@ -345,7 +352,7 @@ class MemoryHistoryStore:
                 if drop:
                     blanked = self._drop_batches(connection, drop) or blanked
             if blanked:
-                self._checkpoint(connection)
+                checkpoint(connection)
             return tuple(unmatched)
 
     @staticmethod
@@ -361,16 +368,11 @@ class MemoryHistoryStore:
         """
         marks = ",".join("?" * len(drop))
         forgotten = connection.execute(
-            f"SELECT key_hash, forgotten_at FROM memory_tombstones"
+            f"SELECT key_hash, text_hash, forgotten_at FROM memory_tombstones"
             f" WHERE batch_id IN ({marks}) AND state = 'pending' AND kind = 'forget'",
             drop,
         ).fetchall()
-        for hashed, forgotten_at in forgotten:
-            connection.execute(
-                "UPDATE memory_changes SET before_text = NULL, after_text = NULL"
-                " WHERE key_hash = ? AND state = 'committed' AND created_at <= ?",
-                (hashed, forgotten_at),
-            )
+        _ = blank_forgotten(connection, (ForgetMark(*row) for row in forgotten))
         connection.execute(f"DELETE FROM memory_changes WHERE batch_id IN ({marks})", drop)
         connection.execute(
             f"DELETE FROM memory_tombstones WHERE batch_id IN ({marks}) AND state = 'pending'",

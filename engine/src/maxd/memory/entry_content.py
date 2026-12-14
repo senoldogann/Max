@@ -304,21 +304,37 @@ _TRAILING = (
 )
 
 
-def text_hash(text: str) -> str:
-    """The tombstone's name for a forgotten text: SHA-256 of its folded form.
-
-    NFKC first (fullwidth digits and the like), then the Turkish fold,
-    whitespace collapsed, and trailing punctuation and spaces stripped,
-    so "Street!", "Street ." and "St." spell the same as the text that
-    was forgotten. Dotted and dotless i merge here (unlike the content
-    rules): "İSTANBUL", "ISTANBUL" and "istanbul" name one text, so
-    neither spelling bypasses a tombstone. A real paraphrase still
-    passes: this names one text, not one fact.
-    """
+def _hash_form(text: str) -> str:
+    """The folded form :func:`text_hash` names: NFKC, the Turkish fold
+    with dotted and dotless i merged, whitespace collapsed, trailing
+    punctuation and spaces stripped."""
     folded = " ".join(fold(unicodedata.normalize("NFKC", text)).replace("ı", "i").split())
     while folded:
         stripped = folded.rstrip().rstrip(_TRAILING)
         if stripped == folded:
             break
         folded = stripped
-    return sha256(folded.encode("utf-8")).hexdigest()
+    return folded
+
+
+def text_hash(text: str) -> str:
+    """The tombstone's name for a forgotten text: SHA-256 of its folded form.
+
+    NFKC first (fullwidth digits and the like), then the Turkish fold,
+    whitespace collapsed, and trailing punctuation and spaces stripped,
+    so "Street!", "Street ." and "Street" spell the same as the text
+    that was forgotten. Abbreviations are not expanded: "St." is not
+    "Street". Dotted and dotless i merge here (unlike the content
+    rules): "İSTANBUL", "ISTANBUL" and "istanbul" name one text, so
+    neither spelling bypasses a tombstone. A real paraphrase still
+    passes: this names one text, not one fact.
+    """
+    return sha256(_hash_form(text).encode("utf-8")).hexdigest()
+
+
+def quote_carries(quote: str | None, text: str) -> bool:
+    """Whether an owner quote spells out ``text`` itself, folded as
+    :func:`text_hash` folds. Only such a quote may lift a forget: a
+    later, unrelated owner sentence must not bring the fact back."""
+    wanted = _hash_form(text)
+    return bool(quote and wanted and wanted in _hash_form(quote))

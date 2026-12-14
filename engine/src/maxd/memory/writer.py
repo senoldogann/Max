@@ -12,10 +12,12 @@ by the next reconcile from the file hashes the pending rows carry.
 A backup is due only before a review, an owner save, an op that
 normalizes a tail-less line, and a SOUL.md write; ``back_up`` keeps the
 ten latest copies plus the newest of each of the last seven local days.
-A forget scrubs its text out of every backup before the replace.
+A forget scrubs every version of its key out of every backup before the
+replace.
 
 A quote's evidence is the time of the owner message carrying it, never
-the chat's latest message: an old quote lifts no tombstone. A lift is
+the chat's latest message: an old quote lifts no tombstone, and neither
+does a later quote that does not spell out the re-added text. A lift is
 recorded in the same batch as an ``undo`` tombstone row, so the key can
 be updated, moved and forgotten again afterwards without a quote.
 
@@ -35,7 +37,8 @@ from uuid import uuid4
 
 from maxd.memory.backups import back_up, scrub_backups
 from maxd.memory.entries import Actor, Applied, Dropped, Op, OwnerMessage, Row, key_hash, parse
-from maxd.memory.entry_ops import apply_ops, quote_time
+from maxd.memory.entry_ops import apply_ops
+from maxd.memory.evidence import lift_time, quote_time
 from maxd.memory.files import (
     MemoryChangedError,
     MemoryFile,
@@ -191,14 +194,14 @@ class MemoryWriter:
         # Before the replace, so a scrub failure fails the write
         # before anything landed; scrubbing only removes data, so a
         # crash after it loses no live entry.
-        scrub_backups(
-            self._backups,
-            tuple(
-                row.before
-                for row in applied.rows
-                if row.op == "remove" and row.reason == "forget" and row.before
-            ),
-        )
+        forgets = [row for row in applied.rows if row.op == "remove" and row.reason == "forget"]
+        if forgets:
+            # Every version history holds for the key, not just the
+            # current line: a backup may keep an older one.
+            texts = {row.before for row in forgets if row.before}
+            texts.update(text for row in forgets for text in self._store.key_texts(row.key))
+            keys = frozenset(row.key for row in forgets)
+            scrub_backups(self._backups, tuple(sorted(texts)), keys)
         snapshot = self._files.replace_locked(
             "memory", after_text, lambda: self._still("memory", before)
         )
@@ -210,8 +213,8 @@ class MemoryWriter:
         self, ops: tuple[Op, ...], owner_messages: tuple[OwnerMessage, ...]
     ) -> tuple[int, ...]:
         """Ops re-adding a forgotten text under any key on older
-        evidence. Only a quote sent after the forget lifts it. The chat
-        tool runs this in its dry run too, before any card."""
+        evidence. Only a quote sent after the forget and carrying the
+        text lifts it. The chat tool runs this in its dry run too."""
         tombstones = self._store.tombstones()
         if not tombstones:
             return ()
@@ -222,7 +225,7 @@ class MemoryWriter:
             for stone in tombstones:
                 if stone.text_hash != text_hash(op.text):
                     continue
-                sent = quote_time(op.quote, owner_messages)
+                sent = lift_time(op.quote, op.text, owner_messages)
                 if sent is None or sent <= stone.forgotten_at:
                     found.append(index)
                     break
@@ -235,14 +238,14 @@ class MemoryWriter:
         owner_messages: tuple[OwnerMessage, ...],
     ) -> tuple[tuple[str, str | None], ...]:
         """The tombstones the applied ops lift, to record as undo rows:
-        a quote sent after the forget naming the key or re-stating the
-        text. The text hash rides only when the text was re-stated."""
+        a quote sent after the forget, carrying the new text, for the
+        key or the text. The text hash rides only when the text was re-stated."""
         lifts: list[tuple[str, str | None]] = []
         for row in rows:
             op = ops[row.index]
             if op.kind not in ("add", "update", "merge") or not op.text:
                 continue
-            sent = quote_time(op.quote, owner_messages)
+            sent = lift_time(op.quote, op.text, owner_messages)
             if sent is None:
                 continue
             for stone in self._store.tombstones():

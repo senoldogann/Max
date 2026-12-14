@@ -137,6 +137,11 @@ def refusal_result(applied: Applied, *, via_append: bool = False) -> ToolResult:
             " Use memory_edit instead, with a verbatim owner quote carrying "
             "the contact or sending words."
         )
+    if dropped.reason == "forgotten":
+        hint = (
+            " The owner asked to forget it; only a newer owner message that "
+            "states the entry text itself, given as the quote, brings it back."
+        )
     return ToolResult(
         f"Memory was not changed: {where} was refused ({dropped.reason}). "
         f"Nothing was written.{hint}",

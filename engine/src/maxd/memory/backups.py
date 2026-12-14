@@ -13,6 +13,8 @@ import os
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from maxd.memory.entries import parse, split_lines
+from maxd.memory.entry_content import text_hash
 from maxd.memory.files import MemoryFile
 
 #: Private copies kept per file in ``BACKUP_DIR_NAME`` under the data dir:
@@ -79,16 +81,42 @@ def back_up(directory: Path, file: MemoryFile, snapshot: bytes, now: datetime) -
             old.unlink()
 
 
-def scrub_backups(directory: Path, forgotten_texts: tuple[str, ...]) -> None:
+def _scrubbed(text: str, forgotten_texts: tuple[str, ...], forgotten_keys: frozenset[str]) -> str:
+    """``text`` without every line carrying a forgotten text or key."""
+    hashes = {text_hash(forgotten) for forgotten in forgotten_texts}
+    lines = split_lines(text)
+    gone = {
+        entry.line
+        for entry in parse(text).entries
+        if entry.key in forgotten_keys or text_hash(entry.text) in hashes
+    }
+    return "".join(
+        line
+        for index, line in enumerate(lines)
+        if index not in gone
+        and not any(forgotten in line for forgotten in forgotten_texts)
+        and text_hash(line.strip().removeprefix("- ")) not in hashes
+    )
+
+
+def scrub_backups(
+    directory: Path,
+    forgotten_texts: tuple[str, ...],
+    forgotten_keys: frozenset[str] = frozenset(),
+) -> None:
     """Rewrite every MEMORY.md backup without the forgotten lines.
 
-    Any line carrying a forgotten text goes, whatever else the line
-    held: these are recovery copies, and the owner's forget outranks
-    keeping them whole. A backup left empty is dropped. Runs before
-    the forget's file replace, so a failure here fails the write
-    before anything landed rather than after.
+    A line goes when it carries a forgotten text (as a substring, or
+    spelled so its text hash matches) or is an entry under a forgotten
+    key, whatever else the line held: these are recovery copies, and the
+    owner's forget outranks keeping them whole. The caller passes every
+    version of the key history still holds, so an older version a
+    backup kept goes too (task 543 review, round 2). A backup left empty
+    is dropped. Runs before the forget's file replace, so a failure here
+    fails the write before anything landed rather than after.
     """
-    if not forgotten_texts or not directory.is_dir():
+    forgotten_texts = tuple(text for text in forgotten_texts if text)
+    if not (forgotten_texts or forgotten_keys) or not directory.is_dir():
         return
     for backup in _backup_files(directory, "memory"):
         raw = backup.read_bytes()
@@ -98,12 +126,7 @@ def scrub_backups(directory: Path, forgotten_texts: tuple[str, ...]) -> None:
             if any(forgotten.encode("utf-8") in raw for forgotten in forgotten_texts):
                 backup.unlink()
             continue
-        kept = [
-            line
-            for line in text.splitlines(keepends=True)
-            if not any(forgotten in line for forgotten in forgotten_texts)
-        ]
-        scrubbed = "".join(kept)
+        scrubbed = _scrubbed(text, forgotten_texts, forgotten_keys)
         if scrubbed == text:
             continue
         if not scrubbed.strip():

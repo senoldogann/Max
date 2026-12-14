@@ -499,7 +499,7 @@ MIGRATIONS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     );
     """,
-    # Migration 30 (memory v2): the history behind keyed MEMORY.md entries.
+    # Migration 30 (task 543): the history behind keyed MEMORY.md entries.
     # One row per applied op (and one text-less row per owner save), first
     # pending, then committed once the atomic file replace it describes has
     # landed; the before/after file hashes let a later reconcile tell a

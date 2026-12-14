@@ -14,7 +14,7 @@ the original tail date and source and changes only the text.
 
 import re
 from collections.abc import Mapping
-from datetime import date, datetime
+from datetime import date
 
 from maxd.memory.entries import (
     MAX_KEY_CHARS,
@@ -44,6 +44,7 @@ from maxd.memory.entry_content import (
     quote_covers,
     quote_trigger,
 )
+from maxd.memory.evidence import lift_time, quote_time
 
 _OP_LIMITS: dict[str, int] = {"chat": 5, "reflection": 8, "review": 12}
 _OPS_ALLOWED: dict[str, frozenset[str]] = {
@@ -99,21 +100,6 @@ def _new_key(op: Op) -> str | None:
 class _Refused(Exception):
     def __init__(self, reason: str) -> None:
         self.reason = reason
-
-
-def quote_time(quote: str | None, owner_messages: tuple[OwnerMessage, ...]) -> datetime | None:
-    """When the newest owner message carrying ``quote`` was sent, or None.
-
-    This time, not the chat's latest message, is a quote's evidence: an
-    old quote re-sent by the model after a forget lifts nothing.
-    """
-    if not quote:
-        return None
-    collapsed = " ".join(quote.split())
-    if not 8 <= len(collapsed) <= 280:
-        return None
-    times = [sent for message, sent in owner_messages if collapsed in " ".join(message.split())]
-    return max(times) if times else None
 
 
 def _check_quote(
@@ -228,7 +214,7 @@ def _check_forgotten(
     if op.kind not in ("remove", "move") and op.key:
         record = key_state.get(key_hash(op.key))
         if record is not None and record.tombstone_kind == "forget":
-            sent = quote_time(op.quote, owner_messages)
+            sent = lift_time(op.quote, op.text, owner_messages)
             lifted = (
                 sent is not None and record.forgotten_at is not None and sent > record.forgotten_at
             )
@@ -251,14 +237,20 @@ def _check_stale_evidence(
     op: Op, key_state: Mapping[str, KeyRecord], owner_messages: tuple[OwnerMessage, ...]
 ) -> None:
     # The supporting message's time is the evidence: the quote's message
-    # when a quote is carried, else the engine-filled evidence_at.
+    # when a quote is carried, else the engine-filled evidence_at. It is
+    # compared with the newest evidence already stored for the key, never
+    # the write's wall-clock time, so a key changed earlier in the same
+    # turn may change again. A remove is never stale: forgetting (or
+    # taking out a wrong fact) must always be possible.
+    if op.kind == "remove":
+        return
     evidence = quote_time(op.quote, owner_messages) or op.evidence_at
     if evidence is None:
         return
     keys = [key for key in (*_targets(op), _new_key(op)) if key]
     for key in keys:
         record = key_state.get(key_hash(key))
-        if record and record.last_change_at and evidence < record.last_change_at:
+        if record and record.last_evidence_at and evidence < record.last_evidence_at:
             raise _Refused("stale_evidence")
 
 

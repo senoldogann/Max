@@ -173,12 +173,12 @@ def test_4_second_forget_never_overwrites_the_first_tombstone(tmp_path: Path) ->
         (_remove_op("Lives in Helsinki.", BASE),), actor="chat", owner_messages=(), copy_keys=None
     )
     clock[0] = BASE + timedelta(hours=1)
-    quote = "we moved to Espoo, save that"
+    quote = "we moved, I live in Espoo now, save that"
     readd = Op(
         kind="add",
         section="About you",
         key="home-city",
-        text="Lives in Espoo.",
+        text="Live in Espoo.",
         source="said",
         quote=quote,
         evidence_at=clock[0],
@@ -194,7 +194,7 @@ def test_4_second_forget_never_overwrites_the_first_tombstone(tmp_path: Path) ->
     clock[0] = BASE + timedelta(hours=2)
     with pytest.raises(RuntimeError, match="crash"):
         _ = crashing.apply(
-            (_remove_op("Lives in Espoo.", clock[0]),),
+            (_remove_op("Live in Espoo.", clock[0]),),
             actor="chat",
             owner_messages=(),
             copy_keys=None,
@@ -205,11 +205,11 @@ def test_4_second_forget_never_overwrites_the_first_tombstone(tmp_path: Path) ->
     assert text_hash("Lives in Helsinki.") in {s.text_hash for s in store.tombstones()}
     # A successful second forget adds its own row; both texts stay blocked.
     _ = recovered.apply(
-        (_remove_op("Lives in Espoo.", clock[0]),), actor="chat", owner_messages=(), copy_keys=None
+        (_remove_op("Live in Espoo.", clock[0]),), actor="chat", owner_messages=(), copy_keys=None
     )
     assert {s.text_hash for s in store.tombstones()} == {
         text_hash("Lives in Helsinki."),
-        text_hash("Lives in Espoo."),
+        text_hash("Live in Espoo."),
     }
 
 
@@ -217,7 +217,7 @@ def test_5_update_move_and_second_forget_after_a_lifted_readd(tmp_path: Path) ->
     files, registry = _setup(tmp_path)
     _owner(tmp_path, "bunu unut", BASE - timedelta(hours=1))
     assert not _forget(registry).is_error
-    quote = "we moved to Espoo, save that"
+    quote = "we moved, I live in Espoo now, save that"
     _owner(tmp_path, quote, BASE + timedelta(hours=2))
     readd = _edit(
         registry,
@@ -226,7 +226,7 @@ def test_5_update_move_and_second_forget_after_a_lifted_readd(tmp_path: Path) ->
                 "kind": "add",
                 "section": "About you",
                 "key": "home-city",
-                "text": "Lives in Espoo.",
+                "text": "Live in Espoo.",
                 "source": "said",
                 "quote": quote,
             }
