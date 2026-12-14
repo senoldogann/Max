@@ -14,9 +14,13 @@ public final class SchedulesSession {
     public private(set) var isLoading = false
     public private(set) var failure: String?
     /// Whether every schedule is paused at once, or nil while unknown
-    /// (not loaded yet, or the engine does not answer the hold route):
-    /// the screen then shows no pause-all switch.
+    /// (not loaded yet, the engine does not list `scheduler_hold`, or the
+    /// hold could not be read): the screen then shows no pause-all switch.
     public private(set) var holdPaused: Bool?
+    /// Why the last hold read or write failed, kept apart from the list's
+    /// `failure`: a refused hold is the switch's own error and never
+    /// replaces a list error the owner is reading.
+    public private(set) var holdFailure: String?
     /// True while a pause-all change is in flight.
     public private(set) var isHoldChanging = false
     /// The editor sheet's own error, kept apart from the list's `failure`
@@ -26,6 +30,11 @@ public final class SchedulesSession {
     /// the last load's version check; false until one answers, so the
     /// editor offers no home chat against an older engine.
     public private(set) var engineHasScheduleHomeChat = false
+    /// Whether the engine lists the scheduler-wide hold (task 448). False
+    /// until the version check answers, so an engine without the route
+    /// gets no request and the screen shows no pause-all switch; the app
+    /// reads the features list, never the route's 404.
+    public private(set) var engineHasSchedulerHold = false
     /// The version check answered once; a reload does not ask again.
     /// A failed check leaves it false, so the next load retries.
     private var versionChecked = false
@@ -55,37 +64,44 @@ public final class SchedulesSession {
             schedules = try await listed
             if let info = await info {
                 engineHasScheduleHomeChat = info.supports(.scheduleHomeChat)
+                engineHasSchedulerHold = info.supports(.schedulerHold)
                 versionChecked = true
             }
             loadedAt = .now
         } catch {
             failure = scheduleErrorMessage(for: error)
         }
-        // The hold rides along: an engine before the hold route answers 404
-        // and leaves the switch hidden, while the schedules above still
-        // show. Any other failure is the screen's, not a silent one.
-        do {
-            holdPaused = try await client.schedulerHold().paused
-        } catch MaxClientError.http(statusCode: 404, body: _) {
-            holdPaused = nil
-        } catch {
-            if failure == nil {
-                failure = scheduleErrorMessage(for: error)
+        // The hold rides along behind its version feature: an engine that
+        // lists no `scheduler_hold` has no route to call, so the app sends
+        // nothing and the switch stays hidden. A read that fails leaves
+        // the switch unknown, never at the old value, and its reason lands
+        // on the hold alone: the list's own failure stays as it is.
+        holdFailure = nil
+        if engineHasSchedulerHold {
+            do {
+                holdPaused = try await client.schedulerHold().paused
+            } catch {
+                holdPaused = nil
+                holdFailure = scheduleErrorMessage(for: error)
             }
+        } else {
+            holdPaused = nil
         }
         isLoading = false
     }
 
     /// Pauses or resumes every schedule at once. A failure keeps the
-    /// stored state and lands in `failure`, like a row switch.
+    /// switch where the engine last stored it and lands in `holdFailure`;
+    /// the list's `failure`, which may name another problem the owner is
+    /// reading, is left alone.
     public func setHoldPaused(_ paused: Bool) async {
         guard !isHoldChanging, holdPaused != paused else { return }
         isHoldChanging = true
-        failure = nil
+        holdFailure = nil
         do {
             holdPaused = try await client.setSchedulerHold(paused: paused).paused
         } catch {
-            failure = scheduleErrorMessage(for: error)
+            holdFailure = scheduleErrorMessage(for: error)
         }
         isHoldChanging = false
     }

@@ -58,6 +58,13 @@ public struct SchedulesScreen: View {
                 if let holdPaused = session.holdPaused, holdPaused || !session.schedules.isEmpty {
                     holdRow
                 }
+                // A hold that could not be read leaves no switch to show
+                // its reason on, so the reason stands on its own instead
+                // of disappearing with the switch.
+                if let failure = session.holdFailure, session.holdPaused == nil {
+                    MaxInlineError(message: failure, action: retry)
+                        .padding(.bottom, 8)
+                }
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -154,6 +161,10 @@ public struct SchedulesScreen: View {
                         style: .caption
                     )
                     .fixedSize(horizontal: false, vertical: true)
+                }
+                if let failure = session.holdFailure {
+                    MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

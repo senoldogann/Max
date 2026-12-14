@@ -1044,7 +1044,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Her şeyi durdur?"
+            "value" : "Her şey durdurulsun mu?"
           }
         }
       }
@@ -1075,13 +1075,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld görevi durdu."
+                  "value" : "%lld görev durduruldu."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld görev durdu."
+                  "value" : "%lld görev durduruldu."
                 }
               }
             }
