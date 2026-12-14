@@ -1,12 +1,11 @@
 import Foundation
 import SwiftUI
 
-/// A short failure or notice in the chat: a 16 pt glyph and one caption
-/// sentence in `textSecondary`. Red is only on the glyph of a failure, so
-/// the sentence keeps 4.5:1 and the screen keeps its one accent.
+/// A short failure or notice in the chat: a 16 pt monochrome glyph and
+/// one caption sentence in `textSecondary`, so the sentence keeps 4.5:1
+/// and the screen keeps its one accent.
 struct ChatNotice: View {
     let icon: MaxIcon
-    let iconColor: MaxTheme.ColorToken
     let text: String
     /// Leading under an assistant reply or the transcript, trailing under
     /// the owner's message the notice belongs to.
@@ -19,7 +18,7 @@ struct ChatNotice: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14, height: 14)
-                .foregroundStyle(iconColor.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 2 }
                 .accessibilityHidden(true)
             MaxTheme.verbatim(text, style: .caption)

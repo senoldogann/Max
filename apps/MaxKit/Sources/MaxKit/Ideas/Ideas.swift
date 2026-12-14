@@ -114,45 +114,50 @@ extension Idea: Decodable {
     }
 }
 
-/// One idea row as the screens draw it: the glyph of the kind of work it
-/// suggests, in its tint, the title and the why under it.
+/// One idea row as the screens draw it: the monochrome glyph of the kind
+/// of work it suggests, its status dot if any, the title and the why.
 public struct IdeaRowModel: Identifiable, Equatable, Sendable {
     public var id: String
     public var title: String
     public var subtitle: String
     public var icon: MaxIcon
-    public var tint: MaxTheme.ColorToken
+    public var ink: MaxTheme.ColorToken
+    public var statusDot: MaxTheme.ColorToken?
 
     public init(
-        id: String, title: String, subtitle: String, icon: MaxIcon, tint: MaxTheme.ColorToken
+        id: String, title: String, subtitle: String, icon: MaxIcon,
+        ink: MaxTheme.ColorToken, statusDot: MaxTheme.ColorToken?
     ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.icon = icon
-        self.tint = tint
+        self.ink = ink
+        self.statusDot = statusDot
     }
 }
 
-/// Maps one idea to its row. Pure. The glyph and tint follow Activity, so
+/// Maps one idea to its row. Pure. The glyph and dot follow Activity, so
 /// one kind of work looks the same on every screen: a chat idea is the
-/// `message-circle` in `textSecondary`, a schedule idea the `clock-3` in
-/// `statusBlue`, and a kind this build does not know a neutral glyph.
+/// `message-circle` in `textSecondary` with no dot, a schedule idea the
+/// `clock-3` in `textPrimary` with a `statusBlue` dot, and a kind this
+/// build does not know a neutral glyph.
 public func ideaRowModel(_ idea: Idea) -> IdeaRowModel {
     switch idea.kind {
     case .chat:
         return IdeaRowModel(
-            id: idea.id, title: idea.title, subtitle: idea.why, icon: .chat, tint: .textSecondary
+            id: idea.id, title: idea.title, subtitle: idea.why, icon: .chat,
+            ink: .textSecondary, statusDot: nil
         )
     case .schedule:
         return IdeaRowModel(
             id: idea.id, title: idea.title, subtitle: idea.why, icon: .clockThree,
-            tint: .statusBlue
+            ink: .textPrimary, statusDot: .statusBlue
         )
     case .unknown:
         return IdeaRowModel(
             id: idea.id, title: idea.title, subtitle: idea.why, icon: .more,
-            tint: .textSecondary
+            ink: .textSecondary, statusDot: nil
         )
     }
 }

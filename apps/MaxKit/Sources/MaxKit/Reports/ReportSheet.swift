@@ -135,7 +135,7 @@ public struct ReportSheet: View {
                     .resizable()
                     .scaledToFit()
                     .frame(width: 16, height: 16)
-                    .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                     .accessibilityHidden(true)
                 MaxTheme.text(
                     localized("Keep the note to 4000 characters or fewer."), style: .caption

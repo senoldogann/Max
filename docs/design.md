@@ -8,7 +8,9 @@ branding: avatar, illustrations and colors for identity are Max's own.
 
 - Calm, white, content-first. One accent per screen at most; color comes from content (avatar, cards, status dots).
 - Everything floats: circular glass buttons in the corners, a floating capsule tab bar, rounded sheets.
-- Outline icons only, one stroke weight everywhere.
+- Bold monochrome outline icons only, one stroke weight everywhere. Icons are bare: no tile or circle
+  behind a row, card or state icon, and no colored glyphs. Status shows only as a small dot or badge;
+  one accent per screen, for the main action.
 - System font (SF Pro, Dynamic Type). Monospace (SF Mono) only for metadata: dates, codes, card subtitles.
 - No emoji in UI chrome.
 - One place per thing. A piece of information or a control shows in one place at a time. It moves elsewhere
@@ -25,7 +27,7 @@ branding: avatar, illustrations and colors for identity are Max's own.
 |---|---|---|---|
 | `background` | `#FAFAFA` | `#000000` | screen background |
 | `surface` | `#FFFFFF` | `#1C1C1E` | grouped cards, sheets, tab bar |
-| `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | selected tab capsule, state circles and capsule buttons |
+| `surfaceMuted` | `#F2F2F3` | `#2C2C2E` | selected tab capsule and capsule buttons |
 | `assistantBubble` | `#EBEBED` | `#1F1F1F` | assistant chat bubble and typing dots (its edge must show on `background`) |
 | `textPrimary` | `#111111` | `#F5F5F5` | titles, body |
 | `textSecondary` | `#6B6B70` | `#9A9AA0` | subtitles, timestamps |
@@ -34,8 +36,9 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `separator` | `#E6E6E8` | `#2C2C2E` | list dividers |
 | `controlStroke` | `#C7C7CC` | `#48484A` | unchecked checkbox and other control outlines |
 | `link` | `#2F6FDE` | `#5A93F0` | inline links, PR/issue refs |
-| `statusGreen` | `#34A853` | same | connected, "Tracking" section dot |
-| `statusBlue` | `#2F6FDE` | same | "Goals" section dot |
+| `statusGreen` | `#2E7D46` | `#34A853` | connected and done status dots, "Tracking" section dot |
+| `statusBlue` | `#2F6FDE` | same | scheduled status dots, "Goals" section dot |
+| `statusAmber` | `#B45309` | `#E3B341` | interrupted, waiting and reconnecting status dots |
 | `badgeYellow` | `#E3B341` | same | scheduled-once badge |
 | `onBadge` | `#111111` | same | the glyph on a `badgeYellow` badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
@@ -51,7 +54,10 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `pictureControl` | black at 45% | same | the circle behind the expand and close controls on a live picture (`Shadow.pictureControlOpacity`) |
 | `pictureBarScrim` | black at 60% | same | the dim under the full-screen viewer's top and bottom bars (`Shadow.pictureBarScrimOpacity`) |
 
-Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
+Section dots are a plain 10 pt filled circle, with no halo. Status dots badged on a bare icon are 8 pt
+at its bottom-trailing corner; every status dot token (`statusGreen`, `statusBlue`, `statusAmber`,
+`destructive`) clears 3:1 against `background` and `surface` in both appearances (unit-tested), which
+is why the light `statusGreen` and `statusAmber` are darkened.
 
 Every switch is the system switch on a `statusGreen` track (`.toggleStyle(.maxSwitch)`, set once at the iOS
 root): the ink accent would put the white knob on a near-white track in dark mode.
@@ -147,7 +153,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 ## Icons
 
 - Lucide outline icons (ISC license), shipped as template SVG assets in the asset catalog, rendered at 24 pt with
-  stroke 1.75. Icons are decorative to VoiceOver (`MaxIcon.image`), never read by asset name; a
+  stroke 2.25. `apps/scripts/regenerate-lucide-icons.py [width]` rewrites the stroke width of every SVG
+  in the catalog (asset names never change) and fails if an SVG has none. Icons are bare and monochrome:
+  `textPrimary`, or `textSecondary` in a secondary row, in the 40 pt row column where a tile used to sit;
+  no tile or circle behind them, and status only as the small dot badged at the glyph's corner. Icons are
+  decorative to VoiceOver (`MaxIcon.image`), never read by asset name; a
   control whose only content is an icon carries a spoken label. Use SF Symbols only where Lucide has no match. Never mix filled and outline icons in one view;
   the only filled glyphs are status badges (the profile's connected bolt, `zap-filled`) and the heart and
   speech glyphs on the Soul and Memory cards (white at 50% opacity, the Lucide paths filled in code assets
@@ -157,12 +167,15 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
     `shapes` (library).
   - Profile segments: `list` (activity), `shield-check` (approvals), `monitor` (live view), `clock-3` (schedules),
     `fingerprint` (soul and memory).
-  - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
-    interrupted runs). On the Mac, Activity is its own rail icon (`list`).
-  - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
-    Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
+  - Activity rows: `message-circle` (chat, no dot), `clock-3` (scheduled work, `statusBlue` dot),
+    `circle-alert` (failed and interrupted runs, `destructive` dot); the glyph itself is monochrome.
+    On the Mac, Activity is its own rail icon (`list`).
+  - Feed rows: `clock` in `textPrimary` with a status dot (green done, destructive failed, amber
+    interrupted, none for an unknown status). Ideas rows follow Activity: `message-circle` in
+    `textSecondary` with no dot for a chat idea, `clock-3` in `textPrimary` with a `statusBlue` dot for a
     schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
-  - Menu bar status: `circle-dot` (idle), `zap` (working), `bell` (needs you), `circle-alert` (not running).
+  - Menu bar status: `circle-dot` (idle), `zap` (working), `bell` (needs you), `circle-alert` (not running);
+    in the panel the glyph is monochrome with its status dot (green, blue, amber, destructive).
     Menu rows: `app-window` (Open Max), `panel-right` (Show live view).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
@@ -205,7 +218,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
-  failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
+  failure under a message is a 14 pt `textPrimary` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and, in a new chat, the
   mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
   it waits; Reduce Motion holds it still, and the first message takes it
@@ -222,17 +235,17 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   probably is (the phone offline, Tailscale off, the Mac asleep, or the Mac off the network, with the last time it
   answered), when the chat was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
-  connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
-  full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
+  connector added, a scheduled task created) are `surface` cards with a leading bare icon in the 40 pt
+  column, title, caption and a full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
   the waiting turn. Mac and iPhone use the same timeline and send behavior. A long press on the phone and a right
   click on the Mac open the message menu: "Edit" and "Ask again" on the owner's message, "Ask again" on a reply.
   Edit moves the message's text into the composer, which says "Editing your message" in a `surfaceMuted` row
   above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
   it again.
-  While a run in this chat drives the browser, the transcript's last item is one live browser card: a globe header
-  with the "Browser" title and the current step in a 48 pt tile, the live frame at the stream's aspect ratio, and an
-  "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
+  While a run in this chat drives the browser, the transcript's last item is one live browser card: a bare
+  `textPrimary` globe in the 40 pt column with the "Browser" title and the current step, the live frame at
+  the stream's aspect ratio, and an "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
@@ -273,7 +286,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   A divider closes every section. "Create a goal" lists 56 pt category rows: the category glyph in
   `textSecondary`, the label in `body`, a trailing `plus`. The create and edit sheet is a medium sheet: the title
   field and a muted card with the category menu and the tracking switch, then Cancel and Save as equal capsules.
-- **Ideas / Feed:** `screenTitle`; rows = 56 pt illustration + `rowTitle` (two lines max) + `rowSubtitle`
+- **Ideas / Feed:** `screenTitle`; rows = bare icon in the 40 pt column + `rowTitle` (two lines max) + `rowSubtitle`
   (four lines max), separated by full-width dividers; section titles at 28 semibold. Idea rows carry no inline
   buttons: the whole row is one target that switches to the chat with the idea (its title, then its why on a new
   line) in the composer, focused and not sent; a typed draft is kept, with the idea on a new line under it. A long
@@ -281,15 +294,16 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   "Opens the chat with this idea". "New ideas"
   is a 36 pt muted capsule in a 44 pt target beside the title; while Max works on a batch, a placeholder row with a
   spinner tops the list.
-- **Library:** segmented capsule "Files | Media"; file rows with a document glyph tile and a type caption.
+- **Library:** segmented capsule "Files | Media"; file rows with a bare document glyph and a type caption.
 - **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status: a green
   filled bolt and "Connected", or a muted plug and "Not connected" / "Not paired" (the reason shows once, in
   the segment below, never in the header);
   the avatar level with the close and share circles in the top row, the name and connection status
   under it, then a 44 pt capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
   selected one on a 36 pt `surfaceMuted` capsule. Each segment starts 16 pt under the bar. Activity: rows
-  under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
-  `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
+  under "Today", "Yesterday" and date headers (`rowTitle`), each a bare monochrome glyph in the 40 pt
+  column with its status dot (none for a chat, blue for scheduled work, destructive for failed), a
+  one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
   what Max did — never the main chat, and "Replied" only beside another action; no dividers. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
@@ -309,7 +323,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
   with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
   title says that no schedule will start and that tasks already running keep going, and the row is not
-  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a muted clock circle, one
+  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a bare clock icon, one
   sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
   Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
   truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
@@ -354,18 +368,19 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   (Cancel, Save) below the card.
 - **States** (`MaxStateView`, `MaxInlineError` in MaxKit; every screen on both platforms uses them):
   - A full-area state (nothing to show yet, or a load that failed with nothing on screen) sits 48 pt below the
-    screen title, centered, at most 320 pt wide: a 56 pt `surfaceMuted` circle with a 24 pt `textSecondary` icon,
+    screen title, centered, at most 320 pt wide: a bare 24 pt `textPrimary` icon,
     16 pt, the title in `rowTitle` (no period), 6 pt, one or two sentences in `rowSubtitle` `textSecondary`, and at
     most one action 20 pt below as a 44 pt `surfaceMuted` capsule with a `namePill` label. While the action runs,
     a spinner replaces its label and the button is disabled. Empty states use the screen's own icon; failures use
     `circle-alert`.
   - A failure that keeps rows on screen is one `MaxInlineError` directly under the screen title: a 16 pt
-    `destructive` `circle-alert`, the sentence in `caption` `textSecondary`, and a "Try again" text button 44 pt
+    `textPrimary` `circle-alert`, the sentence in `caption` `textSecondary`, and a "Try again" text button 44 pt
     tall, on a `surfaceMuted` rounded rectangle. Never at the bottom of a long list.
-  - On a grouped settings page the circle, the capsule and the inline error take `groupedSurface` instead of
+  - On a grouped settings page the capsule and the inline error take `groupedSurface` instead of
     `surfaceMuted` (`maxStateFill` in the environment), since `surfaceMuted` is the page's own color in light mode.
   - The words come from `ownerFacingErrorText(for:)`: what happened and what to do, never a process name, a status
-    code or a response body. Error text is never `destructive`; red is only for the glyph and destructive actions.
+    code or a response body. Error text and its glyph are never `destructive`; red is only for status
+    dots and destructive actions.
 
 ## macOS
 
@@ -404,7 +419,8 @@ Live view, Soul and Memory) at the right.
   the status pill is not visible, the Approvals segment badges the ones whose chat card is
   not on screen, and opening it while approvals wait shows them. While the panel is open
   the status pill and the avatar's dot and badge stand down: the header is the one place.
-- **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
+- **Rows and actions:** feed and idea rows use a bare 18 pt glyph in the 40 pt column, with its status
+  dot; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.
 - **Connection screens:** a spinner with "Starting Max…" until the first connect answers; then "Max is not
@@ -423,8 +439,8 @@ grant with its status and "Open System Settings" only while it is missing. "Done
 and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
 while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 
-A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
-and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
+A menu bar item shows status, the live view and the kill switch: a status line with a monochrome Lucide
+glyph badged with its status dot and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
 running), a warning row with "Fix" only while Max is not running in the background, "Open Max" and "Show live
 view" as Lucide menu rows, and a destructive "Stop everything" that asks before it stops every task. The question
 is inline in the panel, not a sheet: no dialog over a menu bar panel, so a mouse click always lands. The item's

@@ -19,7 +19,7 @@ public struct MaxStateAction {
     }
 }
 
-/// A full-area state: an icon in a muted circle, a short title, one or two
+/// A full-area state: a bare monochrome icon, a short title, one or two
 /// sentences, and at most one action. Centered, at most 320 pt wide, and
 /// placed `topInset` below whatever sits above it.
 public struct MaxStateView: View {
@@ -32,8 +32,6 @@ public struct MaxStateView: View {
     private let title: LocalizedStringResource
     private let message: Message?
     private let action: MaxStateAction?
-    @Environment(\.maxStateFill) private var fill
-
     /// An empty or informational state whose message comes from a catalog.
     public init(
         icon: MaxIcon, title: LocalizedStringResource, message: LocalizedStringResource,
@@ -63,9 +61,7 @@ public struct MaxStateView: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .frame(width: MaxStateMetrics.iconCircle, height: MaxStateMetrics.iconCircle)
-                .background(fill.color, in: Circle())
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.text(title, style: .rowTitle)
                 .multilineTextAlignment(.center)
@@ -118,7 +114,7 @@ public struct MaxInlineError: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: 16, height: 16)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(message, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
@@ -186,7 +182,7 @@ public struct MaxPressedOpacityStyle: ButtonStyle {
 }
 
 extension EnvironmentValues {
-    /// The fill of a state's icon circle, inline error and action capsule:
+    /// The fill of a state's inline error and action capsule:
     /// `surfaceMuted` on a screen's `background`, `groupedSurface` on a grouped
     /// settings page, where `surfaceMuted` would match the page in light mode.
     @Entry public var maxStateFill: MaxTheme.ColorToken = .surfaceMuted
@@ -194,7 +190,6 @@ extension EnvironmentValues {
 
 /// The measures of the shared states, from `docs/design.md`, "States".
 public enum MaxStateMetrics {
-    public static let iconCircle: CGFloat = 56
     public static let textWidth: CGFloat = 320
     /// The gap between the screen title and a full-area state.
     public static let topInset: CGFloat = 48

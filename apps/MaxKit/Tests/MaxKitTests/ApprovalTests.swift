@@ -493,11 +493,11 @@ final class ApprovalTests: XCTestCase {
 
     func testRowPresentationReadsByStatusAndCategory() {
         let cases: [(ApprovalStatus, ApprovalCategory, String, MaxTheme.ColorToken, MaxIcon)] = [
-            (.pending, .payment, String(localized: "Pending", bundle: .module), .badgeYellow, .wallet),
+            (.pending, .payment, String(localized: "Pending", bundle: .module), .statusAmber, .wallet),
             (.allowed, .send, String(localized: "Allowed", bundle: .module), .statusGreen, .send),
             (.denied, .delete, String(localized: "Denied", bundle: .module), .destructive, .fileText),
             (.expired, .systemSettings, String(localized: "Expired", bundle: .module), .textSecondary, .settings),
-            (.pending, .unknown(raw: "teleport"), String(localized: "Pending", bundle: .module), .badgeYellow, .more),
+            (.pending, .unknown(raw: "teleport"), String(localized: "Pending", bundle: .module), .statusAmber, .more),
         ]
         for (status, category, text, color, icon) in cases {
             let row = approvalRowPresentation(
@@ -507,7 +507,7 @@ final class ApprovalTests: XCTestCase {
                 )
             )
             XCTAssertEqual(row.statusText, text)
-            XCTAssertEqual(row.statusColor, color)
+            XCTAssertEqual(row.statusDot, color)
             XCTAssertEqual(row.icon, icon)
         }
     }

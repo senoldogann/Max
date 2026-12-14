@@ -105,7 +105,7 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// Asking Max for a fresh batch, such as "New ideas".
     case refresh = "refresh-cw"
     case calendar = "calendar"
-    /// A finished scheduled run, in the feed; tinted by its status.
+    /// A finished scheduled run, in the feed; its status is a small dot.
     case clock = "clock"
     /// A run that ended badly, in the activity feed.
     case alert = "circle-alert"
@@ -125,7 +125,7 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     public static let renderedSize: CGFloat = 24
 
     /// The stroke width of the shipped SVGs, in points at the 24 pt size.
-    public static let strokeWidth: CGFloat = 1.75
+    public static let strokeWidth: CGFloat = 2.25
 
     /// The icon as a template image that follows the surrounding foreground style.
     ///

@@ -222,11 +222,11 @@ struct ApprovalsInspector: View {
         .listRowBackground(highlightBackground(for: approval.id))
     }
 
-    /// The tint that marks the approval the panel opened on; other rows keep
-    /// the list's own background.
+    /// The muted fill that marks the approval the panel opened on; other
+    /// rows keep the list's own background.
     private func highlightBackground(for id: String) -> Color? {
         guard id == highlightedApprovalID else { return nil }
-        return MaxTheme.ColorToken.statusBlue.color.opacity(MaxTheme.Spacing.sectionDotOpacity)
+        return MaxTheme.ColorToken.surfaceMuted.color
     }
 
     private func historyRow(_ approval: Approval) -> some View {
@@ -242,10 +242,11 @@ struct ApprovalsInspector: View {
                     approvalSourceText(for: approval, locale: .current), style: .caption
                 )
                 HStack(spacing: 6) {
-                    MaxTheme.verbatim(
-                        presentation.statusText, style: .caption,
-                        color: presentation.statusColor
-                    )
+                    Circle()
+                        .fill(presentation.statusDot.color)
+                        .frame(width: 6, height: 6)
+                        .accessibilityHidden(true)
+                    MaxTheme.verbatim(presentation.statusText, style: .caption)
                     MaxTheme.verbatim(metaLine(approval), style: .caption)
                 }
             }

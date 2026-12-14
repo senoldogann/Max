@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A card inside the chat for something Max did: a connector added, a task scheduled.
 ///
-/// `surface` card with a leading icon tile, a title, a caption and one full-width capsule button.
+/// `surface` card with a leading bare icon, a title, a caption and one full-width capsule button.
 public struct ActionCard: View {
 
     private static let cardPadding: CGFloat = MaxTheme.Spacing.screenMargin

@@ -74,10 +74,10 @@ final class FeedIdeasTests: XCTestCase {
 
     // MARK: - Feed row model
 
-    func testEachFeedStatusHasItsOwnTint() {
-        XCTAssertEqual(feedStatusTint(.done), .statusGreen)
-        XCTAssertEqual(feedStatusTint(.failed), .destructive)
-        XCTAssertEqual(feedStatusTint(.interrupted), .badgeYellow)
+    func testEachFeedStatusHasItsOwnStatusDot() {
+        XCTAssertEqual(feedStatusDot(.done), .statusGreen)
+        XCTAssertEqual(feedStatusDot(.failed), .destructive)
+        XCTAssertEqual(feedStatusDot(.interrupted), .statusAmber)
     }
 
     func testAFailedFeedRowCarriesTheClockGlyphLocalizedSummaryAndRelativeTime() throws {
@@ -105,7 +105,7 @@ final class FeedIdeasTests: XCTestCase {
                 subtitle: "Max could not start this run.",
                 meta: "30 min ago",
                 icon: .clock,
-                tint: .destructive,
+                statusDot: .destructive,
                 conversationID: "chat-1",
                 runID: "run-1"
             )
@@ -184,12 +184,13 @@ final class FeedIdeasTests: XCTestCase {
                 title: "Sort the receipts folder",
                 subtitle: "Your receipts folder is growing.",
                 icon: .chat,
-                tint: .textSecondary
+                ink: .textSecondary,
+                statusDot: nil
             )
         )
     }
 
-    func testAScheduleIdeaRowCarriesTheBlueScheduleGlyph() throws {
+    func testAScheduleIdeaRowCarriesTheScheduleGlyphAndBlueDot() throws {
         let idea = Idea(
             id: "idea-2",
             title: "Weekly review",
@@ -206,7 +207,8 @@ final class FeedIdeasTests: XCTestCase {
                 title: "Weekly review",
                 subtitle: "A short look back every Monday.",
                 icon: .clockThree,
-                tint: .statusBlue
+                ink: .textPrimary,
+                statusDot: .statusBlue
             )
         )
     }

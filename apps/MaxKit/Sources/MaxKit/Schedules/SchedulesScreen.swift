@@ -265,7 +265,7 @@ private enum ScheduleEditorTarget: Identifiable {
     }
 }
 
-/// The screen with no schedules: the clock in a muted circle, one sentence
+/// The screen with no schedules: the bare clock icon, one sentence
 /// on what schedules are for, and Create as the one main action.
 private struct SchedulesEmptyState: View {
     let create: () -> Void
@@ -277,9 +277,7 @@ private struct SchedulesEmptyState: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
-                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                .frame(width: 64, height: 64)
-                .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.text(localized("Max can do things for you on a schedule."), style: .rowTitle)
                 .multilineTextAlignment(.center)

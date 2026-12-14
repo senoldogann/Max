@@ -165,7 +165,7 @@ struct MacChatListPanel: View {
                 .scaledToFit()
                 .frame(width: 12, height: 12)
                 .frame(width: 18)
-                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(failure, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)

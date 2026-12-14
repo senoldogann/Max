@@ -2,8 +2,8 @@ import MaxKit
 import SwiftUI
 
 /// The feed column: finished scheduled work, newest first, following
-/// `docs/design.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
-/// title and a subtitle, separated by dividers, in the readable column.
+/// `docs/design.md` "Ideas / Feed" at Mac size: a bare icon in the 40 pt
+/// column, a two-line title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer
 /// (`FeedSession`, `feedRowModel`). Selecting a row opens its home chat
@@ -82,29 +82,19 @@ struct MacFeedScreen: View {
     }
 }
 
-/// The rounded tile behind a feed or idea row's glyph: 40 pt with an 18 pt
-/// glyph, the Mac size of the iPhone's 56 pt tile.
-struct MacRowTile: View {
+/// The bare monochrome icon of a Mac feed or idea row: an 18 pt glyph in
+/// the 40 pt column, with its status dot badged at the glyph's corner.
+struct MacRowIcon: View {
     let icon: MaxIcon
-    let tint: MaxTheme.ColorToken
+    var ink: MaxTheme.ColorToken = .textPrimary
+    var statusDot: MaxTheme.ColorToken? = nil
 
     var body: some View {
-        icon.image
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: 18, height: 18)
-            .foregroundStyle(tint.color)
-            .frame(width: 40, height: 40)
-            .background(
-                MaxTheme.ColorToken.surfaceMuted.color,
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .accessibilityHidden(true)
+        MaxRowIcon(icon: icon, ink: ink, statusDot: statusDot, glyphSize: 18)
     }
 }
 
-/// One feed row: the clock tile tinted by the run's status, the title, the
+/// One feed row: the clock icon with the run's status dot, the title, the
 /// summary, and the relative finish time.
 private struct MacFeedRow: View {
     let row: FeedRowModel
@@ -113,7 +103,7 @@ private struct MacFeedRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                MacRowTile(icon: row.icon, tint: row.tint)
+                MacRowIcon(icon: row.icon, statusDot: row.statusDot)
                 VStack(alignment: .leading, spacing: 4) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)

@@ -10,7 +10,7 @@ enum MacConnectionState {
     var dotToken: MaxTheme.ColorToken {
         switch self {
         case .connected: return .statusGreen
-        case .reconnecting: return .badgeYellow
+        case .reconnecting: return .statusAmber
         case .notRunning: return .destructive
         }
     }

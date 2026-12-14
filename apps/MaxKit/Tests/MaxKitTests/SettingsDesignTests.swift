@@ -76,6 +76,29 @@ final class SettingsDesignTests: XCTestCase {
         }
     }
 
+    /// A status dot is read at a glance, so every dot token clears 3:1
+    /// against the screen background and the card surface in both
+    /// appearances; that is why `statusAmber` and the light `statusGreen`
+    /// are darkened.
+    func testStatusDotsClearThreeToOne() {
+        let grounds: [MaxTheme.ColorToken] = [.background, .surface]
+        let dots: [MaxTheme.ColorToken] = [
+            .statusGreen, .statusBlue, .statusAmber, .destructive,
+        ]
+        for ground in grounds {
+            for dot in dots {
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(dot.pair.light, ground.pair.light), 3,
+                    "\(dot) on \(ground), light"
+                )
+                XCTAssertGreaterThanOrEqual(
+                    MaxContrast.ratio(dot.pair.dark, ground.pair.dark), 3,
+                    "\(dot) on \(ground), dark"
+                )
+            }
+        }
+    }
+
     /// Cards stand off their page in both appearances: lighter than the page
     /// in dark mode, not darker.
     func testGroupedCardIsLighterThanItsPage() {

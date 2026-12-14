@@ -16,7 +16,7 @@ Engine events & subsystems: `docs/architecture.md`
 | App Icon (iOS & macOS) | `avatar/max-avatar-1024.png` | The elf on a flat pale cobalt (`#E8EEF9`) square; the Mac set puts the same art in the 824 px rounded square of the macOS icon grid. Never animate the app icon. |
 | Marketing / docs / high-res static fallback | `avatar/max-avatar-master.png` | 2048 px transparent cutout of the elf. The apps never decode it. |
 | In-app still (before a clip's first frame, Reduce Motion, background) | `avatar/max-avatar-still.png` | The cutout placed in the clips' 720 px transparent frame, at the resting elf's exact size and place, so the still never pops in at another size. |
-| macOS menu bar item | Outline status glyph + accent dot | Do not run video in the 22 pt menu bar; map state accent token (`statusGreen`, `statusBlue`, `badgeYellow`, `destructive`) to the status dot. |
+| macOS menu bar item | Outline status glyph + accent dot | Do not run video in the 22 pt menu bar; map state accent token (`statusGreen`, `statusBlue`, `statusAmber`, `destructive`) to the status dot. |
 
 ## 2. The 15 avatar states
 
