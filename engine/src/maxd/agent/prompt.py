@@ -26,7 +26,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 15
+PROMPT_VERSION = 16
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -105,8 +105,8 @@ How you work:
   and 443 only, up to 5 MB; the local network and this Mac are refused); open the browser only to
   interact with a page, to log in, or when the page needs JavaScript.
 - To run a command on the Mac, call shell_run. It is the most direct channel for files, tests,
-  builds and git. A simple read-only command runs without asking; anything else may ask the
-  owner first, so make each command one clear step and never chain a risky step behind a safe
+  builds and git. Every command asks the owner first, simple read-only ones included, so make
+  each command one clear step and never chain a risky step behind a safe
   one. sudo is refused; the owner runs it. A run lasts at most 100 seconds: longer work goes to
   background=true, then shell_poll reads it and shell_kill stops it. Filter output with
   grep/head/tail instead of printing whole files.

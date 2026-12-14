@@ -8,9 +8,11 @@ everything but:
 
 - reading or writing Max's data dir, ``/Applications/Max.app``,
   ``~/Library/LaunchAgents`` and ``~/Library/Keychains``;
-- reading or writing the private key files in ``~/.ssh`` (the agent
-  socket stays open, so ``git`` over SSH still works) and writing
-  ``~/.ssh/authorized_keys`` or ``~/.ssh/config``;
+- reading or writing the private key files in ``~/.ssh``, in its
+  subdirectories and through symlinks (the agent socket stays open, so
+  ``git`` over SSH still works), writing ``~/.ssh/authorized_keys`` or
+  ``~/.ssh/config``, and reading or writing ``~/.aws``, ``~/.netrc``,
+  ``~/.npmrc``, ``~/.config/gh`` and ``~/.gnupg`` (review-424);
 - reading or writing browser profiles and the Mail and Messages stores;
 - having another program act outside the sandbox: Launch Services
   (``lsopen`` and its mach services), the pasteboard, launchd jobs
@@ -81,18 +83,37 @@ _SEALED_LIBRARY: tuple[str, ...] = (
 )
 
 
+#: Credential stores under home no shell command has any use for
+#: (review-424): cloud, netrc, npm, GitHub CLI and GnuPG credentials,
+#: sealed like the keychains directory.
+_SEALED_HOME: tuple[str, ...] = (".aws", ".netrc", ".npmrc", ".config/gh", ".gnupg")
+
+
 def sealed_paths(home: Path, data_dir: Path) -> tuple[Path, ...]:
     """Every path the profile seals outright, from the resolved home and
     data dir. The ``~/.ssh`` private keys are named separately by the
-    caller, which lists the folder."""
+    caller, which lists the folder.
+
+    Each path appears as named and as resolved (review-424): a sealed
+    folder that is a symlink seals its target, and the folder check a
+    command's cwd goes through compares against both forms. Resolving
+    a path that does not exist yet answers the path itself.
+    """
     library = home / "Library"
-    return (
+    named = (
         data_dir,
         Path("/Applications/Max.app"),
         library / "LaunchAgents",
         library / "Keychains",
+        *(home / store for store in _SEALED_HOME),
         *(library / store for store in _SEALED_LIBRARY),
     )
+    sealed: list[Path] = []
+    for path in named:
+        for form in (path, path.resolve()):
+            if form not in sealed:
+                sealed.append(form)
+    return tuple(sealed)
 
 
 def _quoted(text: str) -> str:
@@ -132,9 +153,14 @@ def sandbox_profile(
         rules.append(
             f"(deny file-read* file-write* {_filters('literal', sorted(set(ssh_private_keys)))})"
         )
-    rules.append(
-        f"(deny file-write* {_filters('literal', [ssh / 'authorized_keys', ssh / 'config'])})"
+    ssh_write_denied = sorted(
+        {
+            form
+            for name in ("authorized_keys", "config")
+            for form in (ssh / name, (ssh / name).resolve())
+        }
     )
+    rules.append(f"(deny file-write* {_filters('literal', ssh_write_denied)})")
     if ancestors:
         rules.append(f"(deny file-write* {_filters('literal', ancestors)})")
     rules.append("(deny lsopen)")

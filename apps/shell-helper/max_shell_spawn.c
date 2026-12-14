@@ -65,6 +65,12 @@ int main(int argc, char **argv) {
     sigaddset(&handed, HANDED_ON[index]);
   }
   sigprocmask(SIG_BLOCK, &handed, &before);
+  /* The child also starts with SIGPIPE at its default action
+   * (review-424): maxd may ignore it, and a command writing into a
+   * closed pipe must die of SIGPIPE like any shell command, not
+   * inherit the ignore and fail writes it cannot explain. */
+  sigset_t defaults = handed;
+  sigaddset(&defaults, SIGPIPE);
   struct sigaction action;
   memset(&action, 0, sizeof action);
   action.sa_handler = hand_on;
@@ -76,21 +82,31 @@ int main(int argc, char **argv) {
   posix_spawnattr_t attributes;
   posix_spawnattr_init(&attributes);
   posix_spawnattr_setsigmask(&attributes, &before);
-  posix_spawnattr_setsigdefault(&attributes, &handed);
+  posix_spawnattr_setsigdefault(&attributes, &defaults);
   short flags = POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
 #ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
   /* The child gets only stdin, stdout and stderr; no descriptor maxd
-   * or this helper holds leaks into the command. */
+   * or this helper holds leaks into the command. The flag closes
+   * every descriptor the file actions do not name, the standard
+   * three included (review-424), so they are dup'ed onto themselves
+   * below to keep them. */
   flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
 #endif
   posix_spawnattr_setflags(&attributes, flags);
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  for (int descriptor = 0; descriptor <= 2; descriptor++) {
+    posix_spawn_file_actions_adddup2(&actions, descriptor, descriptor);
+  }
   if (responsibility_spawnattrs_setdisclaim(&attributes, 1) != 0) {
     fprintf(stderr, "MaxShellHelper: cannot disclaim responsibility for %s\n", arguments[0]);
+    posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attributes);
     return 71;
   }
   pid_t started = 0;
-  int failed = posix_spawn(&started, arguments[0], NULL, &attributes, arguments, environ);
+  int failed = posix_spawn(&started, arguments[0], &actions, &attributes, arguments, environ);
+  posix_spawn_file_actions_destroy(&actions);
   posix_spawnattr_destroy(&attributes);
   if (failed != 0) {
     fprintf(stderr, "MaxShellHelper: cannot start %s: %s\n", arguments[0], strerror(failed));

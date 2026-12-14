@@ -1,19 +1,19 @@
 """``shell_run``, ``shell_poll`` and ``shell_kill``: Max's shell hands (task 321).
 
 Thin adapter over the pure policy in :mod:`maxd.shell`. Every command is
-classified before the gate: a simple allowlisted read runs without
-asking, deletes and network sends map to their categories, everything
-else asks (the ``run_commands`` category is task 320; the gate
-interim-maps it), ``osascript`` always asks and ``sudo`` is refused
-before the gate. The command itself runs through the spawn helper and
-the sandbox profile in :mod:`maxd.shell.runner`; without the helper the
-shell is unavailable and nothing is asked.
+classified before the gate: deletes and network sends map to their
+categories, everything else asks (the ``run_commands`` category is
+task 320; the gate interim-maps it), ``osascript`` always asks and
+``sudo`` is refused before the gate. The command itself runs through
+the spawn helper and the sandbox profile in :mod:`maxd.shell.runner`;
+without the helper the shell is unavailable and nothing is asked.
 
 Taint (task 319) is an injected callable until it lands: the profile
 and the gate already take the flag, so landing 319 only changes what
-``main`` passes here. A tainted conversation's commands run with
-``(deny network*)`` and every command asks, safe ones included, even in
-Full Auto.
+``main`` passes here. Until then ``main`` passes always-tainted
+(review-424), so every command asks, safe ones included, even in Full
+Auto, and runs with ``(deny network*)``. A background job answers only
+to the run that started it.
 """
 
 import asyncio
@@ -66,6 +66,10 @@ def _outcome_text(outcome: ShellOutcome, timeout_seconds: int) -> str:
         header = f"[timed out after {timeout_seconds}s and was killed]"
     else:
         header = f"[exit {outcome.exit_code} in {outcome.seconds:.1f}s]"
+    if outcome.detached_may_remain:
+        # The kill could not verify every detached descendant dead;
+        # say so instead of claiming a clean kill (review-424).
+        header += " [a detached descendant that orphaned itself may still be running]"
     body = outcome.output.strip()
     return f"{header}\n{fenced_output(body)}" if body else header
 
@@ -96,8 +100,8 @@ class ShellTools:
             "shell_run",
             "Run a shell command on the owner's Mac (zsh, non-interactive, no stdin, "
             "sandboxed). Prefer it whenever a command can do the job: files, tests, "
-            "builds, git. A simple read-only command (ls, cat, grep, rg) runs without "
-            "asking; anything else may ask the owner first, and sudo is refused. "
+            "builds, git. Every command asks the owner first, simple read-only "
+            "ones included, and sudo is refused. "
             "cwd defaults to the home folder. A synchronous run lasts at most 100s; "
             "longer work goes to background=true and is read with shell_poll and "
             "stopped with shell_kill. Output is capped and fenced as data, not "
@@ -106,13 +110,14 @@ class ShellTools:
         )
         poll = ToolSpec(
             "shell_poll",
-            "Read a background shell job started by shell_run: whether it still "
-            "runs, its exit code when it ended, and its output so far.",
+            "Read a background shell job this run started with shell_run: whether "
+            "it still runs, its exit code when it ended, and its output so far.",
             cast(JsonObject, _Job.model_json_schema()),
         )
         kill = ToolSpec(
             "shell_kill",
-            "Stop a background shell job started by shell_run, with its whole process group.",
+            "Stop a background shell job this run started with shell_run, "
+            "with its whole process tree.",
             cast(JsonObject, _Job.model_json_schema()),
         )
         return ToolRegistry(((run, self.run), (poll, self.poll), (kill, self.kill)))
@@ -142,6 +147,11 @@ class ShellTools:
                 f"1 to {MAX_SYNC_SECONDS}, and background true or false.",
                 True,
             )
+        if "\x00" in args.command or (args.cwd is not None and "\x00" in args.cwd):
+            # A NUL cannot cross exec; refuse it as a tool error here
+            # instead of letting a ValueError escape the spawn
+            # (review-424).
+            return ToolResult("The command contains a NUL byte; remove it and retry.", True)
         verdict = classify_shell(args.command)
         if verdict.kind == "refused":
             return ToolResult(verdict.reason, True)
@@ -171,6 +181,7 @@ class ShellTools:
                 background=args.background,
                 tainted=tainted,
                 live=self._live(decision),
+                owner=run.run_id,
             )
         except (ShellUnavailableError, ShellRefusedError) as error:
             return ToolResult(str(error), True)
@@ -192,9 +203,9 @@ class ShellTools:
         if refusal := decision.refusal("This run has ended."):
             return ToolResult(refusal, True)
         outcome = (
-            await self._runner.poll(args.job_id)
+            await self._runner.poll(args.job_id, run.run_id)
             if tool == "shell_poll"
-            else await self._runner.kill(args.job_id)
+            else await self._runner.kill(args.job_id, run.run_id)
         )
         if outcome is None:
             return ToolResult(f"No shell job {args.job_id}; it may have been forgotten.", True)

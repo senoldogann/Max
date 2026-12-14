@@ -1,6 +1,6 @@
 {
   "name": "shell_poll",
-  "description": "Read a background shell job started by shell_run: whether it still runs, its exit code when it ended, and its output so far.",
+  "description": "Read a background shell job this run started with shell_run: whether it still runs, its exit code when it ended, and its output so far.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {

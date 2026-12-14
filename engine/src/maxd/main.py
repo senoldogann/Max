@@ -184,9 +184,12 @@ def tool_registry(
                 gate,
                 home=Path.home(),
                 data_dir=settings.data_dir,
-                # Taint is task 319; until it lands no conversation is
-                # tainted, and the profile and gate already take the flag.
-                tainted=lambda run: False,
+                # Taint is task 319; until its real signal lands every
+                # run counts as tainted (review-424), so every command
+                # asks in every mode, safe ones and Full Auto included,
+                # and the sandbox denies the network. Landing 319
+                # replaces this with the conversation's real signal.
+                tainted=lambda run: True,
             ).registry()
         )
         .combined(WebFetchTools.on_this_mac(gate).registry())

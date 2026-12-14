@@ -11,10 +11,11 @@ A memory write is the exception: the owner approves the text itself, so its
 card shows that text, or a short diff for a rewrite, bounded.
 """
 
+import unicodedata
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.summary import clean_label, punycode_host, site_origin
+from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -214,7 +215,9 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
     the chunks always fit. The title stays generic until the apps word
     a shell title (task 320's category brings its own card words).
     """
-    command = clean_label(target.command, 2000)
+    # Visibly exact: newlines and tabs are markers, repeated spaces
+    # stay, and nothing is cut; the card scrolls (review-424).
+    command = visible_command(target.command)
     chunks = [
         command[index : index + _EXCERPT_LIMIT] for index in range(0, len(command), _EXCERPT_LIMIT)
     ]
@@ -340,6 +343,18 @@ def presentation_json(presentation: ApprovalPresentation) -> JsonObject:
     }
 
 
+def _stored_value(value: str) -> str:
+    """A stored detail value read back without collapsing it.
+
+    Rows were cleaned when written; reading them back through
+    ``clean_label`` collapsed a shell command's repeated spaces and
+    markers into a different command (review-424). Only control and
+    formatting characters are dropped, as a guard on old rows, and the
+    row stays under the 300 characters it was written under.
+    """
+    return "".join(char for char in value if unicodedata.category(char)[0] != "C")[:300]
+
+
 def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
     """A stored presentation, or None when the row predates it or is malformed."""
     if not isinstance(raw, dict):
@@ -354,7 +369,10 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
     if not isinstance(details, list):
         return None
     rows: list[ApprovalDetail] = []
-    for detail in details[:20]:
+    # A whole shell command chunks into more rows than a label card:
+    # 2,000 characters, each at worst a six-character escape, chunked
+    # at 280, plus folder and category, stays under 64 (review-424).
+    for detail in details[:64]:
         if not isinstance(detail, dict):
             return None
         label, value = detail.get("label"), detail.get("value")
@@ -362,7 +380,7 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
             return None
         rows.append(
             ApprovalDetail(
-                clean_label(label, 40), clean_label(value, 300), detail.get("sensitive") is True
+                clean_label(label, 40), _stored_value(value), detail.get("sensitive") is True
             )
         )
     return ApprovalPresentation(
@@ -398,5 +416,7 @@ def presentation_from_stored(
         fields=tuple(field for field in fields if isinstance(field, str))
         if isinstance(fields, list)
         else (),
+        command=str(target["command"]) if isinstance(target.get("command"), str) else None,
+        cwd=str(target["cwd"]) if isinstance(target.get("cwd"), str) else None,
     )
     return approval_presentation(tool, category, derived)

@@ -43,7 +43,7 @@ The policy table gains a `run_commands` category, with the default "inherit".
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
 
-Until task 320 lands the `run_commands` category, a command outside the allowlist interim-maps to `system_settings` in the gate and always asks, which is stricter than the design below, never looser; landing 320 replaces that mapping. Until task 319 lands taint, no conversation is tainted; the profile builder and the gate already take the flag. The spawn helper is `MaxShellHelper`, embedded at `Contents/Helpers/` in Max.app; MaxAgent points maxd at it with `MAX_SHELL_HELPER_PATH`, and without it the shell is unavailable.
+Until task 320 lands the `run_commands` category, a command outside the allowlist interim-maps to `system_settings` in the gate and always asks, which is stricter than the design below, never looser; landing 320 replaces that mapping. Until task 319 lands taint's real signal, every run counts as tainted (review-424): every command asks in every mode, safe ones and Full Auto included, and the sandbox denies the network; the profile builder and the gate already take the flag, so landing 319 only changes what `main` passes. The spawn helper is `MaxShellHelper`, embedded at `Contents/Helpers/` in Max.app; MaxAgent points maxd at it with `MAX_SHELL_HELPER_PATH`, and without it the shell is unavailable.
 
 **Spawn.** Commands run in `/bin/zsh -c` under `sandbox-exec`, started by a small C helper that calls
 `responsibility_spawnattrs_setdisclaim`. Children therefore never inherit MaxAgent's Accessibility, Screen Recording,
@@ -52,7 +52,7 @@ approval card.
 
 **Process.**
 - stdin is /dev/null and stderr is merged into stdout.
-- Each command gets a new session, and the whole process group is killed on timeout or cancel.
+- Each command gets a new session, and its whole process tree is killed on timeout, cancel or `shell_kill`, `setsid` children included; when a detached descendant cannot be verified dead, the result says so. Only the run that started a background job may poll or kill it.
 - A synchronous run lasts at most about 100 s, which fits inside the 720 s MCP tool timeout after a late approval.
   Longer work is a background job, followed with `shell_poll` and stopped with `shell_kill`.
 - `live()` is re-checked just before the spawn.
@@ -67,14 +67,16 @@ data and masked against known secrets.
 
 **Sandbox profile.** Its builder is pure. It denies:
 - the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
-- the private key files in `~/.ssh` (the agent socket stays open);
+- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh` and `~/.gnupg`; sealed paths resolve symlinks before the check;
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
 - exec of `/usr/bin/security`.
 
 **Classification.**
-- Only a single simple command, with no `$ \ ; | & < >` or newline, from a trimmed allowlist with per-command flag
-  denylists, runs without asking. `awk`, `less`, `more` and `printenv` are not on the list.
+- Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
+  flag denylists, is `safe` (it runs without asking only in a clean chat, once taint lands). `awk`, `less`, `more`
+  and `printenv` are not on the list. The approval card shows the command exactly as written, newlines and tabs
+  as visible markers, scrollable and never truncated, and the audit row stores it whole.
 - Everything else is `run_commands`.
 - Delete patterns map to `delete`, and network senders map to `send`.
 - `osascript` always asks. `sudo` is refused; the owner runs it.

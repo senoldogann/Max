@@ -125,12 +125,13 @@ SAFE_COMMANDS: frozenset[str] = frozenset(
 _DENIED_LONG_FLAGS: dict[str, tuple[str, ...]] = {
     "rg": ("--pre", "--pre-glob", "--search-zip", "--hostname-bin"),
     "fd": ("--exec", "--exec-batch"),
-    "sort": ("--output", "--compress-program"),
+    "sort": ("--output", "--compress-program", "--files0-from"),
     "yq": ("--inplace",),
     "tail": ("--follow",),
     "base64": ("--output",),
     "xxd": ("--revert",),
     "file": ("--compile",),
+    "tree": ("--output",),
 }
 _DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
     "rg": frozenset("z"),
@@ -141,6 +142,7 @@ _DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
     "base64": frozenset("o"),
     "xxd": frozenset("r"),
     "file": frozenset("C"),
+    "tree": frozenset("o"),
 }
 
 #: Allowlisted commands whose extra positional argument writes a file
@@ -279,6 +281,12 @@ def _is_safe(command: str, segments: list[list[str]]) -> bool:
     if not words or words[0] not in SAFE_COMMANDS:
         return False
     name, arguments = words[0], words[1:]
+    if any(any(char in argument for char in "*?[") for argument in arguments):
+        # A glob expands to file names the classification cannot see,
+        # and a name like ``-o`` then reads as an option: ``sort *``
+        # in a folder holding ``-o`` and a victim writes the victim
+        # (review-424).
+        return False
     if _flag_denied(name, arguments):
         return False
     if name == "date" and any(argument[:1].isdigit() for argument in arguments):

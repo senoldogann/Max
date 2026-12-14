@@ -12,11 +12,12 @@ f220a1e, ``tools/shell.py``) and adapted to hands.md:
   the shell is unavailable; there is no fallback spawn.
 - The helper starts ``sandbox-exec`` with the profile, which starts
   ``/bin/zsh -c``. stdin is /dev/null, stderr merges into stdout, each
-  command gets a new session and its whole process group is killed on
-  timeout or cancel.
+  command gets a new session, and on timeout, cancel or kill its whole
+  process tree is killed, ``setsid`` children included; when a detached
+  descendant cannot be verified dead, the outcome says so (review-424).
 - A synchronous run is capped at 100 s. Longer work is a background job
-  followed with ``shell_poll`` and stopped with ``shell_kill``; a job id
-  is an unguessable token and the capability to poll or kill it.
+  followed with ``shell_poll`` and stopped with ``shell_kill``; only
+  the run that started a job may poll or kill it (review-424).
 - Output keeps the head and the tail (64 KiB + 192 KiB) with an omitted
   marker, is masked against the secrets the environment filter dropped,
   and is fenced as untrusted data by the tool layer.
@@ -28,7 +29,6 @@ f220a1e, ``tools/shell.py``) and adapted to hands.md:
 import asyncio
 import contextlib
 import os
-import signal
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -37,6 +37,7 @@ from secrets import token_hex
 
 from maxd.shell.env_filter import child_env, mask_secrets, secret_values
 from maxd.shell.output import OutputWindow
+from maxd.shell.process_tree import kill_group, kill_tree
 from maxd.shell.sandbox import SANDBOX_EXEC, sandbox_profile
 
 #: The one environment variable carrying the spawn helper's path, set by
@@ -75,6 +76,8 @@ class ShellOutcome:
     output: str
     seconds: float
     timed_out: bool
+    #: A detached descendant could not be verified dead after a kill.
+    detached_may_remain: bool = False
 
 
 @dataclass(slots=True)
@@ -84,15 +87,9 @@ class _Job:
     window: OutputWindow
     reader: asyncio.Task[None]
     started: float
+    #: The run that started the job; only it may poll or kill it.
+    owner: str = ""
     finished_at: float | None = field(default=None)
-
-
-def _kill_group(pid: int) -> None:
-    """SIGKILL the process group led by ``pid``. A group with nothing
-    left alive needs no signal: Linux reports ESRCH, macOS EPERM while
-    its exited members are not reaped yet (ported from Dot)."""
-    with contextlib.suppress(ProcessLookupError, PermissionError):
-        os.killpg(pid, signal.SIGKILL)
 
 
 async def _pump(stream: asyncio.StreamReader, window: OutputWindow) -> None:
@@ -104,25 +101,39 @@ async def _pump(stream: asyncio.StreamReader, window: OutputWindow) -> None:
 
 
 def ssh_private_keys(home: Path) -> tuple[Path, ...]:
-    """The private key files under ``~/.ssh``, resolved. Public keys, the
+    """The private key files under ``~/.ssh``, resolved.
+
+    Subdirectories and symlinks are followed (review-424): a key in
+    ``~/.ssh/work/`` or reached through a link seals at its resolved
+    path, which is the path the sandbox matches. Public keys, the
     config and the agent socket stay open; everything else regular is
-    treated as a key. Blocking; the caller runs it in a thread."""
-    ssh = home / ".ssh"
-    try:
-        entries = sorted(ssh.iterdir())
-    except OSError:
-        return ()
-    keys: list[Path] = []
-    for entry in entries:
-        name = entry.name
-        if name.endswith(".pub") or name in _SSH_PUBLIC_NAMES or name.startswith("known_hosts"):
-            continue
+    treated as a key. Blocking; the caller runs it in a thread.
+    """
+    keys: set[Path] = set()
+    visited: set[Path] = set()
+    stack = [home / ".ssh"]
+    while stack:
+        folder = stack.pop()
         try:
-            if entry.is_file() and not entry.is_symlink():
-                keys.append(entry.resolve())
+            resolved = folder.resolve()
+            if resolved in visited:
+                continue
+            visited.add(resolved)
+            entries = sorted(folder.iterdir())
         except OSError:
             continue
-    return tuple(keys)
+        for entry in entries:
+            name = entry.name
+            if name.endswith(".pub") or name in _SSH_PUBLIC_NAMES or name.startswith("known_hosts"):
+                continue
+            try:
+                if entry.is_dir():
+                    stack.append(entry)
+                elif entry.is_file():
+                    keys.add(entry.resolve())
+            except OSError:
+                continue
+    return tuple(sorted(keys))
 
 
 class ShellRunner:
@@ -212,7 +223,7 @@ class ShellRunner:
                 process.communicate(), _LOGIN_ENV_TIMEOUT_SECONDS
             )
         except TimeoutError as error:
-            _kill_group(process.pid)
+            await asyncio.to_thread(kill_tree, process.pid)
             await process.wait()
             raise ShellUnavailableError(
                 "The shell is unavailable: reading the login environment timed out."
@@ -239,6 +250,7 @@ class ShellRunner:
         cwd: Path,
         tainted: bool,
         live: Callable[[], bool],
+        owner: str,
     ) -> _Job:
         helper = self.helper()
         profile = await self._profile(tainted)
@@ -262,13 +274,15 @@ class ShellRunner:
             start_new_session=True,
         )
         if process.stdout is None:  # pragma: no cover - PIPE always sets it
-            _kill_group(process.pid)
+            kill_group(process.pid)
             raise ShellUnavailableError("The shell is unavailable: the command has no output pipe.")
         window = OutputWindow()
         reader = asyncio.create_task(_pump(process.stdout, window))
-        return _Job(token_hex(8), process, window, reader, time.monotonic())
+        return _Job(token_hex(8), process, window, reader, time.monotonic(), owner=owner)
 
-    async def _finish(self, job: _Job, timed_out: bool) -> ShellOutcome:
+    async def _finish(
+        self, job: _Job, timed_out: bool, detached_may_remain: bool = False
+    ) -> ShellOutcome:
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(asyncio.shield(job.reader), _DRAIN_GRACE_SECONDS)
         if job.finished_at is None:
@@ -280,6 +294,7 @@ class ShellRunner:
             output=self._masked(job.window),
             seconds=job.finished_at - job.started,
             timed_out=timed_out,
+            detached_may_remain=detached_may_remain,
         )
 
     async def run(
@@ -290,8 +305,13 @@ class ShellRunner:
         background: bool,
         tainted: bool,
         live: Callable[[], bool],
+        owner: str,
     ) -> ShellOutcome:
-        """Run one command, synchronously (capped) or as a background job."""
+        """Run one command, synchronously (capped) or as a background job.
+
+        ``owner`` is the calling run's id: a background job answers
+        only to that run's poll and kill (review-424).
+        """
         if (
             background
             and sum(job.process.returncode is None for job in self._jobs.values())
@@ -301,7 +321,7 @@ class ShellRunner:
                 f"Too many background shell jobs are running ({_MAX_RUNNING_JOBS}); "
                 "poll or kill one first."
             )
-        job = await self._spawn(command, cwd, tainted, live)
+        job = await self._spawn(command, cwd, tainted, live, owner)
         if background:
             self._remember(job)
             return ShellOutcome(
@@ -317,12 +337,15 @@ class ShellRunner:
             try:
                 await asyncio.wait_for(job.process.wait(), timeout)
             except TimeoutError:
-                _kill_group(job.process.pid)
+                await asyncio.to_thread(kill_tree, job.process.pid)
                 await job.process.wait()
-                return await self._finish(job, timed_out=True)
+                # Always reported: a descendant that orphaned itself
+                # before the kill snapshot cannot be named or verified
+                # dead (review-424).
+                return await self._finish(job, timed_out=True, detached_may_remain=True)
             return await self._finish(job, timed_out=False)
         except asyncio.CancelledError:
-            _kill_group(job.process.pid)
+            kill_tree(job.process.pid)
             job.reader.cancel()
             raise
         finally:
@@ -337,10 +360,11 @@ class ShellRunner:
             old.reader.cancel()
             del self._jobs[old.job_id]
 
-    async def poll(self, job_id: str) -> ShellOutcome | None:
-        """A job's state and output so far; ``None`` for an unknown id."""
+    async def poll(self, job_id: str, owner: str) -> ShellOutcome | None:
+        """A job's state and output so far; ``None`` for an unknown id
+        or a job another run started (review-424)."""
         job = self._jobs.get(job_id)
-        if job is None:
+        if job is None or job.owner != owner:
             return None
         if job.process.returncode is None:
             return ShellOutcome(
@@ -353,12 +377,16 @@ class ShellRunner:
             )
         return await self._finish(job, timed_out=False)
 
-    async def kill(self, job_id: str) -> ShellOutcome | None:
-        """Stop a job's whole process group; ``None`` for an unknown id."""
+    async def kill(self, job_id: str, owner: str) -> ShellOutcome | None:
+        """Stop a job's whole process tree; ``None`` for an unknown id
+        or a job another run started (review-424)."""
         job = self._jobs.get(job_id)
-        if job is None:
+        if job is None or job.owner != owner:
             return None
-        if job.process.returncode is None:
-            _kill_group(job.process.pid)
+        was_running = job.process.returncode is None
+        if was_running:
+            await asyncio.to_thread(kill_tree, job.process.pid)
             await job.process.wait()
-        return await self._finish(job, timed_out=False)
+        # As on timeout: an orphaned detached descendant cannot be
+        # verified dead, so a kill of a running job says so.
+        return await self._finish(job, timed_out=False, detached_may_remain=was_running)

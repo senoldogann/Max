@@ -1,6 +1,6 @@
 {
   "name": "shell_kill",
-  "description": "Stop a background shell job started by shell_run, with its whole process group.",
+  "description": "Stop a background shell job this run started with shell_run, with its whole process tree.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
