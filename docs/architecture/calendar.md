@@ -71,10 +71,9 @@ system settings?") would misdescribe the action:
 Only values reach the card: the event title is cleaned and cut to 100 characters, and the When
 string is built by the engine from the resolved instants, never from the model's words. An older
 app that does not know the kind yet reads it as the generic category question, with the same rows
-and the same Deny, so nothing breaks before the app catches up. The stable-tag contract gate still
-counts a new value on `icon` and `title_key` as breaking for an installed build
-(`engine/accepted-breaking-changes.md`), so the two kinds and the calendar icon move the API version
-to 4; the app reads the kind through the same catalog as every other card.
+and the same Deny, so nothing breaks before the app catches up. `icon` and `title_key` are open
+response fields (`open-response-fields.json`), so the two kinds and the calendar icon keep the API
+version at 3; the app reads the kind through the same catalog as every other card.
 
 ## EventKit details
 
