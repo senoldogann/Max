@@ -92,6 +92,9 @@ _RISK: dict[RiskCategory, CategoryId] = {
     RiskCategory.SEND: "send",
     RiskCategory.DELETE: "delete",
     RiskCategory.SYSTEM_SETTINGS: "system_settings",
+    # An unreadable click asks under the send choice: no wire category
+    # names it, and a form commit it might be is most often a send.
+    RiskCategory.UNKNOWN: "send",
 }
 
 _ENDED = "This run has ended. The action was not taken."
