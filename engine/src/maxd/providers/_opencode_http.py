@@ -92,14 +92,48 @@ async def _check_status(
     raise GoFailure("protocol", status, ())
 
 
+_MAX_ROUND_BYTES = 2 * 1024 * 1024
+
+
+async def _bounded_lines(response: httpx.Response) -> AsyncGenerator[str]:
+    """Bound even a single SSE line with no delimiter; require UTF-8 SSE."""
+    if response.headers.get("content-encoding", "identity").lower() != "identity":
+        raise InvalidGoStream("Compressed provider tool rounds are not supported")
+    total = 0
+    pending = bytearray()
+    try:
+        async for part in response.aiter_bytes():
+            total += len(part)
+            if total > _MAX_ROUND_BYTES:
+                raise InvalidGoStream("Provider round exceeded its byte limit")
+            start = 0
+            while (end := part.find(b"\n", start)) != -1:
+                pending.extend(part[start:end])
+                yield pending.removesuffix(b"\r").decode("utf-8")
+                pending.clear()
+                start = end + 1
+            pending.extend(part[start:])
+        if pending:
+            yield pending.removesuffix(b"\r").decode("utf-8")
+    except UnicodeError:
+        raise InvalidGoStream("Provider round was not UTF-8") from None
+
+
 async def stream_go(
-    client: httpx.AsyncClient, key: str, payload: dict[str, object]
+    client: httpx.AsyncClient,
+    key: str,
+    payload: dict[str, object],
+    *,
+    retry: bool = True,
+    bounded: bool = False,
 ) -> AsyncGenerator[GoEvent]:
     if not key:
         raise GoFailure("auth", None, ())
     headers = {"Authorization": f"Bearer {key}", "Accept": "text/event-stream"}
+    if bounded:
+        headers["Accept-Encoding"] = "identity"
     body = {**payload, "stream": True, "stream_options": {"include_usage": True}}
-    backoff = (0.25, 0.5, None)
+    backoff = (0.25, 0.5, None) if retry else (None,)
     for attempt, delay in enumerate(backoff, start=1):
         output = False
         try:
@@ -108,7 +142,8 @@ async def stream_go(
             ) as response:
                 await _check_status(response, client, headers)
                 decoder = GoStream()
-                async for line in response.aiter_lines():
+                lines = _bounded_lines(response) if bounded else response.aiter_lines()
+                async for line in lines:
                     for event in decoder.feed(line):
                         output = True
                         yield event

@@ -73,6 +73,7 @@ struct IOSAppRoot: View {
     /// earlier pairing left on this device goes first, as from an install
     /// that unpaired before unpairing deleted it.
     private func connect(_ client: MaxClient, _ token: String) {
+        push.clearQueuedDecisions()
         forgetChatHistory()
         sessions = .make(client: client)
         connection = .connected(client, token)

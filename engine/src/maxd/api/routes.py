@@ -78,6 +78,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "schedule_home_chat",
     "claude_model_choice",
     "live_remote_input",
+    "scheduler_hold",
     "browser_mode",
 )
 
@@ -355,6 +356,7 @@ def register_routes(
         parts.clock,
         settings.provider,
         system_zone,
+        parts.launcher.resume_queue,
     )
     register_activity(protected, ActivityStore(settings.database_path))
     register_feed(protected, settings.database_path)

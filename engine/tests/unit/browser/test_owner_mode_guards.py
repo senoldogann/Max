@@ -15,7 +15,7 @@ from playwright.async_api import BrowserContext, Dialog, Page
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_extensions import BrowserExtensionTools
-from maxd.agent.tools.mcp_server import call_registry
+from maxd.agent.tools.dispatch import call_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import BrowserConfig, BrowserDriverError
 from maxd.browser.driver.attach import AttachError
