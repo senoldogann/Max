@@ -22,6 +22,16 @@ final class MemoryCardTests: XCTestCase {
         XCTAssertEqual(memoryCardIcon(for: .identity), .fingerprint)
     }
 
+    /// Found merging main into the IDENTITY.md branch (task 540): the branch
+    /// matched `.unknown` with `.identity` first, so a newer engine's file took
+    /// the Identity slate and fingerprint instead of main's generic card.
+    func testUnknownFileKeepsTheGenericMemoryCard() {
+        let file = MemoryDocumentFile(rawValue: "a_value_from_the_future")
+        XCTAssertEqual(memoryCardPalette(for: file), memoryCardPalette(for: .memory))
+        XCTAssertEqual(memoryCardIcon(for: file), .fileText)
+        XCTAssertEqual(memoryCardSubtitle(for: file, locale: Locale(identifier: "en_US")), "Memory file")
+    }
+
     func testSoulPaletteIsTheRoseGradient() {
         let palette = memoryCardPalette(for: .soul)
         XCTAssertEqual(

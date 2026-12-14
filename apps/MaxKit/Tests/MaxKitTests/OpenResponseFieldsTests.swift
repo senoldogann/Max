@@ -300,17 +300,6 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.status?.isUnknown == true
-        case "GET /v1/memory/{file} response 200.file",
-            "PUT /v1/memory/{file} response 200.file":
-            let decoded = try rows(
-                MemoryDocument.self,
-                """
-                [{"file":"a_value_from_the_future","content":"Words.","sha256":"abc",
-                  "bytes":6,"budget_bytes":null,
-                  "updated_at":"2026-12-10T04:30:55Z"}]
-                """
-            )
-            return decoded.count == 1 && decoded.first?.file.isUnknown == true
         case "GET /v1/runs/{run_id}/events response 200<tool_step>.kind":
             return try toolStepRow("kind")
         case "GET /v1/runs/{run_id}/events response 200<tool_step>.outcome":

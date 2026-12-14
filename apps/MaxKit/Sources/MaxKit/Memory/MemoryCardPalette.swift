@@ -20,11 +20,11 @@ public struct MemoryCardPalette: Equatable, Sendable {
 
 /// The card palette for a document: slate for Identity, a dusty rose for Soul, an olive green for
 /// Memory. Every stop is a design token, so white `cardText` clears 4.5:1 on it in both
-/// appearances. An unknown file from a newer engine reuses the Identity slate, so its card still
+/// appearances. An unknown file from a newer engine reuses the Memory green, so its card still
 /// renders instead of failing.
 public func memoryCardPalette(for file: MemoryDocumentFile) -> MemoryCardPalette {
     switch file {
-    case .identity, .unknown:
+    case .identity:
         return MemoryCardPalette(
             stops: [
                 MemoryCardStop(token: .identityCardStart, location: 0),
@@ -64,7 +64,7 @@ public func memoryCardAccessibilityIdentifier(for file: MemoryDocumentFile) -> S
 /// bubble for what Max knows.
 public func memoryCardIcon(for file: MemoryDocumentFile) -> MaxIcon {
     switch file {
-    case .identity, .unknown: return .fingerprint
+    case .identity: return .fingerprint
     case .soul: return .heartFilled
     case .memory: return .chatFilled
     case .unknown: return .fileText
@@ -80,7 +80,7 @@ public let memoryCardMetaOpacity: Double = 1
 public func memoryCardSubtitle(for file: MemoryDocumentFile, locale: Locale) -> String {
     let key: String.LocalizationValue
     switch file {
-    case .identity, .unknown: key = "Name and character"
+    case .identity: key = "Name and character"
     case .soul: key = "Who Max is"
     case .memory: key = "What Max knows"
     case .unknown: key = "Memory file"
