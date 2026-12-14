@@ -139,10 +139,16 @@ struct ChatOfflineRow: View {
     }
 }
 
-/// What an empty transcript shows: a spinner while the chat loads, and a
-/// quiet prompt in a new chat, centered in the space above the composer.
+/// What an empty transcript shows: a spinner while the chat loads, and
+/// in a new chat the mascot centred above a quiet prompt, in the space
+/// above the composer. The Mac passes no session while its inspector
+/// header shows the large mascot, so the two never show together; the
+/// first message removes this whole state, mascot and all.
 struct ChatEmptyState: View {
     let isLoading: Bool
+    /// The session whose mascot centres above the prompt, or nil while
+    /// another place shows it.
+    let mascotSession: ChatSession?
 
     var body: some View {
         Group {
@@ -150,12 +156,49 @@ struct ChatEmptyState: View {
                 ProgressView()
                     .accessibilityLabel(Text(localized("Loading the chat")))
             } else {
-                MaxTheme.text(localized("What shall we do today?"), style: .rowSubtitle)
-                    .multilineTextAlignment(.center)
+                VStack(spacing: MaxTheme.Spacing.screenMargin) {
+                    if let mascotSession {
+                        ChatEmptyMascot(session: mascotSession)
+                    }
+                    MaxTheme.text(localized("What shall we do today?"), style: .rowSubtitle)
+                        .multilineTextAlignment(.center)
+                }
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The empty chat's centre mascot on both platforms: the same
+/// `AvatarView` and chat avatar state as the header, at the Appearance
+/// size and disc, bobbing gently while the chat waits. The session is
+/// read here, so a run moving on redraws only the mascot. Reduce
+/// Motion holds it still — no bob, and `AvatarView` shows its still
+/// instead of the clip.
+private struct ChatEmptyMascot: View {
+    let session: ChatSession
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Turns on once the mascot appears; the repeating animation
+    /// carries the rest, and leaving the empty chat ends both.
+    @State private var bobbing = false
+
+    var body: some View {
+        AvatarView(
+            state: session.avatarState,
+            size: appearance.tokens.avatarDiameter,
+            background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
+            onReactionFinished: { session.reactionFinished($0) }
+        )
+        .offset(y: bobbing ? -4 : 4)
+        .accessibilityIdentifier(ChatMascotPlacement.emptyChat.accessibilityIdentifier)
+        .onAppear {
+            guard emptyChatMascotBobs(reduceMotion: reduceMotion) else { return }
+            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+                bobbing = true
+            }
+        }
     }
 }
 
