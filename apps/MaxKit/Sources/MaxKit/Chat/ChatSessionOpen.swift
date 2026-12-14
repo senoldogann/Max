@@ -48,6 +48,7 @@ extension ChatSession {
                 return round.server
             }
             engineHasQueue = info.chatQueue == true
+            engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
         }
