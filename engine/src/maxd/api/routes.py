@@ -1,5 +1,6 @@
 """Route registration for the engine and tailnet surfaces."""
 
+import asyncio
 from dataclasses import dataclass
 from typing import Self, cast
 
@@ -17,6 +18,7 @@ from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
+from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
@@ -70,7 +72,9 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
-#: is listed, so adding such a route needs no API version bump.
+#: is listed, so adding such a route needs no API version bump once MaxKit's
+#: guarded-routes.json names it (docs/architecture/guarded-routes.md). The
+#: contract gate reads these names with ``ast``: keep this a literal tuple.
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
@@ -400,6 +404,8 @@ def register_routes(
     register_approvals(protected, parts.approval_broker)
     register_secret_requests(protected, parts.secret_broker)
     register_goals(protected, parts.goals)
+    # Serializes schedule patches with hook secret rotations.
+    hook_lock = asyncio.Lock()
     register_schedules(
         protected,
         parts.schedules,
@@ -407,7 +413,20 @@ def register_routes(
         parts.clock,
         settings.provider,
         system_zone,
-        parts.launcher.resume_queue,
+        lambda schedule_id: delete_hook_secret_quietly(parts.hook_secrets, schedule_id),
+        parts.hook_secrets,
+        hook_lock,
+        on_hold_release=parts.launcher.resume_queue,
+    )
+    register_hooks(
+        public,
+        protected,
+        parts.schedules,
+        parts.hook_secrets,
+        parts.launcher,
+        parts.clock,
+        settings.provider,
+        hook_lock,
     )
     register_activity(protected, ActivityStore(settings.database_path, resume_supported))
     register_feed(protected, settings.database_path)
@@ -428,7 +447,7 @@ def register_routes(
     register_local_pairing(app.router, parts.pairing, settings.public_url)
     register_settings(app.router, settings, parts.run_store, restart)
     register_local_claude_schedule(
-        app.router, parts.schedules, parts.schedules_changed, settings.provider
+        app.router, parts.schedules, parts.schedules_changed, settings.provider, parts.hook_secrets
     )
     register_exchange(app.router, parts.pairing, False)
     register_exchange(tailnet.router, parts.pairing, True)
