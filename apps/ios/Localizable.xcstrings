@@ -2110,6 +2110,22 @@
           }
         }
       }
+    },
+    "Scheduled work: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled work: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış iş: %@"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

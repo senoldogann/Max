@@ -128,7 +128,7 @@ struct DrawerSideChatRow: View {
             rowLabel
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(chat.preview.map { "\(chat.title). \($0)" } ?? chat.title)
+        .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens the chat")
         .accessibilityAction(named: "Rename") { onRename() }
         .accessibilityAction(named: "Delete chat") { requestDelete() }
@@ -136,6 +136,14 @@ struct DrawerSideChatRow: View {
             Button("Rename…") { onRename() }
             Button("Delete chat", role: .destructive) { requestDelete() }
         }
+    }
+
+    /// The title and preview VoiceOver reads, naming a schedule's home
+    /// chat as scheduled work before its title.
+    private var accessibilityLabel: String {
+        let title = chat.isScheduleHome
+            ? String(localized: "Scheduled work: \(chat.title)") : chat.title
+        return chat.preview.map { "\(title). \($0)" } ?? title
     }
 
     private var rowLabel: some View {
@@ -150,8 +158,13 @@ struct DrawerSideChatRow: View {
                 .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(chat.title, style: .body)
-                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    MaxTheme.verbatim(chat.title, style: .body)
+                        .lineLimit(1)
+                    if chat.isScheduleHome {
+                        ScheduleChatBadge()
+                    }
+                }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .rowSubtitle, color: .textSecondary)
                         .lineLimit(1)

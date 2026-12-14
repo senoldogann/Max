@@ -54,5 +54,13 @@
   {
     "field": "GET /v1/version response 200.features[]",
     "type": "EngineFeature"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].kind",
+    "type": "MessageKind"
+  },
+  {
+    "field": "GET /v1/schedules response 200[].conversation_id",
+    "type": "String"
   }
 ]
