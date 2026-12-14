@@ -14,7 +14,9 @@ public struct ChatScreen: View {
     // `ChatScreenScroll.swift` read the session too.
     @Bindable var session: ChatSession
     @Environment(\.calendar) private var calendar
-    @Environment(\.locale) private var locale
+    // Internal, not private: the composer area in
+    // `ChatScreen+Composer.swift` reads the locale too.
+    @Environment(\.locale) var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
     // The scroll state is internal, not private: the callbacks that write
@@ -33,11 +35,15 @@ public struct ChatScreen: View {
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
-    @State private var showingBrowserSheet = false
+    // Internal, not private: the sheet is presented from
+    // `ChatScreen+Composer.swift`.
+    @State var showingBrowserSheet = false
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
-    @FocusState private var composerFocused: Bool
+    // Internal, not private: the composer in
+    // `ChatScreen+Composer.swift` binds the focus.
+    @FocusState var composerFocused: Bool
     public init(session: ChatSession) {
         self.session = session
     }
@@ -58,120 +64,6 @@ public struct ChatScreen: View {
             }
     }
 
-    /// The composer and the status lines under it, in the bottom safe-area bar so the
-    /// transcript scrolls under them. The bar has no background of its own; only the
-    /// composer's surface and the offline row keep their opaque `surface` fills.
-    private var composerArea: some View {
-        VStack(spacing: 8) {
-            if session.editingMessageID != nil {
-                ChatEditingRow(onCancel: { session.cancelEditingMessage() })
-            }
-            Composer(
-                text: draftBinding,
-                placeholder: composerPlaceholder,
-                onSend: {
-                    Task {
-                        await session.send(
-                            spoken: session.draftIsDictated,
-                            language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
-                        )
-                    }
-                },
-                onMic: { Task { await session.toggleDictation() } },
-                // A second tap while the stop is in flight is ignored by the session.
-                onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
-                dictation: session.dictation.state,
-                focusRequested: session.isComposerFocusRequested,
-                onFocused: { session.composerFocusHandled() },
-                isFocused: $composerFocused
-            )
-            .disabled(!session.canCompose)
-            dictationStatus
-            readOnlyStatus
-        }
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        // On the Mac, the composer's edges line up with the transcript column.
-        .readableColumn()
-        // The card needs its shared model before it can render a frame: create
-        // it when the card first shows, and keep it with the session after.
-        .task(id: showsLiveBrowserCard(session.transcript)) {
-            if showsLiveBrowserCard(session.transcript) {
-                _ = await session.makeLiveBrowserModel()
-            }
-        }
-        .sheet(isPresented: $showingBrowserSheet) {
-            if let model = session.liveBrowserModel {
-                // A secret card waiting on the owner banners over the
-                // full-screen viewer too, so opening the browser never
-                // hides the question the run is waiting on.
-                ChatBrowserSheet(
-                    model: model,
-                    pendingSecret: session.transcript.pendingSecretRequest,
-                    onSaveSecret: { id, value in
-                        Task { await session.saveSecret(id: id, value: value) }
-                    },
-                    onCancelSecret: { id in
-                        Task { await session.cancelSecret(id: id) }
-                    }
-                )
-            }
-        }
-    }
-
-    /// What the empty composer says: it writes as usual while Max answers,
-    /// says the message will wait while the chat is offline but can still
-    /// take one, and says Max is offline where it cannot.
-    private var composerPlaceholder: LocalizedStringResource {
-        if !session.isReadOnly { return localized("Message") }
-        return session.canCompose ? localized("Offline. Sends when Max is back.") : localized("Max is offline")
-    }
-
-    /// The text field's binding: writes go through the session so an edit clears the
-    /// dictated flag.
-    private var draftBinding: Binding<String> {
-        Binding(
-            get: { session.draft },
-            set: { session.setDraft($0) }
-        )
-    }
-
-    /// The saved-history line under the composer, with a way back to the live chat.
-    @ViewBuilder
-    private var readOnlyStatus: some View {
-        if session.isReadOnly, let savedAt = session.cacheSavedAt {
-            ChatOfflineRow(
-                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
-                isRetrying: session.isLoading,
-                onRetry: { Task { await session.start() } }
-            )
-        }
-    }
-
-    /// The session's one-time notice, as an alert the owner dismisses.
-    private var noticeBinding: Binding<Bool> {
-        Binding(
-            get: { session.notice != nil },
-            set: { isPresented in if !isPresented { session.dismissNotice() } }
-        )
-    }
-
-    /// The dictation download or failure, if any, under the composer.
-    @ViewBuilder
-    private var dictationStatus: some View {
-        if session.dictation.state == .downloading {
-            MaxTheme.text(localized("Downloading the dictation model…"), style: .caption, color: .textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        } else if let error = session.dictationError {
-            ChatNotice(
-                icon: .alert, iconColor: .destructive, text: ownerFacingErrorText(for: error),
-                alignment: .leading
-            )
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        }
-    }
 
     /// The rows, then the items under them in the order `chatScrollTarget` reads them.
     private var timelineStack: some View {
