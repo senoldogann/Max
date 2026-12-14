@@ -95,7 +95,7 @@ def test_recorded_stream_with_one_subagent_numbers_its_calls() -> None:
                 {
                     "type": "tool_use",
                     "id": "search-1",
-                    "name": "WebSearch",
+                    "name": "mcp__max__web_search",
                     "input": {"query": "private query"},
                 },
             ],
