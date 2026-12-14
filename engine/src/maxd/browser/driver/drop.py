@@ -56,8 +56,9 @@ _CONNECTED = "(node) => node.isConnected === true"
 #: Installed before the drop: a capture listener on the target's window
 #: records, into an object only Max holds, whether a drop with exactly the
 #: expected names and sizes arrived, and whether the target was connected
-#: at that moment. Nothing else counts; a page's own drop of other files
-#: does not set the record.
+#: at that moment. A page's own drop of other files does not set the record,
+#: but page script can fake a matching one: a confirmed drop means the page
+#: was handed the files, never that it kept or uploaded them.
 _INSTALL_RECORD = """(node, expected) => {
   const record = {reached: null, connected: null};
   const win = node.ownerDocument.defaultView;
@@ -90,7 +91,10 @@ _DROP = """(node, files) => {
     data.items.add(new File([bytes], name, {type}));
   }
   for (const type of ['dragenter', 'dragover', 'drop']) {
-    node.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data}));
+    // composed: a zone inside a shadow root must reach the record's window listener.
+    node.dispatchEvent(
+      new DragEvent(type, {bubbles: true, cancelable: true, composed: true, dataTransfer: data}),
+    );
   }
   return true;
 }"""
@@ -154,7 +158,9 @@ class PageDrops:
         record = await self._install(handle, files)
         read_done = False
         try:
-            if denied := refusal():
+            # The refusal reads the gate's database state; a locked
+            # database must wait in a thread, not on the loop (task 397).
+            if denied := await asyncio.to_thread(refusal):
                 raise UploadRefusedError(denied)
             try:
                 await asyncio.wait_for(handle.evaluate(_DROP, _payloads(files)), self._timeout_s)

@@ -41,7 +41,9 @@
   after Max's checks. A capture listener on the target's window records whether a drop with exactly the
   approved names and sizes reached the page, and whether the zone was still in the page then. The result
   says the drop reached the page and tells the agent to look, never that the page uploaded it; no record
-  is unconfirmed, and a zone already gone is its own result. A page that refuses untrusted events refuses
+  is unconfirmed. The events are composed, so a zone inside a shadow root is recorded too. Page script can
+  fake a matching record, so a confirmed drop is never proof the page kept the files. A zone gone before the
+  drop reads as a changed target; one removed during it leaves no record and reads as unconfirmed. A page that refuses untrusted events refuses
   this drop, because a dispatched event is untrusted, and `webkitGetAsEntry()` returns nothing for a File
   built in the page, so a widget that reads file-system entries does not take it. A zone with no role and
   no accessible name has no ref in the snapshot, and Max refuses instead of guessing by coordinates.
