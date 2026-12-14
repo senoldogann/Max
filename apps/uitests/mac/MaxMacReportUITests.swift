@@ -29,6 +29,13 @@ final class MaxMacReportUITests: XCTestCase {
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
 
+        // The report snapshots the shown inspector segment, not the chat behind it.
+        app.typeKey("i", modifierFlags: .command)
+        let approvals = app.buttons["inspector-segment-approvals"].firstMatch
+        XCTAssertTrue(approvals.waitForExistence(timeout: 10))
+        E2EHarness.activate(approvals)
+        XCTAssertTrue(approvals.isSelected)
+
         let help = app.menuBarItems
             .containing(.menuItem, identifier: Self.showHelpAction)
             .firstMatch
@@ -72,7 +79,7 @@ final class MaxMacReportUITests: XCTestCase {
         E2EHarness.activate(send)
 
         try await ReportStore.awaitStoredNote(
-            note, dataDirectory: dataDirectory, timeout: 20
+            note, dataDirectory: dataDirectory, timeout: 20, screen: "inspector.approvals"
         )
         let closed = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "exists == false"), object: noteField
