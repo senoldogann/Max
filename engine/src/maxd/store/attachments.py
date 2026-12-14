@@ -281,13 +281,17 @@ class AttachmentStore:
     def delete(self, key: str) -> DeleteResult:
         """Remove an upload no message claims; a claimed one answers 409."""
         with self._writer() as db:
-            found = db.execute("SELECT message_id FROM attachments WHERE id = ?", (key,)).fetchone()
+            found = db.execute(
+                "SELECT id, message_id FROM attachments WHERE id = ?", (key,)
+            ).fetchone()
             if found is None:
                 return "missing"
-            if found[0] is not None:
+            if found[1] is not None:
                 return "claimed"
-            db.execute("DELETE FROM attachments WHERE id = ? AND message_id IS NULL", (key,))
-            self.path(key).unlink(missing_ok=True)
+            # The unlink path is built from the stored row's id, never
+            # from the raw request parameter (the #375 review).
+            db.execute("DELETE FROM attachments WHERE id = ? AND message_id IS NULL", (found[0],))
+            self.path(found[0]).unlink(missing_ok=True)
         return "deleted"
 
     def sweep(self, now: float) -> tuple[int, int, int]:

@@ -137,10 +137,13 @@ The sweep and `DELETE` are conditional on `message_id IS NULL`, and the file is 
   on the Mac.
 - **Every paired device reads every attachment.** The routes carry the device token, and a token is not
   scoped to a conversation, so any paired iPhone can read any chat's attachment.
-- There is no conversation delete route, so retention is "lives with the engine data": an attachment
-  lives as long as the engine's data directory. Chat deletion, and deletion with it, is a separate task.
+- Retention follows the chat: deleting a conversation (`DELETE /v1/conversations/{id}`) deletes its
+  attachments' rows in the same transaction and unlinks their files after the commit, and editing or
+  asking again above a message deletes the cut messages' attachments the same way. Otherwise an
+  attachment lives as long as the engine's data directory.
 - An upload no message claims within 24 hours is deleted by the timer sweep, with its row. The same pass
-  deletes an unclaimed row whose file is gone and a file whose row is gone. A claimed row is never deleted:
+  deletes an unclaimed row whose file is gone and a file whose row is gone. The sweep never deletes a
+  claimed row:
   after a restore without the directory, the message still lists its file, `GET` answers `404` and a run
   sends a stub.
 

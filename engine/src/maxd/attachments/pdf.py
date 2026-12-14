@@ -5,10 +5,16 @@ A page dictionary says ``/Type /Page``; the page tree's node says
 ones that compress them into object streams are read back with zlib. A file
 whose pages cannot be found this way is refused rather than sent on.
 
-The count is a guard, not a parser, so it is approximate in two known ways.
-An incrementally updated PDF that rewrites its page objects counts each
-rewritten page again, so a signed or annotated file can be refused as too
-long. A name written with ``#`` escapes (``/P#61ge``) is not counted.
+The count is a guard, not a parser: what it guarantees is only the number
+of readable page dictionaries, in plain text and in Flate object streams.
+It is approximate in three known ways. An incrementally updated PDF that
+rewrites its page objects counts each rewritten page again, so a signed
+or annotated file can be refused as too long. A name written with ``#``
+escapes (``/P#61ge``) is not counted. And page dictionaries inside an
+object stream with a filter other than Flate are not counted either, so
+a file with some readable pages and the rest hidden that way counts
+fewer pages than it holds and the page limit is enforced against the
+readable count, not the true one.
 
 The scan is bounded for a hostile file: it reads the file once, examines at
 most :data:`MAX_OBJECT_STREAMS` object streams, and inflates through a view
@@ -47,10 +53,12 @@ _TOO_COMPLEX = "This PDF is too complex to check its page count."
 def pdf_page_count(data: bytes) -> int:
     """The number of pages ``data`` holds; raises when it is not a PDF.
 
-    A file that is not a PDF is refused here, and so is one whose page
-    dictionaries are hidden in a way this scan cannot read: sending a
-    file whose size cannot be checked would make the page limit a
-    promise nobody keeps.
+    A file that is not a PDF is refused here, and so is one with no
+    readable page dictionary at all: sending a file whose size cannot
+    be checked at all would make the page limit a promise nobody
+    keeps. Pages hidden from the scan (a non-Flate object stream, a
+    ``#``-escaped name) are simply not counted, as the module docstring
+    says; the count is of readable page dictionaries, no more.
     """
     if not data.startswith(PDF_SIGNATURE):
         raise UnsupportedAttachment("This file is not a PDF.")

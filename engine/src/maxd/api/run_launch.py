@@ -538,6 +538,7 @@ class RunLauncher:
         self.refuse_when_closing()
         run_id = revise_message(
             self.settings.database_path,
+            self.settings.attachments_dir,
             conversation_id,
             message_id,
             text,
