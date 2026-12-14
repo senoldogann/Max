@@ -77,6 +77,9 @@ public final class ChatSession {
     /// applies its result only while its generation is still this one; see
     /// `chatLoadApplies(_:currentGeneration:openConversationID:)`.
     var selectionGeneration: UInt64 = 0
+    /// The message the composer is editing, if any: sending revises that
+    /// message instead of starting a new turn.
+    public internal(set) var editingMessageID: UUID?
     /// The conversation the latest selection is still loading, set by
     /// `open(conversationID:)` and cleared when that load ends or another
     /// selection starts; nil when no open is in flight.
@@ -138,6 +141,9 @@ public final class ChatSession {
     /// older engine, which never said. The iPhone asks for notification
     /// permission only when pushes can arrive.
     public internal(set) var enginePushAvailable: Bool?
+    /// Whether the engine lists `message_edit` in its version features. Nil
+    /// before a version check, and on an engine that has no features list.
+    var engineHasMessageEdit: Bool?
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
@@ -225,6 +231,7 @@ public final class ChatSession {
         isLoading = false
         detachReply()
         stopSpeaking()
+        editingMessageID = nil
         conversationID = nil
         landedOnNewConversation = true
         approvalMode = nil
