@@ -46,8 +46,8 @@ public struct BrowserTeachView: View {
                             .font(.caption)
                             .accessibilityIdentifier("browser-teach-saved")
                     }
-                    if let problem {
-                        Text(verbatim: problem).font(.caption)
+                    if let message = problem {
+                        Text(verbatim: message).font(.caption)
                         Button {
                             problem = nil
                             Task { await refresh() }
