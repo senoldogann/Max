@@ -75,6 +75,9 @@ struct MacRootView: View {
             if approvalNotifier.consumeOpenRequest() {
                 openApprovalsPanel(approvalID: nil)
             }
+            if approvalNotifier.consumeReconnectRequest() {
+                Task { await connect() }
+            }
         }
         .modifier(MacScreenDiagnostics(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
@@ -85,6 +88,13 @@ struct MacRootView: View {
         }
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
+        }
+        // A tap on the 426 failure notice: re-run the connect and its
+        // version check. What the check finds decides what shows; the
+        // update screen is never forced from the notice.
+        .onChange(of: approvalNotifier.reconnectRequestCount) { _, _ in
+            _ = approvalNotifier.consumeReconnectRequest()
+            Task { await connect() }
         }
         // A send finished (or its chat was left): titles and previews moved.
         .modifier(ChatRunFinishedHook(session: connection.session) {

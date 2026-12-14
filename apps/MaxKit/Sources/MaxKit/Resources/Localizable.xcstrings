@@ -1929,6 +1929,38 @@
         }
       }
     },
+    "Couldn’t allow" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t allow"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin verilemedi"
+          }
+        }
+      }
+    },
+    "Couldn’t deny" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t deny"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reddedilemedi"
+          }
+        }
+      }
+    },
     "Couldn’t load the new version. Your draft is still here." : {
       "localizations" : {
         "en" : {
@@ -3111,6 +3143,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bir kez"
+          }
+        }
+      }
+    },
+    "Open Max to answer this request." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Max to answer this request."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu isteği yanıtlamak için Max’i aç."
           }
         }
       }
