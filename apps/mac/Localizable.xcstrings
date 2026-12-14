@@ -1467,6 +1467,12 @@
     },
     "Settings" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -1481,22 +1487,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulum"
-          }
-        }
-      }
-    },
-    "Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settings"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ayarlar"
           }
         }
       }
@@ -3129,6 +3119,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max senden gizli bir bilgi istiyor"
+          }
+        }
+      }
+    },
+    "Quick ask" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hızlı sor"
+          }
+        }
+      }
+    },
+    "Ask Max anything" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’a istediğini sor"
+          }
+        }
+      }
+    },
+    "Command-Return sends." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Göndermek için Command-Return."
+          }
+        }
+      }
+    },
+    "Ask" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sor"
+          }
+        }
+      }
+    },
+    "Shortcut" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kısayol"
+          }
+        }
+      }
+    },
+    "Press a key combination…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir tuş birleşimine bas…"
+          }
+        }
+      }
+    },
+    "Change" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Değiştir"
+          }
+        }
+      }
+    },
+    "Another app already uses this shortcut. Choose a different one." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kısayolu başka bir uygulama kullanıyor. Başka bir tane seç."
+          }
+        }
+      }
+    },
+    "Use Option-Command-Space" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Option-Command-Space kullan"
+          }
+        }
+      }
+    },
+    "The shortcut opens the quick-ask panel from any app, over the one you are using." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kısayol, hızlı sor panelini kullandığın uygulamanın üzerinde her uygulamadan açar."
+          }
+        }
+      }
+    },
+    "Press a letter, a number, a function key or Space." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir harfe, sayıya, işlev tuşuna veya Space’e bas."
+          }
+        }
+      }
+    },
+    "Add Command, Option or Control to the key." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tuşa Command, Option veya Control ekle."
+          }
+        }
+      }
+    },
+    "Shift alone is typing. Add Command, Option or Control." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shift tek başına yazı yazmaktır. Command, Option veya Control ekle."
           }
         }
       }

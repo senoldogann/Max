@@ -56,7 +56,10 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: tools: after shortening both features' descriptions the run sends 40,228,
 #: and cutting the remaining 1,228 would drop guidance the owner relies on
 #: (never ask for a secret in chat; the extension persistence approval).
-SURFACE_CEILING_CHARS = 41_550
+#: 41,700 since the attachments branch (task 248, read_attachment) merged
+#: main's browser_action tools: the union sends 41,655, and neither side's
+#: guidance can be cut in a merge without dropping reviewed text.
+SURFACE_CEILING_CHARS = 41_700
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

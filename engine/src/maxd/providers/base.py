@@ -28,6 +28,7 @@ from maxd.approvals.types import (
     resolution_of,
     title_key_of,
 )
+from maxd.attachments.records import PromptAttachment
 from maxd.json_types import JsonObject, JsonValue
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import (
@@ -69,10 +70,15 @@ ERROR_CODES: tuple[str, ...] = (
 
 @dataclass(frozen=True, slots=True)
 class ChatMessage:
-    """One turn of conversation history handed to a provider."""
+    """One turn of conversation history handed to a provider.
+
+    ``attachments`` holds the files this turn carried: their content for the
+    message the run answers, a stub naming each file for an earlier message.
+    """
 
     role: str
     text: str
+    attachments: tuple[PromptAttachment, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
