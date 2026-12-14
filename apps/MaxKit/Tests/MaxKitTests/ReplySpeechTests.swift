@@ -57,9 +57,10 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertEqual(speaker.stopCount, 2)
     }
 
-    /// A send that never reaches maxd puts the text back in the composer,
-    /// keeps the message on screen for review, and marks the chat lost.
-    func testSendToLostEngineRestoresTheDraftAndMarksTheChatLost() async {
+    /// A send that never reaches maxd keeps the message on screen and in the
+    /// queue, waiting for the connection, and marks the chat lost. The
+    /// composer stays empty: the same PUT repeats once maxd is back.
+    func testSendToLostEngineKeepsTheMessageQueuedAndMarksTheChatLost() async {
         let speaker = FakeSpeaker()
         let session = await makeSession(speaker: speaker, events: [])
         defer { session.stopWatching() }
@@ -69,11 +70,13 @@ final class ReplySpeechTests: XCTestCase {
         await session.send(spoken: false, language: "en-US")
         await finishSend(session)
 
-        XCTAssertEqual(session.draft, "find a flight")
+        XCTAssertEqual(session.draft, "")
         XCTAssertTrue(session.isReadOnly)
         XCTAssertFalse(session.isConnected)
         XCTAssertEqual(session.connectionState, .lost)
         XCTAssertEqual(session.transcript.messages.last?.text, "find a flight")
+        XCTAssertEqual(session.posts.map(\.text), ["find a flight"])
+        XCTAssertFalse(session.transcript.messages.contains { $0.needsSendReview })
         XCTAssertFalse(session.transcript.isRunning)
     }
 

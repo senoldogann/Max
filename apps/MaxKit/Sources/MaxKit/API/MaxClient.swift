@@ -118,10 +118,14 @@ public actor MaxClient {
         self.diagnostics = diagnostics
     }
 
-    /// Keep a journal scoped to the paired endpoint; never store the token itself.
-    /// The token stays out of the scope on purpose: maxd rotates it, and a
-    /// rotated token must not orphan the messages still waiting in the journal.
-    func pendingChatScope() -> String {
+    /// The pairing's name for the files the chat keeps on this device: the
+    /// pending-message journal's folder and the chat cache's scope. A hash
+    /// of the paired endpoint, so another Mac or a new pairing gets another
+    /// name. The token stays out of the scope on purpose: maxd rotates it,
+    /// and a rotated token must not orphan the messages still waiting in the
+    /// journal. The token itself is never stored. Nonisolated: it reads only
+    /// constants, so the cache writes can take the name off the main actor.
+    nonisolated func pendingChatScope() -> String {
         let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)".utf8)
         return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
     }
@@ -221,6 +225,33 @@ public actor MaxClient {
         try await perform(
             .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
             body: CreateMessageRequest(text: text)
+        )
+    }
+
+    /// Edits one of the owner's messages: maxd cuts the chat at it, replaces
+    /// its text and answers the new text. Answers 201 with the run, 404 for an
+    /// unknown chat or message, 422 for a message that is not the owner's, and
+    /// 409 while the chat has a reply in flight.
+    public func editMessage(
+        conversationID: String, messageID: UUID, text: String
+    ) async throws -> CreatedRun {
+        try await perform(
+            .post,
+            path: "v1/conversations/\(conversationID)/messages/\(engineMessageID(messageID))/edit",
+            body: CreateMessageRequest(text: text)
+        )
+    }
+
+    /// Asks for another answer to one turn, named by the owner's message or by
+    /// its reply. maxd cuts the reply and everything after it, then answers the
+    /// same turn again. Same answers as `editMessage`, without the 422 for a
+    /// reply.
+    public func regenerateMessage(
+        conversationID: String, messageID: UUID
+    ) async throws -> CreatedRun {
+        try await perform(
+            .post,
+            path: "v1/conversations/\(conversationID)/messages/\(engineMessageID(messageID))/regenerate"
         )
     }
 

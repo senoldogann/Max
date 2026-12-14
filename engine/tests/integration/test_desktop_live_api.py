@@ -3,6 +3,8 @@
 import asyncio
 import time
 from collections.abc import Callable, Generator
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from contextlib import contextmanager
 from pathlib import Path
 from typing import cast
@@ -22,6 +24,32 @@ from maxd.pairing.sessions import DeviceSessions
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.local_token import ensure_local_token
+
+#: Bound for one socket receive in this file. The frames are produced
+#: in-process, so a receive that has not answered in this long is a
+#: missing frame, not a slow machine; the test fails naming the frame
+#: it waited for instead of hanging until the runner's job limit
+#: (task 513, found by the re-check of task 469).
+RECEIVE_TIMEOUT_SECONDS = 5.0
+
+
+def receive[T](read: Callable[[], T], waiting_for: str) -> T:
+    """Run one blocking socket receive with a bound.
+
+    Starlette's test socket has no receive timeout, so the read runs
+    in a worker thread; on timeout the worker is left behind (it is
+    blocked on a socket the test is about to close) and the failure
+    names the frame that never came.
+    """
+    pool = ThreadPoolExecutor(max_workers=1)
+    try:
+        return pool.submit(read).result(timeout=RECEIVE_TIMEOUT_SECONDS)
+    except FutureTimeoutError:
+        raise AssertionError(
+            f"timed out after {RECEIVE_TIMEOUT_SECONDS:g}s waiting for {waiting_for}"
+        ) from None
+    finally:
+        pool.shutdown(wait=False)
 
 
 def test_desktop_permission_error_is_typed_and_capture_is_lazy(
@@ -49,7 +77,7 @@ def test_desktop_permission_error_is_typed_and_capture_is_lazy(
             pytest.raises(WebSocketDisconnect) as denied_device,
         ):
             rejected.send_json({"token": "invalid"})
-            rejected.receive_json()
+            receive(rejected.receive_json, "the invalid-token rejection")
         assert denied_device.value.code == 4401
         assert calls == []
         with client.websocket_connect(
@@ -57,12 +85,12 @@ def test_desktop_permission_error_is_typed_and_capture_is_lazy(
         ) as viewer:
             viewer.send_json({"token": token})
             viewer.send_json({"watch": "desktop", "max_width": 800})
-            assert viewer.receive_json() == {
+            assert receive(viewer.receive_json, "the screen-recording error") == {
                 "code": "screen_recording_required",
                 "error": "Allow Screen Recording for Max.",
             }
             with pytest.raises(WebSocketDisconnect) as ended:
-                viewer.receive_json()
+                receive(viewer.receive_json, "the close after the permission error")
             assert ended.value.code == 4501
         assert calls == [(800, 800)]
 
@@ -103,18 +131,24 @@ def test_device_revocation_ends_a_desktop_watch(
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop", "max_width": False})
-        assert "positive integers" in viewer.receive_json()["error"]
+        assert "positive integers" in receive(viewer.receive_json, "the max_width error")["error"]
         viewer.send_json({"watch": "desktop"})
-        assert decode_frame(viewer.receive_bytes()).frame_type is FrameType.H264_KEY
+        assert (
+            decode_frame(receive(viewer.receive_bytes, "the first key frame")).frame_type
+            is FrameType.H264_KEY
+        )
         viewer.send_json({"request_key_frame": True})
-        assert decode_frame(viewer.receive_bytes()).frame_type is FrameType.H264_KEY
+        assert (
+            decode_frame(receive(viewer.receive_bytes, "the requested key frame")).frame_type
+            is FrameType.H264_KEY
+        )
         removed = cast(httpx.Client, client).delete(
             f"/v1/devices/{device.id}",
             headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {owner}"},
         )
         assert removed.status_code == 204
         with pytest.raises(WebSocketDisconnect) as stopped:
-            viewer.receive_bytes()
+            receive(viewer.receive_bytes, "the close after revocation")
         assert stopped.value.code == 4401
         assert released == [True]
 
@@ -151,12 +185,12 @@ def test_unexpected_desktop_sender_failure_closes_and_logs(
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop"})
-        assert viewer.receive_json() == {
+        assert receive(viewer.receive_json, "the desktop-unavailable error") == {
             "code": "desktop_unavailable",
             "error": "Desktop is unavailable.",
         }
         with pytest.raises(WebSocketDisconnect) as stopped:
-            viewer.receive_bytes()
+            receive(viewer.receive_bytes, "the close after the sender failure")
         assert stopped.value.code == 4501
     assert released == [True]
     assert any(item.message == "live_sender_failed" and item.exc_info for item in caplog.records)
@@ -219,10 +253,10 @@ def test_bad_desktop_ack_closes_socket(
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop"})
-        assert decode_frame(viewer.receive_bytes()).sequence == 1
+        assert decode_frame(receive(viewer.receive_bytes, "the first key frame")).sequence == 1
         viewer.send_json({"desktop_ack": bad_ack})
         with pytest.raises(WebSocketDisconnect) as stopped:
-            viewer.receive_bytes()
+            receive(viewer.receive_bytes, "the close after the bad ack")
         assert stopped.value.code == 1008
     # Starlette's portal can cancel the app immediately after receiving the close.
     # Check ordering at the send boundary, not after the test thread sees the frame.
@@ -276,25 +310,27 @@ def test_two_key_frame_requests_inside_the_floor_ask_for_one_key(
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop"})
-        assert decode_frame(viewer.receive_bytes()).sequence == 1
+        assert decode_frame(receive(viewer.receive_bytes, "the first key frame")).sequence == 1
         capture = captures[0]
         assert capture.keys == 1
         # The first request applies and asks for one key.
         viewer.send_json({"request_key_frame": True})
-        assert decode_frame(viewer.receive_bytes()).sequence == 2
+        assert decode_frame(receive(viewer.receive_bytes, "the second key frame")).sequence == 2
         assert capture.keys == 2
         # The second request is inside the floor: no key is asked
         # for. The error reply proves both requests were handled.
         now[0] = 500.2
         viewer.send_json({"request_key_frame": True})
         viewer.send_json({})
-        assert "error" in viewer.receive_json()
+        assert "error" in receive(
+            viewer.receive_json, "the error reply proving both requests were handled"
+        )
         assert capture.keys == 2
         # The floor passes: the next frame applies the remembered
         # resync and the second key is asked for and sent.
         now[0] = 500.8
         capture.send(DesktopPicture(800, 500, 43, False, b"", b"delta", 4.0))
-        frame = decode_frame(viewer.receive_bytes())
+        frame = decode_frame(receive(viewer.receive_bytes, "the key frame after the resync floor"))
         assert frame.frame_type is FrameType.H264_KEY
         assert frame.sequence == 4
         assert capture.keys == 3

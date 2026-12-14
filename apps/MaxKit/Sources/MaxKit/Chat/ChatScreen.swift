@@ -61,9 +61,12 @@ public struct ChatScreen: View {
     /// composer's surface and the offline row keep their opaque `surface` fills.
     private var composerArea: some View {
         VStack(spacing: 8) {
+            if session.editingMessageID != nil {
+                ChatEditingRow(onCancel: { session.cancelEditingMessage() })
+            }
             Composer(
                 text: draftBinding,
-                placeholder: session.isReadOnly ? localized("Max is offline") : localized("Message"),
+                placeholder: composerPlaceholder,
                 onSend: {
                     Task {
                         await session.send(
@@ -80,7 +83,7 @@ public struct ChatScreen: View {
                 onFocused: { session.composerFocusHandled() },
                 isFocused: $composerFocused
             )
-            .disabled(session.isReadOnly)
+            .disabled(!session.canCompose)
             dictationStatus
             readOnlyStatus
         }
@@ -101,6 +104,14 @@ public struct ChatScreen: View {
                 ChatBrowserSheet(model: model)
             }
         }
+    }
+
+    /// What the empty composer says: it writes as usual while Max answers,
+    /// says the message will wait while the chat is offline but can still
+    /// take one, and says Max is offline where it cannot.
+    private var composerPlaceholder: LocalizedStringResource {
+        if !session.isReadOnly { return localized("Message") }
+        return session.canCompose ? localized("Offline. Sends when Max is back.") : localized("Max is offline")
     }
 
     /// The text field's binding: writes go through the session so an edit clears the
@@ -265,6 +276,53 @@ public struct ChatScreen: View {
         }
     }
 
+    /// The bubble, with the message's menu when this message can be revised.
+    /// A menu is attached only when it has something in it, so a chat that
+    /// cannot revise a message opens no empty menu.
+    @ViewBuilder
+    private func messageBubble(_ message: ChatMessage) -> some View {
+        let bubble = MessageBubble(
+            message,
+            popsIn: popsIn(message),
+            numberedQuestionID: numberedQuestionID(for: message),
+            onChooseQuestion: { question, option in answer(question, option) },
+            onPopped: {
+                // Mark it after the pop, so the mark cannot cut it short.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    poppedReplyIDs.insert(message.id)
+                }
+            }
+        )
+        .equatable()
+        if session.canRevise(message) {
+            bubble.contextMenu { messageMenu(message) }
+        } else {
+            bubble
+        }
+    }
+
+    /// What the owner can do with one message: edit their own text, or ask for
+    /// another answer to the turn, from either side of it.
+    @ViewBuilder
+    private func messageMenu(_ message: ChatMessage) -> some View {
+        if message.role.isOwner {
+            Button {
+                session.beginEditingMessage(message.id)
+            } label: {
+                Text(localized("Edit"))
+            }
+            // The message's text goes into the composer, so it waits for an
+            // empty one: a half-typed message is never thrown away.
+            .disabled(!session.canMoveToComposer)
+        }
+        Button {
+            Task { await session.askAgain(messageID: message.id) }
+        } label: {
+            Text(localized("Ask again"))
+        }
+    }
+
     /// One message with what hangs under it: its time separator above, and
     /// the waiting caption, the failure and the review button below, on the
     /// message's own side.
@@ -274,25 +332,8 @@ public struct ChatScreen: View {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
-            MessageBubble(
-                message,
-                popsIn: popsIn(message),
-                numberedQuestionID: numberedQuestionID(for: message),
-                onChooseQuestion: { question, option in answer(question, option) },
-                onPopped: {
-                    // Mark it after the pop, so the mark cannot cut it short.
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(450))
-                        poppedReplyIDs.insert(message.id)
-                    }
-                }
-            )
-            .equatable()
-            if message.runState == .queued {
-                MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityIdentifier("chat-message-queued")
-            }
+            messageBubble(message)
+            queuedCaptionLine(for: message)
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
             }
@@ -306,6 +347,26 @@ public struct ChatScreen: View {
                 .disabled(session.isReadOnly || !session.draft.isEmpty)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+        }
+    }
+
+    /// "Waiting in line" under a message the engine holds behind a reply,
+    /// "Waiting to send" under one written offline that maxd has not seen.
+    @ViewBuilder
+    private func queuedCaptionLine(for message: ChatMessage) -> some View {
+        switch queuedCaption(
+            runState: message.runState, runID: message.runID, isOffline: session.isReadOnly
+        ) {
+        case .waitingInLine:
+            MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityIdentifier("chat-message-queued")
+        case .waitingToSend:
+            MaxTheme.text(localized("Waiting to send"), style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityIdentifier("chat-message-waiting-to-send")
+        case nil:
+            EmptyView()
         }
     }
 

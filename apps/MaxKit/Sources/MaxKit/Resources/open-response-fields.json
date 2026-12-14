@@ -50,5 +50,9 @@
   {
     "field": "GET /v1/runs/active response 200[].status",
     "type": "ActiveRun.Status"
+  },
+  {
+    "field": "GET /v1/version response 200.features[]",
+    "type": "EngineFeature"
   }
 ]
