@@ -212,9 +212,9 @@ def test_browser_publishes_only_after_save_completes(
 
     async def save() -> None:
         source.write_bytes(b"fixture")
-        await files._save(run_id, page, download, "fixture.txt")  # pyright: ignore[reportPrivateUsage]
+        await files._save(run_id, page, download, "fixture.txt", None)  # pyright: ignore[reportPrivateUsage]
         source.write_bytes(b"over the limit")
-        await files._save(run_id, page, download, "too-large.txt")  # pyright: ignore[reportPrivateUsage]
+        await files._save(run_id, page, download, "too-large.txt", None)  # pyright: ignore[reportPrivateUsage]
 
     asyncio.run(save())
     with closing(connect_existing(settings.database_path)) as db:
