@@ -25,7 +25,12 @@ _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, "
     "schedule_id, steered_into"
 )
-_QUEUE_OWNER = "EXISTS (SELECT 1 FROM messages WHERE run_id = runs.id AND role = 'user')"
+#: A queued run the chat queue owns: an owner message waiting its turn, or
+#: a resume run (task 333), which stores no owner message of its own.
+_QUEUE_OWNER = (
+    "(EXISTS (SELECT 1 FROM messages WHERE run_id = runs.id AND role = 'user')"
+    " OR EXISTS (SELECT 1 FROM run_resumes WHERE new_run_id = runs.id))"
+)
 
 
 class MessageIDConflict(Exception):
@@ -191,6 +196,8 @@ def claim_next_chat_message(
         row = cast(
             "RunRow | None",
             db.execute(
+                # A scheduled resume keeps the approval mode its schedule
+                # ran with; a chat run takes the chat's current mode.
                 "UPDATE runs SET status = 'running', chat_started = 1, approval_mode ="
                 " CASE WHEN schedule_id IS NOT NULL THEN approval_mode"
                 " ELSE (SELECT approval_mode FROM conversations"

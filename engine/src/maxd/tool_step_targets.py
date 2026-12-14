@@ -59,6 +59,12 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # replay drives the page as browser_act does, step by step.
     "browser_action_save": "memory_write",
     "browser_action_run": "page_act",
+    # A shell command is a command_run step with no target: the command
+    # line is the owner's content, never a step's target. A poll reads
+    # the same job's output, so it records no step of its own.
+    "shell_run": "command_run",
+    "shell_poll": None,
+    "shell_kill": "command_run",
     # A vault fill types into a field on the page as browser_act does; its
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",

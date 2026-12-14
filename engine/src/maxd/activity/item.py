@@ -86,3 +86,5 @@ class ActivityItem:
     actions: tuple[ActivityActionKind, ...]
     conversation_title: str | None
     is_main_chat: bool
+    #: The run was cut off and the owner may resume it (task 333).
+    can_resume: bool = False
