@@ -175,8 +175,11 @@
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
-  APNs environment of its build with its push token, so
-  the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
+  APNs environment of its build with its push token. Approval and blocked-run pushes are Time Sensitive when
+  iOS permits it; every other push stays Active. Pushes with a known chat group by its opaque ID, never by
+  preview text or run ID. Signed iPhone builds require the Time Sensitive Notifications capability and matching
+  provisioning; verify Focus delivery on a signed device.
+  The APNs host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
   (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
   run's event stream: a device reading the stream already has the reply on screen. A chat the owner stopped and a
   used-up usage window stay silent there, since the stop is the owner's own act and the window has its own push.
