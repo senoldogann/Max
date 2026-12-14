@@ -1,0 +1,1 @@
++100 task 398: browser_upload now says a download goes without asking only back to the site it came from, and to any other site the owner approves it as a send; joined main's drop-zone line the run sends 44,179, and that sentence is what tells the model a cross-site upload will ask.

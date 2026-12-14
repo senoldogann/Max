@@ -22,14 +22,23 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.browser.driver.page_events import PageEvents
+from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import ApprovalTargetChangedError, BrowserDriverError, RawSnapshot
 from maxd.browser.snapshot import SnapshotLine, filled_fields, parse_snapshot
 from maxd.json_types import JsonObject
 from maxd.local_network import is_local_address, is_local_url
+from maxd.teardown import finish_teardown
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 
 _LOG = logging.getLogger(__name__)
+
+#: Teardown bounds (task 502): a page close gets the context close's
+#: budget; each target-close step is a CDP round trip over the pipe and
+#: gets the driver stop's. A peer that never answers cannot stall the
+#: caller, and the remaining steps still run.
+PAGE_CLOSE_TIMEOUT_SECONDS = 5.0
+TARGET_CLOSE_TIMEOUT_SECONDS = 1.0
 
 _VIEWPORT_SCRIPT = """() => ({
   width: window.innerWidth,
@@ -242,16 +251,41 @@ async def target_id(context: BrowserContext, page: Page) -> str:
     return cast(str, target["targetId"])
 
 
-async def _close_target(browser: Browser, target_id: str) -> None:
-    """Close a target created for a run whose attach failed; it is not the run's tab."""
-    session = await browser.new_browser_cdp_session()
+async def _close_target(
+    browser: Browser, target_id: str, pending: BaseException | None = None
+) -> None:
+    """Close a target created for a run whose attach failed; it is not the run's tab.
+
+    Every step finishes even if the caller is cancelled during the
+    session creation or the detach (task 502): the session is created
+    and detached either way, and the caller then sees its
+    cancellation. ``pending`` is the error the caller is unwinding
+    with, which a teardown failure never replaces.
+    """
+    await finish_teardown(_close_target_steps(browser, target_id), pending=pending)
+
+
+async def _close_target_steps(browser: Browser, target_id: str) -> None:
     try:
-        await cast(_Send, session.send)("Target.closeTarget", {"targetId": target_id})
+        async with asyncio.timeout(TARGET_CLOSE_TIMEOUT_SECONDS):
+            session = await browser.new_browser_cdp_session()
+    except TimeoutError:
+        _LOG.warning("browser_background_target_close_failed", extra={"error": "session timed out"})
+        return
+    try:
+        async with asyncio.timeout(TARGET_CLOSE_TIMEOUT_SECONDS):
+            await cast(_Send, session.send)("Target.closeTarget", {"targetId": target_id})
+    except TimeoutError:
+        _LOG.warning("browser_background_target_close_failed", extra={"error": "timed out"})
     except PlaywrightError as error:
         # The browser may already have dropped it; nothing is left to close.
         _LOG.warning("browser_background_target_close_failed", extra={"error": str(error)})
     finally:
-        await session.detach()
+        try:
+            async with asyncio.timeout(TARGET_CLOSE_TIMEOUT_SECONDS):
+                await session.detach()
+        except TimeoutError:
+            _LOG.warning("browser_background_target_detach_failed", extra={"error": "timed out"})
 
 
 async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page:
@@ -268,6 +302,7 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
     context.on("page", listener)
     created_id: str | None = None
     opened_page: Page | None = None
+    pending: BaseException | None = None
     try:
         session = await browser.new_browser_cdp_session()
         try:
@@ -286,11 +321,15 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
                 if await target_id(context, page) == created_id:
                     opened_page = page
     except TimeoutError as error:
-        raise BrowserDriverError("the browser did not open the run's tab") from error
-    finally:
-        context.remove_listener("page", listener)
-        if opened_page is None and created_id is not None:
-            await _close_target(browser, created_id)
+        pending = BrowserDriverError("the browser did not open the run's tab")
+        pending.__cause__ = error
+    except BaseException as error:
+        pending = error
+    context.remove_listener("page", listener)
+    if opened_page is None and created_id is not None:
+        await _close_target(browser, created_id, pending)
+    if pending is not None:
+        raise pending
     if opened_page is None:
         raise BrowserDriverError("the browser did not open the run's tab")
     return opened_page
@@ -318,12 +357,21 @@ async def read_snapshot(page: Page, timeout_ms: int, served_from: str | None) ->
 
 
 async def close_pages(pages: tuple[Page, ...]) -> None:
-    """Close each page that is still open."""
+    """Close each page that is still open.
+
+    The caller has already forgotten these pages, so every one closes
+    even if the caller is cancelled part way (task 502); each close is
+    bounded, and the caller then sees its cancellation.
+    """
+    await finish_teardown(_close_each_page(pages))
+
+
+async def _close_each_page(pages: tuple[Page, ...]) -> None:
     for page in pages:
         if not page.is_closed():
-            # A crash or a lost browser may already have taken the page.
-            with contextlib.suppress(PlaywrightError):
-                await page.close()
+            # A crash or a lost browser may already have taken the page;
+            # bounded_step logs that at debug and moves on.
+            await bounded_step("page_close", page.close(), PAGE_CLOSE_TIMEOUT_SECONDS)
 
 
 async def close_left_targets(browser: Browser, left: frozenset[str]) -> int:

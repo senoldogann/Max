@@ -8,8 +8,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
-from typing import cast
+from typing import Literal, cast
 
+from maxd.agent.firing_frames import HOOK_FIRING_FRAME, SCHEDULED_FIRING_FRAME, with_firing_frame
 from maxd.agent.history import ToolUse, digest_tool_uses
 from maxd.agent.local_time import system_locale
 from maxd.agent.prompt import (
@@ -17,7 +18,6 @@ from maxd.agent.prompt import (
     context_block,
     current_time_line,
     with_current_time,
-    with_scheduled_frame,
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
@@ -70,13 +70,16 @@ class RunToolAccess:
     web_search: bool
     policy: PolicyStore
     scheduled_actions: ScheduledActions | None = None
+    private_diagnostics: bool = False
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
         web_search = self.web_search and self._search_allowed(run)
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, web_search=web_search)
+            yield McpConnection(
+                self.url, token, web_search=web_search, private_diagnostics=self.private_diagnostics
+            )
         finally:
             self.tokens.revoke(token)
 
@@ -123,7 +126,7 @@ def owner_prompt(
     now: Callable[[], datetime],
     zone: Callable[[], str],
     history: list[ChatMessage],
-    scheduled: bool = False,
+    frame: Literal["chat", "scheduled", "hook"] = "chat",
 ) -> ProviderPrompt:
     """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
 
@@ -133,20 +136,23 @@ def owner_prompt(
     for a scheduled run. The day goes into the system prompt and the hour
     and minute into the latest user turn, so the system prompt stays the
     same all day. A scheduled run also carries the firing frame in that
-    turn; neither line is stored in the conversation.
+    turn; neither line is stored in the conversation. A hook run
+    carries the signed-hook frame instead of the scheduled one.
     """
     contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
     moment, place = now(), zone()
     context = context_block(moment, place, system_locale())
     system = build_system_prompt(base, contents, context)
-    if scheduled:
-        history = with_scheduled_frame(history)
+    if frame == "scheduled":
+        history = with_firing_frame(history, SCHEDULED_FIRING_FRAME)
+    elif frame == "hook":
+        history = with_firing_frame(history, HOOK_FIRING_FRAME)
     return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Preserve tool identity, but never journal newly supplied replay field values."""
-    if isinstance(event, ToolCall) and event.name == "browser_action_run":
+    """Keep tool identity without skill proposal text or supplied replay values."""
+    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
         return ToolCall(event.id, event.name)
     return event
 
@@ -212,6 +218,8 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
+        if call is not None and call.name == "skill_propose":
+            return
         self.uses.append(
             ToolUse(
                 call.name if call is not None else "tool",

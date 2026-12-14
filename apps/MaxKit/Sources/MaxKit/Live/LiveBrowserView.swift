@@ -249,10 +249,12 @@ public final class LiveViewModel: Identifiable {
 /// same stream.
 public struct LiveBrowserView: View {
     @Bindable private var model: LiveViewModel
+    private let managesStream: Bool
     @State private var isViewerOpen = false
 
-    public init(model: LiveViewModel) {
+    public init(model: LiveViewModel, managesStream: Bool = true) {
         self.model = model
+        self.managesStream = managesStream
     }
 
     public var body: some View {
@@ -307,11 +309,13 @@ public struct LiveBrowserView: View {
                 LiveStreamNotice(kind: .waiting(localized("Waiting for the browser…")), retry: retry)
             }
         }
-        .task { await model.start() }
+        .task {
+            if managesStream { await model.start() }
+        }
         .onAppear { LiveViewVisibility.shared.viewAppeared() }
         .onDisappear {
             LiveViewVisibility.shared.viewDisappeared()
-            Task { await model.stop() }
+            if managesStream { Task { await model.stop() } }
         }
         #if os(iOS)
             .fullScreenCover(isPresented: $isViewerOpen) {

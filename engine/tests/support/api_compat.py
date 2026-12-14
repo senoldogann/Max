@@ -17,13 +17,16 @@ classifier with a rule and a test instead.
 What this gate cannot see, so green never reads as "compatible"
 (the one place this list lives; docs and failure messages point
 here): a changed meaning with the same type (``timed_out`` gaining
-chat/tidy/text-job timeouts), the live socket (``/v1/live`` is not
-in openapi.json; task 391), error statuses and codes (401, 403
+chat/tidy/text-job timeouts), the live socket's binary frames and
+close codes (its JSON messages are ``engine/live-schema.json``,
+compared by ``classify_live`` once a stable tag carries that file;
+task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
-and omitted versus null. A route added is compatible for both pairs
-by the project's rule that an app reaches a new route only when
-``GET /v1/version`` lists its feature; the gate cannot read the app's
-gating. A value added to a request enum (a parameter or a request
+and omitted versus null. A route added is compatible for the new
+app with the old engine only behind a capability the app declares in
+``guarded-routes.json`` (support.api_compat_guarded, task 526); the gate
+trusts MaxKit's per-entry test for the guard itself and cannot see a
+second caller that skips it. A value added to a request enum (a parameter or a request
 body field) is likewise compatible for both pairs: an older app
 only sends values that already existed, and a newer app sends the
 new value only where the engine serves it; removing a request
@@ -39,12 +42,13 @@ the next tag is excused by that bump, correct while only
 """
 
 from maxd.json_types import JsonObject, JsonValue
+from support import api_compat_guarded as _g
 from support import api_compat_rules as _r
 from support import api_compat_schema as _s
 from support import api_compat_siblings as _k
 from support.api_compat_rules import NEW_APP, OLD_APP, Context, Difference, Direction
 
-__all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify"]
+__all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify", "classify_live"]
 
 #: The unions whose new members the baseline app skips by design, in the
 #: response direction only (review item 2): run events, and the typed items
@@ -59,13 +63,18 @@ _SKIPPED_MEMBER_WHERES = frozenset(
 
 
 def classify(
-    baseline: JsonObject, head: JsonObject, open_response_fields: frozenset[str]
+    baseline: JsonObject,
+    head: JsonObject,
+    open_response_fields: frozenset[str],
+    guards: _g.Guards = _g.NO_GUARDS,
 ) -> list[Difference]:
     """Every difference between the schemas, classified for both pairs.
 
     ``open_response_fields`` names response fields the baseline app
     reads openly, proven by the baseline build's own test; the list
     comes from the baseline tag, never HEAD (review item 12).
+    ``guards`` excuses an added route for the new app (task 526); the
+    default excuses none.
     """
     context = Context(_s.schemas(baseline), _s.schemas(head), open_response_fields)
     differences: list[Difference] = []
@@ -79,17 +88,74 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                # An app reaches a new route only when `GET /v1/version`
-                # lists its feature in `features`, so an engine without the
-                # route never sees the call and both pairs still work. The
-                # classifier cannot read that gating, so this rule is the
-                # project's: a route added to the schema is compatible, and
-                # every such route is behind a listed feature (see
-                # docs/architecture/engine-api.md, Versions).
-                differences += _r.both("compatible", "compatible", f"{route}: route added")
+                differences += _g.route_added(route, guards)
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])
+                )
+    return differences
+
+
+#: The live schema's sections, with the direction each message travels:
+#: a client message is a request the old engine may refuse, a server
+#: message a response the old app may not decode.
+_LIVE_SECTIONS: tuple[tuple[str, str, Direction], ...] = (
+    ("client_messages", "client", "request"),
+    ("server_messages", "server", "response"),
+)
+
+_LIVE_KEYS = {"info", "components", *(section for section, _side, _direction in _LIVE_SECTIONS)}
+
+
+def classify_live(
+    baseline: JsonObject, head: JsonObject, open_response_fields: frozenset[str]
+) -> list[Difference]:
+    """Every difference between two live-socket schemas (task 391).
+
+    ``engine/live-schema.json`` names each JSON message of
+    ``/v1/live``; a message present in both compares field by field
+    through the same walk and rules as an OpenAPI operation, client
+    messages in the request direction and server messages in the
+    response direction. A message only in HEAD or only in the
+    baseline classifies like a union member added or removed in
+    that direction: a new client message breaks the new app against
+    the old engine, which answers it with an error; a new server
+    message breaks the old app, which cannot decode it. An
+    open-response-fields entry names a server field the baseline
+    app reads openly by its ``where`` here, for example
+    ``GET /v1/live server LiveHandOverReplyMessage.control``.
+    """
+    context = Context(_s.schemas(baseline), _s.schemas(head), open_response_fields)
+    differences: list[Difference] = []
+    for key in sorted((set(baseline) | set(head)) - _LIVE_KEYS):
+        differences += _r.both(
+            "unclassified", "unclassified", f"GET /v1/live: {key} changed (unrecognised)"
+        )
+    for section, side, direction in _LIVE_SECTIONS:
+        base_messages = _s.obj(baseline.get(section))
+        head_messages = _s.obj(head.get(section))
+        for name in sorted(set(base_messages) | set(head_messages)):
+            where = f"GET /v1/live {side} {name}"
+            if name not in head_messages:
+                differences += _r.both(
+                    "breaking" if direction == "request" else "compatible",
+                    "compatible" if direction == "request" else "breaking",
+                    f"{where}: message removed",
+                )
+            elif name not in base_messages:
+                differences += _r.both(
+                    "compatible" if direction == "request" else "breaking",
+                    "breaking" if direction == "request" else "compatible",
+                    f"{where}: message added",
+                )
+            else:
+                differences += _schema(
+                    context,
+                    where,
+                    direction,
+                    base_messages[name],
+                    head_messages[name],
+                    frozenset(),
                 )
     return differences
 

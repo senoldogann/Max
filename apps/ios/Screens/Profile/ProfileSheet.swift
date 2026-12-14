@@ -18,6 +18,7 @@ struct ProfileSheet: View {
     /// offer the same button as the main screen instead of deciding
     /// again; nil while unpaired or connected.
     let unavailableButton: IOSUnavailableButton?
+    let onVisibleSegment: (ProfileSegmentedBar.Segment) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var segment: ProfileSegmentedBar.Segment
@@ -36,12 +37,14 @@ struct ProfileSheet: View {
         chatSession: ChatSession?,
         initialSegment: ProfileSegmentedBar.Segment,
         onOpenConversation: @escaping (String) -> Void,
-        unavailableButton: IOSUnavailableButton?
+        unavailableButton: IOSUnavailableButton?,
+        onVisibleSegment: @escaping (ProfileSegmentedBar.Segment) -> Void
     ) {
         self.connection = connection
         self.chatSession = chatSession
         self.onOpenConversation = onOpenConversation
         self.unavailableButton = unavailableButton
+        self.onVisibleSegment = onVisibleSegment
         _segment = State(initialValue: initialSegment)
         let sessions = Self.sessions(for: connection)
         _activitySession = State(initialValue: sessions.activity)
@@ -115,18 +118,24 @@ struct ProfileSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 topBar
                 identity
-                ProfileSegmentedBar(selection: $segment)
+                ProfileSegmentedBar(selection: Binding(get: { segment }, set: { select($0) }))
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.top, MaxTheme.Spacing.screenMargin)
             segmentContent
         }
         .background(MaxTheme.ColorToken.background.color)
+        .onAppear { onVisibleSegment(segment) }
         .onChange(of: connection.key) { _, _ in rebuildSessions() }
         .onChange(of: segment) { _, segment in
             // Leaving the segment stops its streams, so nothing is held open.
             if segment != .liveView { liveOpen = [] }
         }
+    }
+
+    private func select(_ segment: ProfileSegmentedBar.Segment) {
+        self.segment = segment
+        onVisibleSegment(segment)
     }
 
     /// The avatar sits in the same row as the close circle, level with it,
@@ -213,7 +222,7 @@ struct ProfileSheet: View {
                 // segment the root view presents.
                 ActivityScreen(
                     embeddedSession: activitySession,
-                    onOpenApproval: { _ in segment = .approvals },
+                    onOpenApproval: { _ in select(.approvals) },
                     onOpenConversation: { id in
                         dismiss()
                         onOpenConversation(id)

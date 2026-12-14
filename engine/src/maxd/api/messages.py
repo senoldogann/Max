@@ -7,18 +7,20 @@ function over stored rows; the adapter below reads the rows and calls it.
 """
 
 from bisect import bisect_left
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
+from maxd.agent.resume_note import resumable_error
 from maxd.api.responses import ChatRunState, MessageAttachmentOut, MessageFailureOut, MessageOut
 from maxd.attachments.records import AttachmentRecord
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
-from maxd.rich_items import decode_items
+from maxd.rich_items import SkillProposalCard, decode_items
 from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
+from maxd.store.run_resume import resumable_context_ids, resume_origins, resume_root
 
 USER_ROLE = "user"
 ASSISTANT_ROLE = "assistant"
@@ -32,6 +34,7 @@ class RunFailure:
     started_at: str
     code: ErrorCode
     message: str
+    can_resume: bool = False
 
 
 def failures_for_messages(
@@ -67,35 +70,72 @@ def failures_for_messages(
                     code=failure.code,
                     message=failure.message,
                     error_detail=error_detail(failure.code, failure.message, None),
+                    can_resume=failure.can_resume,
                 )
         end = start
     return result
 
 
 def conversation_failures(
-    messages: Sequence[Message], run_store: RunStore, conversation_id: str
+    messages: Sequence[Message],
+    run_store: RunStore,
+    conversation_id: str,
+    resume_supported: bool = True,
 ) -> dict[str, MessageFailureOut]:
-    """Read a conversation's messages and failed runs, and pair them."""
+    """Read a conversation's messages and failed runs, and pair them.
+
+    A resume run (task 333) stores no owner message: its failure belongs to
+    the original's, through any chain of resumes, and the newest run's
+    failure wins, so a cut-off resume shows its own error and resume.
+    ``resume_supported`` is false under a provider that cannot resume.
+    """
     linked = {message.run_id: message.id for message in messages if message.role == USER_ROLE}
+    answered = _answered_message_ids(messages)
+    origins = resume_origins(run_store.database_path, conversation_id)
     legacy: list[RunFailure] = []
     failures: dict[str, MessageFailureOut] = {}
     error_runs = [run for run in run_store.list_runs(conversation_id) if run.status == ERROR_STATUS]
     errors = run_store.terminal_errors([run.id for run in error_runs])
+    resumable = (
+        resumable_context_ids(run_store.database_path, [run.id for run in error_runs])
+        if resume_supported
+        else set[str]()
+    )
     for run in error_runs:
         error = errors.get(run.id)
         if error is None:
             continue
-        message_id = linked.get(run.id)
+        can_resume = run.id in resumable and resumable_error(error.code, error.message)
+        message_id = linked.get(resume_root(origins, run.id))
         if message_id is None:
-            legacy.append(RunFailure(run.created_at, error.code, error.message))
-        else:
+            legacy.append(RunFailure(run.created_at, error.code, error.message, can_resume))
+        elif message_id not in answered:
             failures[message_id] = MessageFailureOut(
                 code=error.code,
                 message=error.message,
                 error_detail=error_detail(error.code, error.message, error.resets_at),
+                can_resume=can_resume,
             )
     failures.update(failures_for_messages([m for m in messages if m.run_id is None], legacy))
     return failures
+
+
+def _answered_message_ids(messages: Sequence[Message]) -> set[str]:
+    """User messages an assistant reply already answers.
+
+    A resumed run (task 333) stores its reply after the original prompt
+    with no new user message between, so the cut-off failure it replaced
+    is no longer shown.
+    """
+    answered: set[str] = set()
+    pending: str | None = None
+    for message in messages:
+        if message.role == USER_ROLE:
+            pending = message.id
+        elif message.role == ASSISTANT_ROLE and pending is not None:
+            answered.add(pending)
+            pending = None
+    return answered
 
 
 def _run_state(message: Message, failed: bool) -> ChatRunState | None:
@@ -104,11 +144,21 @@ def _run_state(message: Message, failed: bool) -> ChatRunState | None:
     return None
 
 
+def _skill_card(message: Message, references: Mapping[str, str]) -> SkillProposalCard | None:
+    if message.role != USER_ROLE or message.run_id is None:
+        return None
+    proposal_id = references.get(message.run_id)
+    return SkillProposalCard(proposal_id=proposal_id) if proposal_id is not None else None
+
+
 def message_responses(
     conversation_store: ConversationStore,
     run_store: RunStore,
     conversation: Conversation,
     attachments: Mapping[str, Sequence[AttachmentRecord]],
+    resume_supported: bool = True,
+    *,
+    pending_skills: Callable[[str], Mapping[str, str]] | None = None,
 ) -> list[MessageOut]:
     """A conversation's messages with their run error, files and presentation hints.
 
@@ -116,7 +166,12 @@ def message_responses(
     is returned with the files it carried and every other message with none.
     """
     messages = conversation_store.list_messages(conversation.id)
-    failures = conversation_failures(messages, run_store, conversation.id)
+    failures = conversation_failures(messages, run_store, conversation.id, resume_supported)
+    references: Mapping[str, str] = (
+        pending_skills(conversation.id)
+        if pending_skills is not None and conversation.origin == "chat"
+        else {}
+    )
     return [
         MessageOut(
             id=message.id,
@@ -133,6 +188,7 @@ def message_responses(
             ),
             items_schema=message.items_schema if items else None,
             items=items,
+            skill_proposal=_skill_card(message, references),
             attachments=[
                 MessageAttachmentOut(
                     id=record.id,

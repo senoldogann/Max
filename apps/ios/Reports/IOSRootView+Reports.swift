@@ -86,7 +86,8 @@ extension IOSRootView {
             return "settings"
         }
         if let profileSheetSegment {
-            return "profile.\(profileSegmentName(profileSheetSegment))"
+            let opening = profileSheetSegment.reportSegment
+            return profileReportSelection?.screen(openedOn: opening) ?? opening.screen(in: .profile)
         }
         if isDrawerPresented {
             return "drawer"
@@ -94,17 +95,4 @@ extension IOSRootView {
         return selection.rawValue
     }
 
-    /// A profile segment's report name, in snake case where the
-    /// segment's own raw value is not.
-    private func profileSegmentName(
-        _ segment: ProfileSegmentedBar.Segment
-    ) -> String {
-        switch segment {
-        case .activity: return "activity"
-        case .approvals: return "approvals"
-        case .liveView: return "live_view"
-        case .schedules: return "schedules"
-        case .soulAndMemory: return "soul_and_memory"
-        }
-    }
 }
