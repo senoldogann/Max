@@ -41,10 +41,19 @@ from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run
+from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
+
+#: Why a chat refuses a revision: a reply it has in flight owns the chat.
+CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a message."
+
+#: Optional capabilities this engine lists as ``features`` on ``GET
+#: /v1/version``. An app reaches a route behind one of them only when its name
+#: is listed, so adding such a route needs no API version bump.
+VERSION_FEATURES: tuple[str, ...] = ("message_edit",)
 
 
 class MessageText(BaseModel):
@@ -75,6 +84,13 @@ def _admitted_line(
     write_line(RunAdmitted(request_id, run_id, outcome))
 
 
+def _created_run(launcher: RunLauncher, run_id: str) -> CreatedRun:
+    """The answer both a send and a revision give: the run and its state."""
+    run = RunStore(launcher.settings.database_path).get_run(run_id)
+    state = cast(ChatRunState, run.status) if run else None
+    return CreatedRun(run_id=run_id, run_state=state)
+
+
 def _admit_message(
     launcher: RunLauncher,
     conversation_id: str,
@@ -97,10 +113,32 @@ def _admit_message(
         raise HTTPException(status_code=409, detail="message id already used") from None
     if run_id is None:
         raise HTTPException(status_code=404, detail="conversation not found")
-    run = RunStore(launcher.settings.database_path).get_run(run_id)
-    state = cast(ChatRunState, run.status) if run else None
-    _admitted_line(request_id, run_id, state, replayed)
-    return CreatedRun(run_id=run_id, run_state=state)
+    created = _created_run(launcher, run_id)
+    _admitted_line(request_id, run_id, created.run_state, replayed)
+    return created
+
+
+def _revised_message(
+    launcher: RunLauncher, conversation_id: str, message_id: UUID4, text: str | None
+) -> CreatedRun:
+    """Cut the chat back to one message and start its answer.
+
+    ``text`` is an edit of the owner's message; ``None`` asks the same turn
+    again. Each refusal the store raises answers with the API's own words.
+    """
+    try:
+        run_id = launcher.revise(conversation_id, message_id.hex, text)
+    except EngineClosing:
+        raise HTTPException(status_code=503, detail="engine is stopping") from None
+    except ChatBusy:
+        raise HTTPException(status_code=409, detail=CHAT_BUSY) from None
+    except NotRevisable as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except MessageNotFound:
+        raise HTTPException(status_code=404, detail="message not found") from None
+    if run_id is None:
+        raise HTTPException(status_code=404, detail="conversation not found")
+    return _created_run(launcher, run_id)
 
 
 def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
@@ -129,6 +167,21 @@ def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None
             message_id,
             request_id_of(request.headers.get("x-max-request-id")),
         )
+
+    @protected.post(
+        "/v1/conversations/{conversation_id}/messages/{message_id}/edit", status_code=201
+    )
+    async def edit_message(
+        conversation_id: str, message_id: UUID4, body: MessageText
+    ) -> CreatedRun:
+        return _revised_message(launcher, conversation_id, message_id, body.text)
+
+    @protected.post(
+        "/v1/conversations/{conversation_id}/messages/{message_id}/regenerate",
+        status_code=201,
+    )
+    async def regenerate_message(conversation_id: str, message_id: UUID4) -> CreatedRun:
+        return _revised_message(launcher, conversation_id, message_id, None)
 
 
 def _register_run_stop_routes(
@@ -177,6 +230,7 @@ def _version_router(settings: Settings) -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
+            features=list(VERSION_FEATURES),
         )
 
     return versioned
@@ -202,7 +256,7 @@ def register_routes(
 
     register_conversations(protected, parts.conversation_store, parts.run_store)
     _register_message_route(protected, parts.launcher)
-    register_run_events(protected, parts.run_store, settings)
+    register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
