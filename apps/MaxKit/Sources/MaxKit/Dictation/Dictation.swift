@@ -5,9 +5,31 @@ import os
 /// The UserDefaults key for the dictation language, shared by the Mac settings picker and the chat.
 public let dictationLocaleDefaultsKey = "dictationLocale"
 
-/// The stored dictation language, or Turkish when nothing is stored yet.
-public func storedDictationLocaleIdentifier(defaults: UserDefaults) -> String {
-    defaults.string(forKey: dictationLocaleDefaultsKey) ?? "tr-TR"
+/// The stored dictation language, or `fallback` — the app's own language — when this
+/// device has not picked one yet.
+public func storedDictationLocaleIdentifier(defaults: UserDefaults, fallback: String) -> String {
+    defaults.string(forKey: dictationLocaleDefaultsKey) ?? fallback
+}
+
+/// The dictation language a device uses now: the stored one, or the app's own language.
+/// A per-device setting, read from that device's defaults and interface language.
+public func currentDictationLocaleIdentifier(defaults: UserDefaults, bundle: Bundle) -> String {
+    storedDictationLocaleIdentifier(
+        defaults: defaults,
+        fallback: defaultDictationLocaleIdentifier(appLanguage: appInterfaceLocale(bundle: bundle))
+    )
+}
+
+/// The dictation language a device uses until the owner picks one: the app's own interface
+/// language, so an interface in English does not dictate in Turkish.
+///
+/// Max ships English and Turkish. Any other interface language gets English, which is also
+/// the language the bundle falls back to.
+public func defaultDictationLocaleIdentifier(appLanguage: Locale) -> String {
+    switch appLanguage.language.languageCode?.identifier {
+    case "tr": return "tr-TR"
+    default: return "en-US"
+    }
 }
 
 /// A stored dictation setting that names no supported language.
@@ -15,14 +37,17 @@ public enum DictationLocaleError: Error, Equatable {
     case unsupported(String)
 }
 
-/// The supported locale a stored setting string names. Anything else throws, so an unknown
-/// stored value never silently becomes another language.
+/// The locale a stored setting names. Anything but a full BCP 47 locale — no language, no
+/// region, or an underscore form — throws, so a stray stored value never silently becomes
+/// another language. Which locales a device can dictate in is the Speech framework's list,
+/// which the picker shows.
 public func dictationLocale(from stored: String) throws -> Locale {
-    switch stored {
-    case "tr-TR": return Locale(identifier: "tr-TR")
-    case "en-US": return Locale(identifier: "en-US")
-    default: throw DictationLocaleError.unsupported(stored)
-    }
+    let locale = Locale(identifier: stored)
+    guard locale.identifier(.bcp47) == stored,
+        locale.language.languageCode != nil,
+        locale.region != nil
+    else { throw DictationLocaleError.unsupported(stored) }
+    return locale
 }
 
 /// The draft after dictation adds `transcript` to `existingDraft`: the two parts joined with

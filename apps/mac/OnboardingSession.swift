@@ -64,7 +64,7 @@ final class OnboardingSession {
         modelState = .downloading
         do {
             let locale = try dictationLocale(
-                from: storedDictationLocaleIdentifier(defaults: .standard)
+                from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
             try await DictationModel.install(locale: locale)
             modelState = .installed
@@ -79,7 +79,7 @@ final class OnboardingSession {
         guard modelState != .downloading else { return }
         do {
             let locale = try dictationLocale(
-                from: storedDictationLocaleIdentifier(defaults: .standard)
+                from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
             let installed = await DictationModel.isInstalled(locale: locale)
             modelState = installed ? .installed : .missing

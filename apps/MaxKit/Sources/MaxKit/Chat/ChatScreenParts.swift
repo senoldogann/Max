@@ -138,6 +138,41 @@ struct ChatEmptyState: View {
     }
 }
 
+/// The row above the composer while the owner edits a sent message: what the
+/// composer will do with the next send, and the way out of it.
+///
+/// The sentence and the button stay separate elements, so VoiceOver and the UI
+/// tests reach the sentence as text and "Cancel" as a button.
+struct ChatEditingRow: View {
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            MaxIcon.pencil.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
+            MaxTheme.text(localized("Editing your message"), style: .caption)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("chat-editing-message")
+            MaxStateButton(
+                action: MaxStateAction(title: localized("Cancel"), isRunning: false, perform: onCancel)
+            )
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(
+            MaxTheme.ColorToken.surfaceMuted.color,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+    }
+}
+
 /// Three dots pulsing big to small in turn while Max works or a reply is
 /// being collected, in a bubble as tall as a one-line reply. Reduce Motion
 /// keeps the static dots.

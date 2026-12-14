@@ -75,6 +75,11 @@ struct IOSRootView: View {
                     onDismiss: { push.dismissExplanation() }
                 )
             }
+            if push.showsPushUnavailable {
+                PushUnavailableRow(
+                    onDismiss: { push.dismissPushUnavailable() }
+                )
+            }
             ZStack(alignment: .leading) {
                 mainScreen
                 if isDrawerPresented {

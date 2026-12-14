@@ -243,14 +243,16 @@ rectangle.
 
 The answer is the owner's next message, so no extra write is needed:
 
-- A tap sends the option's label as the owner's next message, with `reply_to: {message_id,
-  item_id, option_id}`: `item_id` is the `question` entry's id and `option_id` is the chosen option.
-- The state is derived from the transcript: the first owner message after the question whose
-  `reply_to_message_id` is the question's message id. With an `item_id` and an `option_id`, that
-  option is chosen. Without them, the owner typed a free answer and the card folds with that text.
+- A tap sends the option's label as an ordinary owner message. v1.3 has no `reply_to` columns
+  (migration 19 is taken by #269), so this is the known limit: the app folds the question to the
+  first owner message that comes after it, by transcript order. The model keeps the context, as
+  the question's text fallback is in the assistant message right before it.
+- The state is derived from the transcript, so both devices and a relaunch agree: the answer of a
+  question is the text of the first owner message after the assistant message that holds it. The
+  model reacts to that message like any other; `reply_to: {message_id, item_id, option_id}` comes
+  in v1.4.
 - "Other" is a row after the options. A tap opens the composer with the answer field focused; the
-  sent message is the owner's text with `reply_to: {message_id, item_id}` and no `option_id`, so no
-  option is chosen and the card folds with the typed words.
+  sent message is the owner's typed words, so the card folds with that text.
 - Both devices and a relaunch derive the same state, because both read the same transcript and the
   same two columns. No new endpoint, no new field, and no second message that only says "answered".
 - An option row is tappable only while no answer exists. A second tap does nothing; the request
@@ -445,7 +447,7 @@ runs after its target is stored.
   an old app ignores what it does not decode; a new app on an old engine sees no `items` and keeps
   the text. Version 4 is needed only if a field changes meaning or `text` stops being the fallback.
 - `engine/scripts/generate_openapi.py` gets the item union: `MessageItem` with one model per type,
-  and a fallback model for an unknown `type`. Swift models stay hand-written.
+  and a fallback model for an unknown `type`. Swift models stay generated.
 - `preview` on a conversation stays the first line of `text`.
 
 ## Rendering plan
@@ -552,8 +554,10 @@ Settled by the lead under the owner's delegation (2026-12-11).
 3. **Ask again.** Max may ask again in a later turn. Only one question is open at a time: a new
    question folds the older unanswered one to "Not answered".
 4. **The sent answer.** The sent message is exactly the option label (or the typed "Other" text).
-   `reply_to` links it to the question, so the model has the context. The engine adds no
-   "I choose:" prefix.
+   In v1.3 it is a plain owner message with no `reply_to`: the app folds it to the question by
+   transcript order (the first owner message after it), and the model still has the context,
+   because the question's text fallback travels in the assistant message right before. The
+   `reply_to` columns come in v1.4. The engine adds no "I choose:" prefix.
 5. **Previews.** Link previews are on by default, with an off switch in Settings → Privacy. The
    engine fetches them, so the phone's IP address never reaches the site.
 6. **Card images.** Any `https` image is accepted. The engine fetches it through the same network
@@ -562,6 +566,8 @@ Settled by the lead under the owner's delegation (2026-12-11).
    reads "Original message was deleted"; a deleted message leaves no copy behind.
 8. **The reply chip.** It shows only the card that was replied to.
 9. **Chrome words.** "Update Max" / "Max'i güncelle", "Open" / "Aç", "Selected" / "Seçildi".
+   The folded question row says "Answer: <label>" / "Cevap: <label>"; "Selected" / "Seçildi" is
+   only the VoiceOver state of the chosen row while the card is still open.
 
 ## Alternatives considered
 

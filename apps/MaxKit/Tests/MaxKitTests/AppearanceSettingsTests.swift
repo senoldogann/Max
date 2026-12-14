@@ -152,37 +152,136 @@ final class AppearanceSettingsTests: XCTestCase {
 
     // MARK: - Store
 
-    /// A change persists, and a fresh store on the same defaults reads it.
+    /// The JSON is the one stored copy: a change persists there, and the
+    /// mode-only key of older builds is never written again.
     @MainActor
-    func testStorePersistsChanges() throws {
+    func testStorePersistsChangesAsJSONOnly() throws {
         let defaults = try makeDefaults()
-        let store = AppearanceSettingsStore(defaults: defaults)
+        let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
         store.settings.chatTheme = .teal
         store.settings.avatarSize = .large
         store.settings.avatarBackground = .swatch(.rose)
         store.settings.mode = .light
 
-        let reloaded = AppearanceSettingsStore(defaults: defaults)
+        let reloaded = AppearanceSettingsStore(defaults: defaults, arguments: [])
         XCTAssertEqual(reloaded.settings, store.settings)
         XCTAssertEqual(reloaded.tokens.userBubble, MaxTheme.ChatSwatch.teal.bubble)
-        // The legacy mode key is written back for older builds.
-        XCTAssertEqual(
-            defaults.string(forKey: AppearanceSettingsStore.legacyModeKey), "light"
+        XCTAssertEqual(try storedSettings(defaults), store.settings)
+        XCTAssertNil(
+            defaults.string(forKey: AppearanceSettingsStore.legacyModeKey),
+            "the mode-only key is not written once the JSON exists"
         )
     }
 
-    /// With no settings JSON yet, the legacy mode-only value becomes the
-    /// mode and everything else defaults.
+    /// Only the mode-only key: it becomes the mode, everything else
+    /// defaults, and the JSON takes over from there without that key ever
+    /// growing a new value.
     @MainActor
-    func testStoreMigratesLegacyMode() throws {
+    func testStoreMigratesTheModeOnlyKeyAndNeverWritesIt() throws {
         let defaults = try makeDefaults()
         defaults.set("dark", forKey: AppearanceSettingsStore.legacyModeKey)
 
-        let store = AppearanceSettingsStore(defaults: defaults)
+        let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
         XCTAssertEqual(store.settings.mode, .dark)
         XCTAssertEqual(store.settings.chatTheme, .ink)
         XCTAssertEqual(store.settings.avatarSize, .medium)
         XCTAssertEqual(store.settings.avatarBackground, .system)
+
+        store.settings.chatTheme = .teal
+        XCTAssertEqual(try storedSettings(defaults).mode, .dark)
+        store.settings.mode = .light
+        XCTAssertEqual(
+            defaults.string(forKey: AppearanceSettingsStore.legacyModeKey), "dark",
+            "the mode-only key is read for the migration and never written again"
+        )
+        XCTAssertEqual(try storedSettings(defaults).mode, .light)
+    }
+
+    /// With both stored, the JSON wins and the mode-only key is untouched.
+    @MainActor
+    func testStoredJSONWinsOverTheModeOnlyKey() throws {
+        let defaults = try makeDefaults()
+        let json = AppearanceSettings(mode: .light, chatTheme: .rose)
+        defaults.set(try JSONEncoder().encode(json), forKey: AppearanceSettingsStore.defaultsKey)
+        defaults.set("dark", forKey: AppearanceSettingsStore.legacyModeKey)
+
+        let store = AppearanceSettingsStore(defaults: defaults, arguments: [])
+        XCTAssertEqual(store.settings, json)
+
+        store.settings.chatTheme = .teal
+        XCTAssertEqual(try storedSettings(defaults).mode, .light)
+        XCTAssertEqual(
+            defaults.string(forKey: AppearanceSettingsStore.legacyModeKey), "dark"
+        )
+    }
+
+    /// A `-appearance` argument pins the mode for that launch over the
+    /// stored JSON, and the next launch is back on the stored mode.
+    @MainActor
+    func testLaunchArgumentOverridesTheStoredModeForOneLaunch() throws {
+        let defaults = try makeDefaults()
+        let json = AppearanceSettings(mode: .light, chatTheme: .rose)
+        defaults.set(try JSONEncoder().encode(json), forKey: AppearanceSettingsStore.defaultsKey)
+
+        let store = AppearanceSettingsStore(
+            defaults: defaults, arguments: ["-appearance", "dark"]
+        )
+        XCTAssertEqual(store.settings.mode, .dark)
+        XCTAssertEqual(store.settings.chatTheme, .rose)
+
+        store.settings.chatTheme = .teal
+        let stored = try storedSettings(defaults)
+        XCTAssertEqual(stored.mode, .light, "the launch argument is never persisted")
+        XCTAssertEqual(stored.chatTheme, .teal)
+
+        XCTAssertEqual(
+            AppearanceSettingsStore(defaults: defaults, arguments: []).settings.mode, .light
+        )
+    }
+
+    /// Without stored settings the argument still pins the mode, and a
+    /// change writes the stored mode, which is the default one.
+    @MainActor
+    func testLaunchArgumentWithoutStoredSettingsPinsTheModeOnly() throws {
+        let defaults = try makeDefaults()
+        let store = AppearanceSettingsStore(
+            defaults: defaults, arguments: ["-appearance", "dark"]
+        )
+        XCTAssertEqual(store.settings.mode, .dark)
+        XCTAssertEqual(store.settings.chatTheme, .ink)
+        XCTAssertNil(defaults.data(forKey: AppearanceSettingsStore.defaultsKey))
+        XCTAssertNil(defaults.string(forKey: AppearanceSettingsStore.legacyModeKey))
+
+        store.settings.avatarSize = .large
+        let stored = try storedSettings(defaults)
+        XCTAssertEqual(stored.mode, .system, "the launch argument is never persisted")
+        XCTAssertEqual(stored.avatarSize, .large)
+    }
+
+    /// Picking a mode in Settings ends the argument's say: that pick is the
+    /// one storage keeps.
+    @MainActor
+    func testPickingAModeEndsTheLaunchArgumentsSay() throws {
+        let defaults = try makeDefaults()
+        let store = AppearanceSettingsStore(
+            defaults: defaults, arguments: ["-appearance", "dark"]
+        )
+        store.settings.mode = .light
+        XCTAssertEqual(try storedSettings(defaults).mode, .light)
+        XCTAssertNil(defaults.string(forKey: AppearanceSettingsStore.legacyModeKey))
+    }
+
+    /// The argument is the pair `-appearance <mode>`; a missing or unknown
+    /// value pins nothing.
+    @MainActor
+    func testLaunchArgumentParsing() {
+        XCTAssertEqual(
+            AppearanceSettingsStore.launchMode(in: ["Max", "-appearance", "dark", "-x"]),
+            .dark
+        )
+        XCTAssertNil(AppearanceSettingsStore.launchMode(in: ["Max", "-appearance"]))
+        XCTAssertNil(AppearanceSettingsStore.launchMode(in: ["Max", "-appearance", "sepia"]))
+        XCTAssertNil(AppearanceSettingsStore.launchMode(in: ["-AppleLocale", "tr_TR"]))
     }
 
     /// An unknown legacy value and unreadable JSON both fall back safely.
@@ -191,14 +290,22 @@ final class AppearanceSettingsTests: XCTestCase {
         let defaults = try makeDefaults()
         defaults.set("sepia", forKey: AppearanceSettingsStore.legacyModeKey)
         XCTAssertEqual(
-            AppearanceSettingsStore(defaults: defaults).settings, AppearanceSettings()
+            AppearanceSettingsStore(defaults: defaults, arguments: []).settings,
+            AppearanceSettings()
         )
 
         defaults.set(Data("not json".utf8), forKey: AppearanceSettingsStore.defaultsKey)
         defaults.set("light", forKey: AppearanceSettingsStore.legacyModeKey)
         XCTAssertEqual(
-            AppearanceSettingsStore(defaults: defaults).settings.mode, .light
+            AppearanceSettingsStore(defaults: defaults, arguments: []).settings.mode, .light
         )
+    }
+
+    /// The settings the defaults hold as JSON.
+    @MainActor
+    private func storedSettings(_ defaults: UserDefaults) throws -> AppearanceSettings {
+        let data = try XCTUnwrap(defaults.data(forKey: AppearanceSettingsStore.defaultsKey))
+        return try JSONDecoder().decode(AppearanceSettings.self, from: data)
     }
 
     /// A throwaway defaults suite, removed when the test ends.

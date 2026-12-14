@@ -43,6 +43,9 @@ func pushTapDestination(_ kind: PushKind) -> PushDestination {
 final class PushRegistrar: NSObject {
     /// The explanation row is up: paired, never asked, not yet decided.
     private(set) var showsExplanation = false
+    /// The "pushes are off" row is up: this Mac reports it cannot send
+    /// pushes, so asking for permission would promise nothing.
+    private(set) var showsPushUnavailable = false
     /// Bumped when a tapped push wants a screen opened. The destination
     /// itself is consumed once, which also covers a cold-launch tap that
     /// arrived before the root view could hear the bump.
@@ -142,20 +145,27 @@ final class PushRegistrar: NSObject {
     /// through, on launch and on every reconnect. Only a paired connection
     /// asks for permission or registers: the Simulator's local connection
     /// can still answer a simulated push.
-    func start(client: MaxClient, isPaired: Bool) async {
+    /// `pushAvailable` is what the engine reported about this Mac: false
+    /// means pushes are off there, so the row says so instead of asking;
+    /// nil means an older engine that never said, so asking stays as before.
+    func start(client: MaxClient, isPaired: Bool, pushAvailable: Bool?) async {
         self.client = client
         self.isPaired = isPaired
         guard isPaired else {
             showsExplanation = false
+            showsPushUnavailable = false
             return
         }
         await sendPendingToken()
+        // The token still goes up when pushes are off: if the Mac gains
+        // APNs later, the stored token makes pushes work without asking.
+        showsPushUnavailable = pushAvailable == false
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral:
             UIApplication.shared.registerForRemoteNotifications()
         case .notDetermined:
-            showsExplanation = !defaults.bool(forKey: Self.askedKey)
+            showsExplanation = pushAvailable != false && !defaults.bool(forKey: Self.askedKey)
         default:
             showsExplanation = false
         }
@@ -167,6 +177,7 @@ final class PushRegistrar: NSObject {
         client = nil
         isPaired = false
         showsExplanation = false
+        showsPushUnavailable = false
         pendingHexToken = nil
         UIApplication.shared.unregisterForRemoteNotifications()
     }
@@ -192,6 +203,12 @@ final class PushRegistrar: NSObject {
     func dismissExplanation() {
         defaults.set(true, forKey: Self.askedKey)
         showsExplanation = false
+    }
+
+    /// The "pushes are off" row's close button: hidden until the next
+    /// start, which shows it again while the Mac still reports no pushes.
+    func dismissPushUnavailable() {
+        showsPushUnavailable = false
     }
 
     /// iOS handed over a device token, new or unchanged. It goes to maxd

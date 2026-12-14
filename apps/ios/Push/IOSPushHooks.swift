@@ -38,6 +38,9 @@ extension IOSRootView {
     /// once it is back. Whether this iPhone is paired comes from the
     /// Keychain; a Keychain error is not "unpaired": it is logged and this
     /// connection starts no push, and the next usable connection tries again.
+    /// What the engine reported about this Mac's pushes rides along, so the
+    /// row can say they are off instead of asking for a permission Max
+    /// cannot use.
     func startPush(client: MaxClient) async {
         let isPaired: Bool
         do {
@@ -48,6 +51,10 @@ extension IOSRootView {
             )
             return
         }
-        await push.start(client: client, isPaired: isPaired)
+        await push.start(
+            client: client,
+            isPaired: isPaired,
+            pushAvailable: chatSession?.enginePushAvailable
+        )
     }
 }

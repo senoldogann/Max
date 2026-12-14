@@ -31,7 +31,7 @@ final class UnknownEnumsDecodingTests: XCTestCase {
         XCTAssertEqual(PermissionState(rawValue: "limited"), .unknown("limited"))
         XCTAssertEqual(ActivityKind(rawValue: "memory"), .unknown("memory"))
         XCTAssertEqual(ActivityIcon(rawValue: "sparkles"), .unknown("sparkles"))
-        XCTAssertEqual(ActivityState(rawValue: "running"), .unknown("running"))
+        XCTAssertEqual(ActivityState(rawValue: "paused"), .unknown("paused"))
         XCTAssertEqual(ActivityTitleKind(rawValue: "named"), .unknown("named"))
         XCTAssertEqual(ActivityActionKind(rawValue: "teleport"), .unknown("teleport"))
         XCTAssertEqual(ApprovalIcon(rawValue: "sparkles"), .unknown("sparkles"))
@@ -92,7 +92,7 @@ final class UnknownEnumsDecodingTests: XCTestCase {
             try decode(ActivityIcon.self, from: "\"sparkles\""), .unknown("sparkles")
         )
         XCTAssertEqual(
-            try decode(ActivityState.self, from: "\"running\""), .unknown("running")
+            try decode(ActivityState.self, from: "\"paused\""), .unknown("paused")
         )
         XCTAssertEqual(
             try decode(ActivityTitleKind.self, from: "\"named\""), .unknown("named")
@@ -217,14 +217,14 @@ final class UnknownEnumsDecodingTests: XCTestCase {
                   "conversation_id":"bf38a1a31b234dbdac5a616ebfc84ab0",
                   "kind":"memory","title":"Book the flight","title_kind":"named",
                   "detail":"Done","actions":["teleport"],"icon":"sparkles",
-                  "state":"running","approval_summary":null,
+                  "state":"paused","approval_summary":null,
                   "time":"2026-12-10T04:02:37.002134+00:00"}]
                 """
         )
         let item = try XCTUnwrap(items.first)
         XCTAssertEqual(item.kind, .unknown("memory"))
         XCTAssertEqual(item.icon, .unknown("sparkles"))
-        XCTAssertEqual(item.state, .unknown("running"))
+        XCTAssertEqual(item.state, .unknown("paused"))
         XCTAssertEqual(item.titleKind, .unknown("named"))
         XCTAssertEqual(item.actions, [.unknown("teleport")])
     }

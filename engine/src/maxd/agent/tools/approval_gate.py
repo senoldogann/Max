@@ -28,6 +28,7 @@ from maxd.desktop.protected import (
     PROTECTED_APP_BUNDLE_IDS,
     PROTECTED_INPUT_DENIED,
     REFUSED_APP_BUNDLE_IDS,
+    refused_app_message,
 )
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.diagnostics.current import write_line
@@ -245,15 +246,12 @@ class ApprovalGate:
             # Hard deny: native input into a protected app, always (task 226).
             _REASON.set("hard_deny")
             return GateDecision(False, PROTECTED_INPUT_DENIED)
-        if tool == "desktop_act" and bundle in _REFUSED_FOLDED:
+        if tool == "desktop_act" and target.app_bundle_id and bundle in _REFUSED_FOLDED:
             # Hard deny: a refused system agent never reaches a card, so
             # Ask mode cannot approve what the driver would refuse anyway
-            # (task 323 round 2). One constant with the driver.
-            return GateDecision(
-                False,
-                f"{target.app_bundle_id} is a refused app and cannot be opened. "
-                "Do not retry this or an equivalent action.",
-            )
+            # (task 323 round 2). One message with the driver.
+            _REASON.set("hard_deny")
+            return GateDecision(False, refused_app_message(target.app_bundle_id))
         if primary is None:
             return GateDecision(True, live=live)
         try:
