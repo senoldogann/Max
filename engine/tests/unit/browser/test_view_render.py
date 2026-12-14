@@ -33,6 +33,7 @@ def _snapshot(text: str, url: str) -> RawSnapshot:
         viewport_height=800,
         scroll_x=0,
         scroll_y=120,
+        secret_refs=frozenset(),
     )
 
 
@@ -174,3 +175,52 @@ def test_find_over_budget_says_search_narrower_and_names_the_limit() -> None:
     assert "# truncated:" in found.text
     assert "search with narrower text" in found.text
     assert "scroll, then look again" not in found.text
+
+
+_SECRET_PAGE: str = """\
+- generic [active] [ref=e1] [box=0,0,1280,800]:
+  - main [ref=e2] [box=0,0,1280,800]:
+    - textbox "Name" [ref=e3] [box=10,60,200,24]: Ada
+    - textbox "Password" [ref=e4] [box=10,100,200,24]: s3cret-value-123
+    - textbox "Card" [ref=e5] [box=10,140,200,24]: "4242424242424242"
+"""
+
+
+def test_a_secret_field_value_is_hidden_in_the_view() -> None:
+    snapshot = _snapshot(_SECRET_PAGE, "https://shop.example/")
+    view = render_view(replace(snapshot, secret_refs=frozenset({"e4", "e5"})), None, "n1")
+    assert "s3cret-value-123" not in view.text
+    assert "4242424242424242" not in view.text
+    assert '- textbox "Password" [ref=e4]: [hidden]' in view.text
+    assert '- textbox "Card" [ref=e5]: [hidden]' in view.text
+    # A field that is not secret still shows its value, and the field
+    # itself stays findable and fillable by ref.
+    assert '- textbox "Name" [ref=e3]: Ada' in view.text
+
+
+def test_a_secret_field_value_is_hidden_in_find() -> None:
+    snapshot = _snapshot(_SECRET_PAGE, "https://shop.example/")
+    found = render_find(replace(snapshot, secret_refs=frozenset({"e4"})), "s3cret", "n1")
+    assert found.text.startswith('<web_content nonce="n1"')
+    assert "s3cret-value-123" not in found.text
+    assert found.refs == ()
+    named = render_find(replace(snapshot, secret_refs=frozenset({"e4"})), "Password", "n1")
+    assert '- textbox "Password" [ref=e4]: [hidden]' in named.text
+    assert named.refs == ("e4",)
+
+
+def test_a_secret_field_value_stays_hidden_in_the_diff_base() -> None:
+    first = render_view(
+        replace(_snapshot(_SECRET_PAGE, "https://shop.example/"), secret_refs=frozenset({"e4"})),
+        None,
+        "n1",
+    )
+    assert "s3cret-value-123" not in first.text
+    # The diff base is the hidden view, so a later diff cannot leak it either.
+    assert "s3cret-value-123" not in first.previous.body
+    second = render_view(
+        replace(_snapshot(_SECRET_PAGE, "https://shop.example/"), secret_refs=frozenset({"e4"})),
+        first.previous,
+        "n2",
+    )
+    assert "s3cret-value-123" not in second.text

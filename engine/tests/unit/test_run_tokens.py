@@ -13,8 +13,8 @@ from maxd.store.policy import Choice, PolicyStore, start_rule
 
 def test_run_tokens_are_single_run_and_revocable() -> None:
     tokens = RunTokens()
-    one = RunContext("one", "full_auto", None, ConversationTaint(False))
-    two = RunContext("two", "ask_risky", "schedule", ConversationTaint(False))
+    one = RunContext("one", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    two = RunContext("two", "ask_risky", "schedule", "fixture-chat", ConversationTaint(False))
     first = tokens.mint(one)
     second = tokens.mint(two)
     assert first != second and len(first) == len(second) == 43
@@ -42,6 +42,7 @@ def test_cancelled_run_lease_is_revoked(tmp_path: Path) -> None:
             "fixture",
             "full_auto",
             None,
+            "fixture-chat",
             ConversationTaint(False),
             start_rule=start_rule(PolicyStore(tmp_path / "maxd.sqlite3").read(), "full_auto"),
         )
@@ -89,12 +90,15 @@ def test_web_browsing_block_turns_off_the_providers_web_search(
         "fixture",
         mode,
         None,
+        "fixture-chat",
         ConversationTaint(False),
         start_rule=start_rule(policy.read(), mode),
     )
     with access.lease(run) as connection:
         assert connection.web_search is searches
-    with access.lease(RunContext("no-rule", mode, None, ConversationTaint(False))) as connection:
+    with access.lease(
+        RunContext("no-rule", mode, None, "fixture-chat", ConversationTaint(False))
+    ) as connection:
         assert connection.web_search is False
 
 
@@ -107,6 +111,6 @@ def test_an_endpoint_without_web_search_never_offers_it(tmp_path: Path) -> None:
         policy=PolicyStore(tmp_path / "maxd.sqlite3"),
     )
     with access.lease(
-        RunContext("tidy", "full_auto", None, ConversationTaint(False))
+        RunContext("tidy", "full_auto", None, "fixture-chat", ConversationTaint(False))
     ) as connection:
         assert connection.web_search is False

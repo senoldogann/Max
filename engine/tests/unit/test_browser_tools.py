@@ -4,18 +4,19 @@ import asyncio
 from pathlib import Path
 from typing import cast
 
-from playwright.async_api import Error as PlaywrightError
+from playwright._impl._errors import TargetClosedError
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 from maxd.memory import MemoryFiles
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _CLOSED = "Target page, context or browser has been closed"
 
 
@@ -31,12 +32,12 @@ class _ClosedView:
         return self.served_from_lan
 
     async def navigate(self, url: str) -> str:
-        raise PlaywrightError(_CLOSED)
+        raise TargetClosedError(_CLOSED)
 
-    async def look(self) -> str:
-        raise PlaywrightError(_CLOSED)
+    async def look_approved(self, approved: ApprovedRead) -> str:
+        raise TargetClosedError(_CLOSED)
 
-    async def find(self, text: str) -> str:
+    async def find(self, text: str, approved: ApprovedRead) -> str:
         return (
             f'<web_content nonce="n" url="https://shop.example/">\n{text}\n</web_content nonce="n">'
         )

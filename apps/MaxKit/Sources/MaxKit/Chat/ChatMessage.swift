@@ -34,10 +34,20 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// nil for `user` and `assistant`. The message still shows on the
     /// assistant side, and a newer app can render the raw role properly.
     var rawRole: String? = nil
+    /// Keep a newer engine's unknown kind when rewriting offline history.
+    var messageKind: MessageKind?
+    /// The user turn a scheduled run appended to its home chat (task
+    /// 567): the chat draws it as a quiet event line, never the owner's
+    /// bubble, and it cannot be edited or asked again.
+    public var isScheduledEvent: Bool { messageKind == .scheduledEvent }
     var engineCopy: EngineMessageCopy? = nil
     /// The card lists this reply carries, in display order. Empty for a plain
     /// text message and for an unknown items envelope.
     public internal(set) var cardLists: [CardList] = []
+    /// The questions this reply asks, with the owner's answer once the
+    /// transcript holds one. Empty for a plain text message and for an
+    /// unknown items envelope.
+    public internal(set) var questions: [AskQuestion] = []
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

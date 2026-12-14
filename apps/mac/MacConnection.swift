@@ -17,13 +17,12 @@ enum MacConnection {
     case unavailable(LocalEngineProblem)
 
     /// maxd listens on loopback only; the app reads the device token maxd writes for it.
-    static let engineURL = URL(string: "http://127.0.0.1:8770")
+    static var engineURL: URL { LocalEngine.baseURL(environment: ProcessInfo.processInfo.environment) }
 
     /// A client with the token maxd last wrote, without the version check or
     /// the chat: for background pollers that only need a few API calls and
     /// reconnect often.
     static func localClient() throws -> MaxClient {
-        guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
         let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
         return MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
     }
@@ -31,17 +30,19 @@ enum MacConnection {
     /// Reads the device token and starts the chat, whose first round is also
     /// this connect's one version check: the version, the chat list and the
     /// cached chat's messages load together. A connection failure still
-    /// opens the chat, on its cached history.
+    /// opens the chat, on its cached history. `handover` is what the chat
+    /// being replaced hands over, nil at launch; it prepares the new chat
+    /// before its start.
     @MainActor
-    static func connect() async -> MacConnection {
-        guard let engineURL else { preconditionFailure("the engine URL literal is invalid") }
+    static func connect(handover: ChatSessionHandover?) async -> MacConnection {
+        let engineURL = Self.engineURL
         guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
-            preconditionFailure("the engine URL literal is invalid")
+            preconditionFailure("no live WebSocket URL for \(engineURL)")
         }
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
-            return await connect(client: client, token: token, liveBaseURL: liveBaseURL)
+            return await connect(client: client, token: token, liveBaseURL: liveBaseURL, handover: handover)
         } catch {
             return .unavailable(localEngineProblem(for: error))
         }
@@ -51,8 +52,13 @@ enum MacConnection {
     /// keeps the chat on its cached history; any other failure, or another
     /// API version, leaves the app unavailable and stops the chat.
     @MainActor
-    private static func connect(client: MaxClient, token: String, liveBaseURL: URL) async -> MacConnection {
+    private static func connect(
+        client: MaxClient, token: String, liveBaseURL: URL, handover: ChatSessionHandover?
+    ) async -> MacConnection {
         let session = chatSession(client: client)
+        if let handover {
+            session.prepare(replacing: handover)
+        }
         let server: VersionOut
         switch await session.start() {
         case .success(let info):
@@ -79,6 +85,7 @@ enum MacConnection {
             client: LiveClient(session: .shared), baseURL: liveBaseURL, token: token,
             maxWidth: 1280, maxHeight: 800
         )
+        live.remoteInputAvailable = server.supports(.liveRemoteInput)
         // Its own connection, started only when the inspector's
         // Desktop segment is shown: showing another Space's desktop
         // is useful even though the Mac does not re-render the browser.
@@ -93,7 +100,10 @@ enum MacConnection {
     /// in the user's Caches folder.
     @MainActor
     private static func chatSession(client: MaxClient) -> ChatSession {
-        ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory())
+        ChatSession(
+            client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
+            lastReached: nil
+        )
     }
 
     var session: ChatSession? {

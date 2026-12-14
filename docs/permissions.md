@@ -32,7 +32,7 @@ under the rows says what Default means in each chat mode.
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
 | `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
-| `run_commands` | Run commands / Komut çalıştırma | Reserved for the shell and file writes outside the Max workspace ([Hands](architecture/hands.md), tasks 321 and 322); no tool resolves to it yet. Ask Risky asks; Full Auto allows unless the conversation is tainted, where it asks even under Allow. Deletes stay `delete` and network sends stay `send`. An app older than this category shows the row and its cards as unknown, with Deny only. |
+| `run_commands` | Run commands / Komut çalıştırma | Reserved for the shell and file writes outside the Max workspace ([Hands](architecture/hands.md), tasks 321 and 322); no tool resolves to it yet. Ask Risky asks; Full Auto allows unless the conversation is tainted, where it asks even under Allow. Deletes stay `delete` and network sends stay `send`. The new category value bumps the API version to 4, so an older app is told to update instead of reading a row it cannot name. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
 “Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky
@@ -103,7 +103,12 @@ never suffices to loosen policy.
 
 An effective Ask creates the same pending card in either mode, Full Auto included;
 an effective Block refuses without asking. Decisions keep their run and verified
-target, and are not tied to the UI's interpretation of the category.
+target, and are not tied to the UI's interpretation of the category. One card at
+a time per run: a second overlapping Ask opens no card and is refused as already
+waiting, never as an owner decision on a question the owner never saw; after a
+denial or an expiry no new card opens in that run and the refusal names the
+earlier card. A Block that lands between the gate's policy read and the card
+opening leaves no pending card the owner could allow (task 424).
 
 An approval record carries every applicable category: the approvals list
 (`GET /v1/approvals`) and `approval_requested` events carry a nonempty `categories`

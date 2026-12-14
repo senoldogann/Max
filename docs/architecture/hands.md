@@ -1,7 +1,7 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 321–323), except conversation taint for its current sources
-and memory writes (task 319) and the `run_commands` category (task 320).
+Everything on this page is **planned** (tasks 316 and 321–322), except app opening (task 323), conversation taint
+for its current sources and memory writes (task 319) and the `run_commands` category (task 320), which have landed.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -30,8 +30,11 @@ A conversation is **tainted** once untrusted text has entered it.
   - every shell command outside the allowlist asks, even in full_auto (**planned**, with the shell);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration (**planned**);
   - memory, goal and schedule writes ask, on a card showing the full text that will be stored.
+  - uploading a file the run did not download itself always asks, even in full_auto: the upload
+    happens after the run read a web page, so the instruction may have come from the page, and a
+    file that leaves the Mac cannot be taken back (task 327).
 
-**Built.** `conversations.tainted` (migration 21, 0 or 1) is the stored flag; it never clears. The migration
+**Built.** `conversations.tainted` (migration 29, 0 or 1) is the stored flag; it never clears. The migration
 taints existing conversations whose stored tool calls name a source. Every registered tool is classified
 trusted, untrusted or conditional in `maxd.agent.taint.TOOL_TRUST`; an unknown tool counts as untrusted, and a test walks
 the registry `main.py` builds so a new tool cannot land unclassified. Max's own tools mark through a registry
@@ -47,7 +50,9 @@ failure streak and pushes. While the latch is set, `memory_append`, `memory_writ
 `goal_update_progress` and `schedule_create` ask in every mode: an Allow or Full Auto cannot relax them
 below Ask, and a Block still refuses; a tainted goal or schedule write carries the Memory category for that
 check, and a tainted write whose stored text does not fit the card whole (280 characters per field, one
-line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry `tainted: bool`.
+line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry
+`tainted: bool`, defaulted in the schema to `false` so a newer app reading an older engine's response reads it as
+absent and untainted; maxd always sends it.
 
 Hidden means default-ignorable or blank-rendering, not only Unicode category C (`maxd.hidden_text`, one
 rule for the card check and the prompt): variation selectors, Hangul fillers and the blank Braille pattern
@@ -96,14 +101,14 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 22); no tool
+The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 30); no tool
 resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
 (`maxd.store.policy.gate_result`); Block still refuses.
 
 - In ask_risky it asks (`_ASK_RISKY_ASKS`).
 - Reads resolve to no category, so they never ask.
 - The approvals category CHECK is rebuilt.
-- The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
+- The Swift `ApprovalCategory` gains the case. The API version stays 3: the stable app does not mis-act on the new category or title-key fields, so nothing old breaks; the open-response rows count from the next stable tag that carries them, and this PR lands after that tag.
 - Deletes still use `delete`, and network sends use `send`.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321)
@@ -170,18 +175,44 @@ The file tools are `file_read`, `file_write`, `file_edit`, `file_list` and `file
 
 ## `app_open` and a reliable focus (task 323)
 
-**Arguments.** `app_open(app)` takes an app identifier only, never a document or a URL, because
+Landed as a `desktop_act` step, `{"action": "open", "app": …}`, not a separate tool. Like focus, it runs on its own,
+never in a batch, and the owner's front app comes back after it.
+
+**Arguments.** The `open` step takes an app identifier only, never a document or a URL, because
 `open -a Mail file.eml` would be a path to sending.
 
-**Launch.** `/usr/bin/open -b <bundle>`, with a retry on -600.
+**Resolve first.** The selector is a bundle ID or an app name; both resolve to one installed app bundle
+before anything launches, because Launch Services resolves case-insensitively and by name, so the raw
+string must not be what the refusals run on. A selector shaped like a bundle ID that no app has is tried
+as a name (`draw.io`). A bundle ID resolves through
+`NSWorkspace.URLsForApplicationsWithBundleIdentifier_` (every installed copy), a name through a scan of
+the allowed folders with `fullPathForApplication_` for a localized name. The bundle's real
+`CFBundleIdentifier` and type come from its Info.plist. Only regular apps (not background agents or
+UI-element helpers) in `/Applications`, `/System/Applications`, `~/Applications` or the Cryptex app folder
+(where macOS 26 keeps Safari; `/Applications/Safari.app` is a symlink into it) may open (Finder alone at
+its exact `/System/Library/CoreServices/Finder.app` path). A bundle counts as where its path resolves to; a copy elsewhere (a DerivedData debug build, say) is refused with where it
+was found, and a name matching several apps lists their bundle IDs. Every refusal — Max itself, the
+password managers, the screen saver and the other system agents — and the permission gate run on the
+resolved ID, case-folded, before the launch.
 
-**Activate.** `AXFrontmost` plus `AXRaise` on the main window, verified by the frontmost pid. If that fails, Max opens
-the app again through Launch Services.
+**Launch.** `/usr/bin/open -g <resolved path>`, in the background, with a retry on -600, then the checked
+activation; the owner's front app is recorded before launching and given back on every failure after
+the launch started. The running list comes from `lsappinfo`, because NSWorkspace goes stale without a
+run loop. One `lsappinfo` call times out at about 5 s, one `open` at about 10 s, and a launched app
+that disappears fails at a liveness check instead of the settle deadline. The waits poll on the single
+desktop worker thread, never the event loop, and read the run's live check between polls: a Stop frees the
+worker at the next poll (at most one `open` or `lsappinfo` call later), not after every attempt and settle
+wait.
+
+**Activate.** `AXFrontmost` plus `AXRaise` on the main window, verified by the frontmost pid; an app with no
+on-screen window (Finder with none open) counts by `AXFrontmost` alone. If that fails, Max opens
+the app's exact bundle path again through Launch Services, only while its pid is still running: an app
+that quit meanwhile is never relaunched, and a restore never relaunches the owner's previous app.
 
 **Focus.** `MacDriver.focus` uses the same path, because `activateWithOptions_` from MaxAgent is refused in most
 tries on macOS 26 (task 314).
 
-**Gate.** Opening an app is `desktop_control`. Max's own apps are refused.
+**Gate.** Opening an app is `desktop_control`, gated on the resolved bundle ID. Max's own apps are refused.
 
 ## Activity
 

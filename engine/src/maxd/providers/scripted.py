@@ -7,6 +7,8 @@ each provider call replays the next turn. A step is one of:
 
 - ``{"type": "text", "text": "..."}`` — one streamed text delta.
 - ``{"type": "tool_call", "id": "...", "name": "...", "arguments": {...}}``
+- ``{"type": "tool_result", "id": "...", "text": "...", "is_error": false}`` — the
+  result answering the ``tool_call`` with that id, as the CLI echoes it back.
 - ``{"type": "usage", "input_tokens": 1, "output_tokens": 2}``
 - ``{"type": "wait", "milliseconds": 500}`` — pause, so a test can stop the run.
 - ``{"type": "approval", "label": "Send reply", "allowed_text": "...",
@@ -31,6 +33,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.json_types import JsonObject, JsonValue
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ERROR_CODES,
     ChatMessage,
@@ -38,9 +41,11 @@ from maxd.providers.base import (
     Error,
     ErrorCode,
     McpConnection,
+    ProviderEvent,
     StreamEvent,
     TextDelta,
     ToolCall,
+    ToolResult,
     Usage,
 )
 
@@ -56,7 +61,7 @@ class _ApprovalStep:
     denied_text: str
 
 
-type _Step = StreamEvent | _ApprovalStep | int  # int: wait this many milliseconds
+type _Step = ProviderEvent | _ApprovalStep | int  # int: wait this many milliseconds
 
 
 def _string(step: JsonObject, key: str) -> str:
@@ -87,6 +92,11 @@ def _parse_step(raw: JsonValue) -> _Step:
                 _string(step, "name"),
                 json.dumps(arguments) if arguments is not None else None,
             )
+        case "tool_result":
+            is_error = step.get("is_error", False)
+            if not isinstance(is_error, bool):
+                raise ScriptError("tool_result step field 'is_error' must be a boolean")
+            return ToolResult(_string(step, "id"), _string(step, "text"), is_error)
         case "usage":
             return Usage(_tokens(step, "input_tokens"), _tokens(step, "output_tokens"))
         case "wait":
@@ -159,9 +169,14 @@ class ScriptedProvider:
         return TextDelta(step.allowed_text if decision.allowed else step.denied_text)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
-    ) -> AsyncIterator[StreamEvent]:
-        del messages, system_prompt  # the script, not the prompt, drives the reply
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
+    ) -> AsyncIterator[ProviderEvent]:
+        # The script drives the reply: no model and effort of its own.
+        del messages, system_prompt, choice
         if self._next_turn >= len(self._turns):
             yield Error("malformed", "scripted provider ran out of turns")
             return

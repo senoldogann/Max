@@ -20,6 +20,7 @@ from maxd.api.run_launch import RUN_LIMITS, RunLauncher
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -37,7 +38,11 @@ class _RecordingProvider:
         self.calls: list[tuple[list[ChatMessage], str]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.calls.append((messages, system_prompt))
         yield TextDelta("ok")
@@ -76,7 +81,7 @@ def test_chat_and_scheduled_runs_carry_their_zones(
     async def scenario() -> str:
         launcher = _launcher(settings, provider)
         conversation = chat.create_conversation("Time")
-        assert launcher.interactive(conversation.id, "What day is it?", None) is not None
+        assert launcher.interactive(conversation.id, "What day is it?", None, ()) is not None
         await asyncio.gather(*launcher.tasks)
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(
@@ -147,7 +152,7 @@ def test_an_unreadable_zone_fails_the_run_with_its_reason(
     async def scenario() -> str:
         launcher = _launcher(settings, provider)
         conversation = ConversationStore(settings.database_path).create_conversation("Time")
-        run_id = launcher.interactive(conversation.id, "What day is it?", None)
+        run_id = launcher.interactive(conversation.id, "What day is it?", None, ())
         assert run_id is not None
         await asyncio.gather(*launcher.tasks)
         await launcher.close()

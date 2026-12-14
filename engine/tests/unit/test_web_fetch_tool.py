@@ -17,7 +17,7 @@ from maxd.store.policy import Choice, PolicyStore, start_rule
 from maxd.web.pdf import PdfUnavailable
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _LIMITS = FetchLimits(
     timeout_seconds=15.0, total_timeout_seconds=30.0, max_bytes=5 * 1024 * 1024, max_redirects=3
 )
@@ -52,6 +52,7 @@ def _real_gate(
         "web-fetch-run",
         "full_auto",
         None,
+        "fixture-chat",
         ConversationTaint(False),
         start_rule=start_rule(policy.read(), "full_auto"),
     )

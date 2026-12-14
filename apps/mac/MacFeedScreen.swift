@@ -6,19 +6,19 @@ import SwiftUI
 /// title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer
-/// (`FeedSession`, `feedRowModel`). Selecting a row opens its conversation
-/// in Chat. The feed reloads each time it is shown, so it needs no refresh
-/// button.
+/// (`FeedSession`, `feedRowModel`). Selecting a row opens its home chat
+/// in Chat, scrolled to that run (task 567). The feed reloads each time
+/// it is shown, so it needs no refresh button.
 struct MacFeedScreen: View {
     @Bindable private var session: FeedSession
-    private var onOpenConversation: (String) -> Void
+    private var onOpenConversation: (String, String?) -> Void
     private var onOpenSchedules: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.calendar) private var calendar
 
     init(
         session: FeedSession,
-        onOpenConversation: @escaping (String) -> Void,
+        onOpenConversation: @escaping (String, String?) -> Void,
         onOpenSchedules: @escaping () -> Void
     ) {
         self.session = session
@@ -63,11 +63,12 @@ struct MacFeedScreen: View {
                 message: "When a schedule runs, its result shows up here.",
                 action: MaxStateAction(title: "Go to Schedules", isRunning: false, perform: onOpenSchedules)
             )
+            .accessibilityIdentifier("feed-empty")
         } else {
             ForEach(session.items) { item in
                 let row = feedRowModel(item, now: .now, calendar: calendar, locale: locale)
                 MacFeedRow(row: row) {
-                    onOpenConversation(row.conversationID)
+                    onOpenConversation(row.conversationID, row.runID)
                 }
                 Divider().overlay(MaxTheme.ColorToken.separator.color)
             }

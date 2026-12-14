@@ -5,8 +5,11 @@ import SwiftUI
 /// approvals waiting for the owner, and the decided history under them.
 ///
 /// The Mac form of the iOS Approvals segment, on the same `ApprovalsSession`
-/// and presentation helpers. It reloads while it is open, so an approval a
-/// scheduled run raises with no chat open still lands here, and a decision
+/// and presentation helpers. It lists the approvals whose chat card is
+/// not on screen (decision 3319): the card in the chat is that
+/// approval's one place, so the segment stands down for it unless the
+/// panel was opened on it by name. It reloads while it is open, so an
+/// approval a scheduled run raises with no chat open still lands here, and a decision
 /// made from a notification moves its row into the history.
 struct ApprovalsInspector: View {
     @Bindable var session: ApprovalsSession
@@ -14,6 +17,8 @@ struct ApprovalsInspector: View {
     /// The approval the panel opened on, from an activity row or nothing for
     /// a plain open; its row scrolls into view and stands out.
     let highlightedApprovalID: String?
+    /// The approval whose card is on screen in the open chat, if any.
+    let onScreenApprovalID: String?
     /// The approval already scrolled to, so the 5 s reload never yanks the
     /// list back while the owner reads it.
     @State private var scrolledToHighlightedID: String?
@@ -36,13 +41,20 @@ struct ApprovalsInspector: View {
                             .accessibilityLabel("Loading approvals")
                     }
                 } else if session.hasLoaded {
-                    if !session.pending.isEmpty {
+                    if !visiblePending.isEmpty {
                         Section {
-                            ForEach(session.pending) { approval in
+                            ForEach(visiblePending) { approval in
                                 pendingRow(approval)
                             }
                         } header: {
                             sectionHeader("Waiting for you", showsScope: true)
+                        }
+                    } else if onScreenPending != nil {
+                        Section {
+                            MaxTheme.text(
+                                "The waiting approval is in the chat.", style: .rowSubtitle
+                            )
+                            .accessibilityIdentifier("approval-on-screen-note")
                         }
                     }
                     Section {
@@ -54,7 +66,7 @@ struct ApprovalsInspector: View {
                             }
                         }
                     } header: {
-                        sectionHeader("History", showsScope: session.pending.isEmpty)
+                        sectionHeader("History", showsScope: visiblePending.isEmpty)
                     }
                 }
             }
@@ -67,6 +79,25 @@ struct ApprovalsInspector: View {
         // Keyed on the session, so the fresh one a reconnect builds polls
         // its own approvals instead of the ones the old client held.
         .task(id: ObjectIdentifier(session)) { await reloadWhileOpen() }
+    }
+
+    /// The waiting approvals this segment lists: every one but the
+    /// card on screen, which keeps its place in the chat. The approval
+    /// the panel was opened on is listed even then, so a notification
+    /// or activity click lands on its row.
+    private var visiblePending: [Approval] {
+        inspectorListedApprovals(
+            pending: session.pending,
+            onScreenApprovalID: onScreenApprovalID,
+            highlightedApprovalID: highlightedApprovalID
+        )
+    }
+
+    /// The waiting approval standing down for its chat card, if any.
+    private var onScreenPending: Approval? {
+        guard let onScreenApprovalID, onScreenApprovalID != highlightedApprovalID
+        else { return nil }
+        return session.pending.first { $0.id == onScreenApprovalID }
     }
 
     /// A list's header. The first list under the switch also says that the
@@ -98,7 +129,7 @@ struct ApprovalsInspector: View {
     private func scrollToHighlighted(_ proxy: ScrollViewProxy) {
         guard let highlightedApprovalID,
             highlightedApprovalID != scrolledToHighlightedID,
-            session.pending.contains(where: { $0.id == highlightedApprovalID })
+            visiblePending.contains(where: { $0.id == highlightedApprovalID })
         else { return }
         scrolledToHighlightedID = highlightedApprovalID
         withAnimation {
@@ -162,7 +193,9 @@ struct ApprovalsInspector: View {
             HStack(alignment: .top, spacing: 10) {
                 ChatCardIcon(icon: presentation.icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    MaxTheme.verbatim(approval.summary, style: .body)
+                    MaxTheme.verbatim(
+                        approvalListTitle(for: approval, locale: .current), style: .body
+                    )
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     MaxTheme.verbatim(
@@ -172,6 +205,7 @@ struct ApprovalsInspector: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("approval-row-summary")
             if approvalListRowShowsDetails(approval.titleKey) {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(
@@ -197,10 +231,12 @@ struct ApprovalsInspector: View {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
                 }
                 .buttonStyle(MacSecondaryButtonStyle())
+                .accessibilityIdentifier("approval-row-deny")
             }
             .disabled(session.decidingIDs.contains(approval.id))
         }
@@ -221,7 +257,9 @@ struct ApprovalsInspector: View {
         return HStack(alignment: .top, spacing: 10) {
             ChatCardIcon(icon: presentation.icon)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(approval.summary, style: .body)
+                MaxTheme.verbatim(
+                    approvalListTitle(for: approval, locale: .current), style: .body
+                )
                     .fixedSize(horizontal: false, vertical: true)
                 MaxTheme.verbatim(
                     approvalSourceText(for: approval, locale: .current), style: .caption

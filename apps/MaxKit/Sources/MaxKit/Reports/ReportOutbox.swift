@@ -15,9 +15,20 @@ let outboxLogger = Logger(
 /// crash or a dead engine cannot lose a report the owner wrote. The
 /// actor runs one flush at a time; a flush asked for while one runs
 /// is coalesced into one more pass with the newest client, which is
-/// how a re-pair reaches entries waiting for it. Flushing holds while
-/// the API versions differ, because the engine would refuse the call
-/// for a reason that says nothing about the report.
+/// how a re-pair reaches entries waiting for it. The pass loop runs in
+/// a task the outbox owns, so a caller that goes away (SwiftUI cancels
+/// the `.task(id:)` of a root that changed connection) cannot cancel
+/// the requests it asked for; the caller only returns once the loop,
+/// including the pass it coalesced into, has finished. Flushing holds
+/// while the API versions differ, because the engine would refuse the
+/// call for a reason that says nothing about the report.
+///
+/// An entry's files are removed in one order with the report file as
+/// the commit point: state, report, then screenshot. A removal that
+/// fails stops the delete where it is, so the entry stays whole and
+/// replays to a 200 until the report file is gone; after that the next
+/// pass sweeps what is left, as it does a screenshot a crashed write
+/// left behind.
 ///
 /// The roots flush on launch and when the root connection becomes
 /// usable. A retry that is backing off also schedules its own next
@@ -25,7 +36,10 @@ let outboxLogger = Logger(
 /// maxd is back, without waiting for the next launch.
 public actor ReportOutbox {
     let directory: URL
-    private var isFlushing = false
+    let remover: any OutboxFileRemover
+    /// The pass loop while it runs. It is the outbox's own task, not a
+    /// caller's, so cancelling a caller leaves the requests alone.
+    private var runningFlush: Task<Void, Never>?
     private var pendingFlush: PendingFlush?
     private var scheduledRetry: Task<Void, Never>?
 
@@ -34,8 +48,18 @@ public actor ReportOutbox {
         let now: Date
     }
 
+    /// Whether a flush call waits in the loop's next pass. Tests read
+    /// it to act at a known point in a running flush, not to sleep.
+    var hasCoalescedPass: Bool { pendingFlush != nil }
+
     public init(directory: URL) {
         self.directory = directory
+        remover = DiskFileRemover()
+    }
+
+    init(directory: URL, remover: any OutboxFileRemover) {
+        self.directory = directory
+        self.remover = remover
     }
 
     /// The outbox in Application Support (see `directory(inApplicationSupport:)`),
@@ -67,7 +91,10 @@ public actor ReportOutbox {
     /// the engine's, tries to deliver it at once. The files are
     /// written before any network call; a write failure throws and
     /// nothing is queued. Without a client, or while the versions
-    /// differ, the report simply waits for the next flush.
+    /// differ, the report simply waits for the next flush. A flush
+    /// already running carries this report in its next pass, and the
+    /// state is read back only after that pass, so a report the pass
+    /// delivers is reported as delivered.
     public func send(
         _ report: ProblemReport,
         client: MaxClient?,
@@ -86,32 +113,51 @@ public actor ReportOutbox {
     }
 
     /// Tries every entry that is due, oldest first, and returns the
-    /// counts after. Holds while the API versions differ. One flush
+    /// counts after. Holds while the API versions differ. One loop
     /// runs at a time; a call during a flush coalesces into one more
-    /// pass with that call's client.
+    /// pass with that call's client and waits for the loop to end, so
+    /// its report has had its pass before the caller reads it back.
     public func flush(
         client: MaxClient,
         versionsMatch: Bool,
         now: Date
     ) async -> ReportOutboxCounts {
         guard versionsMatch else { return counts() }
-        if isFlushing {
+        if let running = runningFlush {
             pendingFlush = PendingFlush(client: client, now: now)
+            // The caller is not made to run the pass itself: the pass
+            // belongs to the loop. Cancelling this caller must not
+            // cancel it.
+            await running.value
             return counts()
         }
-        isFlushing = true
+        // Cancel the scheduled retry here, in the same actor turn that
+        // starts the loop: a retry already due would otherwise reach the
+        // actor before the loop's task and flush with its own clock.
         scheduledRetry?.cancel()
         scheduledRetry = nil
-        var current = PendingFlush(client: client, now: now)
+        let running = Task {
+            await self.runFlushPasses(PendingFlush(client: client, now: now))
+        }
+        runningFlush = running
+        await running.value
+        return counts()
+    }
+
+    /// Runs the passes until the loop's newest client has had one, then
+    /// schedules the next retry. It runs in the outbox's own task, so
+    /// a cancelled caller leaves the requests alone and the entries
+    /// waiting for them untouched.
+    private func runFlushPasses(_ start: PendingFlush) async {
+        var current = start
         while true {
             await flushPass(client: current.client, now: current.now)
-            guard let pending = pendingFlush else { break }
+            guard !Task.isCancelled, let pending = pendingFlush else { break }
             pendingFlush = nil
             current = pending
         }
-        isFlushing = false
+        runningFlush = nil
         scheduleRetry(client: current.client, passNow: current.now)
-        return counts()
     }
 
     /// The waiting and failed counts, read from disk.
@@ -141,6 +187,7 @@ public actor ReportOutbox {
     // MARK: - One flush pass
 
     private func flushPass(client: MaxClient, now: Date) async {
+        sweepLeftovers()
         for entry in loadEntries() {
             guard let report = entry.report, isDue(entry, now: now) else {
                 continue
@@ -249,11 +296,14 @@ public actor ReportOutbox {
             .compactMap(\.nextAttemptAt)
             .min()
         guard let due, due > passNow else { return }
-        let delay = max(0, due.timeIntervalSince(.now))
+        // Measured on the pass's own clock: a caller's `now` that differs
+        // from the wall clock must not make a backing-off entry due at once.
+        let delay = due.timeIntervalSince(passNow)
         guard delay <= 3600 else { return }
-        scheduledRetry = Task {
+        // Weak: a retry still sleeping must not keep a dropped outbox alive.
+        scheduledRetry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let self else { return }
             // Clear the handle first: `flush` cancels the scheduled
             // retry, and it must not cancel this task itself, or the
             // request it makes would be cancelled with it.

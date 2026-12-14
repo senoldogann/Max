@@ -8,9 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from maxd.api.auth import require_device_token
 from maxd.api.messages import message_responses
-from maxd.api.responses import ConversationOut, MessageOut
+from maxd.api.responses import ConversationChangeOut, ConversationOut, MessageOut
 from maxd.schedules.models import ApprovalMode, ProofBody
 from maxd.store import ConversationStore, RunStore
+from maxd.store.attachments import AttachmentStore
+from maxd.store.conversation_change import conversation_change_token
 from maxd.store.conversation_delete import delete_conversation as delete_conversation_rows
 from maxd.store.conversation_text import display_title
 from maxd.store.conversations import ConversationSummary
@@ -106,7 +108,10 @@ def _apply_patch(
 
 
 def register_conversations(
-    protected: APIRouter, conversations: ConversationStore, runs: RunStore
+    protected: APIRouter,
+    conversations: ConversationStore,
+    runs: RunStore,
+    attachments: AttachmentStore,
 ) -> None:
     """Register conversation and message-listing routes."""
 
@@ -145,6 +150,13 @@ def register_conversations(
     ) -> ConversationOut:
         return _apply_patch(conversations, conversation_id, body, device_id)
 
+    @protected.get("/v1/conversations/{conversation_id}/change")
+    def get_conversation_change(conversation_id: str) -> ConversationChangeOut:
+        token = conversation_change_token(conversations.database_path, conversation_id)
+        if token is None:
+            raise HTTPException(status_code=404, detail="conversation not found")
+        return ConversationChangeOut(change_token=token)
+
     @protected.delete(
         "/v1/conversations/{conversation_id}",
         status_code=204,
@@ -154,7 +166,9 @@ def register_conversations(
         },
     )
     def delete_conversation(conversation_id: str) -> Response:
-        result = delete_conversation_rows(conversations.database_path, conversation_id)
+        result = delete_conversation_rows(
+            conversations.database_path, attachments.root, conversation_id
+        )
         if result == "missing":
             raise HTTPException(status_code=404, detail="conversation not found")
         if result == "active":
@@ -169,4 +183,6 @@ def register_conversations(
         conversation = conversations.get_conversation(conversation_id)
         if conversation is None:
             raise HTTPException(status_code=404, detail="conversation not found")
-        return message_responses(conversations, runs, conversation)
+        return message_responses(
+            conversations, runs, conversation, attachments.by_message(conversation_id)
+        )

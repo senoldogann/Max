@@ -1,4 +1,4 @@
-"""Tone scenarios and the checker that grades a reply against them (task 256, item 3).
+"""Tone scenarios, the checker that grades a reply, and the helpers that show how a stream built it.
 
 The base prompt and SOUL.md ask for direct, brief replies: no performative
 filler, no preaching, and at most one question instead of a menu. This module
@@ -15,7 +15,19 @@ the half that proves the model follows the prompt.
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
+
+from maxd.providers.base import (
+    Done,
+    Error,
+    ProviderEvent,
+    RecoveryStep,
+    TextDelta,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,3 +198,51 @@ def tone_problems(reply: str) -> list[str]:
         if pattern.search(folded)
     )
     return problems
+
+
+def reply_text(events: Sequence[ProviderEvent]) -> str:
+    """The reply the owner reads: every piece of text, joined as the chat joins them."""
+    return "".join(event.text for event in events if isinstance(event, TextDelta))
+
+
+def _event_line(event: ToolCall | ToolResult | RecoveryStep | Usage | Done | Error) -> str:
+    match event:
+        case ToolCall(name=name, arguments_json=arguments):
+            return f"tool call: {name} {arguments}"
+        case ToolResult(id=call_id, is_error=is_error):
+            return f"tool result: {call_id} error={is_error}"
+        case RecoveryStep(channel=channel, failed=failed):
+            return f"recovery: {channel} {'failed' if failed else 'done'}"
+        case Usage(input_tokens=sent, output_tokens=received):
+            return f"usage: {sent} in, {received} out"
+        case Done():
+            return "done"
+        case Error(code=code, message=message):
+            return f"error: {code}: {message}"
+
+
+def stream_shape(events: Sequence[ProviderEvent]) -> str:
+    """How a reply was put together: each model turn's text, and every event between.
+
+    A turn that follows a tool call starts a new line. A message the CLI retried
+    after a break is not marked: its text joins the turn it repeats, so a single
+    turn can still be a retry.
+    """
+    if not events:
+        return "no events"
+    lines: list[str] = []
+    turn = ""
+    for event in events:
+        if isinstance(event, TextDelta):
+            if event.starts_turn and turn:
+                lines.append(f"turn text: {turn!r}")
+                turn = ""
+            turn += event.text
+            continue
+        if turn:
+            lines.append(f"turn text: {turn!r}")
+            turn = ""
+        lines.append(_event_line(event))
+    if turn:
+        lines.append(f"turn text: {turn!r}")
+    return "\n".join(lines)

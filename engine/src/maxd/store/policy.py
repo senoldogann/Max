@@ -7,6 +7,7 @@ value outside the validated sets fails closed: reads report it as
 """
 
 import sqlite3
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -192,6 +193,23 @@ def allows_web_search(policy: Policy, mode: ApprovalMode) -> bool:
     return effective_result("web_browsing", policy.choice_for("web_browsing"), mode) != "block"
 
 
+def policy_blocks(connection: sqlite3.Connection, categories: Iterable[CategoryId]) -> bool:
+    """Whether any category is Blocked, read in the caller's transaction.
+
+    The approval store checks this while opening a card, in the same
+    transaction as the insert, so a Block landing between the gate's
+    policy read and the card opening leaves no pending card the owner
+    could allow (task 424). Only an explicit Block or an unreadable
+    policy vetoes: the gate already decided the request asks, and an
+    always-ask action under Allow must still open its card.
+    """
+    try:
+        policy = _read(connection)
+    except PolicyCorruptError:
+        return True
+    return any(policy.choice_for(category) in ("block", "invalid") for category in categories)
+
+
 def is_loosening(category: CategoryId, current: StoredChoice, proposed: Choice) -> bool:
     """True when the proposal is weaker than the current choice in any mode."""
     modes: tuple[ApprovalMode, ...] = ("ask_risky", "full_auto")
@@ -202,7 +220,7 @@ def is_loosening(category: CategoryId, current: StoredChoice, proposed: Choice) 
     )
 
 
-def _policy_from_row(row: tuple[object, ...] | None) -> Policy:
+def policy_from_row(row: tuple[object, ...] | None) -> Policy:
     if row is None or len(row) != len(CATEGORIES) + 1:
         raise PolicyCorruptError("the permission policy row is missing")
     revision = row[0]
@@ -220,7 +238,7 @@ def _read(connection: sqlite3.Connection) -> Policy:
         row = cast("tuple[object, ...] | None", connection.execute(_SELECT).fetchone())
     except sqlite3.Error as error:
         raise PolicyCorruptError("the permission policy table is unreadable") from error
-    return _policy_from_row(row)
+    return policy_from_row(row)
 
 
 def _write(

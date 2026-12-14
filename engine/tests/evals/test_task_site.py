@@ -23,7 +23,7 @@ from support.evals.site_tasks import CONTACT_FORM
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("eval-site", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("eval-site", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _EXPECT = SiteRecorded(at="/contact", count=1, fields={"name": "Ada", "message": "Hi"})
 
 

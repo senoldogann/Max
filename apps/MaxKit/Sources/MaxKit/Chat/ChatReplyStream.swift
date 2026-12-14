@@ -45,10 +45,16 @@ func streaming(
     switch event {
     case .textDelta(let text) where isCollectingReply(transcript):
         return holdingReplyText(text, in: transcript, pending: pending)
-    case .usage:
-        // Token counts change nothing on screen and complete no segment.
+    case .recoveryStep:
+        return ChatStreamStep(
+            transcript: applying(event, at: date, to: transcript, locale: locale), pending: pending
+        )
+    case .usage, .toolStep:
+        // Token counts and the step account change nothing on screen
+        // and complete no segment.
         return ChatStreamStep(transcript: transcript, pending: pending)
-    case .started, .textDelta, .toolCall, .approvalRequested, .approvalResolved, .done, .error:
+    case .started, .textDelta, .toolCall, .approvalRequested, .approvalResolved,
+        .secretRequested, .secretResolved, .done, .error:
         break
     }
     let flushed = publishingPendingReply(pending, in: transcript)

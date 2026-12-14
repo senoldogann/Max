@@ -13,6 +13,7 @@ from maxd.api.run_limits import RUN_LIMITS
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
@@ -43,7 +44,11 @@ class _Provider:
         self.release = asyncio.Semaphore(0)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         prompt = owner_text(messages[-1])
         self.started.append(prompt)
@@ -88,8 +93,8 @@ def test_concurrent_runs_take_once_and_the_last_one_releases(tmp_path: Path) -> 
         chats = ConversationStore(settings.database_path)
         first = chats.create_conversation("one")
         second = chats.create_conversation("two")
-        assert launcher.interactive(first.id, "wait one", None) is not None
-        assert launcher.interactive(second.id, "wait two", None) is not None
+        assert launcher.interactive(first.id, "wait one", None, ()) is not None
+        assert launcher.interactive(second.id, "wait two", None, ()) is not None
         await _until(lambda: len(provider.started) == 2)
         assert assertion.calls == ["take"]
         provider.release.release()
@@ -108,7 +113,7 @@ def test_a_stopped_run_releases(tmp_path: Path) -> None:
     async def scenario() -> None:
         settings, launcher = _launcher(tmp_path, provider, assertion)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = launcher.interactive(chat.id, "wait here", None)
+        run_id = launcher.interactive(chat.id, "wait here", None, ())
         assert run_id is not None
         await _until(lambda: len(provider.started) == 1)
         assert assertion.calls == ["take"]
@@ -126,7 +131,7 @@ def test_engine_shutdown_releases_while_a_run_is_active(tmp_path: Path) -> None:
     async def scenario() -> None:
         settings, launcher = _launcher(tmp_path, provider, assertion)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        assert launcher.interactive(chat.id, "wait here", None) is not None
+        assert launcher.interactive(chat.id, "wait here", None, ()) is not None
         await _until(lambda: len(provider.started) == 1)
         assert assertion.calls == ["take"]
         await launcher.close()

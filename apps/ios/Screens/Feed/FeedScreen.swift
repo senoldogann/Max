@@ -4,13 +4,13 @@ import MaxKit
 /// The feed: finished scheduled work, newest first, as 56 pt clock tiles
 /// tinted by status with a two-line title, the summary and the relative
 /// finish time, separated by full-width dividers. Tapping a row opens its
-/// conversation in Chat; pulling refreshes.
+/// conversation in Chat, scrolled to that run (task 567); pulling refreshes.
 ///
 /// The top chrome comes from the root view.
 struct FeedScreen: View {
 
     @Bindable var session: FeedSession
-    let onOpenConversation: (String) -> Void
+    let onOpenConversation: (String, String?) -> Void
 
     var body: some View {
         MaxScreenScroll(refresh: { await session.load() }) {
@@ -40,12 +40,13 @@ struct FeedScreen: View {
                 icon: .feed, title: "Nothing finished yet",
                 message: "When a schedule runs, its result shows up here.", action: nil
             )
+            .accessibilityIdentifier("feed-empty")
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(session.items) { item in
                     FeedRow(
                         row: feedRowModel(item, now: .now, calendar: .current, locale: .current),
-                        onOpen: { onOpenConversation(item.conversationID) }
+                        onOpen: { onOpenConversation(item.conversationID, item.id) }
                     )
                     if item.id != session.items.last?.id {
                         RowDivider()

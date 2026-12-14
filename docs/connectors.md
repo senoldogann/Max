@@ -106,8 +106,8 @@ Verify the OAuth/identity response against the expected account, issuer, audienc
 as applicable; reject missing required scopes or unexpected extra scopes without storing a
 grant. Never silently replace the account on reconnect or combine a grant with broader scopes.
 
-Use a separate, one-shot listener bound to **127.0.0.1** on an OS-assigned ephemeral port, not
-`localhost`, not either served port, and never mounted in the main daemon router. No Tailnet
+For Google, use a separate, one-shot listener bound to **127.0.0.1** on an OS-assigned ephemeral
+port, not `localhost`, not either served port, and never mounted in the main daemon router. No Tailnet
 proxy route, web relay, embedded browser or paste-a-code flow. One callback request consumes
 the attempt, valid or not; otherwise close after ten minutes, cancel, or device revocation.
 Disable access logs on the listener. Receive callback parameters only in memory. Filter
@@ -116,6 +116,111 @@ diagnostic sink, including tracebacks; keep HTTP and Google auth library logging
 and suppress unsafe bodies/URLs even there. Agent browser tools cannot open the authorization
 page or callback port; while consent is pending, suspend agent desktop observation/input if
 the consent window cannot be proven isolated. Never use an agent to complete the consent flow.
+
+## Outlook and Microsoft Graph
+
+**Status: proposed Microsoft extension (Task 335).** The owner already has an Entra app
+registered as a public mobile/desktop client for organizational directories and personal
+Microsoft accounts, with `http://localhost` as its registered redirect. Use the owner-held
+client configuration in the Mac Keychain (`Max`, `microsoft-oauth-client`); there is no
+client secret. Do not copy its values into the repo or ship it as a shared client. No Graph
+scope has been exercised by this design review.
+
+### Catalog and staged scopes
+
+Use only [delegated Microsoft Graph permissions](https://learn.microsoft.com/graph/permissions-reference)
+and request the next feature's exact scopes on the Mac when the owner enables it. Request
+`User.Read` for the signed-in account confirmation via `/me`, and `offline_access` only
+with an explicit explanation that Max can reconnect without a new sign-in every time.
+Neither scope permits mailbox access. Use `openid` for validated identity and request
+`profile` only if the chosen identity contract requires it. No `.default`, application
+permissions, shared/delegated mailbox or calendar scopes, generic Graph tool, or later
+feature scopes in the first consent.
+
+| Stage | Delegated scope | What Max may do |
+| --- | --- | --- |
+| M1 · Calendar read | `Calendars.Read` | Read a bounded time window from the owner's default calendar via `/me`. Apply the 14-day, 50-event and field limits below. No calendar directory, shared calendars or event mutations. |
+| M2 · Calendar create | `Calendars.ReadWrite` | Create only on the owner's default calendar. Ask as `send` before Graph is called, even in Full Auto and even without attendees. No update, delete, sharing, or calendar-permission changes. |
+| M3 · Outlook thread read | `Mail.Read` | Read plain text from one thread the owner selects in Max. A bounded metadata picker stays outside the model; bind the selection to this account and run, verify the returned conversation IDs, then cap messages and bytes. No attachments, HTML, broad search, mailbox scan or indexing. |
+| M4 · Outlook drafts | `Mail.ReadWrite` | Start with an editable, unsent Max draft. Only an explicit Save to Outlook creates or updates the unsent draft managed by this connection. No reading additional threads, editing other messages, deleting, moving, flagging or sending. |
+| M5 · Outlook send | `Mail.Send` | Send only the exact reviewed draft, with fresh approval in either mode and a pre-dispatch recheck. Do not use direct send, reply, reply-all or forward paths to avoid that check. |
+
+These are product limits, not Graph scope limits. `Calendars.Read` is not bounded to the
+default calendar; `Calendars.ReadWrite` includes update and delete. Graph does not scope
+`Mail.Read` to a single thread, and `Mail.ReadWrite` permits modification and deletion of
+non-drafts. `Mail.Send` can send independently of the read/write grant. Explain those
+differences in the consent summary. Enforce the narrower contract in typed allowlisted
+operations before any call, including pagination; never accept an arbitrary Graph URL
+or a model-supplied ID as proof of owner selection. `Block` wins. Scope consent is not
+approval to run a tool or to send account content to a model.
+
+For calendar creation and mail sends, bind the approval to the grant generation, account,
+target, and exact final content (including invitees or To/Cc/Bcc, subject, body, and any
+attachment set; no attachment support in this pilot). An edit or account/connection change
+invalidates approval. Graph may send invitations when it creates an event with attendees;
+show that effect in the approval for the write. Keep one stable event
+[`transactionId`](https://learn.microsoft.com/en-us/graph/api/resources/event?view=graph-rest-1.0)
+for the same approved operation. A [send response of 202](https://learn.microsoft.com/en-us/graph/api/message-send?view=graph-rest-1.0)
+means accepted, not delivered. Record the attempt before sending and use the mailbox's
+[immutable draft ID](https://learn.microsoft.com/en-us/graph/outlook-immutable-id) for
+reconciliation where available. On a lost response, show Unknown or Pending, not Failed or
+Sent; an absent Sent Items copy is not proof of failure. Never retry a send blindly.
+
+### Project, consent and local credentials
+
+Only a foreground owner action in native Max.app may start or elevate Graph consent. A
+paired iPhone may stage a request but cannot authorize it. Use the system browser and
+Microsoft's [desktop public-client registration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-registration)
+and [authorization-code flow with PKCE S256](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow).
+Prove the selected macOS auth implementation supports the registered loopback URI; the
+MSAL macOS library's default redirect must not be assumed to match that URI. Use the
+registered `localhost` URL with an OS-assigned ephemeral port, but bind the callback
+socket itself only to loopback. Use the common one-shot, timeout, state, nonce, device
+binding, log-redaction and agent exclusion rules above; never add a listener to the daemon,
+Tailnet or web interface. Exchange codes only at the Microsoft endpoint. Treat Graph
+access tokens as opaque; confirm the selected account using the validated identity and
+account response. Pin issuer/tenant and stable subject (or the library's stable account
+identifier) to the connection; an address or display name alone is not identity. `common`
+is for sign-in discovery, not authority to switch users or tenants on a refresh or reconnect.
+
+Store a refresh token only in a per-connection, non-synchronizable, device-only Keychain
+item, distinct from the client configuration. Keep access tokens transient; verify the
+required scope before dispatch and enforce locally enabled operations even if Microsoft
+returns previously consented scopes. Rotate under the same per-grant serialization and
+generation fence. Disconnect invalidates local tokens, cached credentials, selections,
+refreshes and approvals. Do not claim that deleting local credentials revokes Microsoft
+consent; show how to remove that grant in the Microsoft account or through its organization.
+
+For a work or school account, tenant policy may require admin consent, block the app, or
+impose Conditional Access. Localized typed results distinguish cancellation, missing
+consent, confirmed admin approval required, and reauthentication or policy block; a
+generic missing-consent response alone does not establish that an admin is required.
+Keep that stage unavailable until it can be approved for the same account. Do not retry
+with a personal account, broader scope, delegated admin, browser automation, another
+connector or another model. The same account closure and failure rules apply to personal
+accounts, without claiming their mailboxes are always available.
+
+### Data destination and release
+
+Only the disclosed **Claude subscription** provider/profile may receive the bounded
+projection selected by the owner. Never forward tokens, selection UI metadata or raw
+responses. Mark returned content untrusted before model exposure; the same cross-tool,
+history, memory and provider-switch rules below apply. Microsoft consent is not consent
+to onward model transfer. Before sending work-account content, verify that the
+organization permits this data transfer and disclose the destination to the owner; if that
+cannot be established, leave the feature unavailable rather than sending company data.
+
+**Task 247 build plan:** Keep Google Calendar first and reuse the shared connector
+framework. Add a separate Graph public-client/account-binding PR, then M1 through M5 as
+separate reviewed PRs; stage-specific cards belong in the shared card work. Test with
+fake identity, token and Graph endpoints first: exact scopes, wrong account/tenant,
+policy denial without fallback, consent isolation, rotation/disconnect races, bounded
+selected-thread fetch, no writes on refusal, draft edits invalidating approval, and
+ambiguous writes without duplicate sends. Stage-release review includes native loopback
+and signed Keychain smoke checks and explicit, opt-in sandbox validation for personal
+and work accounts. No owner account, live sends, or portal changes belong in CI. The
+independent design review accepted this direction subject to these release gates; it
+did not approve implementation or rollout.
 
 ## Credentials, revocation and retained history
 
@@ -169,8 +274,8 @@ policy's complete trusted registry. Missing, corrupt or incompatible policy fail
 reads in both modes. Connector cards show resolved action, source and destination in
 Max-written text: never use event titles or other provider strings as approval copy.
 No connector-specific policy endpoint, no bypass of a global Block or the same-device
-biometric requirement for loosening. No write tools in the rollout described here.
-Future writes need separately approved scopes and the **Send/Delete approval rules**, including
+biometric requirement for loosening. No writes in the initial read-only pilot.
+Later Google writes and the proposed Microsoft write stages need separately approved scopes and the **Send/Delete approval rules**, including
 explicit approval even in Full Auto: Send for outgoing mail, sharing and event creation;
 Delete for trashing/removing data. Do not register any other mutation until it is explicitly
 mapped and covered; Block takes precedence. Check the actual target and effects at dispatch.
@@ -181,7 +286,7 @@ destination at consent and before the first transfer, confirm compliance with
 [Google's Workspace user-data rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy),
 and keep tools unavailable unless the actual provider/profile meets those rules, including
 retention and no reuse for general model training. No connector tools register or dispatch
-for Claude API or any other provider. OpenCode Go is chat only for now. No silent fallback,
+for Claude API or any other provider. OpenCode Go has no connector access. No silent fallback,
 even for scheduled work. Neither tokens nor raw API responses go into the provider runtime's
 configuration. Send only the bounded projection needed for the owner's stated task. Do not
 forward text derived from connector results to a different provider through stored transcripts,
@@ -243,5 +348,5 @@ pending. Before any code, confirm or change:
    Claude API or OpenCode Go, and no silent provider fallback.
 4. The owner-held Google Cloud project and the personal/internal exception assumption for
    sensitive scopes, with restricted-scope verification (Gmail) deferred until that stage.
-5. Read-only only in this design; every future write needs its own scope and Send/Delete
-   approval mapping.
+5. Keep the first pilot read-only; each later write stage needs its own rollout approval,
+   scope and Send/Delete mapping. The Microsoft write stages above are proposals, not grants.

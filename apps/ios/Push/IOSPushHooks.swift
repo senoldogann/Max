@@ -1,38 +1,76 @@
 import MaxKit
 import SwiftUI
+import os
 
 /// The push side of the iOS root, next to `IOSDiagnosticsHooks`: it connects
-/// first, then registers for pushes, and opens the screen a tapped
-/// notification asks for.
+/// first, then opens the screen a tapped notification asks for. Push
+/// registration itself starts from every usable connection
+/// (`IOSRootView.startPush(client:)`), not only the first.
 struct IOSPushHooks: ViewModifier {
     let push: PushRegistrar
-    /// Runs before registration, so the sessions and the token exist first.
+    /// The first connect. It runs before a tap opens a screen directly,
+    /// so the sessions exist first; the update notice's tap is the one
+    /// exception, handed over while it runs so it can wait its turn.
     let onStart: () async -> Void
-    /// The paired client once `onStart` has run. Read here, not passed in,
-    /// because connecting can change the connection after the body is built.
-    let connectedClient: () -> MaxClient?
-    /// Opens the screen the tap asked for: approvals, feed or activity.
+    /// Opens the screen the tap asked for: approvals, a chat or activity.
+    /// The root decides from its own state whether a connect is still
+    /// running, so a tap is handed over the same way whenever it comes.
     let onDestination: (PushDestination) -> Void
+    /// Whether `onStart` has ended: only then are the sessions ready for
+    /// a tap that opens a screen directly.
+    @State private var hasStarted = false
 
     func body(content: Content) -> some View {
         content
             .task {
                 await onStart()
-                if let client = connectedClient() {
-                    await push.start(
-                        client: client,
-                        isPaired: (try? PairedDeviceStore.load()) != nil
-                    )
-                }
+                hasStarted = true
                 open()
             }
-            .onChange(of: push.navigationCount) { _, _ in open() }
+            .onChange(of: push.navigationCount, initial: true) { _, _ in open() }
     }
 
-    /// Takes the tap that is waiting, if any. A tap that arrives before this
-    /// runs stays queued in the registrar, so a cold launch still lands on it.
+    /// Takes the tap that is waiting, if any: the one place a tap is handed
+    /// over. A tap that arrives before the view appears stays queued in the
+    /// registrar, and `initial: true` takes it when the view appears, so a
+    /// cold launch still lands on it. Before `onStart` ends only the
+    /// update notice's tap is handed over, so it can wait its turn behind
+    /// the running connect; every other tap waits in the registrar until
+    /// the sessions exist, and the `.task` above takes it then.
     private func open() {
-        guard let destination = push.consumeDestination() else { return }
+        guard let waiting = push.waitingDestination,
+            hasStarted || waiting == .approvalsAfterVersionGate,
+            let destination = push.consumeDestination()
+        else { return }
         onDestination(destination)
+    }
+}
+
+private let pushStartLogger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
+
+extension IOSRootView {
+    /// Hands a usable connection to the push registrar, on launch and on
+    /// every reconnect, so a token iOS issued while maxd was away is sent
+    /// once it is back. Whether this iPhone is paired comes from the
+    /// Keychain; a Keychain error is not "unpaired": it is logged and this
+    /// connection starts no push, and the next usable connection tries again.
+    /// What the engine reported about this Mac's pushes rides along, so the
+    /// row can say they are off instead of asking for a permission Max
+    /// cannot use.
+    func startPush(client: MaxClient) async {
+        let isPaired: Bool
+        do {
+            isPaired = try PairedDeviceStore.load() != nil
+        } catch {
+            pushStartLogger.error(
+                "push start skipped, the pairing could not be read: \(error.localizedDescription, privacy: .public)"
+            )
+            return
+        }
+        await push.start(
+            client: client,
+            isPaired: isPaired,
+            pushAvailable: chatSession?.enginePushAvailable
+        )
     }
 }

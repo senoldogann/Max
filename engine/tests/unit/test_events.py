@@ -1,17 +1,12 @@
 """Run events serialise to JSON and back, with protocol error codes."""
 
+import json
+
 import pytest
 
 from maxd.api.responses import ErrorEvent, run_event_from_json
-from maxd.providers.base import (
-    Done,
-    Error,
-    TextDelta,
-    ToolCall,
-    Usage,
-    event_from_dict,
-    event_to_dict,
-)
+from maxd.providers.base import Done, Error, TextDelta, ToolCall, Usage, VaultFill
+from maxd.providers.events import event_from_dict, event_to_dict
 
 
 def test_text_delta_round_trip() -> None:
@@ -93,6 +88,37 @@ def test_quota_error_event_carries_its_reset_time_as_detail() -> None:
     assert parsed.error_detail.resets_at == 1796883000
 
 
+def test_vault_fill_round_trip() -> None:
+    event = VaultFill(
+        ref="vault_abc", kind="password", host="shop.example", field_role="textbox", length=16
+    )
+    assert event_from_dict(event_to_dict(event)) == event
+    assert event_to_dict(event) == {
+        "type": "vault_fill",
+        "ref": "vault_abc",
+        "kind": "password",
+        "host": "shop.example",
+        "field_role": "textbox",
+        "length": 16,
+    }
+    # The trail records the length, never the value.
+    assert "s3cret" not in json.dumps(event_to_dict(event))
+
+
+def test_vault_fill_length_must_be_an_integer() -> None:
+    with pytest.raises(ValueError, match="must be an integer"):
+        event_from_dict(
+            {
+                "type": "vault_fill",
+                "ref": "vault_abc",
+                "kind": "password",
+                "host": "shop.example",
+                "field_role": "textbox",
+                "length": "sixteen",
+            }
+        )
+
+
 def test_unknown_event_type_rejected() -> None:
     with pytest.raises(ValueError, match="unknown event type"):
         event_from_dict({"type": "mystery"})
@@ -119,6 +145,13 @@ def test_every_event_kind_matches_the_published_schema() -> None:
         Usage(input_tokens=3, output_tokens=2),
         Done(),
         Error(code="quota", message="out of quota"),
+        VaultFill(
+            ref="vault_abc",
+            kind="password",
+            host="shop.example",
+            field_role="textbox",
+            length=16,
+        ),
     )
     for event in events:
         stored = event_to_dict(event)

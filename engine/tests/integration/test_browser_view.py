@@ -25,8 +25,7 @@ from maxd.browser.view import BrowserView
 from support.gates import ApprovingAskRiskyGate, FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
-
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 # The driver integration test's fixture page, plus a second page to navigate to.
 _PAGE = """<!doctype html>
 <html><head><title>Fixture</title></head><body>
@@ -159,7 +158,8 @@ def test_look_act_diff_and_navigate_to_a_second_page(tmp_path: Path) -> None:
             assert "step 3 wait_for: ok" in acted
             assert "# changed since the last observation" in acted
             assert "Hello Ada" in acted
-            diff = acted[acted.index("<web_content ") :]
+            # The view is the last fence; a step check (task 327) may come before it.
+            diff = acted[acted.rindex("<web_content ") :]
             assert len(diff) < len(looked)
 
             second = await view.navigate(url + "second")
@@ -412,7 +412,7 @@ def test_the_tools_close_a_runs_tab_at_run_end_and_keep_the_others(tmp_path: Pat
         tools = BrowserTools(service, FullAutoGate())
         try:
             assert not (await tools.navigate(_RUN, {"url": url})).is_error
-            other = RunContext("other", "full_auto", None, ConversationTaint(False))
+            other = RunContext("other", "full_auto", None, "fixture-chat", ConversationTaint(False))
             assert not (await tools.navigate(other, {"url": url + "second"})).is_error
             session = await service.session()
             assert session.has_page("fixture") and session.has_page("other")

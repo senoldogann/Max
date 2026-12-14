@@ -1,3 +1,4 @@
+import Foundation
 import MaxKit
 import SwiftUI
 
@@ -17,6 +18,15 @@ struct IOSRootView: View {
     /// state and sessions below are internal, not private, because the
     /// connection logic lives in `IOSRootView+Connection.swift`.
     @State var reconnectGate = ReconnectGate()
+    /// Whether the first connect, run by the push hooks' `.task`, has not
+    /// ended yet. True from the start: the root always runs it, and a tap
+    /// handed over before that `.task` begins waits for it like a tap
+    /// during it.
+    @State var isFirstConnectRunning = true
+    /// A tap on the update notice waiting for the running connect or
+    /// reconnect to end, to open Approvals then unless the app became
+    /// unavailable. Consumed by `openApprovalsIfTapWaits()`.
+    @State var opensApprovalsAfterAttempt = false
     /// The device token the current session holds, so a reconnect after a
     /// rejection can tell a fresh token from the rejected one.
     @State var currentToken: String?
@@ -25,6 +35,8 @@ struct IOSRootView: View {
     @State var goalsSession: GoalsSession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
+    /// The "What should I call you?" question; nil until the first usable connection.
+    @State var ownerNotes: OwnerNotesSession?
     /// Internal, not private, because the report logic in
     /// `IOSRootView+Reports.swift` reads the visible screen and
     /// dismisses sheets before the report sheet opens.
@@ -46,6 +58,8 @@ struct IOSRootView: View {
     @State var pendingReport: IOSReportPresentation?
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
+    /// Offers the open chat or the current tab to the Mac.
+    @State private var handoff = IOSHandoff()
 
     /// `sessions` are the ones `connection` runs, built by the caller once
     /// per connection; this initializer only hands them to state, so a view
@@ -75,41 +89,40 @@ struct IOSRootView: View {
                     onDismiss: { push.dismissExplanation() }
                 )
             }
+            if push.showsPushUnavailable {
+                PushUnavailableRow(
+                    onDismiss: { push.dismissPushUnavailable() }
+                )
+            }
             ZStack(alignment: .leading) {
                 mainScreen
-                if isDrawerPresented {
-                    drawerScrim
-                }
-                MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
-                if isDrawerPresented {
-                    drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
-                }
+                drawerLayer
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .modifier(IOSPushHooks(
             push: push,
-            onStart: { await connectAndStart() },
-            connectedClient: {
-                if case .connected(let client, _) = connection { return client }
-                return nil
-            },
+            onStart: { await runFirstConnect() },
             onDestination: openPushedDestination
         ))
         .onChange(of: scenePhase) { _, phase in
             chatSession?.setForegroundActive(phase == .active)
             if phase == .active {
                 retryTailnetOnForeground()
+                reloadFeed()
             }
         }
+        .onAppear(perform: updatePushVisibleChat)
+        .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
         .modifier(IOSDiagnosticsHooks(selection: selection))
+        .maxDeepLinkHandler(handleDeepLink)
         .modifier(IOSRootSheets(
             connection: connection,
             chatSession: chatSession,
             profileSheetSegment: $profileSheetSegment,
             isSettingsPresented: $isSettingsPresented,
-            onOpenConversation: openConversation,
-            onUnpaired: onUnpaired,
+            onOpenConversation: { openConversation($0) },
+            onUnpaired: { Task { await leavePairing() } },
             unavailableButton: { dismissSheet in
                 unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
             },
@@ -120,9 +133,23 @@ struct IOSRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .maxShakeToReport)) {
             openReport(screenshotJPEG: $0.object as? Data)
         }
+        .sheet(isPresented: ownerNotesPresented) {
+            if let ownerNotes { OwnerNotesSheet(session: ownerNotes) }
+        }
         .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
         .environment(toastAnchor)
         .reportToast(reportCenter.toast, anchor: toastAnchor)
+        .modifier(
+            IOSHandoffPublisher(
+                handoff: handoff,
+                selection: selection,
+                conversationID: chatSession?.openConversationID
+            )
+        )
+        // A continuation the owner picks on the Mac, or on this iPhone's own
+        // offer coming back: both carry the same route.
+        .onContinueUserActivity(MaxHandoffActivity.chat) { continueHandoff($0) }
+        .onContinueUserActivity(MaxHandoffActivity.screen) { continueHandoff($0) }
     }
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.
@@ -148,6 +175,26 @@ struct IOSRootView: View {
             .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
+    }
+
+    /// The scrim, the live screen's corners and the drawer, in that order. While the drawer is
+    /// open the layer is modal for VoiceOver, so the scrim's "Close the menu" element and the
+    /// drawer are all it reaches (task 301). While it is closed the layer holds only the corners
+    /// and is out of the accessibility tree, so it never stands between an accessibility hit
+    /// test and the live screen under it.
+    private var drawerLayer: some View {
+        ZStack(alignment: .leading) {
+            if isDrawerPresented {
+                drawerScrim
+            }
+            MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
+            if isDrawerPresented {
+                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(DrawerLayout.drawerLayerTraits(isDrawerOpen: isDrawerPresented))
+        .accessibilityHidden(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: isDrawerPresented))
     }
 
     /// How far the live screen and its corners slide right: the drawer's width while it is open.
@@ -199,6 +246,7 @@ struct IOSRootView: View {
                     isConnected: connection.isConnected,
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
+                    sharesChat: destination == .chat,
                     onMenu: openDrawer,
                     onContext: profileOpener
                 )
@@ -249,7 +297,7 @@ struct IOSRootView: View {
             }
         case .feed:
             if let feedSession {
-                FeedScreen(session: feedSession, onOpenConversation: openConversation)
+                FeedScreen(session: feedSession, onOpenConversation: { openConversation($0, runID: $1) })
             } else {
                 unavailableView
             }
@@ -261,7 +309,7 @@ struct IOSRootView: View {
             }
         case .goals:
             if let goalsSession {
-                MaxKit.GoalsScreen(session: goalsSession)
+                MaxKit.GoalsScreen(session: goalsSession, onCompose: composeInChat)
             } else {
                 unavailableView
             }
@@ -273,32 +321,90 @@ struct IOSRootView: View {
     }
 
     /// Opens the screen a tapped push asked for: an approval opens the
-    /// profile sheet on Approvals, a finished run the Feed tab, a blocked
-    /// or failed run the profile sheet on Activity, and a schedule that
-    /// switched itself off the profile sheet on Schedules.
+    /// profile sheet on Approvals, a finished run its chat (and a new Feed
+    /// row, so Feed reloads behind it), a blocked or failed run the profile
+    /// sheet on Activity, a schedule that switched itself off the
+    /// profile sheet on Schedules, and a SOUL change the profile sheet
+    /// on Soul and Memory, which reloads SOUL.md as it opens. A notice
+    /// that a 426 refused the owner's answer opens Approvals through the
+    /// version gate, as `handleUpdateNoticeTap()` carries out.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
         case .approvals:
             isSettingsPresented = false
             profileSheetSegment = .approvals
-        case .feed:
-            selection = .feed
-            // The run that just finished is newer than any load the tab still counts as fresh.
-            Task { await feedSession?.load() }
+        case .conversation(let id, let runID):
+            isSettingsPresented = false
+            profileSheetSegment = nil
+            openConversation(id, runID: runID)
+            reloadFeed()
         case .activity:
             isSettingsPresented = false
             profileSheetSegment = .activity
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
+        case .soulAndMemory:
+            isSettingsPresented = false
+            profileSheetSegment = .soulAndMemory
+        case .approvalsAfterVersionGate:
+            isSettingsPresented = false
+            handleUpdateNoticeTap()
         }
     }
 
-    /// Opens one conversation in the Chat tab, from a feed row.
-    private func openConversation(_ id: String) {
+    /// Fetches the Feed now, past its freshness window: its screen loads
+    /// only when it appears and its last load is stale, and finished work
+    /// arrives while the app is away or behind a push.
+    private func reloadFeed() {
+        guard let feedSession else { return }
+        Task { await feedSession.load() }
+    }
+
+    /// Opens what the Mac handed over: the chat it names, or the screen it
+    /// names. Activity and Schedules have no tab on the phone, so they open
+    /// the profile sheet on that segment, as a tapped push does.
+    private func continueHandoff(_ activity: NSUserActivity) {
+        guard let route = activity.maxHandoffRoute else { return }
+        let open = handoffOpen(for: route)
+        switch open.screen {
+        case .activity:
+            openPushedDestination(.activity)
+        case .schedules:
+            openPushedDestination(.schedules)
+        case .chat, .feed, .ideas, .goals:
+            guard let destination = Destination(rawValue: open.screen.rawValue) else { return }
+            selection = destination
+            if let conversationID = open.conversationID {
+                openConversation(conversationID)
+            }
+        }
+    }
+
+    /// The chat on screen, for push presentation (task 229): the open
+    /// conversation while the Chat tab shows it and no sheet covers it.
+    private var visibleChatID: String? {
+        guard selection == .chat, profileSheetSegment == nil,
+            !isSettingsPresented, !isDrawerPresented
+        else { return nil }
+        return chatSession?.openConversationID
+    }
+
+    /// Keeps the push registrar's visible chat and refresh current, so
+    /// a finished-run push about the open chat refreshes it instead of
+    /// bannering over it.
+    private func updatePushVisibleChat() {
+        push.visibleConversationID = visibleChatID
+        let session = chatSession
+        push.onRefreshOpenChat = { session?.refreshOpenChat() }
+    }
+
+    /// Opens one conversation in the Chat tab, from a feed row, an
+    /// accepted chat idea or a finished run's push.
+    private func openConversation(_ id: String, runID: String? = nil) {
         selection = .chat
-        Task { await chatSession?.open(conversationID: id) }
+        Task { await chatSession?.open(conversationID: id, scrollToRunID: runID) }
     }
 
     /// Switches to the chat with `text` in the composer for the owner to

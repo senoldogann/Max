@@ -40,6 +40,7 @@ def test_untrusted_sources_taint(tool: str) -> None:
         "schedule_list",
         "schedule_create",
         "present_items",
+        "ask_owner",
     ],
 )
 def test_owner_and_action_tools_do_not_taint(tool: str) -> None:
@@ -55,7 +56,7 @@ def test_memory_recall_is_conditional_not_trusted() -> None:
 
 
 @pytest.mark.parametrize(
-    "tool", ["memory_read", "ask_owner", "browser", "browser_open", "shell_run"]
+    "tool", ["memory_read", "question_block", "browser", "browser_open", "shell_run"]
 )
 def test_an_unknown_tool_counts_as_untrusted(tool: str) -> None:
     # Review of task 319: no denylist to fall through; a tool nobody
@@ -86,8 +87,8 @@ def test_the_latch_only_sets_and_is_not_identity() -> None:
     taint.mark()
     taint.mark()
     assert taint.is_set()
-    clean = RunContext("run", "full_auto", None, ConversationTaint(False))
-    assert RunContext("run", "full_auto", None, taint) == clean
+    clean = RunContext("run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    assert RunContext("run", "full_auto", None, "fixture-chat", taint) == clean
 
 
 def test_the_latch_knows_whether_the_flag_is_stored() -> None:

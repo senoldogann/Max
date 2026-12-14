@@ -32,6 +32,135 @@ final class MaxMacUITests: XCTestCase {
         )
     }
 
+    /// The rail replaces the sidebar (task 262): every destination icon
+    /// switches the column and carries the selection, ⌘1 to ⌘6 do the
+    /// same from the keyboard, the "Chats" pill opens the chat list
+    /// panel, and the status pill floats over the chat. Identifiers and
+    /// selection state only, never words.
+    @MainActor
+    func testRailNavigationAndShortcuts() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear; the chat is the landing screen"
+        )
+        XCTAssertTrue(
+            app.buttons["mac-status-pill"].waitForExistence(timeout: 10),
+            "status pill did not appear over the chat"
+        )
+
+        // One place per thing (decision 3317): opening the inspector
+        // stands the status pill down, closing it brings the pill back.
+        let inspectorShow = app.buttons["inspector-show"].firstMatch
+        XCTAssertTrue(
+            inspectorShow.waitForExistence(timeout: 10), "inspector toggle pill did not appear"
+        )
+        E2EHarness.activate(inspectorShow)
+        XCTAssertTrue(
+            app.buttons["mac-status-pill"].waitForNonExistence(timeout: 10),
+            "status pill stayed over the chat with the inspector open"
+        )
+        let inspectorHide = app.buttons["inspector-hide"].firstMatch
+        XCTAssertTrue(inspectorHide.waitForExistence(timeout: 10), "inspector did not open")
+        E2EHarness.activate(inspectorHide)
+        XCTAssertTrue(
+            app.buttons["mac-status-pill"].waitForExistence(timeout: 10),
+            "status pill did not return when the inspector closed"
+        )
+
+        for destination in ["feed", "ideas", "goals", "activity", "schedules", "chat"] {
+            E2EHarness.openRailDestination(destination, in: app)
+            assertRailSelected(destination, in: app)
+        }
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 10),
+            "composer did not return with the chat icon"
+        )
+
+        // ⌘2 is Feed in rail order, ⌘1 is Chat again.
+        app.typeKey("2", modifierFlags: .command)
+        assertRailSelected("feed", in: app)
+        app.typeKey("1", modifierFlags: .command)
+        assertRailSelected("chat", in: app)
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 10),
+            "composer did not return with ⌘1"
+        )
+
+        // The "Chats" pill opens the panel; Esc closes it.
+        let chatsPill = app.buttons["mac-chats-pill"].firstMatch
+        XCTAssertTrue(chatsPill.waitForExistence(timeout: 10), "Chats pill did not appear")
+        E2EHarness.activate(chatsPill)
+        XCTAssertTrue(
+            app.buttons["chats-panel-new-chat"].waitForExistence(timeout: 10),
+            "chat list panel did not open"
+        )
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(
+            app.buttons["chats-panel-new-chat"].waitForNonExistence(timeout: 10),
+            "chat list panel did not close on Esc"
+        )
+    }
+
+    /// The inspector's toggle floats at the trailing edge of the chat
+    /// column, beside the panel it opens, and stays there in both states
+    /// (task 534); the one Settings entry sits at the foot of the rail.
+    /// The toggle is the only control that says it opens a panel, so a
+    /// window-width midpoint is enough to tell the sides apart.
+    @MainActor
+    func testInspectorToggleStaysAtTheTrailingEdge() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear; the chat is the landing screen"
+        )
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "no main window")
+
+        let settings = app.buttons[E2EHarness.ID.railSettings].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "no Settings icon on the rail")
+        XCTAssertLessThan(
+            settings.frame.midX, window.frame.midX,
+            "the Settings entry is not on the rail side of the window"
+        )
+        XCTAssertGreaterThan(
+            settings.frame.midY, window.frame.midY,
+            "the Settings entry is not at the foot of the rail"
+        )
+
+        let closed = app.buttons[E2EHarness.ID.showInspector].firstMatch
+        XCTAssertTrue(closed.waitForExistence(timeout: 10), "no inspector toggle while closed")
+        XCTAssertGreaterThan(
+            closed.frame.midX, window.frame.midX,
+            "the inspector toggle is not on the right side of the window"
+        )
+
+        E2EHarness.activate(closed)
+        let open = app.buttons[E2EHarness.ID.hideInspector].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the inspector did not open")
+        XCTAssertGreaterThan(
+            open.frame.midX, window.frame.midX,
+            "the inspector toggle moved off the right side while the panel is open"
+        )
+
+        E2EHarness.activate(open)
+        XCTAssertTrue(
+            app.buttons[E2EHarness.ID.showInspector].waitForExistence(timeout: 10),
+            "the inspector did not close"
+        )
+    }
+
+    @MainActor
+    private func assertRailSelected(_ destination: String, in app: XCUIApplication) {
+        let icon = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
+        let selected = NSPredicate(format: "isSelected == true")
+        let expectation = XCTNSPredicateExpectation(predicate: selected, object: icon)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [expectation], timeout: 10), .completed,
+            "rail icon '\(destination)' did not take the selection"
+        )
+    }
+
     /// Activity reloads on reappear: open Etkinlik, go back to Sohbet,
     /// return to Etkinlik, and it loads again (empty state or rows, with
     /// the refresh toolbar button present both times).
@@ -43,16 +172,16 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openRailDestination("activity", in: app)
         assertActivityLoaded(in: app)
 
-        openSidebarDestination(E2EHarness.Label.sidebarChat, in: app)
+        E2EHarness.openRailDestination("chat", in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 10),
             "composer did not return with Sohbet"
         )
 
-        openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openRailDestination("activity", in: app)
         assertActivityLoaded(in: app)
     }
 
@@ -75,70 +204,45 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        openSidebarDestination(E2EHarness.Label.activity, in: app)
+        E2EHarness.openRailDestination("activity", in: app)
         assertActivityLoaded(in: app)
 
-        // The row shows the localized waiting detail ("Onayınızı
-        // bekliyor: …", MaxKit "Waiting for your approval: %@"); its
-        // accessibility label contains it, and the row is a button that
-        // opens the approval.
-        let row = app.buttons
-            .matching(NSPredicate(format: "label CONTAINS %@", "Onayını bekliyor"))
-            .firstMatch
+        // A row that carries an approval ("Waiting for your approval: …")
+        // is a button that opens the approval.
+        let row = app.buttons[E2EHarness.ID.activityApprovalRow].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "waiting activity row not found")
         E2EHarness.activate(row)
 
-        // The Onaylar inspector opens on the chat: its pending section and
-        // the allow button are the proof, not the toolbar button (which is
-        // present whether the panel is open or not).
-        let waiting = E2EHarness.element(
-            containingLabel: E2EHarness.Label.waitingForYou, in: app
-        )
-        XCTAssertTrue(waiting.waitForExistence(timeout: 15), "Onaylar panel did not open")
+        // The Approvals inspector opens on the chat: its pending row and
+        // the row's allow button are the proof, not the toolbar button
+        // (which is present whether the panel is open or not).
+        let waiting = E2EHarness.element(E2EHarness.ID.approvalRowSummary, in: app)
+        XCTAssertTrue(waiting.waitForExistence(timeout: 15), "Approvals panel did not open")
         XCTAssertTrue(
-            app.buttons[E2EHarness.Label.allow].waitForExistence(timeout: 5),
-            "pending approval row has no '\(E2EHarness.Label.allow)' button"
+            app.buttons[E2EHarness.ID.approvalRowAllow].waitForExistence(timeout: 5),
+            "pending approval row has no Allow button"
         )
     }
 
-    // MARK: - Sidebar and activity helpers
-
-    /// Clicks a sidebar destination by its Turkish title. The row surfaces
-    /// as a cell wrapping a static text, so try the cell first and fall
-    /// back to the text itself.
-    @MainActor
-    private func openSidebarDestination(_ title: String, in app: XCUIApplication) {
-        let cell = app.cells
-            .matching(NSPredicate(format: "label == %@", title))
-            .firstMatch
-        if cell.waitForExistence(timeout: 10) {
-            E2EHarness.activate(cell)
-            return
-        }
-        let text = app.staticTexts[title].firstMatch
-        XCTAssertTrue(text.waitForExistence(timeout: 5), "sidebar row '\(title)' not found")
-        E2EHarness.activate(text)
-    }
+    // MARK: - Rail and activity helpers
 
     /// Activity has loaded when its refresh button is up and the column
     /// shows the empty state or at least one row. A failed load shows an
     /// error line instead of either, so this fails rather than passing on
-    /// the toolbar alone. Every row carries the `activity-row` identifier,
-    /// so a row counts whatever its words say (the main chat is no longer
-    /// named on its rows).
+    /// the toolbar alone. Every row carries an `activity-row` identifier,
+    /// so a row counts whatever its words say.
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
         XCTAssertTrue(
-            app.buttons[E2EHarness.Label.refresh].waitForExistence(timeout: 15),
-            "Etkinlik toolbar '\(E2EHarness.Label.refresh)' did not appear"
+            app.buttons[E2EHarness.ID.activityRefresh].waitForExistence(timeout: 15),
+            "Activity toolbar refresh button did not appear"
         )
-        // On macOS a plain SwiftUI Text exposes its string as the
-        // accessibility value, not the label.
         let predicate = NSPredicate(
-            format: "label == %@ OR value == %@ OR identifier == %@",
-            E2EHarness.Label.activityEmpty,
-            E2EHarness.Label.activityEmpty,
-            "activity-row"
+            format: "identifier IN %@",
+            [
+                E2EHarness.ID.activityEmpty, E2EHarness.ID.activityRow,
+                E2EHarness.ID.activityApprovalRow,
+            ]
         )
         let loaded = app.descendants(matching: .any).matching(predicate).firstMatch
         if !loaded.waitForExistence(timeout: 15) {

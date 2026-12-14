@@ -1,4 +1,9 @@
 import Foundation
+import os
+
+private let apiCompatibilityLogger = Logger(
+    subsystem: "dev.senoldogan.max", category: "ApiCompatibility"
+)
 
 /// What the app should do about the engine's API version.
 public enum Compatibility: Equatable, Sendable {
@@ -12,7 +17,7 @@ public enum Compatibility: Equatable, Sendable {
 
 /// The API version this build of MaxKit speaks.
 ///
-/// Mirrors `API_VERSION` in `engine/src/maxd/api/app.py`; bump both together
+/// Mirrors `API_VERSION` in `engine/src/maxd/api/auth.py`; bump both together
 /// when the API changes in a way an old client cannot read.
 public struct ClientVersion: Equatable, Sendable {
     public let apiVersion: Int
@@ -73,20 +78,79 @@ public func compatibility(server: VersionOut, client: ClientVersion) -> Compatib
     return .ok
 }
 
+/// The side a 426 answer asks the owner to update, from the engine's API
+/// version in its `detail` object (`api_version` in
+/// `engine/src/maxd/api/auth.py`): a newer engine than this build means
+/// this app updates, an older engine means Max on the Mac updates. A body
+/// without a readable version, or one naming this build's own version,
+/// falls back to this app: the engine refused this build, and its own
+/// sentence defaults the same way when it cannot tell the sides apart.
+/// The fallback is never silent: it logs one warning with the first
+/// `loggedBodyLimit` characters of the body, since a 426 from a proxy can
+/// be a whole page.
+public func updateNeededSide(body: String, client: ClientVersion) -> UpdateSide {
+    struct Envelope: Decodable {
+        struct Detail: Decodable {
+            let apiVersion: Int
+
+            enum CodingKeys: String, CodingKey {
+                case apiVersion = "api_version"
+            }
+        }
+        let detail: Detail
+    }
+    guard let envelope = try? JSONDecoder().decode(Envelope.self, from: Data(body.utf8)) else {
+        apiCompatibilityLogger.warning(
+            "426 body has no readable api_version, naming this app: \(loggedBody(body), privacy: .public)"
+        )
+        return .app
+    }
+    if envelope.detail.apiVersion < client.apiVersion {
+        return .mac
+    }
+    if envelope.detail.apiVersion == client.apiVersion {
+        apiCompatibilityLogger.warning(
+            "426 body names this build's own api_version, naming this app: \(loggedBody(body), privacy: .public)"
+        )
+    }
+    return .app
+}
+
+/// How many characters of a 426 body the fallback warning logs.
+let loggedBodyLimit = 512
+
+/// The part of a 426 body the fallback warning logs: its first
+/// `loggedBodyLimit` characters.
+func loggedBody(_ body: String) -> String {
+    String(body.prefix(loggedBodyLimit))
+}
+
 /// The sentence for an update-needed state, naming the side to update:
 /// the same words whether the version gate found the mismatch at connect
 /// or a 426 refused this build mid-session.
 public func updateNeededMessage(side: UpdateSide) -> String {
+    updateNeededMessage(side: side, locale: .current)
+}
+
+/// `updateNeededMessage(side:)` in one locale, so tests can pin the
+/// English and Turkish words each side ships with.
+public func updateNeededMessage(side: UpdateSide, locale: Locale) -> String {
     switch side {
     case .app:
         return String(
-            localized: "Update this app: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
-            bundle: .module
+            localized: LocalizedStringResource(
+                "Update this app: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+                locale: locale,
+                bundle: .module
+            )
         )
     case .mac:
         return String(
-            localized: "Update Max on the Mac: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
-            bundle: .module
+            localized: LocalizedStringResource(
+                "Update Max on the Mac: maxd no longer speaks API version \(ClientVersion.current.apiVersion).",
+                locale: locale,
+                bundle: .module
+            )
         )
     }
 }

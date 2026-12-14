@@ -1,7 +1,7 @@
 """The typed, provider-independent tool definitions."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from maxd.agent.run_context import RunContext
@@ -16,6 +16,7 @@ class ToolSpec:
     name: str
     description: str
     input_schema: JsonObject
+    validates: Callable[[JsonObject], bool] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,6 +51,16 @@ class ToolRegistry:
         ]
         return ToolRegistry(entries)
 
+    def restricted(self, allowed: frozenset[str]) -> "ToolRegistry":
+        """A positive subset of the original, already guarded handlers."""
+        return ToolRegistry(
+            [
+                (spec, self._handlers[spec.name])
+                for spec in self.specs
+                if spec.name in allowed and spec.validates is not None
+            ]
+        )
+
     def wrapped(self, wrap: Callable[[str, Handler], Handler]) -> "ToolRegistry":
         """The same tools, each handler replaced by ``wrap(name, handler)``."""
         return ToolRegistry(
@@ -60,4 +71,9 @@ class ToolRegistry:
         handler = self._handlers.get(name)
         if handler is None:
             return ToolResult("Unknown Max tool.", True)
-        return await handler(run, arguments)
+        result = await handler(run, arguments)
+        # A run that filled a secret redacts it out of every result that
+        # reaches the model, for the rest of the run (task 310): the value
+        # may have leaked into the page the tool just read (its text, its
+        # URL, its title, an error), and the tool itself cannot know.
+        return replace(result, text=run.activity.redact(result.text))

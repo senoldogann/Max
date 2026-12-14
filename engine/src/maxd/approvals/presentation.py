@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.card_fit import EXCERPT_LIMIT, joined_lines
-from maxd.approvals.summary import clean_label, punycode_host
+from maxd.approvals.summary import clean_label, punycode_host, site_origin
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -106,16 +106,27 @@ def _browser(
 
 
 def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """Giving a page's file chooser files: the card names every file in full."""
+    """Giving a page files: the card names every file in full.
+
+    The name carries each file's resolved path and its size; paths are
+    capped at 280 characters before they reach the gate, so 300 keeps the
+    whole row, size included, where the stored rows are cut. A drop on a
+    drop zone (task 504) adds a Control row naming the zone and reads
+    "drop": for a file input the input is implied by the site, for a drop
+    area the owner must see where the files go.
+    """
     host = punycode_host(target.url)
     return ApprovalPresentation(
         "browser_use_control",
         ApprovalTitleArgs(site=host),
         _site_icon(host),
         _rows(
-            _row("Site", host),
-            _row("Action", "upload"),
-            _row("Files", _excerpt(target.name or "")),
+            # The origin, not the bare host: scheme and a non-default port
+            # are part of which site receives the file (task 327).
+            _row("Site", site_origin(target.url)),
+            _row("Action", "drop" if target.drop_target else "upload"),
+            _row("Control", clean_label(target.drop_target, 100)),
+            _row("Files", clean_label(target.name, 300)),
             _category(category),
         ),
     )
@@ -133,14 +144,18 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
     key: ApprovalTitleKey = "desktop_read_app" if look else "desktop_control_app"
     if not look and icon == "settings":
         key = "settings_change"
+    # An open or focus step names an app, not a control: the card shows
+    # the app's name beside its bundle ID, and the title names no control
+    # (task 323 rounds 2 and 3).
+    app_step = action in ("open", "focus") and bool(name)
     return ApprovalPresentation(
         key,
-        ApprovalTitleArgs(app=bundle, control=name),
+        ApprovalTitleArgs(app=bundle, control="" if app_step else name),
         icon,
         _rows(
-            _row("App", bundle),
+            _row("App", f"{name} ({bundle})" if app_step else bundle),
             _row("Action", action),
-            _row("Control", name),
+            _row("Control", "" if app_step else name),
             _row("Key", clean_label(target.key, 40)),
             _typed_text(target),
             _category(category),
@@ -243,6 +258,10 @@ def approval_presentation(
                 else "browser_use_control"
             )
             return _browser(category, target, key)
+        case "fill_secret":
+            # A fill signs in on the top-level host; the card names the
+            # control like any other browser act on it.
+            return _browser(category, target, "browser_use_control")
         case "desktop_look":
             return _desktop(category, target, look=True)
         case "desktop_act":

@@ -169,7 +169,9 @@ def test_only_mcp_server_errors_write_access_records(
         ):
             for path, endpoint in ((MCP_PATH, tools), (MEMORY_MCP_PATH, tidy)):
                 token = endpoint.tokens.mint(
-                    RunContext("fixture", "full_auto", None, ConversationTaint(False))
+                    RunContext(
+                        "fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)
+                    )
                 )
                 headers = {
                     "X-Max-API": "3",

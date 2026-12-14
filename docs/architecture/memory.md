@@ -33,7 +33,9 @@
   A SOUL.md write whose added and removed lines do not fit on the card in full is refused before any approval,
   and the tool asks for one small SOUL.md change per write.
   A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
-  run in Activity. It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
+  run in Activity, in the one `engine` conversation every tidy pass reuses (kept out of the chat
+  list; its Activity row opens it by id, and the prompt is built from the snapshot alone, so earlier
+  passes never become instructions). It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
   set, so it reaches only a MEMORY.md rewrite tool, never browser, desktop, goals or SOUL.md, and `/mcp` refuses its
   token. Only one runs at a time; it waits at least ten minutes after the last finish, including across restart.
   Before a whole-file agent write and before each tidy, Max keeps a private copy in `memory-backups/` under
@@ -57,5 +59,6 @@
   newest activity first, each with its live title, last-activity date and up to three short
   snippets, the whole result fenced as untrusted excerpts and capped at 6,000 characters. The
   current chat, scheduled-run chats and engine conversations (tidy, ideas) are excluded. It is in
-  the Memory category, so a Memory Block refuses it, but it never asks. No summaries are stored;
-  they become a later version only if recall quality falls short.
+  the Memory category, so a Memory Block refuses it, but it never asks. Recall stores no summaries of its own;
+  they become a later version only if recall quality falls short. (The folded history summary
+  of task 338 is a different record: it bounds one conversation's own history, see Agent.)

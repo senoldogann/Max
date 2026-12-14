@@ -33,6 +33,17 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_check": "untrusted",
     "browser_upload": "untrusted",
     "browser_screenshot": "untrusted",
+    "browser_console": "untrusted",
+    "browser_extract": "untrusted",
+    "browser_network": "untrusted",
+    # Replay returns the page it acted on; saving names the fields a
+    # page asked for. Both carry the page's words, like every browser_*.
+    "browser_action_save": "untrusted",
+    "browser_action_run": "untrusted",
+    # Extension names come from their manifests, other people's words.
+    "browser_extension_load": "untrusted",
+    "browser_extension_list": "untrusted",
+    "browser_extension_remove": "untrusted",
     "web_search": "untrusted",
     # The text of any page or PDF on the web, read without a browser.
     "web_fetch": "untrusted",
@@ -55,6 +66,20 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_append": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
+    # A page from Max's own workspace, like present_items: the result
+    # names the page and its beside-files, nothing from outside.
+    "present_page": "trusted",
+    # The owner's own saved-login metadata, and a fill whose result is a
+    # fixed outcome code: no page text and no secret value reaches the
+    # model through either.
+    "vault_list": "trusted",
+    "fill_secret": "trusted",
+    # The owner's own answer to a question the run asked; the question text
+    # is the model's, derived from what the run already had.
+    "ask_owner": "trusted",
+    # The owner's own card outcome (saved, cancelled, expired); the value
+    # never reaches the model, and the card itself is the owner's consent.
+    "request_secret": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.

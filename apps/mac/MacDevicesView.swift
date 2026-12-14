@@ -16,8 +16,11 @@ struct MacDevicesSection: View {
     @State private var revoking: Device?
     @State private var renaming: Device?
     @State private var renameText = ""
+    /// Switches Settings to the Engine pane, where the iPhone address is set.
+    private let showEngineSettings: () -> Void
 
-    init(client: MaxClient) {
+    init(client: MaxClient, showEngineSettings: @escaping () -> Void) {
+        self.showEngineSettings = showEngineSettings
         _session = State(initialValue: DevicesSession(client: client))
     }
 
@@ -36,6 +39,7 @@ struct MacDevicesSection: View {
                 Button("Pair an iPhone…") {
                     showingPairing = true
                 }
+                .accessibilityIdentifier("devices-pair-iphone")
             }
         }
         .task { await session.load() }
@@ -47,7 +51,7 @@ struct MacDevicesSection: View {
         // The sheet reloads only every few seconds while open, so a device
         // approved just before Done would otherwise stay missing from the list.
         .sheet(isPresented: $showingPairing, onDismiss: reloadAfterPairing) {
-            MacPairingSheet(session: session)
+            MacPairingSheet(session: session, showEngineSettings: showEngineSettings)
         }
         .confirmationDialog(
             revokeTitle,
@@ -60,6 +64,7 @@ struct MacDevicesSection: View {
             } label: {
                 Text("Revoke")
             }
+            .accessibilityIdentifier("device-revoke-confirm")
             Button(role: .cancel) {} label: { Text("Cancel") }
         } message: { _ in
             Text("This device will no longer be able to use Max.")
@@ -138,6 +143,7 @@ struct MacDevicesSection: View {
             .accessibilityLabel(
                 Text(verbatim: String(format: String(localized: "Options for %@"), device.name))
             )
+            .accessibilityIdentifier("device-options-\(device.id)")
         }
         .contextMenu {
             deviceActions(device, canRevoke: row.canRevoke)
@@ -156,6 +162,7 @@ struct MacDevicesSection: View {
             Button("Revoke…", role: .destructive) {
                 revoking = device
             }
+            .accessibilityIdentifier("device-revoke")
         }
     }
 
@@ -194,13 +201,21 @@ struct MacDevicesSection: View {
 
 /// The line under a device's name on the Mac: "This Mac" for the Mac
 /// itself, whose last-seen time means nothing to the owner sitting at it;
-/// when a paired device was last seen, or that it never was.
+/// when a paired device was last seen, or that it never was. A device
+/// that holds a proof key gains "Can approve": it can approve permission
+/// changes.
 func macDeviceSubtitle(device: Device, row: DeviceRowPresentation) -> String {
+    let base: String
     switch device.kind {
     case .local:
-        return row.kindText
+        base = row.kindText
     case .paired, .unknown:
-        guard device.lastSeenAt != nil else { return row.lastSeenText }
-        return String(localized: "Last seen \(row.lastSeenText)")
+        if device.lastSeenAt != nil {
+            base = String(localized: "Last seen \(row.lastSeenText)")
+        } else {
+            base = row.lastSeenText
+        }
     }
+    guard row.canApprove else { return base }
+    return base + " · " + String(localized: "Can approve")
 }

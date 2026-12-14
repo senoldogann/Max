@@ -10,11 +10,21 @@ import SwiftUI
 /// A reply that never arrived leaves its caption under the owner's message, where the
 /// reply would have been, so an old failure stays with its message as the chat goes on.
 public struct ChatScreen: View {
-    @Bindable private var session: ChatSession
-    @Environment(\.calendar) private var calendar
-    @Environment(\.locale) private var locale
+    // Internal, not private: the scroll callbacks in
+    // `ChatScreenScroll.swift` read the session too, and the run a
+    // feed row or a push asked to scroll to.
+    @Bindable var session: ChatSession
+    // Internal, not private: the composer area in
+    // `ChatScreen+Composer.swift` reads the calendar too.
+    @Environment(\.calendar) var calendar
+    // Internal, not private: the composer area in
+    // `ChatScreen+Composer.swift` reads the locale too.
+    @Environment(\.locale) var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
-    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
+    @Environment(\.maxIsBehindDrawer) var isBehindDrawer
+    /// The inspector's Live segment shows the stream instead of the
+    /// card while it is open (decision 3319).
+    @Environment(\.maxLiveViewShownElsewhere) var liveViewShownElsewhere
     // The scroll state is internal, not private: the callbacks that write
     // it live in `ChatScreenScroll.swift`.
     /// What the scroll callbacks remember: where the owner reads, the
@@ -30,8 +40,25 @@ public struct ChatScreen: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
+    /// The transcript's size, for the one-screen reply budget. Written
+    /// only when it changes; the budget buckets it, so a resize that does
+    /// not move the budget re-renders nothing.
+    @State private var transcriptSize: CGSize = .zero
+    /// The reply part that just showed during a live arrival; the
+    /// transcript scrolls its top to the top of the visible area.
+    @State private var revealedPart: ChatReplyPartID?
+    /// One body line at the owner's text size, for the reply budget.
+    @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
     /// The full browser sheet, on the same shared model as the live card.
-    @State private var showingBrowserSheet = false
+    // Internal, not private: the sheet is presented from
+    // `ChatScreen+Composer.swift`.
+    @State var showingBrowserSheet = false
+    /// Whether the composer's field holds the keyboard focus. The Mac number
+    /// keys answer a question only while it does not, so typing is never
+    /// swallowed by a tap target.
+    // Internal, not private: the composer in
+    // `ChatScreen+Composer.swift` binds the focus.
+    @FocusState var composerFocused: Bool
     public init(session: ChatSession) {
         self.session = session
     }
@@ -39,90 +66,19 @@ public struct ChatScreen: View {
     public var body: some View {
         transcript
             .background(MaxTheme.ColorToken.background.color)
-    }
-
-    /// The composer and the status lines under it, in the bottom safe-area bar so the
-    /// transcript scrolls under them. The bar has no background of its own; only the
-    /// composer capsule and the offline row keep their opaque `surface` fills.
-    private var composerArea: some View {
-        VStack(spacing: 8) {
-            Composer(
-                text: draftBinding,
-                placeholder: session.isReadOnly ? localized("Max is offline") : localized("Message"),
-                onSend: {
-                    Task {
-                        await session.send(
-                            spoken: session.draftIsDictated,
-                            language: storedDictationLocaleIdentifier(defaults: .standard)
-                        )
-                    }
-                },
-                onMic: { Task { await session.toggleDictation() } },
-                // A second tap while the stop is in flight is ignored by the session.
-                onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
-                isRecording: session.dictation.state == .recording,
-                focusRequested: session.isComposerFocusRequested,
-                onFocused: { session.composerFocusHandled() }
-            )
-            .disabled(session.isReadOnly)
-            dictationStatus
-            readOnlyStatus
-        }
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        // On the Mac, the composer's edges line up with the transcript column.
-        .readableColumn()
-        // The card needs its shared model before it can render a frame: create
-        // it when the card first shows, and keep it with the session after.
-        .task(id: showsLiveBrowserCard(session.transcript)) {
-            if showsLiveBrowserCard(session.transcript) {
-                _ = await session.makeLiveBrowserModel()
+            // The notice travels with the alert, so its sentence stays on
+            // screen while the alert closes.
+            .alert(
+                Text(localized("Chat deleted")),
+                isPresented: noticeBinding,
+                presenting: session.notice
+            ) { _ in
+                Button(String(localized: "OK", bundle: .module)) { session.dismissNotice() }
+            } message: { notice in
+                Text(verbatim: notice.text)
             }
-        }
-        .sheet(isPresented: $showingBrowserSheet) {
-            if let model = session.liveBrowserModel {
-                ChatBrowserSheet(model: model)
-            }
-        }
     }
 
-    /// The text field's binding: writes go through the session so an edit clears the
-    /// dictated flag.
-    private var draftBinding: Binding<String> {
-        Binding(
-            get: { session.draft },
-            set: { session.setDraft($0) }
-        )
-    }
-
-    /// The saved-history line under the composer, with a way back to the live chat.
-    @ViewBuilder
-    private var readOnlyStatus: some View {
-        if session.isReadOnly, let savedAt = session.cacheSavedAt {
-            ChatOfflineRow(
-                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
-                isRetrying: session.isLoading,
-                onRetry: { Task { await session.start() } }
-            )
-        }
-    }
-
-    /// The dictation download or failure, if any, under the composer.
-    @ViewBuilder
-    private var dictationStatus: some View {
-        if session.dictation.state == .downloading {
-            MaxTheme.text(localized("Downloading the dictation model…"), style: .caption, color: .textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        } else if let error = session.dictationError {
-            ChatNotice(
-                icon: .alert, iconColor: .destructive, text: ownerFacingErrorText(for: error),
-                alignment: .leading
-            )
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        }
-    }
 
     /// The rows, then the items under them in the order `chatScrollTarget` reads them.
     private var timelineStack: some View {
@@ -172,22 +128,36 @@ public struct ChatScreen: View {
             .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
                 followGeometry(from: old, to: new, proxy: proxy)
             }
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { _, size in
+                if transcriptSize != size { transcriptSize = size }
+            }
+            .onChange(of: revealedPart) { _, part in
+                if let part { scrollToRevealedPart(part, proxy: proxy) }
+            }
             .onScrollPhaseChange { _, phase, context in
                 scrollPhaseChanged(to: phase, metrics: ChatScrollMetrics(context.geometry), proxy: proxy)
             }
             // Opening a chat, switching to another one or coming back to it
             // lands at its end, cached or fresh, short or long.
-            .onAppear { landAtEnd(proxy) }
-            .onChange(of: session.openConversationID) { landAtEnd(proxy) }
+            .onAppear { land(proxy) }
+            .onChange(of: session.openConversationID) { land(proxy) }
+            // A feed row or a finished run's push opened this chat at
+            // one run: scroll to that run's event line (task 567).
+            .onChange(of: session.scrollRequestCount) { scrollToRun(proxy) }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
+            // The Mac's 1 to 4 answer the newest waiting question, but only
+            // while the composer does not hold the keyboard focus.
+            .onKeyPress { press in answerWithDigit(press) }
             // The transcript scrolls under the top chrome and under the composer; the
             // platform soft edge fades rows at both ends instead of cutting them off.
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
                     .opacity(isBehindDrawer ? 0 : 1)
-                    .accessibilityHidden(isBehindDrawer)
+                    .accessibilityHidden(
+                        DrawerCoveredControl.composer.isCovered(drawerOpen: isBehindDrawer)
+                    )
             }
             // A bubble popping in, the dots starting, the card showing or an approval
             // appearing all scroll to the content's end, so a bubble that pops in above
@@ -195,6 +165,9 @@ public struct ChatScreen: View {
             .onChange(of: chatScrollTail(session.transcript)) { old, new in
                 followTail(from: old, to: new, proxy: proxy)
             }
+            // A tap on the waiting caption brings the pending card back
+            // into view (decision 3317).
+            .onChange(of: session.pendingCardScrollRequests) { scrollToPendingCard(proxy) }
         }
     }
 
@@ -231,9 +204,118 @@ public struct ChatScreen: View {
         switch row {
         case .message(let message):
             messageRow(message, separator: separators[message.id])
+        case .recoveryStep(let step):
+            ChatRecoveryRow(step: step, locale: locale)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .approval(let approval):
-            ApprovalCard(approval: approval) { allow in
-                Task { await session.decideApproval(id: approval.id, allow: allow) }
+            pendingCardTracked(
+                ApprovalCard(approval: approval) { allow in
+                    Task { await session.decideApproval(id: approval.id, allow: allow) }
+                },
+                card: approval.status == .pending ? .approval(approval.id) : nil
+            )
+        case .secret(let request):
+            pendingCardTracked(
+                SecretRequestCard(
+                    request: request,
+                    onSave: { value in
+                        Task { await session.saveSecret(id: request.id, value: value) }
+                    },
+                    onCancel: {
+                        Task { await session.cancelSecret(id: request.id) }
+                    }
+                ),
+                card: request.status == .pending ? .secret(request.id) : nil
+            )
+        }
+    }
+
+    /// A pending card reports whether it is on screen, so the waiting
+    /// caption shows only while the card is scrolled out of view
+    /// (decision 3317: one place per thing). Half the card in the
+    /// viewport counts as on screen. A resolved card reports nothing:
+    /// it no longer waits on anybody. Leaving the lazy stack also
+    /// reports not visible, for a card scrolled far away between two
+    /// visibility callbacks.
+    @ViewBuilder
+    private func pendingCardTracked<Content: View>(
+        _ content: Content, card: PendingChatCard?
+    ) -> some View {
+        if let card {
+            content
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    session.pendingCardVisibilityChanged(card, visible: visible)
+                }
+                .onDisappear { session.pendingCardVisibilityChanged(card, visible: false) }
+        } else {
+            content
+        }
+    }
+
+    /// Whether the message is a reply the owner can copy, share or hear.
+    private func offersReplyActions(_ message: ChatMessage) -> Bool {
+        !message.role.isOwner && !message.text.isEmpty
+    }
+
+    /// The bubble, with the message's menu when this message can be revised.
+    /// A menu is attached only when it has something in it, so a chat that
+    /// cannot revise a message opens no empty menu.
+    @ViewBuilder
+    private func messageBubble(_ message: ChatMessage) -> some View {
+        let bubble = MessageBubble(
+            message,
+            popsIn: popsIn(message),
+            partBudget: replyPartBudget,
+            numberedQuestionID: numberedQuestionID(for: message),
+            onChooseQuestion: { question, option in answer(question, option) },
+            onPopped: {
+                // Mark it after the pop, so the mark cannot cut it short.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    poppedReplyIDs.insert(message.id)
+                }
+            },
+            onPartRevealed: { index in
+                revealedPart = ChatReplyPartID(messageID: message.id, index: index)
+            }
+        )
+        .equatable()
+        if session.canRevise(message) || offersReplyActions(message) {
+            bubble.contextMenu { messageMenu(message) }
+        } else {
+            bubble
+        }
+    }
+
+    /// What the owner can do with one message: edit their own text, or ask for
+    /// another answer to the turn, from either side of it.
+    @ViewBuilder
+    private func messageMenu(_ message: ChatMessage) -> some View {
+        if offersReplyActions(message) {
+            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
+            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
+            ShareLink(item: message.text) { Text(localized("Share")) }
+            if session.isSpeakingReply {
+                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking")) }
+            } else {
+                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud")) }
+            }
+        }
+        if session.canRevise(message) {
+            if message.role.isOwner {
+                Button {
+                    session.beginEditingMessage(message.id)
+                } label: {
+                    Text(localized("Edit"))
+                }
+                // The message's text goes into the composer, so it waits for an
+                // empty one: a half-typed message is never thrown away.
+                .disabled(!session.canMoveToComposer)
+            }
+            Button {
+                Task { await session.askAgain(messageID: message.id) }
+            } label: {
+                Text(localized("Ask again"))
             }
         }
     }
@@ -242,24 +324,26 @@ public struct ChatScreen: View {
     /// the waiting caption, the failure and the review button below, on the
     /// message's own side.
     private func messageRow(_ message: ChatMessage, separator: ChatTimeSeparator?) -> some View {
-        VStack(spacing: 8) {
-            if let separator {
+        // Behind `schedule_home_chat`: an engine that lists its
+        // features without it keeps today's owner bubble. Before a
+        // version check answers (saved history offline) the kind
+        // itself is the proof: an older engine never sent one.
+        let isEvent = message.isScheduledEvent && session.engineHasScheduleHomeChat != false
+        return VStack(spacing: 8) {
+            // The event line carries its own day and time, so the
+            // separator above it would say the time twice.
+            if let separator, !isEvent {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
-            MessageBubble(message, popsIn: popsIn(message)) {
-                // Mark it after the pop, so the mark cannot cut it short.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(450))
-                    poppedReplyIDs.insert(message.id)
-                }
+            if isEvent {
+                ScheduledEventLine(
+                    scheduledEventText(message, calendar: calendar, locale: locale, now: .now)
+                )
+            } else {
+                messageBubble(message)
             }
-            .equatable()
-            if message.runState == .queued {
-                MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityIdentifier("chat-message-queued")
-            }
+            queuedCaptionLine(for: message)
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
             }
@@ -276,6 +360,110 @@ public struct ChatScreen: View {
         }
     }
 
+    /// The reply menu's speak item: read this reply aloud, or stop what
+    /// is being read. The language is the dictation language, the same
+    /// one a spoken send's reply is read in.
+    private func toggleReadAloud(_ message: ChatMessage) {
+        if session.isSpeakingReply {
+            session.stopSpeaking()
+        } else {
+            session.readAloud(
+                message,
+                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            )
+        }
+    }
+
+    /// "Waiting in line" under a message the engine holds behind a reply,
+    /// "Waiting to send" under one written offline that maxd has not seen.
+    @ViewBuilder
+    private func queuedCaptionLine(for message: ChatMessage) -> some View {
+        switch queuedCaption(
+            runState: message.runState, runID: message.runID, isOffline: session.isReadOnly
+        ) {
+        case .waitingInLine:
+            MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityIdentifier("chat-message-queued")
+        case .waitingToSend:
+            MaxTheme.text(localized("Waiting to send"), style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityIdentifier("chat-message-waiting-to-send")
+        case nil:
+            EmptyView()
+        }
+    }
+
+    /// The question the Mac number keys answer: the newest one still waiting.
+    /// An older card in the history never takes a keystroke.
+    private var newestQuestion: (message: ChatMessage, question: AskQuestion)? {
+        for message in session.transcript.messages.reversed() {
+            if let question = message.questions.last(where: { !$0.isAnswered }) {
+                return (message, question)
+            }
+        }
+        return nil
+    }
+
+    /// The one question in `message` that draws its numbers, if any.
+    private func numberedQuestionID(for message: ChatMessage) -> String? {
+        guard let newest = newestQuestion, newest.message.id == message.id else { return nil }
+        return newest.question.id
+    }
+
+    /// A tap on an option, or a number key: the label becomes the owner's next
+    /// message. No `reply_to` in v1, so the label alone carries the answer.
+    private func answer(_ question: AskQuestion, _ option: QuestionOption) {
+        guard !session.isReadOnly, !question.isAnswered else { return }
+        session.setDraft(option.label)
+        Task {
+            await session.send(
+                spoken: false,
+                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            )
+        }
+    }
+
+    /// A digit answers the newest waiting question; anything else is ignored,
+    /// and a focused composer keeps its keys.
+    private func answerWithDigit(_ press: KeyPress) -> KeyPress.Result {
+        guard !composerFocused, !session.isReadOnly, let newest = newestQuestion,
+            let digit = press.characters.first, "1234".contains(digit),
+            let option = newest.question.options.first(where: { $0.id == String(digit) })
+        else { return .ignored }
+        answer(newest.question, option)
+        return .handled
+    }
+
+    /// Characters of reply text that fit one screen of the chat area:
+    /// the transcript's height minus the top chrome and the composer,
+    /// the bubble's text width (the lane's 88% cap, at most 520 pt, minus
+    /// its padding), the body line height and an average glyph width.
+    /// Bucketed to 50 so a small resize does not re-split every reply.
+    /// Before the first measurement, the platform's rough screen.
+    private var replyPartBudget: Int {
+        guard transcriptSize.width > 0, transcriptSize.height > 0 else {
+            #if os(macOS)
+                return 1200
+            #else
+                return 600
+            #endif
+        }
+        #if os(macOS)
+            let columnWidth = min(transcriptSize.width, MaxReadableColumn.width)
+        #else
+            let columnWidth = transcriptSize.width
+        #endif
+        let bubbleTextWidth = min((columnWidth - 32) * 0.88, 520) - 32
+        let budget = ReplyBubbleSplitter.characterBudget(
+            visibleHeight: Double(transcriptSize.height - 240),
+            bubbleWidth: Double(bubbleTextWidth),
+            lineHeight: Double(bodyLineHeight),
+            averageGlyphWidth: Double(bodyLineHeight) * 0.42
+        )
+        return max(200, budget / 50 * 50)
+    }
+
     /// Only the reply that just completed pops in, and only once.
     private func popsIn(_ message: ChatMessage) -> Bool {
         message.id == session.transcript.completedReplyID
@@ -286,7 +474,7 @@ public struct ChatScreen: View {
     /// it is still going. Nothing when the run never browsed, or has ended.
     @ViewBuilder
     private var liveBrowserCard: some View {
-        if showsLiveBrowserCard(session.transcript),
+        if !liveViewShownElsewhere, showsLiveBrowserCard(session.transcript),
             let model = session.liveBrowserModel,
             let step = liveBrowserStepText(for: session.transcript, locale: locale)
         {

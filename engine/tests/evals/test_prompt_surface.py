@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from maxd.agent.tools.mcp_server import CORE_TOOLS
 from maxd.agent.tools.registry import ToolSpec
 from support.evals.surface import (
     REGENERATE_COMMAND,
@@ -72,3 +73,42 @@ def test_writing_the_surface_removes_stale_files(tmp_path: Path) -> None:
     (tmp_path / "prompt-stale.txt").write_text("Old.\n", encoding="utf-8")
     write_surface(tmp_path, {"prompt-run.txt": "Prompt.\n"})
     assert [path.name for path in tmp_path.glob("*.txt")] == ["prompt-run.txt"]
+
+
+def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
+    # Task 343: the browser and memory tools, present_items and desktop_look
+    # carry anthropic/alwaysLoad; every other served tool is deferred behind
+    # the CLI's ToolSearch lookup. A new tool lands in the deferred set here
+    # on purpose, so this test makes that choice reviewed, not accidental.
+    # request_secret (task 576) stays deferred: asking for a secret is rare,
+    # and the prompt line naming it is what sends the model to ToolSearch.
+    served = {spec.name for spec in served_tools()}
+    assert served >= CORE_TOOLS
+    assert served - CORE_TOOLS == {
+        "browser_action_save",
+        "browser_action_run",
+        "desktop_act",
+        "goal_list",
+        "goal_create",
+        "goal_update_progress",
+        "schedule_list",
+        "schedule_create",
+        "calendar_events",
+        "reminders_list",
+        "web_fetch",
+        "vault_list",
+        "fill_secret",
+        "present_page",
+        "request_secret",
+        # Task 560: an extension is loaded on request, so its three tools wait
+        # behind the ToolSearch lookup like the rest of the deferred set.
+        "browser_extension_load",
+        "browser_extension_list",
+        "browser_extension_remove",
+        # The three tab readers of task 557 read what a page already wrote; a
+        # run finds them through ToolSearch when a look is not enough, as it
+        # finds the other readers.
+        "browser_console",
+        "browser_network",
+        "browser_extract",
+    }

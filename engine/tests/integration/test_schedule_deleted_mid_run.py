@@ -22,6 +22,7 @@ from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import ToolTarget
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
+from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.policy_fixture import PolicyFixture
@@ -63,10 +64,15 @@ def _fire_full_auto_schedule(fixture: PolicyFixture) -> _Fired:
         ),
     )
     assert record is not None and record.schedule_id == schedule.id
+    # A scheduled run queues in its home chat (task 566); claiming it
+    # is what binds its mode and start rule and starts it.
+    record = claim_next_chat_message(fixture.settings.database_path, record.conversation_id)
+    assert record is not None and record.schedule_id == schedule.id
     run = RunContext(
         record.id,
         "full_auto",
         schedule.id,
+        record.conversation_id,
         ConversationTaint(False),
         start_rule=record.start_rule,
     )

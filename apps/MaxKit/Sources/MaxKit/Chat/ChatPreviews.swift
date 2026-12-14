@@ -57,7 +57,7 @@ private struct ComposerPreviewHost: View {
     var body: some View {
         Composer(
             text: $text, placeholder: localized("Message"), onSend: { text = "" }, onMic: {},
-            onStop: nil, isRecording: false
+            onStop: nil, dictation: .idle, coveredByDrawer: false
         )
             .padding(MaxTheme.Spacing.screenMargin)
             .background(MaxTheme.ColorToken.background.color)
@@ -104,6 +104,40 @@ private struct ChatTranscriptPreview: View {
         }
         .background(MaxTheme.ColorToken.background.color)
     }
+}
+
+/// A schedule's home chat: the run's quiet event line over its answer,
+/// in both languages the screenshots check.
+private struct ScheduledEventPreview: View {
+    var body: some View {
+        VStack(spacing: 12) {
+            ScheduledEventLine("Sabah özeti · 08:30")
+            MessageBubble(
+                ChatMessage(
+                    id: UUID(), role: .assistant,
+                    text: "Üç yeni e-posta var; ikisi fatura, biri toplantı daveti.",
+                    date: .now, failure: nil
+                )
+            )
+            ScheduledEventLine("Morning summary · Yesterday 08:30")
+            HStack(spacing: 8) {
+                MaxTheme.verbatim("Morning summary", style: .body)
+                ScheduleChatBadge()
+                Spacer()
+            }
+        }
+        .padding(MaxTheme.Spacing.screenMargin)
+        .background(MaxTheme.ColorToken.background.color)
+    }
+}
+
+#Preview("Scheduled event line") {
+    ScheduledEventPreview()
+}
+
+#Preview("Scheduled event line, dark") {
+    ScheduledEventPreview()
+        .preferredColorScheme(.dark)
 }
 
 #Preview("Message bubbles") {

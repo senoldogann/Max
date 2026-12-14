@@ -250,10 +250,15 @@ def test_schedule_run_takes_the_stricter_of_schedule_and_chat_modes(
             ),
         )
         assert record is not None and record.schedule_id == schedule.id
+        # A scheduled run queues in its home chat (task 566); claiming
+        # it binds its mode and start rule and starts it.
+        record = claim_next_chat_message(fixture.settings.database_path, record.conversation_id)
+        assert record is not None and record.schedule_id == schedule.id
         run = RunContext(
             record.id,
             "full_auto",
             schedule.id,
+            record.conversation_id,
             ConversationTaint(False),
             start_rule=record.start_rule,
         )
@@ -314,6 +319,7 @@ def test_unreadable_policy_at_claim_binds_block_and_logs(
             "hi",
             "claude-subscription",
             None,
+            (),
         )
         claimed = claim_next_chat_message(fixture.settings.database_path, conversation.id)
     assert run.start_rule is not None

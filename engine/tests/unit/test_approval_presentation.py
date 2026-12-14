@@ -331,3 +331,30 @@ def test_emoji_costs_while_tainted_are_the_documented_ones() -> None:
     assert stored_text_fits_card("Owner likes \U0001f1fa\U0001f1f8")
     assert stored_text_fits_card("Owner likes \U0001f44d\U0001f3fd")
     assert stored_text_fits_card("Owner likes \U0001f600")
+
+
+def test_an_upload_card_shows_the_origin_not_the_bare_host() -> None:
+    """The bug (task 327 review): the Site row was the bare host, so
+    http://site:8080 and https://site read as the same site on the card
+    the owner approves a send on."""
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("http://site.example:8080", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "http://site.example:8080"
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("https://site.example", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "https://site.example"
+    # A default port is not spelled; other cards keep the bare host.
+    rows = _rows(
+        "browser_upload",
+        "send",
+        ToolTarget("https://site.example:443", "upload", "file chooser", "/tmp/a.txt (3 bytes)"),
+    )
+    assert rows["Site"] == "https://site.example"
+    rows = _rows("browser_act", "send", ToolTarget("http://site.example:8080/x", "click"))
+    assert rows["Site"] == "site.example"

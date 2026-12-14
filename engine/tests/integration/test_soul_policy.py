@@ -48,7 +48,12 @@ class _Fixture:
         )
         assert record is not None
         run = RunContext(
-            record.id, "full_auto", None, ConversationTaint(False), start_rule=record.start_rule
+            record.id,
+            "full_auto",
+            None,
+            record.conversation_id,
+            ConversationTaint(False),
+            start_rule=record.start_rule,
         )
         _ = self.tokens.mint(run)
         return run

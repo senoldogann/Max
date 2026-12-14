@@ -4,7 +4,9 @@ Marked ``live``; skipped where ``claude`` is not installed (CI). The lead runs
 them on the Mac with ``uv run pytest -m live``. Each scenario sends the full
 system prompt (base prompt, empty soul and memory, the context block with the
 daily-rhythm line) and the owner's turn with its ``[Current time]`` line, then
-grades the reply with the same checker the scripted tests pin.
+grades the reply with the same checker the scripted tests pin. A failure shows
+the reply and how the stream put it together; a retried message is not visible
+in it.
 """
 
 import asyncio
@@ -21,14 +23,22 @@ from maxd.agent.prompt import (
     with_current_time,
 )
 from maxd.memory import MemoryContents
-from maxd.providers.base import ChatMessage, TextDelta
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import ChatMessage, ProviderEvent
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
-from support.tone import SCENARIOS, ToneScenario, sentence_count, tone_problems
+from support.tone import (
+    SCENARIOS,
+    ToneScenario,
+    reply_text,
+    sentence_count,
+    stream_shape,
+    tone_problems,
+)
 
 _CLAUDE = shutil.which("claude")
 
 
-def _reply(tmp_path: Path, scenario: ToneScenario) -> str:
+def _events(tmp_path: Path, scenario: ToneScenario) -> list[ProviderEvent]:
     assert _CLAUDE is not None
     provider = ClaudeSubscriptionProvider(executable=Path(_CLAUDE), cwd=tmp_path)
     contents = MemoryContents("", "", "00000000000000aa", "00000000000000bb")
@@ -38,9 +48,8 @@ def _reply(tmp_path: Path, scenario: ToneScenario) -> str:
         [ChatMessage("user", scenario.prompt)], f"[Current time: {scenario.current_time}]"
     )
 
-    async def collect() -> str:
-        events = [event async for event in provider.stream(history, prompt, None)]
-        return "".join(event.text for event in events if isinstance(event, TextDelta))
+    async def collect() -> list[ProviderEvent]:
+        return [event async for event in provider.stream(history, prompt, None, CLI_DEFAULT)]
 
     return asyncio.run(collect())
 
@@ -49,9 +58,11 @@ def _reply(tmp_path: Path, scenario: ToneScenario) -> str:
 @pytest.mark.skipif(_CLAUDE is None, reason="the Claude Code CLI is not installed")
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=[scenario.name for scenario in SCENARIOS])
 def test_the_live_reply_keeps_the_tone(tmp_path: Path, scenario: ToneScenario) -> None:
-    reply = _reply(tmp_path, scenario)
-    assert tone_problems(reply) == [], reply
+    events = _events(tmp_path, scenario)
+    reply = reply_text(events)
+    shown = f"{reply}\n\nHow the stream put it together:\n{stream_shape(events)}"
+    assert tone_problems(reply) == [], shown
     if scenario.must_contain is not None:
-        assert scenario.must_contain in reply, reply
+        assert scenario.must_contain in reply, shown
     if scenario.max_sentences is not None:
-        assert sentence_count(reply) <= scenario.max_sentences, reply
+        assert sentence_count(reply) <= scenario.max_sentences, shown

@@ -38,7 +38,12 @@ class PolicyFixture:
         )
         assert record is not None
         run = RunContext(
-            record.id, mode, None, ConversationTaint(False), start_rule=record.start_rule
+            record.id,
+            mode,
+            None,
+            record.conversation_id,
+            ConversationTaint(False),
+            start_rule=record.start_rule,
         )
         self._run_tokens[run.run_id] = self.tokens.mint(run)
         return run

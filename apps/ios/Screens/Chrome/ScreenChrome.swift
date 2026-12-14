@@ -29,18 +29,29 @@ struct MainScreenChrome: ViewModifier {
     /// the app has no live connection: the profile would only repeat that,
     /// so the circle hides and the avatar is not a button.
     let onContext: (() -> Void)?
+    /// The chat screen's context circle is a menu: share the chat, or
+    /// open the profile it would otherwise open. The avatar still opens
+    /// the profile either way.
+    let sharesChat: Bool
 
     /// Told where the chrome ends, so the report toast floats under it.
     @Environment(ReportToastAnchor.self) private var toastAnchor: ReportToastAnchor?
     /// The open drawer hides the chrome, so only the dimmed content strip shows beside it.
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
 
+    /// The chrome leaves VoiceOver's reach while the drawer covers it. Each
+    /// circle is hidden on its own as well as with the bar around it: a
+    /// control that was just used stayed in the tree under a hidden container.
+    private var isCovered: Bool {
+        DrawerCoveredControl.topChrome.isCovered(drawerOpen: isBehindDrawer)
+    }
+
     func body(content: Content) -> some View {
         content
             .topChromeBar {
                 chrome
-                    .opacity(isBehindDrawer ? 0 : 1)
-                    .accessibilityHidden(isBehindDrawer)
+                    .opacity(isCovered ? 0 : 1)
+                    .accessibilityHidden(isCovered)
                     .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
                         toastAnchor?.chromeBottom = bottom
                     }
@@ -58,14 +69,23 @@ struct MainScreenChrome: ViewModifier {
                     diameter: MaxTheme.Spacing.chromeButtonSize,
                     action: onMenu
                 )
+                .accessibilityHidden(isCovered)
+                .accessibilityIdentifier("chrome-open-menu")
                 Spacer(minLength: MaxTheme.Spacing.screenMargin)
                 if let onContext {
-                    CircleIconButton(
-                        icon: contextIcon,
-                        label: contextLabel,
-                        diameter: MaxTheme.Spacing.chromeButtonSize,
-                        action: onContext
-                    )
+                    if sharesChat, let chatSession {
+                        chatContextMenu(onOpenProfile: onContext)
+                            .accessibilityHidden(isCovered)
+                    } else {
+                        CircleIconButton(
+                            icon: contextIcon,
+                            label: contextLabel,
+                            diameter: MaxTheme.Spacing.chromeButtonSize,
+                            action: onContext
+                        )
+                        .accessibilityHidden(isCovered)
+                        .accessibilityIdentifier("chrome-context")
+                    }
                 }
             }
             ChatTopBarIdentity(chatSession: chatSession, isConnected: isConnected, onOpen: onContext)
@@ -73,6 +93,26 @@ struct MainScreenChrome: ViewModifier {
         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         .padding(.top, MaxTheme.Spacing.chromeTopPadding)
         .padding(.bottom, MaxTheme.Spacing.chromeBottomPadding)
+    }
+
+    /// The chat's trailing circle as a menu: share the open chat as text,
+    /// or open the profile the plain circle opens.
+    private func chatContextMenu(onOpenProfile: @escaping () -> Void) -> some View {
+        Menu {
+            if let chatSession {
+                ChatShareControl(session: chatSession)
+            }
+            Button(contextLabel) { onOpenProfile() }
+                .accessibilityIdentifier("chrome-context-open-profile")
+        } label: {
+            CircleIconLabel(icon: contextIcon, diameter: MaxTheme.Spacing.chromeButtonSize)
+                .frame(
+                    minWidth: MaxTheme.Spacing.minTouchTarget,
+                    minHeight: MaxTheme.Spacing.minTouchTarget
+                )
+        }
+        .accessibilityLabel(String(localized: "Chat options"))
+        .accessibilityIdentifier("chrome-context")
     }
 }
 
@@ -114,6 +154,7 @@ extension View {
         isConnected: Bool,
         contextIcon: MaxIcon,
         contextLabel: String,
+        sharesChat: Bool,
         onMenu: @escaping () -> Void,
         onContext: (() -> Void)?
     ) -> some View {
@@ -124,7 +165,8 @@ extension View {
                 contextIcon: contextIcon,
                 contextLabel: contextLabel,
                 onMenu: onMenu,
-                onContext: onContext
+                onContext: onContext,
+                sharesChat: sharesChat
             )
         )
     }
@@ -141,7 +183,10 @@ struct ChatTopBarIdentity: View {
     let onOpen: (() -> Void)?
 
     var body: some View {
-        TopBarIdentity(avatarState: avatarState, statusLine: statusLine, onOpen: onOpen)
+        TopBarIdentity(
+            avatarState: avatarState, statusLine: statusLine, onOpen: onOpen,
+            onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } }
+        )
     }
 
     /// The chat session's live state, sleeping without a connection.
@@ -154,14 +199,20 @@ struct ChatTopBarIdentity: View {
     private var statusLine: ChatStatusLine? {
         guard isConnected else { return .notConnected }
         guard let chatSession else { return nil }
-        return chatStatusLine(for: chatSession.transcript, locale: .current)
+        return chatStatusLine(
+            for: chatSession.transcript, pendingCardVisible: chatSession.pendingCardVisible,
+            locale: .current
+        )
     }
 }
 
 extension ChatStatusLine {
     /// The status under the name pill while the app has no live connection.
     static var notConnected: ChatStatusLine {
-        ChatStatusLine(text: String(localized: "Not connected"), needsApproval: false)
+        ChatStatusLine(
+            text: String(localized: "Not connected"), needsApproval: false,
+            scrollsToPendingCard: false
+        )
     }
 }
 
@@ -178,35 +229,17 @@ struct TopBarIdentity: View {
     let statusLine: ChatStatusLine?
     /// Opens the profile; nil leaves the avatar a plain picture.
     let onOpen: (() -> Void)?
+    /// Scrolls to the pending card; only the waiting caption calls it,
+    /// and only while that caption shows (decision 3317).
+    let onCaptionTap: (() -> Void)?
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     /// The widest the pill may grow, so it stays between the two circles.
     private static let pillMaxWidth: CGFloat = 240
 
     var body: some View {
-        if let onOpen {
-            Button(action: onOpen) {
-                identity
-            }
-            .buttonStyle(MaxPressedOpacityStyle())
-            .accessibilityLabel(Text(identityLabel))
-            .accessibilityHint(Text("Opens the profile"))
-        } else {
-            identity
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(identityLabel))
-        }
-    }
-
-    private var identity: some View {
         VStack(spacing: -MaxTheme.Spacing.namePillOverlap) {
-            // Reactions are dropped until the iOS app has a client that queues them.
-            // The size and disc come from Appearance settings.
-            AvatarView(
-                state: avatarState,
-                size: appearance.tokens.avatarDiameter,
-                background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
-            ) { _ in }
+            avatar
             pill(status: nil)
                 .hidden()
                 .overlay(alignment: .top) {
@@ -216,7 +249,29 @@ struct TopBarIdentity: View {
                 }
         }
         .fixedSize()
-        .contentShape(Rectangle())
+    }
+
+    /// The avatar opens the profile; the waiting caption below it is its
+    /// own button, so the two taps never fight over the pill.
+    @ViewBuilder
+    private var avatar: some View {
+        // Reactions are dropped until the iOS app has a client that queues them.
+        // The size and disc come from Appearance settings.
+        let picture = AvatarView(
+            state: avatarState,
+            size: appearance.tokens.avatarDiameter,
+            background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
+        ) { _ in }
+        if let onOpen {
+            Button(action: onOpen) { picture }
+                .buttonStyle(MaxPressedOpacityStyle())
+                .accessibilityLabel(Text(identityLabel))
+                .accessibilityHint(Text("Opens the profile"))
+        } else {
+            picture
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(identityLabel))
+        }
     }
 
     /// VoiceOver reads the name with the status, so an approval the
@@ -234,12 +289,7 @@ struct TopBarIdentity: View {
             MaxTheme.text("Max", style: .namePill)
                 .lineLimit(1)
             if let status {
-                MaxTheme.verbatim(
-                    status.text, style: .caption,
-                    color: status.needsApproval ? .link : .textSecondary
-                )
-                .lineLimit(1)
-                .truncationMode(.middle)
+                caption(status)
             }
         }
         .padding(.horizontal, 14)
@@ -251,6 +301,27 @@ struct TopBarIdentity: View {
         .overlay {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
+    }
+
+    /// The status line. The waiting caption is a button that scrolls to
+    /// the pending card it stands for; any other status is plain text.
+    @ViewBuilder
+    private func caption(_ status: ChatStatusLine) -> some View {
+        let text = MaxTheme.verbatim(
+            status.text, style: .caption,
+            color: status.needsApproval ? .link : .textSecondary
+        )
+        .lineLimit(1)
+        .truncationMode(.middle)
+        if status.scrollsToPendingCard, let onCaptionTap {
+            Button(action: onCaptionTap) { text }
+                .buttonStyle(MaxPressedOpacityStyle())
+                .accessibilityLabel(Text(status.text))
+                .accessibilityHint(Text("Scrolls to the card"))
+                .accessibilityIdentifier("chrome-waiting-caption")
+        } else {
+            text
         }
     }
 }

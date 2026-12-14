@@ -1,5 +1,6 @@
 """Approval seam shared by Max tool handlers."""
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -27,6 +28,10 @@ class ToolTarget:
     #: approves the text itself, so it is never cut. It is not a target
     #: the classifier reads and never enters the summary.
     stored: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    #: The drop zone an upload was dropped on (task 504): its role and
+    #: accessible name, for the card's Control row. Its presence is what
+    #: makes the card read "drop" instead of "upload".
+    drop_target: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +46,19 @@ class GateDecision:
         if self.live is not None and (refused := self.live()) is not None:
             return refused.reason
         return None
+
+
+async def refusal_off_loop(decision: GateDecision, fallback: str) -> str | None:
+    """``decision.refusal`` with its database read off the event loop.
+
+    ``live`` re-reads the policy and the run state; on a locked
+    database that read waits out the busy timeout, so async handlers
+    on the browser and desktop paths read it in a thread (task 397).
+    A refused decision reads nothing and answers at once.
+    """
+    if not decision.allowed or decision.live is None:
+        return decision.refusal(fallback)
+    return await asyncio.to_thread(decision.refusal, fallback)
 
 
 class Gate(Protocol):

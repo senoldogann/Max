@@ -1,5 +1,6 @@
 """Multi-step act: resolve refs, re-validate them, act, settle each step."""
 
+import asyncio
 import json
 import math
 import re
@@ -167,7 +168,9 @@ async def _run_step(
     started = time.monotonic()
     try:
         locator = await _checked_locator(page, step, issued_refs, action_timeout_ms, approved)
-        if live is not None and (refused := live()) is not None:
+        # ``live`` re-reads the gate's database; keep that read off
+        # the event loop so a locked database cannot hold it.
+        if live is not None and (refused := await asyncio.to_thread(live)) is not None:
             raise BrowserDriverError(refused.reason)
         await _execute(page, step, locator, action_timeout_ms)
     except BrowserDriverError as error:
@@ -229,8 +232,8 @@ async def _checked_locator(
                     raise ApprovalTargetChangedError(TARGET_CHANGED)
             return None
         if step.ref is not None:
-            locator = await _resolve(page, step.ref, issued_refs, timeout_ms)
-            element = issued_refs[step.ref]  # _resolve matched fresh role and name
+            locator = await resolve_ref(page, step.ref, issued_refs, timeout_ms)
+            element = issued_refs[step.ref]  # resolve_ref matched fresh role and name
         elif approved is not None and step.action == "press":
             locator, element = await focused(page, timeout_ms)
         if approved is not None:
@@ -307,7 +310,7 @@ async def _require_in_viewport(page: Page, step: Step, points: list[tuple[float,
             )
 
 
-async def _resolve(
+async def resolve_ref(
     page: Page,
     ref: str,
     issued_refs: Mapping[str, ElementRef],

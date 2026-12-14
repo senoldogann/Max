@@ -1,22 +1,52 @@
 """Private atomic storage keeps open ideas bounded and remembers the daily slot."""
 
 import stat
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from maxd.ideas.models import ChatIdea, ScheduleIdea
-from maxd.ideas.store import IdeaStore, remember
+from maxd.ideas.store import IdeaStore, IdeaStoreError, Reservation, remember
 
 
 def test_daily_attempt_survives_reopen(tmp_path: Path) -> None:
     path = tmp_path / "ideas.json"
     today = datetime(2026, 12, 10, 9, tzinfo=UTC).date()
-    assert IdeaStore(path).reserve(today, False)
-    assert not IdeaStore(path).reserve(today, False)
-    assert IdeaStore(path).reserve(today, True)
-    assert not IdeaStore(path).reserve(today - timedelta(days=1), False)
-    assert IdeaStore(path).reserve(today + timedelta(days=1), False)
+    assert IdeaStore(path).reserve(today, False).taken
+    assert not IdeaStore(path).reserve(today, False).taken
+    assert IdeaStore(path).reserve(today, True).taken
+    assert not IdeaStore(path).reserve(today - timedelta(days=1), False).taken
+    assert IdeaStore(path).reserve(today + timedelta(days=1), False).taken
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
+
+
+def test_reserve_answers_the_attempt_it_replaced(tmp_path: Path) -> None:
+    store = IdeaStore(tmp_path / "ideas.json")
+    day = date(2026, 12, 12)
+    yesterday = day - timedelta(days=1)
+    assert store.reserve(yesterday, False) == Reservation(True, None)
+    assert store.reserve(day, False) == Reservation(True, yesterday)
+    assert store.reserve(day, False) == Reservation(False, day)
+    assert store.reserve(day, True) == Reservation(True, day)
+
+
+def test_release_gives_back_only_the_day_it_reserved(tmp_path: Path) -> None:
+    """Task 436: a job refused by a restarting engine undoes its own reserve."""
+    store = IdeaStore(tmp_path / "ideas.json")
+    day = date(2026, 12, 12)
+    yesterday, tomorrow = day - timedelta(days=1), day + timedelta(days=1)
+    assert store.reserve(yesterday, False).taken
+    # The refused daily check gives the day back, so it can be taken again.
+    store.release(day, store.reserve(day, False).before)
+    assert store.reserve(day, False) == Reservation(True, yesterday)
+    # A refresh refused after today's check ran leaves the day taken.
+    store.release(day, store.reserve(day, True).before)
+    assert store.reserve(day, False) == Reservation(False, day)
+    # A later day recorded since is not undone.
+    assert store.reserve(tomorrow, False).taken
+    store.release(day, yesterday)
+    assert store.reserve(tomorrow, False) == Reservation(False, tomorrow)
 
 
 def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
@@ -34,7 +64,7 @@ def test_only_twenty_distinct_open_ideas_survive(tmp_path: Path) -> None:
     listed = store.list_open()
     assert len(listed) == 20
     assert {idea.spec.title for idea in listed} == {f"Idea {n}" for n in range(5, 25)}
-    assert not store.reserve(now.date(), False)
+    assert not store.reserve(now.date(), False).taken
     already_open = listed[0]
     store.add([already_open.spec], now, "Europe/Istanbul")
     assert store.list_open() == listed
@@ -102,3 +132,16 @@ def test_dismissed_keys_are_bounded_oldest_first() -> None:
     keys = [f"k{n}" for n in range(500)]
     assert remember(keys, "new") == [*keys[1:], "new"]
     assert remember(["a", "b"], "a") == ["b", "a"]
+
+
+def test_a_corrupt_file_is_a_store_error_not_a_validation_error(tmp_path: Path) -> None:
+    """Task 473 item 3, from the review of PR #338: a corrupt ideas.json
+    raised pydantic's ValidationError, the same type a malformed provider
+    reply raises, so the ideas run ended blaming the provider."""
+    path = tmp_path / "ideas.json"
+    _ = path.write_text('{"version":1,"ideas":[{"id":7}]}\n', encoding="utf-8")
+    with pytest.raises(IdeaStoreError):
+        _ = IdeaStore(path).list_open()
+    _ = path.write_bytes(b"\xff\xfe not json")
+    with pytest.raises(IdeaStoreError):
+        _ = IdeaStore(path).reserve(date(2026, 12, 12), False)

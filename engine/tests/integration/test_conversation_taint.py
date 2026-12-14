@@ -30,6 +30,7 @@ from maxd.api.run_limits import RunLimits
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, ToolCall
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
@@ -68,7 +69,7 @@ class _Fixture:
         self.conversation = ConversationStore(self.settings.database_path).create_conversation(
             "taint"
         )
-        self.previous: str | None = None
+        self.previous = None
 
     def run(self) -> RunContext:
         """A new run on the same conversation, its taint read from the store.
@@ -76,16 +77,21 @@ class _Fixture:
         The previous run finishes first, so the new one is the running run.
         """
         if self.previous is not None:
-            RunStore(self.settings.database_path).finish_run(self.previous, "done")
+            RunStore(self.settings.database_path).finish_existing_run(self.previous, Done(), "")
         record = enqueue(
             self.settings.database_path,
             MessageRun(self.conversation.id, "go", "claude-subscription", "full_auto", None),
         )
         assert record is not None and record.status == "running"
-        self.previous = record.id
+        self.previous = record
         tainted = self.taint.is_tainted(self.conversation.id)
         run = RunContext(
-            record.id, "full_auto", None, ConversationTaint(tainted), start_rule=record.start_rule
+            record.id,
+            "full_auto",
+            None,
+            record.conversation_id,
+            ConversationTaint(tainted),
+            start_rule=record.start_rule,
         )
         _ = self.tokens.mint(run)
         return run
@@ -148,7 +154,11 @@ class _SearchingProvider:
     """The CLI's own web search: a tool call in the stream, never an MCP call."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield ToolCall("search-1", "web_search", '{"query": "news"}')
         yield Done()
@@ -165,6 +175,7 @@ def test_a_web_search_in_the_stream_taints_the_conversation(tmp_path: Path) -> N
             tidy_seconds=60,
             text_job_seconds=60,
             scheduled_concurrency=1,
+            advance_retry_seconds=(0.0, 0.0, 0.0),
         )
         launcher = RunLauncher(
             settings,
@@ -180,7 +191,7 @@ def test_a_web_search_in_the_stream_taints_the_conversation(tmp_path: Path) -> N
         chat = ConversationStore(settings.database_path).create_conversation("search")
         taint = ConversationTaintStore(settings.database_path)
         assert not taint.is_tainted(chat.id)
-        run_id = launcher.interactive(chat.id, "What is new?", None)
+        run_id = launcher.interactive(chat.id, "What is new?", None, ())
         assert run_id is not None
         runs = RunStore(settings.database_path)
         async with asyncio.timeout(HANG_GUARD_SECONDS):

@@ -7,6 +7,7 @@ from typing import cast
 
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error
+from maxd.run_error_detail import INTERRUPTED_MESSAGE, STOPPED_MESSAGE
 from maxd.schedules.models import SchedulePatch, ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run
@@ -100,16 +101,98 @@ def test_no_device_token_means_no_sends_and_no_errors(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_an_interactive_run_does_not_push_its_finish(tmp_path: Path) -> None:
+def test_an_interactive_run_pushes_its_finish_when_no_device_watches(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
-        fixture.launcher.interactive(conversation.id, "hello", None)
+        fixture.launcher.interactive(conversation.id, "hello", None, ())
         run_id = last_run_id(fixture.settings)
+        await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+        await wait_sends(fixture.sender, 1)
+
+        [_, _, _, payload] = fixture.sender.sent[0]
+        assert payload["kind"] == "run_finished"
+        assert payload["run_id"] == run_id
+        assert payload["conversation_id"] == conversation.id
+        assert alert(payload)["body"] == "Checked the inbox: 3 new messages."
+
+    asyncio.run(scenario())
+
+
+def test_an_interactive_run_a_device_watches_pushes_nothing(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
+        assert run_id is not None
+        with fixture.watchers.watching(run_id):
+            await wait_finished(fixture.settings, run_id)
+            await settle(fixture)
+
+        assert fixture.sender.sent == []
+
+    asyncio.run(scenario())
+
+
+def test_an_interactive_run_whose_end_a_device_read_pushes_nothing(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
+        assert run_id is not None
+        # The reader took the run's terminal event and then closed its stream.
+        fixture.watchers.delivered(run_id)
         await wait_finished(fixture.settings, run_id)
         await settle(fixture)
 
         assert fixture.sender.sent == []
+
+    asyncio.run(scenario())
+
+
+def test_a_chat_run_the_owner_stopped_pushes_nothing(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
+        assert run_id is not None
+        record = await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+        before = len(fixture.sender.sent)
+
+        # The owner's own Stop, and the engine restarting, are not news.
+        await fixture.notifier.run_ended(record, Error("interrupted", STOPPED_MESSAGE), "", True)
+        restarted = Error("interrupted", INTERRUPTED_MESSAGE)
+        await fixture.notifier.run_ended(record, restarted, "", True)
+        await settle(fixture)
+
+        assert len(fixture.sender.sent) == before
+
+    asyncio.run(scenario())
+
+
+def test_a_chat_run_blocked_by_its_window_pushes_the_window_once(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
+        conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
+        assert run_id is not None
+        record = await wait_finished(fixture.settings, run_id)
+        await settle(fixture)
+        before = len(fixture.sender.sent)
+
+        blocked = Error("quota", "The five-hour limit is used up.", resets_at=1796883000)
+        await fixture.notifier.run_ended(record, blocked, "", True)
+        await fixture.notifier.run_ended(record, blocked, "", True)
+        await settle(fixture)
+
+        # The used-up window keeps its own once-per-window push, and the
+        # chat failure adds nothing beside it.
+        assert len(fixture.sender.sent) == before + 1
+        [_, _, _, payload] = fixture.sender.sent[before]
+        assert payload["kind"] == "run_blocked"
+        assert payload["run_id"] == run_id
 
     asyncio.run(scenario())
 

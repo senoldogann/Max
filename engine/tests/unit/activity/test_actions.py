@@ -20,9 +20,19 @@ EXPECTED_TOOLS = {
     "browser_look",
     "browser_find",
     "browser_act",
+    "browser_action_save",
+    "browser_action_run",
     "browser_check",
     "browser_screenshot",
     "browser_upload",
+    "vault_list",
+    "fill_secret",
+    "browser_extension_load",
+    "browser_extension_list",
+    "browser_extension_remove",
+    "browser_console",
+    "browser_network",
+    "browser_extract",
     "desktop_look",
     "desktop_act",
     "goal_list",
@@ -34,9 +44,12 @@ EXPECTED_TOOLS = {
     "memory_write",
     "memory_append",
     "present_items",
+    "present_page",
+    "ask_owner",
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "request_secret",
 }
 
 #: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.
@@ -78,8 +91,9 @@ def test_a_tool_without_a_kind_raises() -> None:
         action_kind("teleport")
 
 
-def test_showing_cards_reads_as_a_reply() -> None:
+def test_showing_cards_or_a_question_reads_as_a_reply() -> None:
     assert action_kinds(["present_items"]) == ("replied",)
+    assert action_kinds(["ask_owner"]) == ("replied",)
     assert action_kinds(["web_search", "present_items"]) == ("browsed_web", "replied")
 
 

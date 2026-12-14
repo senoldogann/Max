@@ -15,7 +15,7 @@ from maxd.memory.diff import LineChange
 from maxd.memory.files import MemoryChangedError
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class DenyGate:
@@ -140,7 +140,9 @@ def test_every_write_backs_up_the_file_it_replaces_with_rotation(tmp_path: Path)
         files = _files(tmp_path)
         registry = _registry(files, tmp_path)
         for i in range(BACKUP_LIMIT + 2):
-            run = RunContext(f"run-{i}", "full_auto", None, ConversationTaint(False))
+            run = RunContext(
+                f"run-{i}", "full_auto", None, "fixture-chat", ConversationTaint(False)
+            )
             result = await registry.call(run, "memory_write", _write(files, "soul", f"soul {i}"))
             assert not result.is_error
         memory = await registry.call(_RUN, "memory_write", _write(files, "memory", "fact"))
@@ -224,8 +226,7 @@ def test_a_soul_change_is_reported_with_its_run_and_nothing_else_is(tmp_path: Pa
         changed: list[str] = []
         tools.on_soul_change(changed.append)
         registry = tools.registry()
-        other = RunContext("other", "full_auto", None, ConversationTaint(False))
-
+        other = RunContext("other", "full_auto", None, "fixture-chat", ConversationTaint(False))
         stale = _write(files, "soul", "stale")
         assert not (await registry.call(_RUN, "memory_write", _write(files, "soul", "A"))).is_error
         assert (await registry.call(other, "memory_write", stale)).is_error
@@ -333,7 +334,7 @@ def test_a_copy_equal_to_the_newest_backup_is_skipped(tmp_path: Path) -> None:
         registry = _registry(files, tmp_path)
         await _ok(
             registry,
-            RunContext("first", "full_auto", None, ConversationTaint(False)),
+            RunContext("first", "full_auto", None, "fixture-chat", ConversationTaint(False)),
             "memory_write",
             _write(files, "memory", "A"),
         )
@@ -342,7 +343,7 @@ def test_a_copy_equal_to_the_newest_backup_is_skipped(tmp_path: Path) -> None:
         _ = files.write_if_current("memory", template, files.snapshot("memory").sha256)
         await _ok(
             registry,
-            RunContext("second", "full_auto", None, ConversationTaint(False)),
+            RunContext("second", "full_auto", None, "fixture-chat", ConversationTaint(False)),
             "memory_write",
             _write(files, "memory", "B"),
         )

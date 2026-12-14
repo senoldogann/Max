@@ -7,13 +7,14 @@ from pathlib import Path
 import pytest
 
 from maxd.json_logging import JsonFormatter
-from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import ChatMessage, Done, Error, ProviderEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.claude_cli.parse import MINIMUM_CLAUDE_VERSION, format_cli_version
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "claude_reply_turns.jsonl"
 
-_EXPECTED: list[StreamEvent] = [
+_EXPECTED: list[ProviderEvent] = [
     TextDelta("I will "),
     TextDelta("check the notes."),
     ToolCall("fixture-tool-browser_navigate", "browser_navigate", "{}"),
@@ -43,11 +44,16 @@ def _fake_claude(tmp_path: Path, version_output: str) -> tuple[Path, Path]:
     return executable, marker
 
 
-def _collect(executable: Path, tmp_path: Path) -> list[StreamEvent]:
+def _collect(executable: Path, tmp_path: Path) -> list[ProviderEvent]:
     provider = ClaudeSubscriptionProvider(executable, tmp_path)
 
-    async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream([ChatMessage("user", "hello")], "", None)]
+    async def collect() -> list[ProviderEvent]:
+        return [
+            event
+            async for event in provider.stream(
+                [ChatMessage("user", "hello")], "", None, CLI_DEFAULT
+            )
+        ]
 
     return asyncio.run(collect())
 
@@ -55,11 +61,13 @@ def _collect(executable: Path, tmp_path: Path) -> list[StreamEvent]:
 def test_a_cli_below_the_minimum_is_refused_before_the_run(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    executable, marker = _fake_claude(tmp_path, "1.9.9 (Claude Code)")
+    # 2.1.6 is one release short: tool search became the default in 2.1.7, and Max's
+    # runs name ToolSearch in --tools (task 343).
+    executable, marker = _fake_claude(tmp_path, "2.1.6 (Claude Code)")
     assert _collect(executable, tmp_path) == [
         Error(
             "unavailable",
-            "claude 1.9.9 is too old for Max; update Claude Code to "
+            "claude 2.1.6 is too old for Max; update Claude Code to "
             f"{format_cli_version(MINIMUM_CLAUDE_VERSION)} or newer "
             "with `claude update` and try again",
         )
@@ -67,11 +75,19 @@ def test_a_cli_below_the_minimum_is_refused_before_the_run(
     assert not marker.exists()
     record = next(record for record in caplog.records if record.msg == "claude_version_too_old")
     rendered = JsonFormatter().format(record)
-    assert '"installed": "1.9.9"' in rendered
+    assert '"installed": "2.1.6"' in rendered
     assert f'"minimum": "{format_cli_version(MINIMUM_CLAUDE_VERSION)}"' in rendered
 
 
-def test_a_cli_at_or_above_the_minimum_runs(tmp_path: Path) -> None:
+def test_a_cli_exactly_at_the_minimum_runs(tmp_path: Path) -> None:
+    executable, marker = _fake_claude(
+        tmp_path, f"{format_cli_version(MINIMUM_CLAUDE_VERSION)} (Claude Code)"
+    )
+    assert _collect(executable, tmp_path) == _EXPECTED
+    assert marker.exists()
+
+
+def test_a_cli_above_the_minimum_runs(tmp_path: Path) -> None:
     executable, marker = _fake_claude(tmp_path, "2.1.337 (Claude Code)")
     assert _collect(executable, tmp_path) == _EXPECTED
     assert marker.exists()

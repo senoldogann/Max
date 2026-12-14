@@ -1,5 +1,6 @@
 """Browser tools, each on the calling run's own tab, with a gate before actions."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -12,10 +13,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from maxd.action_identity import ActionIdentity
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
+from maxd.agent.tools.replay_capture import capture, keep_capture, replayable
+from maxd.agent.tools.replay_guard import REPLAY_BATCH
 from maxd.agent.tools.targets import RISKY_BATCH, classifier_target, risky_batch
 from maxd.approvals.types import LiveCheck
 from maxd.browser.driver import (
@@ -26,6 +28,10 @@ from maxd.browser.driver import (
     front_check,
     render_check,
 )
+from maxd.browser.driver.read import ApprovedRead
+from maxd.browser.failures import closed_hint, log_browser_failure
+from maxd.browser.replay_recipe import ReplayBatch
+from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
@@ -54,7 +60,7 @@ class _Check(_NoArguments):
     timeout_s: float = Field(default=30.0, ge=1.0, le=120.0)
 
 
-def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
+def browser_spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
     return ToolSpec(name, description, cast(JsonObject, model.model_json_schema()))
 
 
@@ -74,7 +80,7 @@ def _validate_url(url: str) -> bool:
         return False
 
 
-def _result(text: str) -> ToolResult:
+def text_result(text: str) -> ToolResult:
     initial = text.split("\n<", 1)[0]
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
 
@@ -87,24 +93,32 @@ class _Plan:
 
 
 def _text_read(
-    read: Callable[[BrowserView], Awaitable[str]],
-) -> Callable[[BrowserView], Awaitable[ToolResult]]:
-    async def result(view: BrowserView) -> ToolResult:
-        return _result(await read(view))
+    read: Callable[[BrowserView, ApprovedRead], Awaitable[str]],
+) -> Callable[[BrowserView, ApprovedRead], Awaitable[ToolResult]]:
+    async def result(view: BrowserView, approved: ApprovedRead) -> ToolResult:
+        return text_result(await read(view, approved))
 
     return result
 
 
 class BrowserTools:
-    def __init__(self, browser: BrowserService, gate: Gate) -> None:
+    def __init__(
+        self, browser: BrowserService, gate: Gate, trail: ReplayTrail | None = None
+    ) -> None:
         self._browser = browser
         self._gate = gate
+        self._trail = trail
+
+    def _view(self, run_id: str) -> BrowserView:
+        view = self._browser.view(run_id)
+        view.track_replay = self._trail is not None
+        return view
 
     def registry(self) -> ToolRegistry:
         return ToolRegistry(
             (
                 (
-                    _spec(
+                    browser_spec(
                         "browser_navigate",
                         "Open a web page in the run's tab and read it. Prefer the site's home "
                         "page or a search result over a guessed deep URL, then click through "
@@ -115,7 +129,7 @@ class BrowserTools:
                     self.navigate,
                 ),
                 (
-                    _spec(
+                    browser_spec(
                         "browser_look",
                         f"Read the current page in the run's tab ({VIEW_BUDGET_CHARS:,} "
                         "characters; '# truncated' means scroll with browser_act, then look "
@@ -126,7 +140,7 @@ class BrowserTools:
                     self.look,
                 ),
                 (
-                    _spec(
+                    browser_spec(
                         "browser_find",
                         "Search the whole current page for text: matching lines with their "
                         "refs and matching links with absolute URLs, up to 30 each. Use it "
@@ -136,7 +150,7 @@ class BrowserTools:
                     self.find,
                 ),
                 (
-                    _spec(
+                    browser_spec(
                         "browser_act",
                         "Batch up to ten steps using refs from the latest view or "
                         "browser_find. Use the site's own menus, search, filters and sort. "
@@ -150,7 +164,7 @@ class BrowserTools:
                     self.act,
                 ),
                 (
-                    _spec(
+                    browser_spec(
                         "browser_check",
                         "Find the human check in front of the page, press it like a person, "
                         "and say what happened.",
@@ -174,19 +188,19 @@ class BrowserTools:
             # Hard deny before the gate: no policy choice or approval opens it.
             return ToolResult(ENGINE_PAGE, True)
         async with self._browser.actions(run.run_id):
-            view = self._browser.view(run.run_id)
+            view = self._view(run.run_id)
             previous_epoch = view.epoch
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions(run.run_id):
             if view.epoch != previous_epoch:
                 return changed()
             try:
-                if denied := decision.refusal("Max did not allow navigation."):
+                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
                 await self._browser.session()
-                if denied := decision.refusal("Max did not allow navigation."):
+                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
-                return _result(await view.navigate(url))
+                return text_result(await view.navigate(url))
             except PlaywrightError as error:
                 reason = log_browser_failure("browser_navigate", error)
                 return ToolResult(
@@ -198,13 +212,14 @@ class BrowserTools:
             _NoArguments.model_validate(arguments)
         except ValidationError:
             return ToolResult("browser_look takes no arguments.", True)
+        self._view(run.run_id)
         return await gated_read(
             self._browser,
             self._gate,
             run,
             "browser_look",
             "Max did not allow this look.",
-            _text_read(lambda view: view.look()),
+            _text_read(lambda view, approved: view.look_approved(approved)),
         )
 
     async def find(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -212,13 +227,14 @@ class BrowserTools:
             text = _Find.model_validate(arguments).text
         except ValidationError:
             return ToolResult("Give browser_find the text to search for.", True)
+        self._view(run.run_id)
         return await gated_read(
             self._browser,
             self._gate,
             run,
             "browser_find",
             "Max did not allow this search.",
-            _text_read(lambda view: view.find(text)),
+            _text_read(lambda view, approved: view.find(text, approved)),
         )
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
@@ -250,23 +266,44 @@ class BrowserTools:
             )
         return _Plan(view.epoch, tuple(targets), tuple(identities))
 
+    @staticmethod
+    async def _still_replay(view: BrowserView, batch: ReplayBatch, steps: list[Step]) -> bool:
+        refs = {
+            step.ref: trusted.target
+            for step, trusted in zip(steps, batch.steps, strict=True)
+            if step.ref is not None and step.action == trusted.action
+        }
+        return len(refs) == len(steps) and await view.replay_matches(batch.before.url, refs)
+
     async def act(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
             steps = _Act.model_validate(arguments).steps
         except ValidationError:
             return ToolResult("Give browser_act between one and ten valid steps.", True)
-        view = self._browser.view(run.run_id)
+        view = self._view(run.run_id)
+        replay = REPLAY_BATCH.get()
+        if replay is not None and len(steps) != len(replay.steps):
+            return changed()
         try:
             async with self._browser.actions(run.run_id):
+                if replay is not None and not await self._still_replay(view, replay, steps):
+                    return changed()
                 planned = await self._plan(view, steps)
-            if isinstance(planned, ToolResult):
-                return planned
-            if risky_batch(self._gate, run, "browser_act", planned.targets):
+                if isinstance(planned, ToolResult):
+                    return planned
+                recorded = (
+                    capture(run, view, steps, planned.targets) if self._trail is not None else None
+                )
+                if replay is not None and not all(replayable(target) for target in planned.targets):
+                    return ToolResult("This action cannot be replayed.", True)
+            if await asyncio.to_thread(
+                risky_batch, self._gate, run, "browser_act", planned.targets
+            ):
                 return ToolResult(RISKY_BATCH, True)
             decisions: list[GateDecision] = []
             for target in planned.targets:
                 decision = await self._gate.check(run, "browser_act", target)
-                if denied := decision.refusal("Max did not allow this action."):
+                if denied := await refusal_off_loop(decision, "Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
             # A step the gate passed as a commit may have its own confirm()
@@ -278,11 +315,16 @@ class BrowserTools:
             async with self._browser.actions(run.run_id):
                 if view.epoch != planned.epoch:
                     return changed()
-                return _result(
+                if replay is not None and not await self._still_replay(view, replay, steps):
+                    return changed()
+                result = text_result(
                     await view.act_checked(
                         steps, planned.identities, [item.live for item in decisions], commits
                     )
                 )
+                if self._trail is not None and replay is None:
+                    keep_capture(self._trail, run, view, recorded)
+                return result
         except BrowserDriverError as error:
             _LOG.warning("browser_tool_failed", extra={"tool": "browser_act", "error": error.code})
             return ToolResult("The browser could not complete these steps. Look again.", True)
@@ -315,7 +357,7 @@ class BrowserTools:
             timeout_s = _Check.model_validate(arguments).timeout_s
         except ValidationError:
             return ToolResult("Give browser_check a timeout in seconds.", True)
-        view = self._browser.view(run.run_id)
+        view = self._view(run.run_id)
         async with self._browser.actions(run.run_id):
             previous_epoch = view.epoch
             url = view.issued_url()
@@ -334,7 +376,7 @@ class BrowserTools:
             decision = await self._gate.check(
                 run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)
             )
-            if denied := decision.refusal("Max did not allow this check."):
+            if denied := await refusal_off_loop(decision, "Max did not allow this check."):
                 return ToolResult(denied, True)
             authorized = (front.kind, front.role)
             live = decision.live

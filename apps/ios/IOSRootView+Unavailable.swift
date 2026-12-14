@@ -23,7 +23,8 @@ extension IOSRootView {
             TopBarIdentity(
                 avatarState: .sleeping,
                 statusLine: .notConnected,
-                onOpen: nil
+                onOpen: nil,
+                onCaptionTap: nil
             )
             .padding(.top, MaxTheme.Spacing.chromeTopPadding)
             unavailableView
@@ -69,6 +70,6 @@ extension IOSRootView {
             return
         }
         dismissSheet()
-        onUnpaired()
+        Task { await leavePairing() }
     }
 }

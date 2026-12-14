@@ -25,8 +25,16 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.notify.notifier import PushNotifier
-from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, ToolCall
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    Error,
+    McpConnection,
+    StreamEvent,
+    ToolCall,
+)
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.schedules.scheduler import SystemClock
@@ -50,6 +58,7 @@ def _limits() -> RunLimits:
         tidy_seconds=60,
         text_job_seconds=60,
         scheduled_concurrency=1,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 
@@ -72,7 +81,11 @@ class _AppendingProvider:
         self.result: str | None = None
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)
@@ -117,10 +130,10 @@ def test_a_tainted_conversation_asks_in_a_real_second_run(tmp_path: Path) -> Non
         )
         assert first is not None
         ConversationTaintStore(settings.database_path).mark_run(first.id)
-        RunStore(settings.database_path).finish_run(first.id, "done")
+        RunStore(settings.database_path).finish_existing_run(first, Done(), "")
         before = (tmp_path / "MEMORY.md").read_bytes()
 
-        run_id = launcher.interactive(chat.id, "remember this", None)
+        run_id = launcher.interactive(chat.id, "remember this", None, ())
         assert run_id is not None
         store = ApprovalStore(settings.database_path)
         card = None
@@ -151,7 +164,11 @@ def test_a_tainted_conversation_asks_in_a_real_second_run(tmp_path: Path) -> Non
 
 class _SearchingProvider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield ToolCall("search-1", "web_search", '{"query": "news"}')
         yield Done()
@@ -181,7 +198,7 @@ def test_a_store_failure_on_the_stream_mark_fails_the_run_closed(
 
         monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
         chat = ConversationStore(settings.database_path).create_conversation("search")
-        run_id = launcher.interactive(chat.id, "What is new?", None)
+        run_id = launcher.interactive(chat.id, "What is new?", None, ())
         assert run_id is not None
         finished = await _wait_status(settings, run_id, "error")
         assert finished.status == "error"

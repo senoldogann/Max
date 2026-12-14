@@ -13,6 +13,7 @@ from maxd.agent.tools.registry import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFile, MemoryFiles
 from maxd.notify.notifier import PushNotifier
 from maxd.notify.sender import Delivery, PushOptions
+from maxd.run_watchers import RunWatchers
 from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.goals import ScheduleStore
@@ -48,7 +49,9 @@ def test_a_run_that_changes_soul_pushes_once_without_its_text(tmp_path: Path) ->
         assert device_id is not None
         devices.set_push_token(device_id, "ab" * 32, "sandbox")
         sender = _RecordingSender()
-        notifier = PushNotifier(sender, devices, ScheduleStore(settings.database_path), 600.0)
+        notifier = PushNotifier(
+            sender, devices, ScheduleStore(settings.database_path), 600.0, RunWatchers()
+        )
         tools = MemoryTools(files, FullAutoGate(), tmp_path / "memory-backups")
         tools.on_soul_change(notifier.soul_changed)
         registry = tools.registry()
@@ -59,8 +62,8 @@ def test_a_run_that_changes_soul_pushes_once_without_its_text(tmp_path: Path) ->
             arguments: JsonObject = {"file": file, "revision": current.revision, "content": content}
             assert not (await registry.call(run, "memory_write", arguments)).is_error
 
-        first = RunContext("run-1", "full_auto", None, ConversationTaint(False))
-        second = RunContext("run-2", "full_auto", None, ConversationTaint(False))
+        first = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        second = RunContext("run-2", "full_auto", None, "fixture-chat", ConversationTaint(False))
         await write(first, "soul", "Secret soul line one.")
         await write(first, "soul", "Secret soul line two.")
         await write(first, "memory", "A memory fact.")

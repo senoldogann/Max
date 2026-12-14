@@ -1,4 +1,4 @@
-"""Scheduled runs fire, finish and record their outcome in their own chat."""
+"""Scheduled runs fire, finish and record their outcome in their home chat."""
 
 import asyncio
 import json
@@ -12,9 +12,12 @@ import pytest
 from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.go_run import GO_CHAT_PROMPT
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
+from maxd.providers.opencode_go import OpenCodeGo
+from maxd.providers.secrets import Secrets
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore, connect
@@ -67,19 +70,27 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert len(ids) == 2
             for run_id in ids:
                 await wait_done(settings, run_id)
-            assert provider.messages == [[ChatMessage(role="user", text="Summarize")]] * 2
-            # The provider prompt carried the firing frame (task 228).
-            assert all(
-                SCHEDULED_FIRING_FRAME in turn.text
-                for turns in provider.raw_messages
-                for turn in turns
-            )
+            # Both slots append to the one home chat, and the second
+            # run sees the first turn (task 566).
+            assert provider.messages == [
+                [ChatMessage(role="user", text="Summarize")],
+                [
+                    ChatMessage(role="user", text="Summarize"),
+                    ChatMessage(role="assistant", text="done"),
+                    ChatMessage(role="user", text="Summarize"),
+                ],
+            ]
+            # The provider prompt carried the firing frame (task 228)
+            # on the newest turn only, never on an earlier one.
+            for turns in provider.raw_messages:
+                assert SCHEDULED_FIRING_FRAME in turns[-1].text
+                assert all(SCHEDULED_FIRING_FRAME not in turn.text for turn in turns[:-1])
             store = RunStore(settings.database_path)
             runs = [store.get_run(run_id) for run_id in ids]
             assert all(
                 run and run.schedule_id == schedule_id and run.status == "done" for run in runs
             )
-            assert len({run.conversation_id for run in runs if run}) == 2
+            assert len({run.conversation_id for run in runs if run}) == 1
         schedule = ScheduleStore(settings.database_path).get(schedule_id)
         assert schedule is not None and schedule.last_slot == parse_time("2026-12-13T09:00:00Z")
         # The firing frame reached the provider only, never the transcript.
@@ -245,18 +256,40 @@ def test_blocked_schedule_runs_once_after_the_provider_is_fixed(
 
         await clock.advance("2026-12-10T09:05:00Z")
         fixed = Settings(data_dir=tmp_path, provider="opencode-go")
-        fixed_app = create_app(fixed, provider)
-        async with fixed_app.router.lifespan_context(fixed_app):
-            assert await clock.slept() == 60.0
-            [run_id] = run_ids(settings)
-            await wait_done(settings, run_id)
-            run = RunStore(settings.database_path).get_run(run_id)
-            assert run is not None and run.status == "done"
-            assert run.schedule_id == schedule_id and run.provider == "opencode-go"
-            assert provider.messages == [[ChatMessage(role="user", text="Tell me")]]
-            await clock.advance("2026-12-10T09:06:00Z")
-            assert await clock.slept() == 60.0
-            assert run_ids(settings) == [run_id]
+        # Task 374: a Go run fails closed unless the provider really is
+        # OpenCode Go on a standalone public prompt, so the fixed app gets
+        # the real provider over a mock wire, not the recording double the
+        # red PR #381 suite still injected here.
+        bodies: list[dict[str, object]] = []
+
+        def intercept(request: httpx.Request) -> httpx.Response:
+            bodies.append(json.loads(request.content))
+            choice = json.dumps(
+                {"choices": [{"delta": {"content": "Done."}, "finish_reason": "stop"}]}
+            )
+            return httpx.Response(200, text=f"data: {choice}\n\ndata: [DONE]\n\n")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(intercept)) as remote:
+            go = OpenCodeGo(remote, Secrets({"MAX_OPENCODE_GO_KEY": "fake-key"}, None), "fake", ())
+            fixed_app = create_app(fixed, go)
+            async with fixed_app.router.lifespan_context(fixed_app):
+                assert await clock.slept() == 60.0
+                [run_id] = run_ids(settings)
+                await wait_done(settings, run_id)
+                run = RunStore(settings.database_path).get_run(run_id)
+                assert run is not None and run.status == "done"
+                assert run.schedule_id == schedule_id and run.provider == "opencode-go"
+                # Only the schedule prompt leaves, tool-free, under the
+                # standalone Go system prompt: no history, memory or tools.
+                assert len(bodies) == 1
+                assert bodies[0]["messages"] == [
+                    {"role": "system", "content": GO_CHAT_PROMPT},
+                    {"role": "user", "content": "Tell me"},
+                ]
+                assert "tools" not in bodies[0]
+                await clock.advance("2026-12-10T09:06:00Z")
+                assert await clock.slept() == 60.0
+                assert run_ids(settings) == [run_id]
         schedule = ScheduleStore(settings.database_path).get(schedule_id)
         assert schedule is not None and schedule.last_slot == parse_time("2026-12-10T09:00:00Z")
 
