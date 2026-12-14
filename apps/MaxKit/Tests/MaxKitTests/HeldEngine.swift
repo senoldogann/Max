@@ -27,7 +27,11 @@ final class HeldEngine: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
             return
         }
-        requests.arrive(HeldRequest(key: key, loader: self, runLoop: CFRunLoopGetCurrent()))
+        requests.arrive(
+            HeldRequest(
+                key: key, loader: self, runLoop: CFRunLoopGetCurrent(), body: Self.body(of: request)
+            )
+        )
     }
 
     override func stopLoading() {
@@ -50,6 +54,23 @@ final class HeldEngine: URLProtocol {
             diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
         return (client, requests, host)
+    }
+
+    /// The body a request carried: URLSession hands it over as data or as a
+    /// stream, depending on how the client built the request.
+    static func body(of request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
     }
 
     /// Forgets the engine of a client that is no longer used.
@@ -191,16 +212,22 @@ final class HeldRequests: @unchecked Sendable {
 /// loop, where URL loading expects its protocol's callbacks.
 final class HeldRequest: @unchecked Sendable {
     let key: String
+    /// The body the request carried, so a test can check what the app sent.
+    let body: Data
     private let loader: URLProtocol
     private let runLoop: CFRunLoop
 
-    init(key: String, loader: URLProtocol, runLoop: CFRunLoop) {
+    init(key: String, loader: URLProtocol, runLoop: CFRunLoop, body: Data) {
         self.key = key
         self.loader = loader
         self.runLoop = runLoop
+        self.body = body
     }
 
     var loaderID: ObjectIdentifier { ObjectIdentifier(loader) }
+
+    /// The body as text, as the tests read the JSON the app sent.
+    var bodyText: String { String(decoding: body, as: UTF8.self) }
 
     func answer(_ body: String) {
         answer(status: 200, body: body)

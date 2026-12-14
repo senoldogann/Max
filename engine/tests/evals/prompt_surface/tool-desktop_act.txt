@@ -1,6 +1,6 @@
 {
   "name": "desktop_act",
-  "description": "Act on Mac refs from desktop_look. Batch up to 25 steps. open starts an app by bundle ID or name; focus brings a running one forward. Send a risky step, open or focus on its own. Max itself, password managers and system agents are refused.",
+  "description": "Act on Mac refs from desktop_look. Batch up to 25 steps. open starts an app by bundle ID or name; focus brings a running one forward. menu presses a menu bar path such as [\"File\", \"Save As…\"]; key_combo sends a shortcut such as cmd+s to the app; select picks an option in a popup ref. Click a dialog's button to answer it. Send a risky step, open or focus on its own. Max itself, password managers and system agents are refused.",
   "input_schema": {
     "$defs": {
       "Step": {
@@ -13,7 +13,10 @@
               "press",
               "scroll",
               "focus",
-              "open"
+              "open",
+              "menu",
+              "key_combo",
+              "select"
             ],
             "title": "Action",
             "type": "string"
@@ -86,6 +89,39 @@
             ],
             "default": null,
             "title": "App"
+          },
+          "path": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 5,
+                "minItems": 2,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Path"
+          },
+          "option": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Option"
           }
         },
         "required": [

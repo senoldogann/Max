@@ -1,6 +1,6 @@
 """Validated, bounded input plans and virtual Mac key codes."""
 
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -69,15 +69,32 @@ _KEYS = {
     "up": 126,
 }
 _MODIFIERS = {"cmd": 1 << 20, "shift": 1 << 17, "alt": 1 << 19, "ctrl": 1 << 18}
+#: Other names the model may use for a modifier; each folds to one flag.
+_MODIFIER_ALIASES = {"opt": "alt", "option": "alt"}
+#: The longest menu path a menu step may walk, menu bar title included.
+MENU_PATH_LIMIT = 5
+
+_Label = Annotated[str, Field(min_length=1, max_length=200)]
+
+
+def modifiers_of(value: str) -> tuple[str, ...]:
+    """The modifier names of a chord such as ``cmd+opt+s``, aliases folded."""
+    *modifiers, _ = value.lower().split("+")
+    return tuple(_MODIFIER_ALIASES.get(m, m) for m in modifiers)
 
 
 def chord(value: str) -> tuple[int, int]:
-    *modifiers, key = value.lower().split("+")
+    modifiers = modifiers_of(value)
+    key = value.lower().split("+")[-1]
     if len(set(modifiers)) != len(modifiers) or any(m not in _MODIFIERS for m in modifiers):
-        raise ValueError("Use cmd, shift, alt or ctrl modifiers once each.")
+        raise ValueError("Use cmd, shift, opt (alt) or ctrl modifiers once each.")
     if key not in _KEYS:
         raise ValueError("Unknown desktop key.")
     return _KEYS[key], sum(_MODIFIERS[m] for m in modifiers)
+
+
+def _unsafe(text: str) -> bool:
+    return any(0xD800 <= ord(c) <= 0xDFFF or (ord(c) < 32 and c not in "\n\t") for c in text)
 
 
 def text_chunks(text: str, capacity: int) -> tuple[tuple[int, str], ...]:
@@ -99,12 +116,18 @@ def text_chunks(text: str, capacity: int) -> tuple[tuple[int, str], ...]:
 class Step(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
-    action: Literal["click", "type", "press", "scroll", "focus", "open"]
+    action: Literal[
+        "click", "type", "press", "scroll", "focus", "open", "menu", "key_combo", "select"
+    ]
     ref: str | None = Field(default=None, pattern=r"^a[1-9][0-9]{0,15}$")
     text: str | None = Field(default=None, min_length=1, max_length=4000)
     key: str | None = Field(default=None, min_length=1, max_length=40)
     delta: int | None = Field(default=None, ge=-1200, le=1200)
     app: str | None = Field(default=None, min_length=1, max_length=200)
+    #: A menu step's titles from the menu bar down, e.g. ["File", "Save As…"].
+    path: list[_Label] | None = Field(default=None, min_length=2, max_length=MENU_PATH_LIMIT)
+    #: The title of the item a select step chooses in a popup button.
+    option: _Label | None = None
 
     @model_validator(mode="after")
     def check_fields(self) -> Self:
@@ -115,6 +138,9 @@ class Step(BaseModel):
             "scroll": {"ref", "delta"},
             "focus": {"app"},
             "open": {"app"},
+            "menu": {"path"},
+            "key_combo": {"key"},
+            "select": {"ref", "option"},
         }[self.action]
         if self.model_fields_set != {"action", *required} or any(
             getattr(self, f) is None for f in required
@@ -124,10 +150,13 @@ class Step(BaseModel):
             raise ValueError(NOT_AN_APP)
         if self.key is not None:
             chord(self.key)
+        if self.action == "key_combo" and self.key is not None and not modifiers_of(self.key):
+            raise ValueError("A key_combo needs cmd, opt, ctrl or shift; use press for one key.")
         if self.delta == 0:
             raise ValueError("Scroll delta must be nonzero.")
-        if self.text is not None and any(
-            0xD800 <= ord(c) <= 0xDFFF or (ord(c) < 32 and c not in "\n\t") for c in self.text
-        ):
+        labels = [*(self.path or ()), *([self.option] if self.option is not None else [])]
+        if any(_unsafe(label) or "\n" in label or "\t" in label for label in labels):
+            raise ValueError("Unsupported menu or option title.")
+        if self.text is not None and _unsafe(self.text):
             raise ValueError("Unsupported text character.")
         return self

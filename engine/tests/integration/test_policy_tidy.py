@@ -29,6 +29,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -46,7 +47,11 @@ class _TidyProvider:
         self.results: list[types.CallToolResult] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         assert mcp is not None
         async with (
@@ -119,7 +124,7 @@ class _Setup:
         from maxd.agent.run_context import RunContext
 
         result = await self.memory.memory_write(
-            RunContext("owner", "full_auto", None),
+            RunContext("owner", "full_auto", None, "fixture-chat"),
             {
                 "file": "memory",
                 "revision": self.files.snapshot("memory").revision,
