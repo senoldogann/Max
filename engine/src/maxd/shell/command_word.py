@@ -183,6 +183,10 @@ def unwrap(segment: list[str]) -> tuple[str, list[str], Embedded | None]:
     words = list(segment)
     while words:
         word = words[0]
+        if word.startswith("=") and len(word) > 1:
+            # zsh's ``=command`` expands to the command's full path, so
+            # ``=rm f`` runs rm (review-531-r1).
+            word = word[1:]
         if _ASSIGNMENT.match(word) or word in _RESERVED_HEADS:
             words.pop(0)
             continue

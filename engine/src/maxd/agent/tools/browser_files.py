@@ -29,7 +29,8 @@ unconfirmed. After the last refusal check a file can still land within one bound
 over during that step puts its note on the result. A Stop cancels the call (the file may still
 land). A policy change to Block in that window is not reported. A screenshot is a look: the whole
 tab, or one element of the latest view cropped by its ref. A run that registered a secret gets the
-whole tab with its secret fields masked, and an element screenshot is refused (task 310).
+whole tab with its secret fields masked, and an element screenshot is refused (task 310); on a host
+the run filled a secret on, every screenshot is refused for the rest of the run (task 359).
 """
 
 import logging
@@ -50,7 +51,7 @@ from maxd.agent.tools.browser_upload_checks import (
     recheck,
     single_file_refusal,
 )
-from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.upload_plan import UploadPlan
 from maxd.agent.tools.upload_read import UploadFiles
@@ -268,6 +269,8 @@ class BrowserFileTools:
             return ToolResult("browser_screenshot takes an optional ref.", True)
 
         async def take(view: BrowserView, approved: ApprovedRead) -> ToolResult:
+            if refusal := run.activity.screenshot_refusal(approved.url):
+                return ToolResult(refusal, True)
             element = None
             if ref is not None:
                 issued = view.issued_ref(ref)
@@ -366,8 +369,8 @@ class BrowserFileTools:
             return ToolResult(single_file_refusal(len(parsed.files)), True)
         decision = await self._gate.check(run, "browser_upload", _target(start, plan))
         async with self._browser.actions(run.run_id):
-            if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
-                return ToolResult(denied, True)
+            if denied := await refused_result_off_loop(decision, "Max did not allow this upload."):
+                return denied
             # The files are judged again: one may have moved or become a link meanwhile.
             again = await self._files.plan(parsed.files, start.downloads)
             if again != plan:
@@ -396,9 +399,12 @@ class BrowserFileTools:
                     await view.upload(start.chooser, payloads, refusal, start.detached)
             except ApprovalTargetChangedError:
                 return changed()
+            except UploadRefusedError as error:
+                # Refused between the upload's steps: a Block or an
+                # owner take-over records its event (task 387).
+                return ToolResult(str(error), True, refusal=decision.dispatch_refusal())
             except (
                 UploadUnconfirmedError,
-                UploadRefusedError,
                 UploadReplacedError,
                 BrowserClosedError,
             ) as error:

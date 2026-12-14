@@ -215,6 +215,8 @@ public struct ChatScreen: View {
         case .recoveryStep(let step):
             ChatRecoveryRow(step: step, locale: locale)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case .refusedStep(let step):
+            ChatRefusedStepRow(step: step)
         case .approval(let approval):
             pendingCardTracked(
                 ApprovalCard(approval: approval) { allow in
@@ -358,6 +360,22 @@ public struct ChatScreen: View {
             }
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
+            }
+            if session.canResume(message) {
+                // The cut-off run's way onward, under its failure on the
+                // owner's side. The capsule is the shared state action:
+                // 44 pt, the label at the owner's text size, a spinner
+                // while the call is in flight so a double tap cannot
+                // send a second resume (task 346).
+                MaxStateButton(
+                    action: MaxStateAction(
+                        title: localized("Resume"),
+                        isRunning: session.resumingMessageID == message.id,
+                        perform: { Task { await session.resumeRun(messageID: message.id) } }
+                    )
+                )
+                .accessibilityIdentifier("chat-message-resume")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if message.needsSendReview {
                 MaxStateButton(

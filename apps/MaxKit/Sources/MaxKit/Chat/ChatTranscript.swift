@@ -78,6 +78,9 @@ public struct ChatTranscript: Equatable, Sendable {
     /// The typed values are never here; see `ChatSecretRequest`.
     public var secretRequests: [ChatSecretRequest] = []
     var recoverySteps: [ChatRecoveryStep] = []
+    /// The steps refused before any card in this chat, in the order
+    /// they were refused, equal adjacent rows collapsed.
+    var refusedSteps: [ChatRefusedStep] = []
     /// The reply segment still being collected from text deltas. It stays
     /// hidden until a non-text event or the end of the run completes it,
     /// then the whole bubble pops in at once.
@@ -246,6 +249,8 @@ public func applying(
         next = requestingSecret(request, in: next)
     case .secretResolved(let id, let status, _):
         next = resolvingSecret(id: id, status: status, in: next)
+    case .stepRefused(let event):
+        next = refusingStep(event, in: next)
     case .done:
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
