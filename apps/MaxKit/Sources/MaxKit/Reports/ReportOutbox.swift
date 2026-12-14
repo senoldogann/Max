@@ -131,6 +131,11 @@ public actor ReportOutbox {
             await running.value
             return counts()
         }
+        // Cancel the scheduled retry here, in the same actor turn that
+        // starts the loop: a retry already due would otherwise reach the
+        // actor before the loop's task and flush with its own clock.
+        scheduledRetry?.cancel()
+        scheduledRetry = nil
         let running = Task {
             await self.runFlushPasses(PendingFlush(client: client, now: now))
         }
@@ -144,8 +149,6 @@ public actor ReportOutbox {
     /// a cancelled caller leaves the requests alone and the entries
     /// waiting for them untouched.
     private func runFlushPasses(_ start: PendingFlush) async {
-        scheduledRetry?.cancel()
-        scheduledRetry = nil
         var current = start
         while true {
             await flushPass(client: current.client, now: current.now)
