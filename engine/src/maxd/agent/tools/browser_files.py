@@ -71,6 +71,7 @@ from maxd.browser.driver import (
     UploadUnconfirmedError,
 )
 from maxd.browser.driver.files_logic import format_size
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
@@ -212,7 +213,7 @@ class BrowserFileTools:
         except ValidationError:
             return ToolResult("browser_screenshot takes an optional ref.", True)
 
-        async def take(view: BrowserView) -> ToolResult:
+        async def take(view: BrowserView, approved: ApprovedRead) -> ToolResult:
             # TODO(task 310): refuse while the run's page has a password field the vault
             # filled; main has no vault fill (fill_secret) in the browser yet.
             element = None
@@ -221,7 +222,7 @@ class BrowserFileTools:
                 if issued is None or await view.current_url() != view.issued_url():
                     return ToolResult(NOT_ISSUED, True)
                 element = (ref, issued)
-            shot = await view.screenshot(element)
+            shot = await view.screenshot(element, approved)
             what = "the run's tab" if ref is None else f"the element {ref}"
             text = f"A PNG of {what}, saved in this run's folder as {shot.path.name}."
             return ToolResult(text, False, (ToolImage(shot.png, "image/png"),))

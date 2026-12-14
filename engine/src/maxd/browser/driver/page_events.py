@@ -15,12 +15,14 @@ during a run's act is expected: the act waits for it and adopts it.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from typing import cast
 
 from playwright.async_api import Dialog, Page, Response
 from playwright.async_api import Error as PlaywrightError
 
+from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.types import BrowserDriverError
 from maxd.json_types import JsonObject
 
@@ -78,22 +80,28 @@ def _report_failure[T](task: "asyncio.Task[T]") -> None:
 class PageEvents:
     """Per-run dialog answers, notices, and served addresses."""
 
-    def __init__(self, on_popup: Callable[[str, Page, Page], None]) -> None:
+    def __init__(self, on_popup: Callable[[str, Page, Page], None], pages: RunPages[Page]) -> None:
         self._on_popup = on_popup
+        self._pages = pages
         self._notices: dict[str, list[str]] = {}
         self._adopted: dict[str, list[Page]] = {}
         self._loading: dict[str, list[Page]] = {}
-        self._confirming: set[str] = set()
+        self._confirming: dict[str, Page] = {}
         self._served: dict[Page, asyncio.Task[str | None]] = {}
         # Runs inside an act, and the windows their act opened that have not arrived.
-        self._acting: set[str] = set()
+        self._acting: dict[str, Page] = {}
         self._expected: dict[str, int] = {}
 
     def watch(self, run_id: str, page: Page) -> None:
         """Answer dialogs, report new tabs and note served addresses on ``page``."""
-        page.on("dialog", lambda dialog: self._answer(run_id, dialog))
+        page.on("dialog", lambda dialog: self._answer(run_id, page, dialog))
         page.on("popup", lambda popup: self._on_popup(run_id, page, popup))
-        page.on("response", lambda response: self._note_response(page, response))
+        page.on(
+            "response",
+            lambda response: (
+                self._note_response(page, response) if self._pages.owns(run_id, page) else None
+            ),
+        )
 
     async def track_opens(self, run_id: str, page: Page) -> None:
         """Hear a tab ask for a new window, before the new tab exists."""
@@ -103,7 +111,7 @@ class PageEvents:
         await send("Page.enable")
 
         def opening(_event: JsonObject) -> None:
-            self._window_opening(run_id)
+            self._window_opening(run_id, page)
 
         cdp.on("Page.windowOpen", opening)
 
@@ -112,12 +120,25 @@ class PageEvents:
         task = asyncio.ensure_future(self.track_opens(run_id, page))
         task.add_done_callback(_report_failure)
 
+    @asynccontextmanager
+    async def acting(self, run_id: str, timeout_s: float) -> AsyncGenerator[None]:
+        """Only openings observed during the act can arrive during its final wait."""
+        self.begin_act(run_id)
+        try:
+            yield
+            self.end_act(run_id)
+            await self.wait_expected(run_id, timeout_s)
+        finally:
+            self._acting.pop(run_id, None)
+            self._expected.pop(run_id, None)
+
     def begin_act(self, run_id: str) -> None:
-        self._acting.add(run_id)
+        if (page := self._pages.get(run_id)) is not None:
+            self._acting[run_id] = page
         self._expected.pop(run_id, None)
 
     def end_act(self, run_id: str) -> None:
-        self._acting.discard(run_id)
+        self._acting.pop(run_id, None)
 
     def claim_expected(self, run_id: str) -> bool:
         """Whether a new tab is one the run's act opened; each opening is claimed once."""
@@ -134,15 +155,18 @@ class PageEvents:
         """Wait, at most ``timeout_s``, for the tabs the run's act opened to arrive."""
         loop = asyncio.get_running_loop()
         deadline = loop.time() + timeout_s
-        while self._expected.get(run_id, 0) > 0 and loop.time() < deadline:
-            await asyncio.sleep(_ARRIVAL_POLL_S)
+        try:
+            while self._expected.get(run_id, 0) > 0 and loop.time() < deadline:
+                await asyncio.sleep(_ARRIVAL_POLL_S)
+        finally:
+            self._expected.pop(run_id, None)
 
     def allow_confirm(self, run_id: str, allowed: bool) -> None:
         """Whether a ``confirm()`` raised now belongs to a commit the gate passed."""
-        if allowed:
-            self._confirming.add(run_id)
+        if allowed and (page := self._acting.get(run_id)) is not None:
+            self._confirming[run_id] = page
         else:
-            self._confirming.discard(run_id)
+            self._confirming.pop(run_id, None)
 
     def note(self, run_id: str, text: str) -> None:
         notices = self._notices.setdefault(run_id, [])
@@ -179,15 +203,16 @@ class PageEvents:
         self._notices.pop(run_id, None)
         self._adopted.pop(run_id, None)
         self._loading.pop(run_id, None)
-        self._confirming.discard(run_id)
-        self._acting.discard(run_id)
+        self._confirming.pop(run_id, None)
+        self._acting.pop(run_id, None)
         self._expected.pop(run_id, None)
         for page in pages:
             self._served.pop(page, None)
 
-    async def _answer(self, run_id: str, dialog: Dialog) -> None:
-        accept = dialog.type == "confirm" and run_id in self._confirming
-        self.note(run_id, dialog_notice(dialog.type, dialog.message, accept))
+    async def _answer(self, run_id: str, page: Page, dialog: Dialog) -> None:
+        accept = dialog.type == "confirm" and self._confirming.get(run_id) is page
+        if self._pages.owns(run_id, page):
+            self.note(run_id, dialog_notice(dialog.type, dialog.message, accept))
         try:
             if accept:
                 await dialog.accept()
@@ -199,9 +224,12 @@ class PageEvents:
                 "browser_dialog_unanswered", extra={"type": dialog.type, "error": str(error)}
             )
 
-    def _window_opening(self, run_id: str) -> None:
-        if run_id in self._acting:
+    def _window_opening(self, run_id: str, page: Page) -> None:
+        if self._acting.get(run_id) is page and self._pages.get(run_id) is page:
             self._expected[run_id] = self._expected.get(run_id, 0) + 1
+
+    def close_unowned(self, popup: Page) -> None:
+        asyncio.create_task(popup.close()).add_done_callback(_report_failure)
 
     def _note_response(self, page: Page, response: Response) -> None:
         request = response.request
