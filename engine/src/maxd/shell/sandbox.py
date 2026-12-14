@@ -12,7 +12,10 @@ everything but:
   subdirectories and through symlinks (the agent socket stays open, so
   ``git`` over SSH still works), writing ``~/.ssh/authorized_keys`` or
   ``~/.ssh/config``, and reading or writing ``~/.aws``, ``~/.netrc``,
-  ``~/.npmrc``, ``~/.config/gh`` and ``~/.gnupg`` (review-424);
+  ``~/.npmrc``, ``~/.config/gh`` and ``~/.gnupg`` (review-424), plus
+  ``~/.docker``, ``~/.kube``, ``~/.git-credentials``, ``~/.config/op``,
+  ``~/.config/gcloud``, ``~/.pypirc`` and ``~/.cargo/credentials.toml``
+  (task 589);
 - reading or writing browser profiles and the Mail and Messages stores;
 - having another program act outside the sandbox: Launch Services
   (``lsopen`` and its mach services), the pasteboard, launchd jobs
@@ -125,8 +128,24 @@ _SEALED_LIBRARY: tuple[str, ...] = (
 
 #: Credential stores under home no shell command has any use for
 #: (review-424): cloud, netrc, npm, GitHub CLI and GnuPG credentials,
-#: sealed like the keychains directory.
-_SEALED_HOME: tuple[str, ...] = (".aws", ".netrc", ".npmrc", ".config/gh", ".gnupg")
+#: sealed like the keychains directory; then Docker and Kubernetes
+#: configs, git's plain-text credential store, the 1Password CLI,
+#: gcloud, PyPI and Cargo registry tokens (task 589).
+_SEALED_HOME: tuple[str, ...] = (
+    ".aws",
+    ".netrc",
+    ".npmrc",
+    ".config/gh",
+    ".gnupg",
+    ".docker",
+    ".kube",
+    ".git-credentials",
+    ".config/op",
+    ".config/gcloud",
+    ".pypirc",
+    ".cargo/credentials.toml",
+    ".cargo/credentials",
+)
 
 
 def sealed_paths(home: Path, data_dir: Path) -> tuple[Path, ...]:

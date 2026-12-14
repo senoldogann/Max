@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
+from maxd.shell import login_env as login_env_module
 from maxd.shell import process_tree as process_tree_module
-from maxd.shell import runner as runner_module
 from maxd.shell.classify import ShellKind, classify_shell
 from maxd.shell.runner import ShellRunner, ShellUnavailableError
 from support.waits import HANG_GUARD_SECONDS
@@ -74,7 +74,7 @@ def test_a_timed_out_login_shell_never_signals_its_reused_pid(
     marker = tmp_path / "daemon.pid"
     runner = _login_runner(tmp_path, marker)
     signalled: list[tuple[str, int, int]] = []
-    monkeypatch.setattr(runner_module, "_LOGIN_ENV_TIMEOUT_SECONDS", 0.5)
+    monkeypatch.setattr(login_env_module, "_LOGIN_ENV_TIMEOUT_SECONDS", 0.5)
 
     spawned: list[int] = []
 
@@ -90,7 +90,7 @@ def test_a_timed_out_login_shell_never_signals_its_reused_pid(
         spawned.append(process.pid)
         return process
 
-    monkeypatch.setattr(runner_module.asyncio, "create_subprocess_exec", spawn)
+    monkeypatch.setattr(login_env_module.asyncio, "create_subprocess_exec", spawn)
     monkeypatch.setattr(process_tree_module, "_snapshot", reused)
     monkeypatch.setattr(process_tree_module.os, "kill", _recorder(signalled, "kill"))
     monkeypatch.setattr(process_tree_module.os, "killpg", _recorder(signalled, "killpg"))
@@ -138,9 +138,9 @@ def test_the_login_shell_kill_uses_the_reaped_latch(
     def kill_tree(pid: int, leader_reaped: bool) -> None:
         seen.append((pid, leader_reaped))
 
-    monkeypatch.setattr(runner_module, "group_alive", group_alive)
-    monkeypatch.setattr(runner_module, "kill_tree", kill_tree)
-    runner_module._kill_login_shell(4242, reaped)  # type: ignore[attr-defined]
+    monkeypatch.setattr(login_env_module, "group_alive", group_alive)
+    monkeypatch.setattr(login_env_module, "kill_tree", kill_tree)
+    login_env_module._kill_login_shell(4242, reaped)  # type: ignore[attr-defined]
     assert seen == calls
 
 

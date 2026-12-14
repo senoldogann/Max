@@ -19,6 +19,8 @@ running; kill, chat delete and shutdown check every job and run the
 tree kill whenever anything may live. Output keeps head and tail
 (64 KiB + 192 KiB), is masked against dropped secrets, and is fenced
 as untrusted data. ``live()`` is re-checked right before the spawn.
+A ``safe`` command runs under ``zsh -f`` with the system PATH, and on
+macOS every kill also sweeps orphans by responsible pid (task 589).
 """
 
 import asyncio
@@ -29,17 +31,20 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from secrets import token_hex
 
-from maxd.shell.env_filter import child_env, mask_secrets, secret_values
+from maxd.shell.env_filter import child_env, mask_secrets, safe_env, secret_values
 from maxd.shell.job import Job as _Job
 from maxd.shell.job import ShellOutcome
 from maxd.shell.job import needs_kill as _needs_kill
 from maxd.shell.job import pump as _pump
 from maxd.shell.job import running as _running
 from maxd.shell.job import stop_tasks as _stop_tasks
+from maxd.shell.job import sweepable as _sweepable
 from maxd.shell.job import wait_reaped as _wait_reaped
 from maxd.shell.job import watch_group as _watch_group
+from maxd.shell.login_env import ShellUnavailableError, capture_login_env
 from maxd.shell.output import OutputWindow
-from maxd.shell.process_tree import group_alive, kill_group, kill_tree
+from maxd.shell.process_tree import kill_group, kill_tree
+from maxd.shell.responsible import find_anchor, sweep_orphans
 from maxd.shell.sandbox import SANDBOX_EXEC, sandbox_profile
 from maxd.shell.sandbox import ssh_private_keys as ssh_private_keys
 
@@ -53,28 +58,13 @@ MAX_SYNC_SECONDS = 100
 _DRAIN_GRACE_SECONDS = 0.4
 #: Reaping bound: wait() hangs while a descendant holds stdout (r3).
 _KILL_WAIT_SECONDS = 2.0
-_LOGIN_ENV_TIMEOUT_SECONDS = 10.0
 #: Background jobs kept for polling; more running than this refuse.
 _MAX_JOBS = 32
 _MAX_RUNNING_JOBS = 8
 
 
-class ShellUnavailableError(RuntimeError):
-    """The shell cannot run: no spawn helper, or no login environment."""
-
-
 class ShellRefusedError(RuntimeError):
     """The run ended before the spawn; the command was not taken."""
-
-
-def _kill_login_shell(pid: int, reaped: bool) -> None:
-    """Kill a timed-out login shell's tree. Once the shell is reaped and
-    its group is empty, the pid may already lead a stranger's group, so
-    nothing is signalled (review-424-r7); otherwise the same reaped
-    latch as every other kill path applies."""
-    if reaped and not group_alive(pid):
-        return
-    kill_tree(pid, reaped)
 
 
 class ShellRunner:
@@ -140,42 +130,9 @@ class ShellRunner:
 
     async def _capture_login_env(self, helper: str) -> dict[str, str]:
         profile = await self._profile(tainted=True)
-        process = await asyncio.create_subprocess_exec(
-            helper,
-            "--",
-            self._sandbox_exec,
-            "-p",
-            profile,
-            self._shell_path,
-            "-lc",
-            "env -0",
-            cwd=str(self._home),
-            stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            start_new_session=True,
+        return await capture_login_env(
+            helper, self._sandbox_exec, profile, self._shell_path, self._home
         )
-        try:
-            stdout, _stderr = await asyncio.wait_for(
-                process.communicate(), _LOGIN_ENV_TIMEOUT_SECONDS
-            )
-        except TimeoutError as error:
-            await asyncio.to_thread(_kill_login_shell, process.pid, process.returncode is not None)
-            await _wait_reaped(process, _KILL_WAIT_SECONDS)
-            raise ShellUnavailableError(
-                "The shell is unavailable: reading the login environment timed out."
-            ) from error
-        if process.returncode != 0:
-            raise ShellUnavailableError(
-                "The shell is unavailable: reading the login environment failed "
-                f"(exit {process.returncode})."
-            )
-        env: dict[str, str] = {}
-        for entry in stdout.decode("utf-8", errors="replace").split("\0"):
-            name, separator, value = entry.partition("=")
-            if separator and name:
-                env[name] = value
-        return env
 
     def _masked(self, window: OutputWindow) -> str:
         secrets = secret_values(self._login_env or {})
@@ -188,10 +145,14 @@ class ShellRunner:
         tainted: bool,
         live: Callable[[], bool],
         owner: str,
+        safe: bool,
     ) -> _Job:
         helper = self.helper()
         profile = await self._profile(tainted)
         env = await self._environment(helper)
+        # A safe command reads no startup file and finds programs only
+        # in the system folders (task 589).
+        flags = ("-f", "-c") if safe else ("-c",)
         if not live():
             raise ShellRefusedError("This run has ended. The command was not taken.")
         process = await asyncio.create_subprocess_exec(
@@ -201,10 +162,10 @@ class ShellRunner:
             "-p",
             profile,
             self._shell_path,
-            "-c",
+            *flags,
             command,
             cwd=str(cwd),
-            env=env,
+            env=safe_env(env) if safe else env,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
@@ -216,6 +177,9 @@ class ShellRunner:
         window = OutputWindow()
         reader = asyncio.create_task(_pump(process.stdout, window))
         job = _Job(token_hex(8), process, window, reader, time.monotonic(), owner=owner)
+        # Read while the child lives: every orphan it leaves names it
+        # responsible, however it forked (task 589).
+        job.anchor = await asyncio.to_thread(find_anchor, process.pid)
         job.watcher = asyncio.create_task(_watch_group(job))
         return job
 
@@ -245,14 +209,21 @@ class ShellRunner:
     async def _kill_and_wait(self, job: _Job) -> bool:
         """Kill a job's tree off the event loop and reap it; True when
         a detached descendant may remain (review-424-r2)."""
-        # A reaped leader's pid may be reused: never follow its
-        # parentage (review-424-r6).
-        reaped = job.process.returncode is not None
-        may_remain = await asyncio.to_thread(kill_tree, job.process.pid, reaped)
-        if not await _wait_reaped(job.process, _KILL_WAIT_SECONDS):
-            return True
-        if not may_remain:
-            job.group_gone = True
+        may_remain = False
+        if _needs_kill(job):
+            # A reaped leader's pid may be reused: never follow its
+            # parentage (review-424-r6).
+            reaped = job.process.returncode is not None
+            may_remain = await asyncio.to_thread(kill_tree, job.process.pid, reaped)
+            if not await _wait_reaped(job.process, _KILL_WAIT_SECONDS):
+                may_remain = True
+            elif not may_remain:
+                job.group_gone = True
+        if job.anchor is not None:
+            # Orphans whose parent chain and group are gone, found by
+            # responsible pid (task 589).
+            orphans_remain = await asyncio.to_thread(sweep_orphans, job.anchor)
+            may_remain = may_remain or orphans_remain
         return may_remain
 
     async def kill_owner(self, owner: str) -> None:
@@ -271,7 +242,7 @@ class ShellRunner:
     async def _kill_jobs(self, jobs: list[_Job]) -> None:
         # Every job checked; finished jobs never signalled (r5).
         reader_active = {job.job_id: not job.reader.done() for job in jobs}
-        live = [job for job in jobs if _needs_kill(job)]
+        live = [job for job in jobs if _sweepable(job)]
         results = await asyncio.gather(
             *(self._kill_and_wait(job) for job in live), return_exceptions=True
         )
@@ -292,15 +263,17 @@ class ShellRunner:
         tainted: bool,
         live: Callable[[], bool],
         owner: str,
+        safe: bool = False,
     ) -> ShellOutcome:
         """Run one command, synchronously (capped) or as a background
-        job answering only to ``owner``'s poll and kill (r2)."""
+        job answering only to ``owner``'s poll and kill (r2). A ``safe``
+        command runs under ``zsh -f`` with the system PATH (task 589)."""
         if background and sum(_running(job) for job in self._jobs.values()) >= _MAX_RUNNING_JOBS:
             raise ShellUnavailableError(
                 f"Too many background shell jobs are running ({_MAX_RUNNING_JOBS}); "
                 "poll or kill one first."
             )
-        job = await self._spawn(command, cwd, tainted, live, owner)
+        job = await self._spawn(command, cwd, tainted, live, owner, safe)
         if background:
             self._remember(job)
             return ShellOutcome(
@@ -317,7 +290,7 @@ class ShellRunner:
                 # Leader, group and reader all done: nothing to
                 # signal (review-424-r5).
                 needs_kill = _needs_kill(job)
-                if needs_kill:
+                if _sweepable(job):
                     await self._kill_and_wait(job)
                 # An orphaned descendant cannot be verified dead, so
                 # a kill with anything to kill says so (review-424).
@@ -337,7 +310,7 @@ class ShellRunner:
             # Shielded so the kill and reap finish despite the
             # cancel; a possible survivor is reported (r2). Nothing
             # alive, nothing signalled (r5).
-            may_remain = _needs_kill(job) and await asyncio.shield(self._kill_and_wait(job))
+            may_remain = _sweepable(job) and await asyncio.shield(self._kill_and_wait(job))
             if may_remain or not job.reader.done():
                 logger.warning("shell command cancelled: a detached descendant may still run")
             raise
@@ -383,7 +356,7 @@ class ShellRunner:
         # through a possibly reused pid/pgid.
         was_running = _running(job)
         reader_active = not job.reader.done()
-        may_remain = await self._kill_and_wait(job) if _needs_kill(job) else False
+        may_remain = await self._kill_and_wait(job) if _sweepable(job) else False
         # An orphaned descendant cannot be verified dead, so a kill
         # of a live job or an active reader says so.
         detached = was_running or reader_active or may_remain

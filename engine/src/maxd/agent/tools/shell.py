@@ -182,6 +182,7 @@ class ShellTools:
                 tainted=tainted,
                 live=self._live(decision),
                 owner=run.conversation_id,
+                safe=verdict.kinds == frozenset({"safe"}),
             )
         except (ShellUnavailableError, ShellRefusedError) as error:
             return ToolResult(str(error), True)
