@@ -66,4 +66,27 @@ extension ChatSession {
             )
         }
     }
+
+    /// Whether the transcript's pending card is on screen right now.
+    public var pendingCardVisible: Bool {
+        guard let pending = transcript.pendingCard else { return false }
+        return visiblePendingCards.contains(pending)
+    }
+
+    /// The chat screen reports a pending card entering or leaving the
+    /// viewport. A card leaving only clears its own mark, so another
+    /// pending card already in view keeps its caption hidden.
+    public func pendingCardVisibilityChanged(_ card: PendingChatCard, visible: Bool) {
+        if visible {
+            visiblePendingCards.insert(card)
+        } else {
+            visiblePendingCards.remove(card)
+        }
+    }
+
+    /// The waiting caption was tapped: the chat screen scrolls the
+    /// pending card into view.
+    public func scrollToPendingCard() {
+        pendingCardScrollRequests += 1
+    }
 }

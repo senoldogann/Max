@@ -88,8 +88,16 @@ extension ChatScreen {
     @ViewBuilder
     var readOnlyStatus: some View {
         if session.isReadOnly, let savedAt = session.cacheSavedAt {
+            // One instant for the cause and for the times the line shows.
+            let now = Date.now
             ChatOfflineRow(
-                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
+                notice: chatOfflineNotice(
+                    cause: session.lostCause(now: now),
+                    savedAt: savedAt,
+                    now: now,
+                    calendar: calendar,
+                    locale: locale
+                ),
                 isRetrying: session.isLoading,
                 onRetry: { Task { await session.start() } }
             )

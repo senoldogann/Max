@@ -126,6 +126,42 @@ def finished_payload(
     }
 
 
+def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None) -> JsonObject:
+    """A chat reply finished while no device read it.
+
+    The reply's own first words are the body, so the lock screen keeps the
+    text; the RUN_FINISHED category hides them behind the phone's
+    placeholder when the owner hides previews. There is no title: the phone
+    shows Max's own name, and a chat reply has no prompt excerpt to reuse
+    without sending stored English to a Turkish screen. An empty reply
+    falls back to the phone's localized "Finished.".
+    """
+    alert: JsonObject = {"body-loc-key": FINISHED_BODY_KEY}
+    if summary is not None:
+        alert = {"body": _body(summary)}
+    return {
+        "aps": _aps(alert, FINISHED_CATEGORY),
+        "kind": KIND_RUN_FINISHED,
+        "run_id": run_id,
+        "conversation_id": conversation_id,
+    }
+
+
+def chat_failed_payload(run_id: str, conversation_id: str, message: str) -> JsonObject:
+    """A chat reply failed while no device read it; the body says so.
+
+    The body is the run's own diagnostic, as a blocked push carries the
+    provider's message, and the category hides it like a finished reply.
+    """
+    alert: JsonObject = {"body": _body(message)}
+    return {
+        "aps": _aps(alert, FINISHED_CATEGORY),
+        "kind": KIND_RUN_FINISHED,
+        "run_id": run_id,
+        "conversation_id": conversation_id,
+    }
+
+
 def blocked_payload(run_id: str, message: str, resets_at: int | None) -> JsonObject:
     """The provider's usage window is used up, so the run could not start.
 

@@ -341,13 +341,37 @@ async def execute_run(
             if secret_broker is not None:
                 secret_broker.end_run(run.run_id)
     desktop_failure = failure is not None and failure.desktop
-    # Never publish a terminal event while its tool token is still
-    # authorized: the lease above has ended before this commit starts.
-    # The committed outcome, a private reply's own commit and the
-    # schedule bookkeeping are one durable step: a stop cancelling this
-    # task while they are saved must not separate them, so the commit
-    # runs shielded and a cancel waits for it, as persist_event protects
-    # a write.
+    outcome, finalized, schedule_failures = await _commit_shielded(
+        settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
+    )
+    if finalized:
+        await _notify_ended(
+            notify, record, outcome, owner_visible, desktop_failure, schedule_failures
+        )
+
+
+async def _commit_shielded(
+    settings: Settings,
+    record: Run,
+    outcome: _Outcome,
+    plan: RunPlan,
+    finalize: FinalizeRun,
+    notify: "PushNotifier | None",
+    owner_visible: bool,
+    desktop_failure: bool,
+) -> tuple[_Outcome, bool, int | None]:
+    """Commit the outcome shielded from a stop cancelling this task.
+
+    Never publish a terminal event while its tool token is still
+    authorized: the lease has ended before this commit starts. The
+    committed outcome, a private reply's own commit and the schedule
+    bookkeeping are one durable step: a stop cancelling this task
+    while they are saved must not separate them, so the commit runs
+    shielded and a cancel waits for it, as persist_event protects a
+    write. A cancel that meets a finished commit still notifies
+    before it propagates; a commit failure with no cancel raises
+    FinalWriteFailed for the launcher.
+    """
     commit = asyncio.ensure_future(
         _commit_outcome(
             settings.database_path,
@@ -359,7 +383,7 @@ async def execute_run(
         )
     )
     try:
-        outcome, finalized, schedule_failures = await asyncio.shield(commit)
+        return await asyncio.shield(commit)
     except asyncio.CancelledError:
         await asyncio.wait({commit})
         if (commit_error := commit.exception()) is not None:
@@ -383,10 +407,6 @@ async def execute_run(
         # so the stop, watchdog or shutdown ending it writes the
         # ending; only a commit failure with no cancel reaches here.
         raise FinalWriteFailed(f"final write failed: {type(error).__name__}") from error
-    if finalized:
-        await _notify_ended(
-            notify, record, outcome, owner_visible, desktop_failure, schedule_failures
-        )
 
 
 async def _commit_outcome(

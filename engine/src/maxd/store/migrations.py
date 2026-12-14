@@ -350,7 +350,14 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
-    # Migration 21 (task 576): secret cards the owner answers in chat.
+    # Migration 21 (task 340): owner steering. A queued owner message a
+    # running chat run took in at a tool boundary ends done without its
+    # own reply; steered_into names the run that received it. Nullable,
+    # so every other run keeps NULL. Additive only.
+    """
+    ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
+    """,
+    # Migration 22 (task 576): secret cards the owner answers in chat.
     # The row holds only what the card may show and how it ended; there
     # is no value column, because the typed secret goes from the app
     # to the vault seam and is never stored, evented or logged by the

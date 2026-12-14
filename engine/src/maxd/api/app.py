@@ -36,6 +36,7 @@ from maxd.private_data import (
 )
 from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
@@ -255,6 +256,7 @@ def _build_parts(
         ideas,
         mcps,
         browser.owner_control,
+        RunWatchers(),
     )
 
 
@@ -302,6 +304,8 @@ def _build_surfaces(
     app.state.live_browser = parts.live_hub
     app.state.desktop_live = parts.desktop
     app.state.run_tasks = parts.launcher.tasks
+    app.state.run_watchers = parts.run_watchers
+    app.state.approval_broker = parts.approval_broker
     return app, tailnet, restart
 
 

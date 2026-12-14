@@ -11,6 +11,14 @@ final class AppearanceChoiceTests: XCTestCase {
         XCTAssertEqual(colorScheme(for: .dark), .dark)
     }
 
+    /// System pins no AppKit appearance, so the Mac hands its windows back
+    /// to the system; Light and Dark pin theirs.
+    func testAppearanceNameForEachChoice() {
+        XCTAssertNil(appearanceName(for: .system))
+        XCTAssertEqual(appearanceName(for: .light), "NSAppearanceNameAqua")
+        XCTAssertEqual(appearanceName(for: .dark), "NSAppearanceNameDarkAqua")
+    }
+
     /// The stored raw values and the order Settings shows them in.
     func testRawValuesAndOrder() {
         XCTAssertEqual(AppearanceChoice.allCases, [.system, .light, .dark])

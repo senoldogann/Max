@@ -178,6 +178,9 @@ public struct ChatScreen: View {
         switch row {
         case .message(let message):
             messageRow(message, separator: separators[message.id])
+        case .recoveryStep(let step):
+            ChatRecoveryRow(step: step, locale: locale)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .approval(let approval):
             pendingCardTracked(
                 ApprovalCard(approval: approval) { allow in

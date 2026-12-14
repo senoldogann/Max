@@ -12,6 +12,8 @@ from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     approval_payload,
     blocked_payload,
+    chat_failed_payload,
+    chat_finished_payload,
     cut_on_word,
     disabled_payload,
     failed_payload,
@@ -21,6 +23,7 @@ from maxd.notify.payloads import (
 )
 from maxd.notify.sender import PushOptions, PushSender
 from maxd.providers.base import Done, Error
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES
 from maxd.secret_requests.types import SecretRequest
 from maxd.store import DeviceTokenStore, Run
@@ -30,6 +33,10 @@ logger = logging.getLogger(__name__)
 
 #: Provider error codes that mean the provider's usage window is used up.
 BLOCKED_CODES: tuple[str, ...] = ("quota", "reset")
+#: Chat failures the owner is not told about: an interrupted chat is the
+#: owner's own Stop (or the engine restarting, which recovery reports on
+#: its own), and a used-up window has its own once-per-window push.
+SILENT_CHAT_CODES: frozenset[str] = frozenset({"interrupted", *BLOCKED_CODES})
 FINISHED_SUMMARY_LIMIT = 160
 #: A push that needs neither an expiry nor a collapse id.
 PLAIN = PushOptions(None, None)
@@ -59,11 +66,13 @@ class PushNotifier:
         devices: DeviceTokenStore,
         schedules: ScheduleStore,
         approval_seconds: float,
+        watchers: RunWatchers,
     ) -> None:
         self._sender = sender
         self._devices = devices
         self._schedules = schedules
         self._approval_seconds = approval_seconds
+        self._watchers = watchers
         self._blocked: str | None = None
         self._desktop_blocked: str | None = None
         self._tasks: set[asyncio.Task[None]] = set()
@@ -106,7 +115,13 @@ class PushNotifier:
         owner_visible: bool,
         schedule_failures: int | None = None,
     ) -> None:
-        """Push a blocked run the owner can open, and a scheduled run that finished.
+        """Push a run that ended to the devices that did not watch it.
+
+        A chat run pushes its finished reply, or why it failed, once and
+        only when no device holds its event stream: a device reading the
+        stream already has the reply on screen. A chat the owner stopped
+        and a used-up usage window stay silent here, since the stop is the
+        owner's own act and the window has its own push.
 
         ``schedule_failures`` is the schedule's failure streak after
         this run, counted by the caller whether or not pushes are on:
@@ -122,6 +137,9 @@ class PushNotifier:
                 if self._claim_window(event.message):
                     message = event.message
                     self._start(lambda: blocked_payload(record.id, message, event.resets_at), PLAIN)
+            elif record.schedule_id is None:
+                if event.code not in SILENT_CHAT_CODES:
+                    self._push_chat_failure(record, event.message)
             elif schedule_failures == 1:
                 title = self._title(record)
                 self._start(lambda: failed_payload(record.id, record.schedule_id, title), PLAIN)
@@ -139,6 +157,8 @@ class PushNotifier:
         if self._needs_desktop(record):
             self._desktop_blocked = None
         if record.schedule_id is None:
+            if owner_visible:
+                self._push_chat_finish(record, reply)
             return
         title = self._title(record)
         summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
@@ -162,6 +182,21 @@ class PushNotifier:
         """Finish the pushes in flight, then release the HTTP clients."""
         await self.wait_idle()
         await self._sender.aclose()
+
+    def _push_chat_failure(self, record: Run, message: str) -> None:
+        """Tell the owner why a chat reply failed, unless a device read it."""
+        if self._watchers.claim_unwatched(record.id):
+            self._start(
+                lambda: chat_failed_payload(record.id, record.conversation_id, message), PLAIN
+            )
+
+    def _push_chat_finish(self, record: Run, reply: str) -> None:
+        """Tell the owner a chat reply arrived, unless a device read it."""
+        if self._watchers.claim_unwatched(record.id):
+            summary = cut_on_word(reply, FINISHED_SUMMARY_LIMIT) or None
+            self._start(
+                lambda: chat_finished_payload(record.id, record.conversation_id, summary), PLAIN
+            )
 
     def _claim_window(self, message: str) -> bool:
         """One blocked push per usage window.

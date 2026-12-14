@@ -33,6 +33,16 @@
         }
       }
     },
+    "About" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında"
+          }
+        }
+      }
+    },
     "Accessibility" : {
       "localizations" : {
         "tr" : {

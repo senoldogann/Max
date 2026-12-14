@@ -47,6 +47,12 @@ public final class ChatSession {
     /// The last connection error's words, for the offline reason the roots
     /// show. Nil while live.
     public internal(set) var lastConnectionError: String?
+    /// Why the last failed call left: what the offline line needs to name a
+    /// likely cause. Nil while live, or before the first failure.
+    public internal(set) var lastUnreachableReason: UnreachableReason?
+    /// When maxd last answered this iPhone, kept across launches so a cold
+    /// start offline can still say how long the Mac has been gone.
+    public internal(set) var lastReachedAt: Date?
     /// A notice the chat shows once, such as the open chat having been
     /// deleted on another device; nil after the owner dismisses it.
     public internal(set) var notice: ChatSessionNotice?
@@ -81,6 +87,9 @@ public final class ChatSession {
     @ObservationIgnored var isShutDown = false
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
     let cacheStore: ChatCacheStore?
+    /// Where the last time maxd answered is kept, or nil in tests and on the
+    /// Mac, which never shows the phone's cause line.
+    let lastReached: LastReachedStore?
     var conversationID: String?
     /// Advances on every action that selects a conversation: opening one,
     /// the cold start, a new chat and the reopen after a delete. A load
@@ -183,43 +192,61 @@ public final class ChatSession {
     /// `cacheStore` is where the chat keeps its history for unreachable starts:
     /// the apps pass `ChatCacheStore.inCachesDirectory()`, tests a temporary
     /// directory or nil, so they never touch the owner's cache.
-    public convenience init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?) {
-        self.init(client: client, speaker: speaker, cacheStore: cacheStore, dictation: Dictation())
+    /// `lastReached` is where the phone keeps when maxd last answered; the
+    /// Mac and the tests pass nil, which keeps no last-seen time at all.
+    public convenience init(
+        client: MaxClient,
+        speaker: any ReplySpeaking,
+        cacheStore: ChatCacheStore?,
+        lastReached: LastReachedStore?
+    ) {
+        self.init(
+            client: client, speaker: speaker, cacheStore: cacheStore, dictation: Dictation(),
+            lastReached: lastReached
+        )
     }
 
     /// `dictation` is the live one from the public initializer; tests pass one over a fake capture.
-    init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?, dictation: Dictation) {
+    init(
+        client: MaxClient,
+        speaker: any ReplySpeaking,
+        cacheStore: ChatCacheStore?,
+        dictation: Dictation,
+        lastReached: LastReachedStore?
+    ) {
         self.client = client
         self.dictation = dictation
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker
         self.cacheStore = cacheStore
+        self.lastReached = lastReached
+        self.lastReachedAt = lastReached?.load()
         speaker.onSpeakingChanged = { [weak self] speaking in
             self?.isSpeakingReply = speaking
         }
     }
 
-    /// Whether the transcript's pending card is on screen right now.
-    public var pendingCardVisible: Bool {
-        guard let pending = transcript.pendingCard else { return false }
-        return visiblePendingCards.contains(pending)
+    /// Records that maxd answered at `at`: the fact the read-only line turns
+    /// into "last seen 5 min ago". The stored copy is rewritten when it is
+    /// missing or a minute old, not on every poll. A device with no store
+    /// keeps nothing: the Mac runs maxd itself and its own screens say why
+    /// it is not answering.
+    func markReached(at: Date) {
+        guard let lastReached else { return }
+        lastReachedAt = at
+        guard shouldSaveLastReached(stored: lastReached.load(), now: at) else { return }
+        lastReached.save(at)
     }
 
-    /// The chat screen reports a pending card entering or leaving the
-    /// viewport. A card leaving only clears its own mark, so another
-    /// pending card already in view keeps its caption hidden.
-    public func pendingCardVisibilityChanged(_ card: PendingChatCard, visible: Bool) {
-        if visible {
-            visiblePendingCards.insert(card)
-        } else {
-            visiblePendingCards.remove(card)
-        }
-    }
-
-    /// The waiting caption was tapped: the chat screen scrolls the
-    /// pending card into view.
-    public func scrollToPendingCard() {
-        pendingCardScrollRequests += 1
+    /// The likely cause of the lost connection the read-only line names, or
+    /// nil when there is none to name: maxd answered and only the token or
+    /// the API version is wrong, or this device keeps no last-seen time (the
+    /// Mac). Pure in `now` so a test can read the same loss at two times.
+    public func lostCause(now: Date) -> OfflineCause? {
+        guard lastReached != nil, let lastUnreachableReason else { return nil }
+        return offlineCause(
+            reason: lastUnreachableReason, lastSeenAt: lastReachedAt, now: now
+        )
     }
 
     public var avatarState: AvatarState {
@@ -275,6 +302,7 @@ public final class ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = nil
+            lastUnreachableReason = nil
         }
         startWatching()
         followQueuedReplies()
@@ -323,7 +351,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved, .secretResolved:
+        case .started, .usage, .approvalResolved, .secretResolved, .recoveryStep:
             break
         }
     }

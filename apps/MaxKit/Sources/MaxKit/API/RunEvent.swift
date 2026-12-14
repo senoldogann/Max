@@ -11,6 +11,7 @@ public enum RunEvent: Equatable, Sendable {
     case started
     case textDelta(String)
     case toolCall(id: String, name: String, argumentsJSON: String?)
+    case recoveryStep(id: String, channel: String, failed: Bool)
     case usage(inputTokens: Int?, outputTokens: Int?)
     case done
     case error(code: RunErrorCode, message: String, detail: RunErrorDetail?)
@@ -27,8 +28,8 @@ extension RunEvent {
     public var isTerminal: Bool {
         switch self {
         case .done, .error: return true
-        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved,
-            .secretRequested, .secretResolved: return false
+        case .started, .textDelta, .toolCall, .recoveryStep, .usage, .approvalRequested,
+            .approvalResolved, .secretRequested, .secretResolved: return false
         }
     }
 }
@@ -66,6 +67,8 @@ extension RunEvent: Decodable {
         case site
         case kind
         case entryRef = "entry_ref"
+        case channel
+        case failed
     }
 
     public init(from decoder: Decoder) throws {
@@ -82,6 +85,12 @@ extension RunEvent: Decodable {
             let name = try container.decode(String.self, forKey: .name)
             let argumentsJSON = try container.decodeIfPresent(String.self, forKey: .argumentsJSON)
             self = .toolCall(id: id, name: name, argumentsJSON: argumentsJSON)
+        case "recovery_step":
+            self = .recoveryStep(
+                id: try container.decode(String.self, forKey: .id),
+                channel: try container.decode(String.self, forKey: .channel),
+                failed: try container.decode(Bool.self, forKey: .failed)
+            )
         case "usage":
             let input = try container.decodeIfPresent(Int.self, forKey: .inputTokens)
             let output = try container.decodeIfPresent(Int.self, forKey: .outputTokens)

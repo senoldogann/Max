@@ -3303,6 +3303,17 @@
               }
             ],
             "title": "Run State"
+          },
+          "steered_into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steered Into"
           }
         },
         "type": "object",
@@ -4022,6 +4033,17 @@
               }
             ],
             "title": "Run State"
+          },
+          "steered_into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steered Into"
           },
           "text_kind": {
             "anyOf": [

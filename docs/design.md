@@ -11,6 +11,13 @@ branding: avatar, illustrations and colors for identity are Max's own.
 - Outline icons only, one stroke weight everywhere.
 - System font (SF Pro, Dynamic Type). Monospace (SF Mono) only for metadata: dates, codes, card subtitles.
 - No emoji in UI chrome.
+- One place per thing. A piece of information or a control shows in one place at a time. It moves elsewhere
+  only while its own place is out of sight. For example, the Approvals segment lists the approvals whose chat
+  card is not on screen; the rail's status dot shows on pages where the status pill is hidden. Before adding a
+  second copy, remove or reuse the first.
+- Simple, and never at the cost of use. Usability, accessibility (VoiceOver labels, Dynamic Type, contrast,
+  Reduce Motion, keyboard on the Mac), speed and performance come before looks. A visual idea that loses any of
+  them is changed until it does not.
 
 ## Color tokens
 
@@ -155,8 +162,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
-    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`, `list-checks` (Mac
-    setup), `chevrons-up-down` (a choice row's pop-up on the phone).
+    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `info` (about), `chevron-right`,
+    `list-checks` (Mac setup), `chevrons-up-down` (a choice row's pop-up on the phone).
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
@@ -194,8 +201,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
   safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
   the same way it does under the top chrome. While the
-  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
-  was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
+  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, why it
+  probably is (the phone offline, Tailscale off, the Mac asleep, or the Mac off the network, with the last time it
+  answered), when the chat was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
@@ -304,6 +312,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
   accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
   device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.
+  About is one card of value rows without icons or chevrons: the app's version and build, then the version of
+  Max on the Mac, which reads "Not available" while no engine answers.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left (a "Done" capsule on the
   Mac), title centered in `sheetTitle`, an Edit capsule on the right; an italic `rowSubtitle` "About this file"
   note above the rendered Markdown. The editor page puts Cancel (`surfaceMuted`) and Save (`userBubble`)
@@ -357,9 +367,10 @@ The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name
 circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's
 actions sit in a trailing `ellipsis` menu and in its context menu.
 
-The onboarding window is the same grouped form as Setup: background, macOS permissions and dictation, each
+The onboarding window is the same grouped form as Setup: background, macOS permissions, power and dictation, each
 grant with its status and "Open System Settings" only while it is missing. "Done" turns on once Accessibility
-and Screen Recording are granted; "Not now" only closes the window.
+and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
+while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 
 A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
 and the words in `textPrimary` (idle, working with a task count, or not running), a warning row with "Fix" only

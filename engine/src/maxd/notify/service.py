@@ -16,6 +16,7 @@ from maxd.notify.token import (
     sign_token,
 )
 from maxd.providers.secrets import SecretReadError, Secrets
+from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -34,6 +35,7 @@ async def build_notifier(
     devices: DeviceTokenStore,
     schedules: ScheduleStore,
     broker: ApprovalBroker,
+    watchers: RunWatchers,
     secret_broker: SecretBroker | None = None,
 ) -> PushNotifier | None:
     """Attach pushes to the broker, or return None and say why.
@@ -75,7 +77,11 @@ async def build_notifier(
     )
     token = ProviderToken(config.key_id, config.team_id, key, time.time)
     notifier = PushNotifier(
-        ApnsSender(config, token, None, asyncio.sleep), devices, schedules, broker.timeout_seconds
+        ApnsSender(config, token, None, asyncio.sleep),
+        devices,
+        schedules,
+        broker.timeout_seconds,
+        watchers,
     )
     broker.notify = notifier
     if secret_broker is not None:
