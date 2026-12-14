@@ -19,6 +19,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
 from maxd.api.app import create_app_with_mcp
+from maxd.api.message_attachments import attachment_limits
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
@@ -83,6 +84,8 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             # The optional route families this engine serves; an app hides a
             # feature its engine does not list.
             "features": ["attachments"],
+            # The limits the attachments feature enforces, from one place.
+            "attachment_limits": attachment_limits().model_dump(),
         }
     finally:
         client.close()
