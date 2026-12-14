@@ -4,6 +4,8 @@ import SwiftUI
 public struct BrowserTeachView: View {
     private let client: MaxClient
     @State private var available = false
+    /// The version answer that listed `browser_teach`; every request passes it.
+    @State private var engine: VersionOut?
     @State private var lesson: BrowserTeachState?
     @State private var working = false
     @State private var revision = 0
@@ -95,7 +97,7 @@ public struct BrowserTeachView: View {
             switch lesson.phase {
             case .recording:
                 Button {
-                    Task { await change { try await client.stopBrowserTeach(lessonID: id) } }
+                    Task { await change { try await client.stopBrowserTeach(lessonID: id, engine: $0) } }
                 } label: {
                     Text(localized("Stop recording"))
                 }
@@ -120,7 +122,7 @@ public struct BrowserTeachView: View {
                     let chosen = name
                     Task {
                         await change(saved: chosen) {
-                            try await client.saveBrowserTeach(lessonID: id, name: chosen)
+                            try await client.saveBrowserTeach(lessonID: id, name: chosen, engine: $0)
                         }
                     }
                 } label: {
@@ -134,7 +136,7 @@ public struct BrowserTeachView: View {
                 EmptyView()
             }
             Button(role: .destructive) {
-                Task { await change { try await client.discardBrowserTeach(lessonID: id) } }
+                Task { await change { try await client.discardBrowserTeach(lessonID: id, engine: $0) } }
             } label: {
                 Text(localized("Discard recording"))
             }
@@ -142,7 +144,7 @@ public struct BrowserTeachView: View {
         } else {
             Button {
                 name = ""
-                Task { await change { try await client.startBrowserTeach() } }
+                Task { await change { try await client.startBrowserTeach(engine: $0) } }
             } label: {
                 Text(localized("Start recording"))
             }
@@ -164,9 +166,12 @@ public struct BrowserTeachView: View {
 
     private func watch() async {
         do {
-            available = try await client.serverInfo().features?.contains("browser_teach") == true
+            let info = try await client.serverInfo()
+            engine = info
+            available = info.supports(.browserTeach)
         } catch {
             // No feature advertisement means the panel cannot offer its controls.
+            engine = nil
             available = false
         }
         guard available else { return }
@@ -184,7 +189,7 @@ public struct BrowserTeachView: View {
         guard !working else { return }
         let startedAt = revision
         do {
-            let state = try await client.browserTeachState()
+            let state = try await withEngine { try await client.browserTeachState(engine: $0) }
             guard !Task.isCancelled, startedAt == revision, !working else { return }
             lesson = state
         } catch {
@@ -193,8 +198,19 @@ public struct BrowserTeachView: View {
         }
     }
 
+    /// Runs `call` with the stored version answer; without one, it throws
+    /// the missing capability and sends nothing.
+    private func withEngine(
+        _ call: (VersionOut) async throws -> BrowserTeachState
+    ) async throws -> BrowserTeachState {
+        guard let engine else {
+            throw EngineCapabilityMissing(capability: EngineFeature.browserTeach.rawValue)
+        }
+        return try await call(engine)
+    }
+
     private func change(
-        saved: String? = nil, _ action: () async throws -> BrowserTeachState
+        saved: String? = nil, _ action: (VersionOut) async throws -> BrowserTeachState
     ) async {
         guard !working else { return }
         working = true
@@ -203,7 +219,7 @@ public struct BrowserTeachView: View {
         problem = nil
         savedName = nil
         do {
-            lesson = try await action()
+            lesson = try await withEngine(action)
             savedName = saved
         } catch {
             problem = ownerFacingErrorText(for: error)
