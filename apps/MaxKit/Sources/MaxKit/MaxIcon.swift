@@ -70,6 +70,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case vibrate = "vibrate"
     /// The row that opens the problem report.
     case reportProblem = "message-square-warning"
+    /// The About row in iOS and Mac Settings.
+    case info = "info"
 
     // Goal categories
     case heart = "heart"
