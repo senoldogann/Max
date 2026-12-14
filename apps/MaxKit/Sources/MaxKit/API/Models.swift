@@ -386,6 +386,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// `run_resume`, so the button never shows and the route is never
     /// probed with a 404 (task 346).
     case runResume = "run_resume"
+    /// Teaching a browser action: `GET /v1/browser-teach` and its start,
+    /// stop, discard and save posts. Listed only when the engine enables
+    /// teaching, so the panel and every request wait for it (PR #530).
+    case browserTeach = "browser_teach"
 }
 
 /// The engine health check.
