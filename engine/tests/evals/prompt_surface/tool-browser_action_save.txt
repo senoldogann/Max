@@ -1,0 +1,19 @@
+{
+  "name": "browser_action_save",
+  "description": "Save this chat's last supported browser sequence under a short name only when the owner requests it. It does not keep typed values or credentials, human verification, uploads, or unsupported steps.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+        "title": "Name",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "title": "_Named",
+    "type": "object"
+  }
+}

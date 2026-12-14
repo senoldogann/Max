@@ -17,6 +17,7 @@ from starlette.types import Receive, Scope, Send
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
+from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
@@ -68,7 +69,15 @@ def _sink_step(
 
 
 class LocalMcp:
-    def __init__(self, browser: BrowserService, registry: ToolRegistry, tokens: RunTokens) -> None:
+    def __init__(
+        self,
+        browser: BrowserService,
+        registry: ToolRegistry,
+        tokens: RunTokens,
+        *,
+        scheduled_actions: ScheduledActions | None = None,
+    ) -> None:
+        self.scheduled_actions = scheduled_actions
         self.browser = browser
         self.tokens = tokens
         server: Server = Server("max")

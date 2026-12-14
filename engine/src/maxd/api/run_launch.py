@@ -321,7 +321,10 @@ class RunLauncher:
             raise
 
     def _chat_plan(
-        self, zone: Callable[[], str], history: list[ChatMessage], scheduled: bool = False
+        self,
+        zone: Callable[[], str],
+        history: list[ChatMessage],
+        due: DueSlot | None = None,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
         base = (
@@ -330,9 +333,15 @@ class RunLauncher:
             else base_system_prompt(self.settings.provider)
         )
         prompt = partial(
-            owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
+            owner_prompt,
+            self.settings.data_dir,
+            base,
+            self._now,
+            zone,
+            history,
+            due is not None,
         )
-        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
+        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION, due=due)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.
@@ -569,7 +578,7 @@ class RunLauncher:
         # The owner can open a scheduled run, so its pushes go out. Its context
         # block reads the time in the schedule's zone, the one its cron uses,
         # and its provider prompt carries the firing frame.
-        plan = partial(self._chat_plan, partial(str, schedule.timezone), scheduled=True)
+        plan = partial(self._chat_plan, partial(str, schedule.timezone), due=due)
         started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
         if started is None:
             # Edited or deleted between the scheduler's snapshot and the

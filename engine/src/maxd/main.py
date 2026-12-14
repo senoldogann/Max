@@ -18,6 +18,7 @@ from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.ask import AskOwner
+from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
@@ -27,6 +28,7 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
@@ -37,6 +39,8 @@ from maxd.api.app import (
 from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
+from maxd.browser.replay_trail import ReplayTrail
+from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
@@ -138,13 +142,21 @@ def tool_registry(
     desktop: DesktopService,
     gate: Gate,
     memory_tools: MemoryTools,
+    replay_trail: ReplayTrail | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
     Public so the eval harness renders the same tools the daemon serves.
     """
     return (
-        controlled_tools(browser, desktop, gate, home=Path.home(), data_dir=settings.data_dir)
+        controlled_tools(
+            browser,
+            desktop,
+            gate,
+            home=Path.home(),
+            data_dir=settings.data_dir,
+            replay_trail=replay_trail,
+        )
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),
@@ -182,8 +194,15 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
-        registry = tool_registry(settings, browser, desktop, gate, memory_tools)
-        mcp = LocalMcp(browser, registry, tokens)
+        trail = ReplayTrail()
+        registry = tool_registry(settings, browser, desktop, gate, memory_tools, trail)
+        scheduled_actions = ScheduledActions(
+            ReplayRunner(browser, registry),
+            trail,
+            ScheduleRecordings(settings.data_dir / "browser-actions" / "schedules"),
+            settings.database_path,
+        )
+        mcp = LocalMcp(browser, registry, tokens, scheduled_actions=scheduled_actions)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
             cwd=config.cwd,

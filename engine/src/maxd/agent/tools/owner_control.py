@@ -19,10 +19,14 @@ from pathlib import Path
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.browser_actions import BrowserActionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
+from maxd.agent.tools.replay_guard import REPLAY_BATCH
+from maxd.browser.replay_store import RecipeStore
+from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
 from maxd.live.handoff import (
@@ -88,12 +92,19 @@ def control_note(text: str, before: RunControl, after: RunControl, tool: str) ->
     return _CHANGED_DURING
 
 
-def _guarded(name: str, handler: Handler, control: OwnerControl) -> Handler:
+def _guarded(
+    name: str,
+    handler: Handler,
+    control: OwnerControl,
+    trail: ReplayTrail | None,
+) -> Handler:
     async def guarded(run: RunContext, arguments: JsonObject) -> ToolResult:
         before = control.get(run.run_id)
         if refused := tool_refusal(before, name):
             return ToolResult(refused, True)
         result = await handler(run, arguments)
+        if trail is not None:
+            _discard_trail(trail, run, name, before, control.get(run.run_id), result)
         surface = VIEWS.get(name)
         if surface is not None and not result.is_error:
             control.viewed(run.run_id, surface, before.releases)
@@ -105,9 +116,39 @@ def _guarded(name: str, handler: Handler, control: OwnerControl) -> Handler:
     return guarded
 
 
-def guard_tools(registry: ToolRegistry, control: OwnerControl) -> ToolRegistry:
-    """``registry`` with every input tool refused while the owner holds control."""
-    return registry.wrapped(lambda name, handler: _guarded(name, handler, control))
+def _discard_trail(
+    trail: ReplayTrail,
+    run: RunContext,
+    name: str,
+    before: RunControl,
+    after: RunControl,
+    result: ToolResult,
+) -> None:
+    scope = run.conversation_id
+    if scope is None or not name.startswith("browser_") or REPLAY_BATCH.get() is not None:
+        return
+    if (
+        name in {"browser_upload", "browser_check"}
+        or (name == "browser_act" and result.is_error)
+        or before.releases
+        or after.releases
+        or before.owners
+        or after.owners
+    ):
+        trail.invalidate(scope, run.run_id)
+        return
+    previous = trail.latest(scope)
+    if name == "browser_navigate" and previous is not None and previous.run_id == run.run_id:
+        trail.invalidate(scope, run.run_id)
+
+
+def guard_tools(
+    registry: ToolRegistry,
+    control: OwnerControl,
+    trail: ReplayTrail | None = None,
+) -> ToolRegistry:
+    """Refuse input while the owner holds control, and track known replay breaks."""
+    return registry.wrapped(lambda name, handler: _guarded(name, handler, control, trail))
 
 
 def _both(first: Callable[[], bool] | None, second: Callable[[], bool]) -> Callable[[], bool]:
@@ -145,7 +186,13 @@ class OwnerControlGate:
 
 
 def controlled_tools(
-    browser: BrowserService, desktop: DesktopService, gate: Gate, *, home: Path, data_dir: Path
+    browser: BrowserService,
+    desktop: DesktopService,
+    gate: Gate,
+    *,
+    home: Path,
+    data_dir: Path,
+    replay_trail: ReplayTrail | None = None,
 ) -> ToolRegistry:
     """The browser, browser file and desktop tools, refused while the owner holds a run's control.
 
@@ -155,10 +202,14 @@ def controlled_tools(
     """
     control = browser.owner_control
     controlled = OwnerControlGate(gate, control)
-    tools = (
-        BrowserTools(browser, controlled)
+    trail = replay_trail if replay_trail is not None else ReplayTrail()
+    web = guard_tools(BrowserTools(browser, controlled, trail).registry(), control, trail)
+    replay = BrowserActionTools(
+        browser, controlled, web, trail, RecipeStore(data_dir / "browser-actions")
+    )
+    other = (
+        BrowserFileTools.on_this_mac(browser, controlled, home, data_dir)
         .registry()
-        .combined(BrowserFileTools.on_this_mac(browser, controlled, home, data_dir).registry())
         .combined(DesktopTools(desktop, controlled).registry())
     )
-    return guard_tools(tools, control)
+    return web.combined(guard_tools(other, control, trail)).combined(replay.registry())

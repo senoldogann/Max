@@ -103,3 +103,34 @@
   Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
   the address it was served from) is System settings in the gate; a click or redirect that lands there is not
   read until a gated look. maxd's own ports are never opened.
+
+## Saved browser actions
+
+When the owner asks Max to save a routine, `browser_action_save` can name the
+chat's latest supported, successful browser sequence. Saving does not execute
+it or give it any new permission. Recipes are local to Max, kept under
+`<data_dir>/browser-actions`, and an existing name is not replaced silently.
+The recent trail is kept in memory only. Saved steps carry a fingerprint of a
+target's role, accessible name and ancestors, not a Playwright ref, arbitrary
+selector, screenshot, page content, or typed value. For ordinary text fields,
+replay takes explicitly supplied inputs by name. Credentials, human checks,
+payment fields, account creation and uploads are not recorded or replayed.
+A failed, unsupported or disrupted action can make the sequence ineligible.
+
+`browser_action_run` starts from the saved plain HTTP(S) address, checks the exact
+origin and path, and re-resolves a single, unambiguous control before each
+step. It uses the same browser tools and current approval gate as a model
+step, including owner take-over, Stop and current permission policy. Prior
+approval is never reused. If the page changed, a step was refused, or the
+owner took control, Max stops and shows the latest page state it was permitted
+to read. A partially executed action is not automatically repeated.
+
+An unchanged recurring schedule can use a recipe only after two distinct
+successful firings produced the same supported sequence. Only a form value
+found once verbatim in the schedule prompt can become a scheduled input; the
+record stores offsets, not the value. The recipe is tried before the next
+provider turn. The provider learns whether it completed or stopped so it can
+check the outcome without repeating completed steps. The recording is set
+aside before the attempt; an interrupted or unsuccessful replay has to be
+learned again. It never edits the schedule itself. An Ask for a replayed step
+waits for the owner as it would during a regular scheduled run.

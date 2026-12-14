@@ -156,6 +156,7 @@ def _build_launcher(
             mcp.tokens,
             web_search=True,
             policy=PolicyStore(settings.database_path),
+            scheduled_actions=mcp.scheduled_actions,
         )
         if mcp
         else None

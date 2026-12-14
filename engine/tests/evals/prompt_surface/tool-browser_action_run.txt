@@ -1,0 +1,31 @@
+{
+  "name": "browser_action_run",
+  "description": "Replay a named browser action only when the owner requests it. Use only owner-authorized values. Never supply secrets. Every step uses current permissions. If replay stops, read the page and check what already happened; never repeat a submitted step blindly.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+        "title": "Name",
+        "type": "string"
+      },
+      "values": {
+        "maxProperties": 20,
+        "patternProperties": {
+          "^field-[0-9a-f]{16}$": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "title": "Values",
+        "type": "object"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "title": "_RunNamed",
+    "type": "object"
+  }
+}
