@@ -184,8 +184,8 @@ private struct LivePreview<Overlay: View>: View {
     }
 }
 
-/// A 44 pt `surface` capsule with a hairline border, so it reads on the
-/// muted preview in both appearances: the label, then an optional glyph.
+/// A 44 pt glass capsule, so it reads on the muted preview in both
+/// appearances: the label, then an optional glyph.
 private struct LiveCapsule: View {
     let title: LocalizedStringResource
     let icon: MaxIcon?
@@ -207,8 +207,7 @@ private struct LiveCapsule: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-            .overlay { Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
+            .maxGlassSurface(Capsule())
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())

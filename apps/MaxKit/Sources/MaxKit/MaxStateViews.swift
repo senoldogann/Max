@@ -150,7 +150,7 @@ public struct MaxInlineError: View {
     }
 }
 
-/// The muted capsule every state action uses: 44 pt tall, the label in the
+/// The glass capsule every state action uses: 44 pt tall, the label in the
 /// name-pill style, a spinner in place of the label while it runs.
 struct MaxStateButton: View {
     let action: MaxStateAction
@@ -167,7 +167,7 @@ struct MaxStateButton: View {
             }
             .padding(.horizontal, 20)
             .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(fill.color, in: Capsule())
+            .maxGlassSurface(Capsule(), fill: fill)
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())

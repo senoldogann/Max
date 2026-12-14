@@ -9,7 +9,7 @@ public enum ComposerSendRule {
     }
 }
 
-/// The message composer: one raised surface with the field, `mic` or send, and stop
+/// The message composer: one glass capsule with the field, `mic` or send, and stop
 /// while Max replies. It is a capsule while the draft is one line, and grows into a
 /// rounded rectangle with the same corners up to five lines.
 ///
@@ -22,8 +22,9 @@ public enum ComposerSendRule {
 /// and the engine queues it behind the reply.
 ///
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
-/// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
-/// so its edge shows on the light background too.
+/// tall with 2 pt around the targets. The capsule is Liquid Glass from the shared
+/// dress; send and stop are the one primary action, prominent glass tinted with
+/// the chat accent.
 ///
 /// While the drawer covers the composer, the field leaves the accessibility tree
 /// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
@@ -113,9 +114,8 @@ public struct Composer: View {
         .padding(.trailing, 2)
         .padding(.vertical, 2)
         .frame(minHeight: Self.oneLineHeight)
-        .maxRaisedSurface(
-            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous),
-            fill: .surface, border: .separator
+        .maxGlassSurface(
+            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
@@ -219,7 +219,9 @@ public struct Composer: View {
                 target(
                     icon(.send, color: Color(pair: appearance.tokens.onAccent))
                         .frame(width: Self.controlSize, height: Self.controlSize)
-                        .background(Color(pair: appearance.tokens.accent), in: Circle())
+                        .maxProminentGlassSurface(
+                            Circle(), tint: Color(pair: appearance.tokens.accent)
+                        )
                 )
             }
             .buttonStyle(.plain)
@@ -249,7 +251,9 @@ public struct Composer: View {
                     .fill(Color(pair: appearance.tokens.onAccent))
                     .frame(width: 12, height: 12)
                     .frame(width: Self.controlSize, height: Self.controlSize)
-                    .background(Color(pair: appearance.tokens.accent), in: Circle())
+                    .maxProminentGlassSurface(
+                        Circle(), tint: Color(pair: appearance.tokens.accent)
+                    )
             )
         }
         .buttonStyle(.plain)

@@ -85,6 +85,7 @@ struct MacInspector: View {
             MaxIcon.close.view(size: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .frame(width: 28, height: 28)
+                .maxGlassSurface(Circle())
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
@@ -174,9 +175,9 @@ private struct MacInspectorAvatar: View {
     }
 }
 
-/// The inspector's icon segments in a capsule, the Mac form of the
+/// The inspector's icon segments in a glass capsule, the Mac form of the
 /// iPhone profile's bar: the selected segment on a `surfaceMuted`
-/// capsule, the others in `textSecondary`, each with its name as a
+/// capsule inside the glass, the others in `textSecondary`, each with its name as a
 /// tooltip and spoken label, ⌥⌘1 to ⌥⌘4 in segment order, and the
 /// waiting count badged on Approvals.
 struct MacInspectorSegments: View {
@@ -191,13 +192,7 @@ struct MacInspectorSegments: View {
             }
         }
         .padding(3)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            // On the Mac the outline's capsule takes every click inside
-            // it, so without this no segment could be picked.
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
+        .maxGlassSurface(Capsule(), interactive: false)
     }
 
     private func segment(_ panel: InspectorPanel) -> some View {

@@ -8,6 +8,19 @@ branding: avatar, illustrations and colors for identity are Max's own.
 
 - Calm, white, content-first. One accent per screen at most; color comes from content (avatar, cards, status dots).
 - Everything floats: circular glass buttons in the corners, a floating capsule tab bar, rounded sheets.
+- Liquid Glass is the navigation and control layer, never the content: every floating control — the chat
+  corner circles (menu, more, invite), the avatar name pill, the composer capsule and its buttons, sheet
+  and drawer corner circles, the drawer's floating controls, segmented pickers and the toolbar buttons in
+  Profile and Settings, the floating "jump to end" circle, and the live mini player's controls; on the Mac
+  the icon rail, the floating pills, the inspector toggle and header controls, and the window toolbar
+  items — wears glass from the one shared MaxKit dress (`maxGlassSurface`, `MaxGlassContainer`,
+  `maxProminentGlassSurface` in `MaxGlassSurface.swift`), never hand-rolled in a screen. The one primary
+  action is prominent glass tinted with the chat theme's accent, its label in the ink chosen for that
+  accent. Neighbouring glass controls sit in one `GlassEffectContainer`, so they blend and morph instead
+  of stacking. Content stays non-glass: bubbles, cards, list rows and sheets' bodies. Reduce Transparency
+  and Increase Contrast fall back to the opaque raised surface (one `surface` fill, a hairline border, a
+  soft shadow), so text and icons keep 4.5:1 in light and dark over anything that scrolls underneath;
+  every control stays at least 44 pt. The tab bar is already system glass; leave it.
 - Outline icons only, one stroke weight everywhere.
 - System font (SF Pro, Dynamic Type). Monospace (SF Mono) only for metadata: dates, codes, card subtitles.
 - No emoji in UI chrome.
@@ -124,8 +137,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   system toolbar clips the 80 pt avatar to its bar height and draws its glass capsule behind the circles, which
   shows a second ring. The bar holds only clear space of the chrome's height and the chrome is an overlay at the
   same place, because the bar's container clips what draws above it, and the avatar's jumps and rings do. The chrome circles are 44 pt, the touch target size, and so are the sheet and drawer circles;
-  the reference draws them all at one size. Chrome and sheet circles are one `surface` fill with a hairline
-  `separator` border and a soft shadow (opacity 0.08, radius 8, y 2). The drawer casts a soft shadow to its right,
+  the reference draws them all at one size. Chrome and sheet circles are Liquid Glass from the shared
+  dress, in one container with their neighbours; only the Reduce Transparency / Increase Contrast
+  fallback is one `surface` fill with a hairline `separator` border and a soft shadow (opacity 0.08,
+  radius 8, y 2). The drawer casts a soft shadow to its right,
   on its background only (opacity 0.12, radius 16, x 6). Never use glass for bubbles or cards.
 - Avatar: the transparent elf, 80 pt square at the top center of every main screen. The elf is never clipped: a
   jump, a ring or a sparkle draws past the square (framing in `docs/avatar-motion.md`). The name pill tucks 4 pt
@@ -138,8 +153,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   margin, 32 pt between sections, soft scroll edges at the top and under the tab bar, pull to refresh) and
   `MaxScreenHeader` (the `screenTitle` in a row at least 44 pt tall with an optional trailing control), so the title
   sits at the same height on every tab.
-- Capsule buttons: `MaxPrimaryCapsuleStyle` (the chat theme's accent with its glyph color, for the one main action)
-  and `MaxSecondaryCapsuleStyle` (`textPrimary` on `surfaceMuted`, for everything beside it); both at least 44 pt
+- Capsule buttons: `MaxPrimaryCapsuleStyle` (prominent glass tinted with the chat theme's accent, its glyph
+  color on it, for the one main action)
+  and `MaxSecondaryCapsuleStyle` (`textPrimary` on plain glass, for everything beside it); both at least 44 pt
   tall, `namePill` labels, 20 pt side padding, dimmed while pressed or disabled. Two side by side are equal width.
 - Row icon column: 24 pt icon in a 40 pt column; in the drawer a 32 pt column with an 8 pt gap, so every label
   starts 56 pt from the left edge. Leading list avatars are 56 pt circles.
@@ -185,8 +201,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   an "Invite"-style capsule). The avatar sits fully below the status bar, the name pill sits under the elf's feet, and
   the content scrolls under the chrome: the chrome has no background of its own, and each screen softens its top
   edge with the platform soft scroll-edge effect, so rows fade instead of cutting off under it. The two circles are
-  44 pt, and every touch target is at least 44 pt. The name pill is one `surface` shape with a hairline `separator`
-  border and 16 pt corners (a capsule while it holds one line), "Max" in `namePill` and no status dot. While there is
+  44 pt, and every touch target is at least 44 pt. The name pill is one glass shape with 16 pt
+  corners (a capsule while it holds one line), "Max" in `namePill` and no status dot. While there is
   something to say, a second line in `caption` says it: what Max is doing in words from the closed action kinds
   ("youtube.com'da geziniyor"), "Onay gerekiyor" in `link` while a run waits on the owner, or "Bağlı değil" while the
   app has no live connection; when idle, nothing shows. The second line grows down over the content without moving
@@ -209,7 +225,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the side of the message it belongs to. An empty chat shows a spinner while it loads and, in a new chat, the
   mascot centred above a quiet "Bugün ne yapalım?", bobbing gently while
   it waits; Reduce Motion holds it still, and the first message takes it
-  away. Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
+  away. Composer is one glass shape in the chrome circles' material: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
   gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;
@@ -253,7 +269,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   The caption "Chats you start will show up here." stays when there are none; while the Mac cannot be reached
   the caption says the chats come back with the connection, and search and compose are dimmed and disabled.
   The upper part scrolls when the list grows, so the footer stays. Footer: settings circle, search capsule,
-  compose circle, one family: the capsule has the circles' `surface` fill, hairline and shadow. The capsule is a real field: it filters the list through
+  compose circle, one family in one glass container: the capsule wears the circles' glass. The capsule is a real field: it filters the list through
   the engine's `query` 250 ms after a keystroke, and an empty field restores the whole list. The compose circle starts
   a new conversation, shows it in Chat and closes the drawer. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.
@@ -286,8 +302,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   filled bolt and "Connected", or a muted plug and "Not connected" / "Not paired" (the reason shows once, in
   the segment below, never in the header);
   the avatar level with the close and share circles in the top row, the name and connection status
-  under it, then a 44 pt capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
-  selected one on a 36 pt `surfaceMuted` capsule. Each segment starts 16 pt under the bar. Activity: rows
+  under it, then a 44 pt glass capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
+  selected one on a 36 pt `surfaceMuted` capsule inside the glass. Each segment starts 16 pt under the bar. Activity: rows
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
   `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
@@ -321,8 +337,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
   speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly). The Mac
   inspector's Memory panel stacks the same two cards, one view shared from MaxKit (`MemoryCardView`).
-- **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,
-  hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
+- **Settings:** sheet with a `groupedBackground` page, a centered title and a glass close circle (falling
+  back to `groupedSurface` with a hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
   start 52 pt from the card's edge, a `body` label, and a 20 pt `textSecondary` `chevron-right` on rows that push a
   page (a row that opens a sheet has none). Dividers are hairlines inset 16 pt on both sides. A destructive action
@@ -380,8 +396,9 @@ Live view, Soul and Memory) at the right.
   edges level with the bubbles, with a floating "Chats" pill top-left and the status pill
   top-right. Pages carry their own `screenTitle` until the page frame (step 5) lands.
 - **Rail:** 24 pt `textPrimary` glyphs, no labels, tooltips and accessibility labels with the
-  destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. The selected icon sits
-  on a soft `surfaceMuted` circle (44 pt), never the accent. Search and the "Chats" pill open
+  destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. Every icon sits on its own
+  glass circle (44 pt) in one container; the selected one's glass is tinted `surfaceMuted`, never
+  the accent. Search and the "Chats" pill open
   the chat list panel: a 340 pt popover with the "Search chats" field (28 pt, `surfaceMuted`,
   radius 8, clear button), every chat newest first with preview and relative time, the open
   one selected, and New chat pinned at the foot. A chat row's context menu renames it or
@@ -394,8 +411,8 @@ Live view, Soul and Memory) at the right.
   while the panel is open, and the middle of an empty chat while it is
   closed; a chat with messages shows no large mascot.
 - **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
-  connection state), then Activity, Approvals, Live view and Soul and Memory as an icon
-  capsule bar on `background`, the choice remembered per window. Wide windows push the
+  connection state, a glass close circle), then Activity, Approvals, Live view and Soul and Memory as a
+  glass icon capsule bar on `background`, the choice remembered per window. Wide windows push the
   column; below ~900 pt it overlays with a scrim; a close `x` sits top-right and `Esc`
   closes it. One floating toggle (`panel-right`) at the trailing edge of the chat column
   sits beside the panel it opens in both its states — next to the status pill while the

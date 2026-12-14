@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The control on a live picture that opens the full-screen viewer: a
-/// translucent circle, so the glyph reads on a bright page and on a dark one,
+/// dark glass circle, so the glyph reads on a bright page and on a dark one,
 /// at the touch target size.
 struct LiveExpandButton: View {
     let action: () -> Void
@@ -14,7 +14,7 @@ struct LiveExpandButton: View {
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
+                .maxPictureGlassSurface(Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -243,7 +243,7 @@ struct LiveViewerScreen<Content: View>: View {
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
+                .maxPictureGlassSurface(Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())

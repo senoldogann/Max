@@ -19,7 +19,9 @@ enum MacConnectionState {
 /// The icon rail of `docs/mac-design.md`: the avatar, the destinations
 /// vertically centered with Search
 /// and New chat, and Settings and the menu at the foot. It replaces the
-/// sidebar; the destinations switch the column beside it.
+/// sidebar; the destinations switch the column beside it. Every rail
+/// icon sits on its own glass circle in one container, the selected one
+/// tinted, so the rail reads as the floating control layer it is.
 ///
 /// Search opens the chat list panel on its search field until the command
 /// palette lands (step 8 of the redesign); the panel is where searching
@@ -48,49 +50,51 @@ struct MacRail: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
-        VStack(spacing: 4) {
-            MacRailAvatar(
-                session: session,
-                connectionState: connectionState,
-                pendingApprovals: pendingApprovals,
-                showsStatus: showsAvatarStatus,
-                isInspectorShown: isInspectorShown,
-                action: onAvatar
-            )
-            .padding(.bottom, 12)
-            Spacer(minLength: 0)
-            ForEach(Destination.allCases) { destination in
-                if destination == .feed {
+        MaxGlassContainer(spacing: 4) {
+            VStack(spacing: 4) {
+                MacRailAvatar(
+                    session: session,
+                    connectionState: connectionState,
+                    pendingApprovals: pendingApprovals,
+                    showsStatus: showsAvatarStatus,
+                    isInspectorShown: isInspectorShown,
+                    action: onAvatar
+                )
+                .padding(.bottom, 12)
+                Spacer(minLength: 0)
+                ForEach(Destination.allCases) { destination in
+                    if destination == .feed {
+                        railButton(
+                            icon: .search, title: String(localized: "Search"), identifier: "rail-search",
+                            isSelected: false, shortcut: "k", action: onSearch
+                        )
+                    }
                     railButton(
-                        icon: .search, title: String(localized: "Search"), identifier: "rail-search",
-                        isSelected: false, shortcut: "k", action: onSearch
-                    )
+                        icon: destination.icon, title: destination.title,
+                        identifier: "rail-\(destination.rawValue)",
+                        isSelected: destination == selection,
+                        shortcut: destination.shortcut
+                    ) {
+                        onSelect(destination)
+                    }
                 }
+                Divider()
+                    .frame(width: 32)
+                    .padding(.vertical, 8)
                 railButton(
-                    icon: destination.icon, title: destination.title,
-                    identifier: "rail-\(destination.rawValue)",
-                    isSelected: destination == selection,
-                    shortcut: destination.shortcut
+                    icon: .squarePlus, title: String(localized: "New chat"), identifier: "rail-new-chat",
+                    isSelected: false, shortcut: "n", action: onNewChat
+                )
+                .disabled(!canStartNewChat)
+                Spacer(minLength: 0)
+                railButton(
+                    icon: .settings, title: String(localized: "Settings"), identifier: "rail-settings",
+                    isSelected: false, shortcut: nil
                 ) {
-                    onSelect(destination)
+                    openSettings()
                 }
+                menuButton
             }
-            Divider()
-                .frame(width: 32)
-                .padding(.vertical, 8)
-            railButton(
-                icon: .squarePlus, title: String(localized: "New chat"), identifier: "rail-new-chat",
-                isSelected: false, shortcut: "n", action: onNewChat
-            )
-            .disabled(!canStartNewChat)
-            Spacer(minLength: 0)
-            railButton(
-                icon: .settings, title: String(localized: "Settings"), identifier: "rail-settings",
-                isSelected: false, shortcut: nil
-            ) {
-                openSettings()
-            }
-            menuButton
         }
         .padding(.top, 40)
         .padding(.bottom, 12)
@@ -112,11 +116,7 @@ struct MacRail: View {
                     width: MaxTheme.Spacing.railSelectionSize,
                     height: MaxTheme.Spacing.railSelectionSize
                 )
-                .background {
-                    if isSelected {
-                        Circle().fill(MaxTheme.ColorToken.surfaceMuted.color)
-                    }
-                }
+                .modifier(MacRailGlass(isSelected: isSelected))
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
@@ -152,6 +152,7 @@ struct MacRail: View {
                     width: MaxTheme.Spacing.railSelectionSize,
                     height: MaxTheme.Spacing.railSelectionSize
                 )
+                .maxGlassSurface(Circle())
                 .contentShape(Circle())
                 .accessibilityHidden(true)
         }
@@ -230,5 +231,27 @@ private struct MacRailAvatar: View {
         showsStatus && pendingApprovals > 0
             ? String(localized: "Max, \(pendingApprovals) approvals waiting")
             : "Max"
+    }
+}
+
+/// One rail icon's glass: plain glass for every destination, tinted
+/// `surfaceMuted` for the selected one, so selection reads inside the
+/// material instead of as a flat fill under it. While Reduce
+/// Transparency or Increase Contrast is on, the fallback is the rail's
+/// own background for the rest and the muted circle for the selected
+/// one, which is the dress the rail wore before glass.
+private struct MacRailGlass: ViewModifier {
+    let isSelected: Bool
+
+    func body(content: Content) -> some View {
+        if isSelected {
+            content.maxProminentGlassSurface(
+                Circle(), tint: MaxTheme.ColorToken.surfaceMuted.color
+            )
+        } else {
+            content.maxGlassSurface(
+                Circle(), fill: .background, border: .background, fallbackShadow: false
+            )
+        }
     }
 }

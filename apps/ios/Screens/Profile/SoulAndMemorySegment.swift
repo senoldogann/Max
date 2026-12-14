@@ -104,7 +104,7 @@ struct SoulAndMemorySegment: View {
                 MaxTheme.text("Edit", style: .rowTitle)
             }
             .frame(maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget)
-            .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
+            .maxGlassSurface(Capsule(), fill: .surfaceMuted)
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())

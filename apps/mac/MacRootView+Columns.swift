@@ -53,22 +53,26 @@ extension MacRootView {
             }
             .overlay(alignment: .topTrailing) {
                 if selection == .chat {
-                    HStack(spacing: 8) {
-                        if !showInspector {
-                            MacStatusPill(
-                                session: connection.session,
-                                connectionState: railConnectionState,
-                                pendingApprovals: approvalNotifier.pendingCount,
-                                isInspectorShown: showInspector,
-                                onOpenInspector: toggleInspector,
-                                onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
-                                onReconnect: retry
-                            )
-                        }
-                        if showsInspectorToggle {
-                            MacInspectorTogglePill(
-                                isInspectorShown: showInspector, action: toggleInspector
-                            )
+                    // The status pill and the inspector toggle are
+                    // neighbouring glass, so they share one container.
+                    MaxGlassContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            if !showInspector {
+                                MacStatusPill(
+                                    session: connection.session,
+                                    connectionState: railConnectionState,
+                                    pendingApprovals: approvalNotifier.pendingCount,
+                                    isInspectorShown: showInspector,
+                                    onOpenInspector: toggleInspector,
+                                    onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
+                                    onReconnect: retry
+                                )
+                            }
+                            if showsInspectorToggle {
+                                MacInspectorTogglePill(
+                                    isInspectorShown: showInspector, action: toggleInspector
+                                )
+                            }
                         }
                     }
                     .padding(.trailing, 16)

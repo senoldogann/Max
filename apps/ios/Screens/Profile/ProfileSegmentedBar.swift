@@ -1,7 +1,9 @@
 import SwiftUI
 import MaxKit
 
-/// The five icon segments of the profile sheet, in a capsule.
+/// The five icon segments of the profile sheet, in a glass capsule: the
+/// bar is the floating control, the selected segment keeps its muted
+/// capsule inside the glass.
 struct ProfileSegmentedBar: View {
 
     /// One segment of the profile sheet.
@@ -70,9 +72,6 @@ struct ProfileSegmentedBar: View {
             }
         }
         .padding(.horizontal, 4)
-        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-        .overlay {
-            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-        }
+        .maxGlassSurface(Capsule(), interactive: false)
     }
 }
