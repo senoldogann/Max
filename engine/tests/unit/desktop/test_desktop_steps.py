@@ -24,7 +24,7 @@ from maxd.desktop.settle import tree_digest, wait_until_settled
 from maxd.desktop.view import AxNode, Frame
 from maxd.desktop.windows import modal_first
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 @pytest.mark.parametrize(

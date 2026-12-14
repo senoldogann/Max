@@ -38,7 +38,7 @@ from maxd.store import DeviceTokenStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-RUN = RunContext("fixture", "full_auto", None)
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 CLICK_A1: JsonObject = {"steps": [{"action": "click", "ref": "a1"}]}

@@ -25,7 +25,7 @@ from maxd.browser.view import BrowserView
 from support.gates import ApprovingAskRiskyGate, FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 # The driver integration test's fixture page, plus a second page to navigate to.
 _PAGE = """<!doctype html>
@@ -413,7 +413,7 @@ def test_the_tools_close_a_runs_tab_at_run_end_and_keep_the_others(tmp_path: Pat
         tools = BrowserTools(service, FullAutoGate())
         try:
             assert not (await tools.navigate(_RUN, {"url": url})).is_error
-            other = RunContext("other", "full_auto", None)
+            other = RunContext("other", "full_auto", None, "fixture-chat")
             assert not (await tools.navigate(other, {"url": url + "second"})).is_error
             session = await service.session()
             assert session.has_page("fixture") and session.has_page("other")

@@ -12,7 +12,7 @@ from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, S
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 class DenseDriver:
@@ -221,7 +221,7 @@ def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
             assert '"Inbox (3)"' in looked.text
             assert "Sender 42" not in looked.text
             # A different run never diffs against a view it never saw.
-            other = RunContext("other-run", "full_auto", None)
+            other = RunContext("other-run", "full_auto", None, "fixture-chat")
             fresh = await tools.call(other, "desktop_look", {})
             assert "# dense window" in fresh.text
             # Nor does the same run at a different window of the same app.
@@ -246,7 +246,7 @@ def test_expand_is_refused_without_a_skeleton_from_the_same_run() -> None:
             looked = await tools.call(_RUN, "desktop_look", {})
             region = _region_ref(looked.text, "Messages")
             # Another run cannot expand this run's skeleton.
-            other = RunContext("other-run", "full_auto", None)
+            other = RunContext("other-run", "full_auto", None, "fixture-chat")
             refused = await tools.call(other, "desktop_look", {"expand": region})
             assert refused.is_error
             # A ref that is not a shown region cannot be expanded.
@@ -269,7 +269,7 @@ def test_a_ref_can_only_be_used_by_the_run_it_was_issued_to() -> None:
         service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
-            other = RunContext("other-run", "full_auto", None)
+            other = RunContext("other-run", "full_auto", None, "fixture-chat")
             looked = await tools.call(_RUN, "desktop_look", {})
             expanded = await tools.call(
                 _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}

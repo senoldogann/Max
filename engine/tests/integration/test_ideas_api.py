@@ -112,7 +112,10 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert activity["title"] == "Generate ideas"
         assert activity["title_kind"] == "prompt"  # Remains decodable by old apps.
         assert activity["engine_title_kind"] == "ideas"
-        row = client.get("/v1/conversations").json()[0]
+        # The ideas conversation is an engine chat: out of the list
+        # (task 565), opened by id from its Activity row.
+        assert client.get("/v1/conversations").json() == []
+        row = client.get(f"/v1/conversations/{activity['conversation_id']}").json()
         assert row["id"] == activity["conversation_id"]
         assert row["title_kind"] == "ideas" and row["display_title"] == "Generate ideas"
         messages_url = f"/v1/conversations/{row['id']}/messages"
@@ -130,13 +133,18 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         _finish(client, bad, "error")
         assert _model_ideas(client) == first
         assert RunStore(settings.database_path).terminal_error(bad) is not None
-        failed = client.get("/v1/conversations").json()[0]
-        assert failed["preview_kind"] == "ideas_prompt"
+        # The second pass reuses the same engine conversation (task 565):
+        # its prompt lands after the first pass's pair, and only the
+        # original pair carries copy hints.
+        failed = client.get(f"/v1/conversations/{activity['conversation_id']}").json()
+        assert failed["id"] == row["id"]
         failed_messages = client.get(f"/v1/conversations/{failed['id']}/messages").json()
-        assert [(m["text_kind"], m["text"]) for m in failed_messages] == [
-            ("ideas_prompt", "Generate ideas")
+        assert [(m.get("text_kind"), m["text"]) for m in failed_messages] == [
+            ("ideas_prompt", "Generate ideas"),
+            ("ideas_ready", "Ideas are ready to review."),
+            (None, "Generate ideas"),
         ]
-        assert failed_messages[0]["failure"]["code"] == "malformed"
+        assert failed_messages[-1]["failure"]["code"] == "malformed"
 
         dismiss = f"/v1/ideas/{first[0]['id']}/dismiss"
         assert client.post(dismiss).status_code == 204
