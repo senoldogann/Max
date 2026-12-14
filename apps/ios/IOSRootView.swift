@@ -105,6 +105,7 @@ struct IOSRootView: View {
             }
         }
         .modifier(IOSDiagnosticsHooks(selection: selection))
+        .maxDeepLinkHandler(handleDeepLink)
         .modifier(IOSRootSheets(
             connection: connection,
             chatSession: chatSession,
