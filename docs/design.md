@@ -193,7 +193,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the iPhone's token, the whole screen is the avatar with "Bağlı değil" and the pair-again state: no tabs, menu or
   profile. On the Mac the line sits under the sidebar avatar instead, until the Mac redesign places it for good.
 - **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
-  right-aligned `userBubble` bubbles. A scheduled run's turn in its home chat is neither: it is one quiet
+  right-aligned `userBubble` bubbles. A reply that fits one screen of the chat area stays one bubble;
+  only a longer reply shows as two or three bubbles 4 pt apart (separate messages sit 12 pt apart),
+  each part about one screen, arriving one after another behind the typing dots with the new part's
+  top scrolled to the top of the visible area; history and Reduce Motion show every part at once, and
+  the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
   centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
   ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
   ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
