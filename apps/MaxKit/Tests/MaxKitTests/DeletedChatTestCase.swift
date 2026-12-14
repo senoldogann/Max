@@ -156,6 +156,21 @@ class DeletedChatTestCase: StaleLoadTestCase {
         try await answerMessages("A")
     }
 
+    /// Answers a start that opens the chat the replaced session had open:
+    /// the version, that chat's messages and the chat itself. Such a start
+    /// never lists the chats (task 379, item 1).
+    func answerStartOpeningCarried(_ id: String) async throws {
+        try await held("GET /v1/version").answer(versionJSON)
+        try await answerCarriedChat(id)
+    }
+
+    /// Answers the two requests a carried start makes for its chat when
+    /// something else already answers every version check.
+    func answerCarriedChat(_ id: String) async throws {
+        try await answerMessages(id)
+        try await answerMode(id)
+    }
+
     /// Opens A and sends one message whose post maxd holds.
     func sendHeld(_ text: String, from session: ChatSession) async throws -> (PendingChatSend, HeldRequest) {
         try await open(session, "A")
