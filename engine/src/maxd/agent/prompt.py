@@ -264,28 +264,6 @@ def current_time_line(now: datetime, zone: str) -> str:
     return f"[Current time: {_local(now, zone):%H:%M}]"
 
 
-#: The frame a scheduled run's prompt carries; never stored in the chat.
-SCHEDULED_FIRING_FRAME = (
-    "[This is a scheduled run firing now; do the task, do not set up a schedule.]"
-)
-
-
-def with_scheduled_frame(history: list[ChatMessage]) -> list[ChatMessage]:
-    """``history`` with the firing frame before its latest user turn.
-
-    Only what the provider receives changes; the stored message
-    keeps the schedule's own prompt.
-    """
-    for index in range(len(history) - 1, -1, -1):
-        turn = history[index]
-        if turn.role == "user":
-            framed = ChatMessage(
-                turn.role, f"{SCHEDULED_FIRING_FRAME}\n{turn.text}", turn.attachments
-            )
-            return [*history[:index], framed, *history[index + 1 :]]
-    raise ValueError("A run's history has no user turn to carry the firing frame.")
-
-
 def with_current_time(history: list[ChatMessage], line: str) -> list[ChatMessage]:
     """``history`` with ``line`` before the text of its latest user turn.
 
