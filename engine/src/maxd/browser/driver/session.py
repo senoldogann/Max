@@ -44,6 +44,11 @@ from maxd.browser.driver.types import (
     Step,
 )
 from maxd.browser.failures import closed_page_result
+from maxd.browser.watch import TabWatch
+from maxd.browser.watch.console import ConsoleEntry
+from maxd.browser.watch.extract import extract_records, field_spec
+from maxd.browser.watch.network import CallGoneError, Fetched, answer_text
+from maxd.json_types import JsonValue
 from maxd.local_network import is_engine_url
 
 #: Shutdown budget (task 198): context close and driver stop are each bounded,
@@ -70,6 +75,7 @@ class ChromeSession:
         self._crashed: list[Page] = []
         self._pages: RunPages[Page] = RunPages(self._is_dead)
         self._events = PageEvents(self._on_popup, self._pages)
+        self._records = TabWatch()
         self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
 
@@ -193,6 +199,7 @@ class ChromeSession:
         self._issued_refs = {}
         self._crashed = []
         self._events = PageEvents(self._on_popup, self._pages)
+        self._records.clear()
         self._files.clear()
         # The context close takes every page with it, so no per-tab round trips.
         if context is not None:
@@ -209,6 +216,7 @@ class ChromeSession:
         pages = self._pages.close(run_id)
         self._issued_refs.pop(run_id, None)
         self._events.forget(run_id, pages)
+        self._records.forget(run_id)
         self._files.forget(run_id)
         await close_pages(pages)
 
@@ -243,6 +251,7 @@ class ChromeSession:
 
     def _watch(self, run_id: str, page: Page) -> None:
         self._events.watch(run_id, page)
+        self._records.watch(run_id, page)
         self._files.watch(run_id, page)
 
     async def _open_page(self) -> Page:
@@ -373,6 +382,53 @@ class ChromeSession:
         async with self._lock:
             page = self._require_page(run_id)
         return await pass_human_check(page, timeout_s, authorized, live)
+
+    def console(self, run_id: str) -> tuple[ConsoleEntry, ...]:
+        """The console lines and uncaught errors the run's tabs kept, oldest first."""
+        return self._records.console(run_id)
+
+    def calls(self, run_id: str) -> tuple[Fetched, ...]:
+        """The XHR and fetch calls the run's tabs kept, oldest first."""
+        return self._records.calls(run_id)
+
+    def call(self, run_id: str, number: int) -> Fetched | None:
+        """The kept call a number names, or ``None`` when it is no longer kept."""
+        return self._records.call(run_id, number)
+
+    async def answer(self, run_id: str, number: int) -> str:
+        """What a kept call's server answered, or the line that says why it is gone."""
+        call = self._records.call(run_id, number)
+        if call is None:
+            raise BrowserDriverError(
+                f"no call #{number} is kept: read browser_network again for the numbers"
+            )
+        try:
+            return await answer_text(call)
+        except CallGoneError as error:
+            raise BrowserDriverError(str(error)) from error
+
+    async def extract(
+        self,
+        run_id: str,
+        records_spec: str,
+        fields: dict[str, str],
+        limit: int,
+        approved: ApprovedRead,
+    ) -> list[JsonValue]:
+        """The records a CSS field spec reads from the run's page; it never opens a tab."""
+        spec = field_spec(records_spec, fields, limit)
+        if spec is None:
+            raise BrowserDriverError(
+                "the spec is not usable: give 1 to 20 fields of 'name': 'css selector' "
+                "(an attribute as 'selector@attribute'), and a limit of 1 or more"
+            )
+        async with self._lock:
+            page = self._require_page(run_id)
+            try:
+                async with guard_read(page, self._events, approved):
+                    return await extract_records(page, spec)
+            except ValueError as error:
+                raise BrowserDriverError(str(error)) from error
 
     async def on_page[T](self, run_id: str, work: Callable[[Page], Awaitable[T]]) -> T:
         """Run ``work`` on the run's current tab under the session lock; never a new tab."""
