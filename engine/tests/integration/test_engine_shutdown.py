@@ -58,4 +58,5 @@ def test_shutdown_with_browser_page_open_closes_every_part(
         for record in caplog.records
         if record.message == "shutdown_step"
     ]
-    assert steps == ["runs", "live_desktop", "live_browser", "browser"]
+    # Teach mode detaches its private browser observer before Chrome closes.
+    assert steps == ["runs", "live_desktop", "live_browser", "browser_teach", "browser"]

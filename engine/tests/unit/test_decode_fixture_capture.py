@@ -20,12 +20,15 @@ from pathlib import Path
 
 import pytest
 
+from maxd.browser.teach_service import TeachState
+
 REPO = Path(__file__).parents[3]
 sys.path.insert(0, str(REPO / "engine" / "scripts"))
 from decode_fixture_routes import (  # noqa: E402
     Capture,
     _capture_conversation_change,  # pyright: ignore[reportPrivateUsage]
     _capture_secret_settings,  # pyright: ignore[reportPrivateUsage]
+    capture_browser_teach,
 )
 from upgrade_client import ApiError, Client  # noqa: E402
 
@@ -123,3 +126,60 @@ def test_a_server_error_still_fails_the_capture(
         _capture_conversation_change(client, capture, "conversation-1")
 
     assert capture.entries == []
+
+
+def test_teach_fixtures_cover_every_response_without_opening_chrome(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 551 / PR #475: MaxKit calls five routes even if the seed cannot teach."""
+    client = _engine(monkeypatch, {})
+    capture = Capture(tmp_path)
+    capture.bodies["version"] = {"features": []}
+
+    capture_browser_teach(client, capture)
+
+    expected = {
+        "browser-teach": None,
+        "browser-teach-start": "recording",
+        "browser-teach-stop": "review",
+        "browser-teach-discard": None,
+        "browser-teach-save": None,
+    }
+    assert {str(entry["name"]) for entry in capture.entries} == expected.keys()
+    for name, phase in expected.items():
+        entry = _entry(capture, name)
+        assert entry["source"] == "synthesised"
+        fixture = TeachState.model_validate_json((tmp_path / f"{name}.json").read_bytes())
+        assert fixture.phase == phase
+        assert fixture.review == (("click",) if phase == "review" else ())
+        assert fixture.steps == (1 if phase == "review" else 0)
+        assert (fixture.lesson_id is not None) == (phase is not None)
+
+
+def test_advertised_teach_status_is_captured_not_simulated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _engine(
+        monkeypatch, {"/v1/browser-teach": (200, b'{"steps":0,"review":[],"phase":null}')}
+    )
+    capture = Capture(tmp_path)
+    capture.bodies["version"] = {"features": ["browser_teach"]}
+
+    capture_browser_teach(client, capture)
+
+    assert _entry(capture, "browser-teach")["source"] == "live"
+    assert capture.bodies["browser-teach"] == {"steps": 0, "review": [], "phase": None}
+    assert _entry(capture, "browser-teach-start")["source"] == "synthesised"
+
+
+def test_an_advertised_teach_status_error_is_not_hidden(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _engine(monkeypatch, {"/v1/browser-teach": (404, b'{"detail":"Unavailable"}')})
+    capture = Capture(tmp_path)
+    capture.bodies["version"] = {"features": ["browser_teach"]}
+
+    with pytest.raises(ApiError, match="404"):
+        capture_browser_teach(client, capture)
+
+    assert not capture.entries

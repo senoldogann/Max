@@ -58,7 +58,8 @@ Decisions worth knowing:
   page served from a local address. maxd's own ports are refused before
   the gate (see ``maxd.local_network``).
 - Giving a page a file is a send unless the run downloaded that file
-  itself; the file's name never changes that.
+  itself and it goes back to the origin it came from
+  (task 398); the file's name never changes that.
 - Typing pauses only into a card, CVC or IBAN field itself; filling the
   e-mail or address fields of the same form does not. A typed newline
   pauses where Return commits: it runs the line in a terminal and sends in
