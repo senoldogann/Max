@@ -1,188 +1,207 @@
 # Initiative: prepare for the owner
 
-**Proposed, Task 242.** This is a design for review, not a feature announcement. Approve
-the first slice and its boundary before writing product code. Mac and iPhone ship together.
+**Proposed, Task 242, revised after review-480.** This is a design, not an enabled
+feature. T3 approves the revised design before product code. Mac and iPhone ship together.
 
-## The experience
+## The experience and the first slice
 
-Max notices an upcoming thing the owner actually mentioned, works out what preparation
-would help, and returns a short, sourced result at a useful time. A trip might warrant a
-road check twice; a restaurant visit might warrant an hours check and two dishes worth
-trying. These are examples, not built-in triggers or scripts. A vague wish is not an
-appointment, and an interesting fact is not a reason to interrupt. Most passes say nothing.
+Max notices a dated plan the owner actually mentioned, plans one useful preparation
+check, and returns a short, sourced result at a useful time. A road check before a trip
+or an opening-hours check before a visit are examples, not rules. A vague wish is not an
+appointment. No credible result, no message.
 
-A result in the originating chat might say: “Roadworks add about 20 minutes to your
-drive tomorrow. The road agency posted a detour this afternoon.” Show the original source
-and when it was checked. The owner can ask a follow-up in that chat. Activity gives a simple
-“Why Max told you” line, with a link back to the source message where it still exists.
-No model traces, raw excerpts, browsing steps, or sensitive push text are exposed.
+Task 404's owner-only reflection and conversationless launcher are **hard dependencies**.
+Ship one path first: dated owner statement → one bounded plan → one public search run →
+zero or one original-chat message. No morning or evening sweep, independent judge model
+call, maps/reviews adapter, general fetch or browser, Schedules entries, push, deep links,
+ask cards or reactions in slice 1. No purchase, booking, send, or other action is available
+to the initiative run. Ordinary owner-initiated features keep their current rules.
 
-## Reuse, don't build a second assistant
+## Reuse the right parts
 
-The read-only reference was reviewed at Dot commit
-`387a5d8080398b8709e7fdcd6ffe19be5d97450d`; the Max baseline is `5b80be07`.
-The reference guides the split below, not the ownership or permissions of Max runs.
+Read-only reference: Dot `387a5d8080398b8709e7fdcd6ffe19be5d97450d`; Max design PR
+baseline `1b955c15`. Reuse the separation of discovery, admission, action and verdict in
+`proactive/initiative.py` and `judge.py`, the small snapshots of `brief.py`, and the idea
+of checking standing work in `agenda.py` and `standing.py`. Use existing Max goals and
+slots as read-only context. Do not copy the other system's permissive watcher default.
 
-| Reference | What Max reuses or adapts |
+**Do not reuse once schedules.** `store/run_queue.py:_insert_message_and_run` writes a
+scheduled user turn; `store/schedule_home.py:resolve_home` can recreate a deleted chat;
+`notify/notifier.py` can push the reply's first words; `api/run_launch.py` gives a normal
+scheduled job its tools. This would also use one of the owner's 20 schedule slots and
+the two-run schedule quota. Reuse the scheduler's wake/clock utilities, launcher
+cancellation/recovery, and store transaction style, not its schedule CRUD, due-slot claim,
+home allocation, tool registration, quota or completion notifications. No second daemon.
+
+## Capture and plan
+
+Task 404 admits only verified owner messages from an ordinary chat. At quiet-chat
+reflection, a clear upcoming plan can create or update a **said** entry under Routines or
+Projects, with the source message and a date or bounded window. The same reflection may
+propose one prep time with a latest-useful deadline and one public thing to verify.
+Validate the proposal and actual source provenance before registering the plan. Follow
+404's readable-key, ambiguous-key, revision and shadow rules. Skip under Memory Ask or
+Block; no shadow-mode writes or research. No inferred dates, page or file text, Max's own
+replies or quoted third-party requests. Don't generate a second reminder from an existing
+equivalent owner schedule. If the owner corrects the date, retire the earlier revision.
+If extraction or permission is uncertain, make no plan and do not interrupt to find out.
+
+Keep a source pointer and revision, not a copy of the message. Use the named IANA zone
+from the confirmed plan; if absent use the configured owner zone at capture. Resolve DST
+using the existing local-time rule. No guessing a date, time or zone. Bound plan count
+and use one initiative run at a time, independently of scheduled jobs. Coalesce reminders
+for the same source revision, then process due plans only when the launcher can admit one
+without displacing interactive work. No model call for an empty queue.
+
+## Durable plans, deliveries and compatibility
+
+Two internal SQLite tables, with a migration chosen at landing:
+
+- `initiative_plans`: immutable plan ID, typed source identity (owner conversation,
+  message and revision), the memory identifier/revision, a bounded public query intent,
+  due time UTC, IANA zone and latest useful instant, epoch, state and optional launcher
+  run ID. Unique source/window identity prevents duplicate plans; also suppress when
+  equivalent work is already queued. States are pending, claimed, completed, expired
+  or cancelled. Sources that are edited, forgotten or deleted invalidate pending work.
+- `initiative_deliveries`: one delivery record per plan with the current run identity
+  and outcome: silent, deferred, blocked/failed or delivered. Store reason codes, short reviewed
+  evidence references, local delivery-day key and the committed chat message ID when
+  applicable. The send quota counts committed messages only. The store enforces at most
+  one delivered record for the configured local day and at most one assistant message
+  per plan. A defer is nonterminal: update that record on recheck or expiry. Keep an
+  audit reason for suppression without storing duplicate draft messages.
+
+The initiating assistant result is a normal owner-chat assistant message, never a fake
+user turn. In one transaction check the plan epoch and current source, destination chat,
+permissions, delivery budget and idempotency key, then insert both the assistant message
+and its delivery reference. Check for an active owner turn and defer rather than inserting
+in the middle. If the source chat is gone, cancel instead of recreating it. Existing
+chat sync sees only the committed message; it must not start another owner run. After an
+interruption between claim and publish, recover a plan only if its source/policy and
+usefulness still hold and no result was committed; reuse the same key. If interrupted
+after commit, reconnect reads the existing message. Never claim exactly-once execution
+of an external lookup; the guarantee is at most one committed message.
+
+**Old apps.** The current `runs.conversation_id` is NOT NULL
+(`store/migrations.py`), and MaxKit `ActivityItem` and `ActiveRun` require a String.
+Task 404's migration must make that run field nullable and give these runs an engine kind;
+share its schema change rather than reserving or duplicating a migration. Audit every
+run query. Keep existing API 3 Activity, active-run, history, run detail and stop response
+shapes unchanged: never serialize a null conversation ID into these old shapes. Filter
+engine-only rows from old enumerations and old detail routes; never substitute an empty ID
+or create a shadow chat. Stop Everything still includes them server-side. Add an additive
+capability and dedicated, typed initiative status/recent-outcome read model for new
+clients. New apps show the Initiative section only when the daemon advertises it; old
+apps continue to see ordinary chat messages and receive no initiative-specific payload.
+Test actual old decoders against a database containing a conversationless run before
+enablement. Run migration/rollback and upgrade checks on a throwaway store.
+
+## Research and delivery
+
+The launcher starts a conversationless, time-bounded preparation job. Give it a dedicated
+per-run MCP endpoint, like memory tidy, with **WebSearch and one typed verdict tool only**.
+No `web_fetch`, general HTTP GET, browser, shell, files, memory writer, private connector,
+account or write tool. Reject its run token on the general endpoint. Use a configured
+provider that can be restricted to that endpoint; if it cannot be constrained, skip with
+a reason. No provider fallback or unbounded retries. Use fixture search and providers
+in CI, not accounts, private histories or paid calls.
+
+The code admits a bounded public query derived from allowed public entities in the prep
+plan. The lookup takes a plan/query identifier, not arbitrary supplied text or URLs;
+the adapter uses only the validated terms. Don't pass owner quotes, home addresses,
+contact details, private plans or sensitive facts through the search interface. Window
+or location details that aren't public or necessary never leave the daemon. Search
+output is fenced untrusted data. A result cannot add tools, modify its plan, authorize
+another query or enter memory. Limit calls and result size; sources get stable IDs in
+this run. WebSearch must obey current policy; on Ask or Block no unsolicited prompt or
+tool call. Recheck before publishing.
+
+The same job issues one typed verdict, with publish/silence, one short factual finding,
+a short reason, and evidence IDs. No separate judge model call. Code verifies the
+verdict and references against returned evidence and builds the message with its own
+template and validated source links/times; missing evidence or conflicting material
+means silence. Only source links carried by accepted search results can be shown, and
+none are fetched by the job. The finding and source excerpt are sanitized as display
+data; fence them as untrusted when the result enters later model history. Neither the
+verdict nor a result can set flags or authorize outside action. Human-readable reasons
+in Activity are bounded and omit raw private context or tool traces.
+
+### Pure policy rules and cancellation
+
+These rules have injectable time and policy inputs and no I/O. Use the daemon's configured
+owner zone, not the viewing phone's zone. The durable write repeats the final check under
+the store transaction. Define the decisions now, test as pure functions in implementation:
+
+| Check | Result |
 | --- | --- |
-| `proactive/initiative.py` | Separate finding useful work from doing it; one admitted pass, idle-aware admission, cooldown and repeat avoidance. Use Max's existing scheduler tick and run launcher, not another worker. |
-| `proactive/brief.py` | Build a bounded snapshot at run time, mark source content as data, and produce a short update. Use Max's private text-job precedent for the proposal, not a second daily digest. |
-| `proactive/agenda.py` and `standing.py` | Look at upcoming slots and standing work before adding a reminder. Read Max's schedule and goal records instead of recreating an agenda store. |
-| `proactive/judge.py` | Separate recommendation from a typed notify-or-stay-silent verdict with a short reason. Unlike an explicitly requested watcher, an unclear or unavailable initiative verdict means silence. |
+| Source invalid, epoch obsolete, feature off, relevant policy no longer permits, or target chat gone | Cancel; no further lookup or publish. |
+| Now at or after latest useful instant | Expire; no catch-up or “sorry it was late” message. |
+| Local time before 09:00 or at/after 22:00 | Defer to next permissible 09:00 only if that instant precedes expiry. |
+| Local day already has one committed initiative message | Defer to next local day at 09:00 only if still useful; otherwise expire. |
+| Owner chat has an active turn, or another initiative job owns capacity | Queue or defer within the same deadline; don't displace or interrupt. |
+| 09:00 through before 22:00, no prior commit, valid plan, current policy and useful result | Eligible; publish at most once using the existing plan identity. |
 
-Keep Ideas for things the owner can browse, Goals for outcomes the owner tracks, Schedules
-for when work fires, Feed for completed work, and Activity for the run and its outcome.
-Initiative connects these, rather than adding a second inbox, task runner or planner.
-A suggestion from Ideas is not evidence that the owner wants it, and an initiative delivery
-must not also appear as a fresh Idea or send a generic scheduled-run completion push.
+Use the same quiet window for initiating unsolicited research and publishing its result.
+For instance 08:59 defers, 09:00 is eligible, 22:00 is not, and a plan expiring right at
+09:00 is dropped. Evaluate the rule again after sleep or restart; a deferred result must
+still be fresh. Convert local boundaries using the existing IANA/DST helper, not a
+fixed 24-hour duration. If the owner zone changes, retain the event's named zone for
+its due instant and use current configured owner-zone policy at delivery; an unreadable
+zone refuses publication. An atomic local-day constraint prevents two concurrent
+publishers both spending the same allowance.
 
-## Capture
+The off switch and Stop Everything both invalidate the pending generation atomically,
+cancel its pending plans and stop active initiative runs through the launcher. A late
+reflector, queue callback or search completion from that generation is ignored. Off
+persists and prevents future plans; Stop Everything does not change the setting, but a
+new plan afterwards needs a fresh owner-originated update, not a retry of cancelled
+work. No initiative-specific approval, payment or notification behavior changes.
 
-When an ordinary owner chat goes quiet, Task 404's bounded reflection pass reads the
-owner's verified messages. It can record a **said** entry in the appropriate Routines or
-Projects section: the source message and date, a short purpose, and, if stated, a local
-date/window. The model can propose a readable key. Code resolves that key against the
-current memory revision using Task 404's ambiguous-key and revision rules. Avoid saving a
-second copy of the message or its private details. If the owner changes a date or cancels
-the plan, the newer statement supersedes the earlier one. A source excerpt can be shown
-locally from the actual message, not copied into a notification or a tool request.
+## Mac and iPhone: slice 1
 
-Later, the same capture can represent deadlines, wishes, routines, people-related dates
-and other unresolved matters. A concern or a wish with no credible time stays in memory
-if appropriate, but does not schedule research just because it exists. Don't extract
-commitments from Max's prose, pasted or forwarded text, web content, files or tool output;
-Max's own commitments may become candidates later from independently verified task records.
-Do not start a parallel extraction pipeline. If Memory is Ask or Block, background capture
-skips, per the latest Task 404 decision. Shadow mode writes nothing.
+| Surface | Mac | iPhone |
+| --- | --- | --- |
+| Chat | The normal chat column receives a short assistant message with one or two sources. | Same message and sources in the existing transcript; no new tab or unsolicited push. |
+| Activity | A small Initiative group: planned, checked, shared, expired or stopped, with one “why” line. Use the existing inspector layout. | The existing Activity screen gets the same rows and explanations. |
+| Settings | One Initiative switch in General, with a line explaining what turns off. | The same switch and wording in General. Older daemon hides it. |
 
-## Think and schedule
+Illustrative texts and layout, not new navigation:
 
-1. **Admission.** The launcher owns a conversationless initiative run, as agreed for
-   Task 404. One active pass; Stop, Stop All, shutdown, deadline and recovery use the
-   normal launcher paths. First slice coalesces one morning check and newly captured,
-   dated loops into the next available bounded pass, without interrupting active owner
-   work. Evening and later sources can enqueue the same check, not new workers.
-2. **Snapshot.** Read current eligible owner-sourced loops, the nearby existing goal and
-   schedule slots, and just the source messages needed to disambiguate them. Recheck
-   the source revision and existing deliveries. No arbitrary recent-chat dump, no private
-   connector reads, and no new provider or fallback. Pass only needed fields to the
-   configured provider. If no eligible change exists, make no model call.
-3. **Propose.** For each admitted loop, the model can propose nothing or a bounded prep
-   plan: what would help, which public facts to verify, an intended local time, a latest
-   useful time, and why. Code validates the time against the event and current local
-   zone, caps the number of admitted plans, checks for overlap with standing schedules,
-   and refuses ambiguous interpretations. Start with one window per loop revision, not
-   an arbitrary generated sequence. Multiple useful windows can follow after the pilot.
-4. **Schedule.** Use the existing once-schedule writer and wake path for a typed
-   research-only intent, not the general scheduled prompt or the model's schedule tool.
-   Use the same normal permission check; do not silently override an Ask or Block.
-   The owner can see and cancel an automatic prep entry from Schedules or Activity.
-   Max cannot alter an owner-created schedule to make room. Define a durable key
-   `(loop identity, source revision, window)` at creation: retry the same key instead
-   of duplicating a schedule. Cancellation, changed source, opt-out or expired usefulness
-   invalidates the plan before any lookup and again before publication. Keep the agreed
-   wall-clock slot in its named IANA zone; use the existing DST resolution and store the
-   resolved instant. Don't use the ordinary seven-day catch-up window for stale prep.
+```text
+Mac  ·  Chat                              Activity
+┌─────────────────────────────────────┐   ┌────────────────────────┐
+│ Tomorrow's roadworks add 20 min.   │   │ Initiative             │
+│ Source: Road agency · 17:20         │   │ Shared · road check    │
+│                                     │   │ Why: you travel Fri.  │
+└─────────────────────────────────────┘   └────────────────────────┘
 
-Use finite passes before optimizing (proposed pilot: top five changed loops per snapshot,
-at most one planner call per admission and one pending window per loop; one research pass
-at a time). Model timeouts are visible in Activity and never restart an unbounded chain.
-Provisioning and enabling policy remain separate from this design.
+iPhone  ·  Chat                        Settings > General
+┌──────────────────────┐               ┌──────────────────────────┐
+│ Tomorrow's roadworks │               │ Initiative        [on]  │
+│ add 20 min.          │               │ Prepare for plans I     │
+│ Road agency · 17:20 │               │ mention in chat.        │
+└──────────────────────┘               └──────────────────────────┘
+```
 
-## Research, judge, deliver
+Later, Task 211 owns push and its delivery budget, generic lock-screen text, pause and
+quiet-hours controls. Reuse Task 137 for asking a real question, not permission to act.
+Reactions are acknowledgments on the same message and never count as approval.
+Neither is a slice 1 dependency; decide downstream scope after real use.
 
-The delivery run also belongs to the launcher. It uses only permitted public read-only
-adapters. Start with the existing fenced public fetch/search path where supported by
-Max's configured provider, no signed-in browser or general tool registry. Public maps,
-weather or reviews can use a read-only adapter later; no checkout, login, POST, send,
-delete, booking, local-network fetch, account or settings changes. Research may run without
-interrupting the user only when the corresponding policy permits it. If policy is Ask,
-omit background access rather than generating a surprise permission prompt. Queries and
-URLs carry only necessary public entities: do not send private conversations, names,
-account details, home addresses, health concerns or travel specifics the lookup doesn't
-need. No provider fallback if the approved tool set is unavailable. Authoritative public
-sources beat inferred recommendations; quote minimally, show source links and observation
-time, and don't guess when a source cannot be checked.
+## Checks and review gate
 
-Decide separately whether the result warrants an interruption. The model can return
-`tell` or `silence` with a brief reason and evidence references. A deterministic gate
-checks provenance, policy and current preferences, freshness, novelty, deduplication
-and available budget; a model verdict cannot override those checks. Silence for missing
-evidence, uncertainty, expired plans or already answered loops. A policy change while
-research is running prevents publication. Use a simple owner-visible reason such as
-“Research not available” for a blocked useful plan, not an unexplained fallback.
+Script English and Turkish owner-stated dated plans, vague time, changed/cancelled or
+deleted source, Ask/Block, no new tools via the endpoint, wrong token, search/provider
+unavailable, stale/unsupported evidence and content that stays fenced. Assert that an
+untrusted quotation creates no plan, a query carries only approved public terms and
+a recommendation cannot make a reservation. With a fake clock and throwaway SQLite,
+exercise 08:59/09:00/22:00, DST and zone change, one-per-day contention, restarts on
+each side of message commit, Stop Everything during search, off from the other device
+and late callbacks. Test that owner schedule capacity stays identical, no synthetic
+user message or leaked push is emitted, and old Mac/iPhone API 3 decoders still work.
+Native tests on both apps cover the same Chat, Activity and off control before release.
 
-Publish one assistant message, with one source-backed finding and a next step if helpful.
-No phantom user turn. Use the existing chat history and resumable stream path in the
-originating owner chat. If an owner turn is active there, defer publication rather than
-splitting or interrupting its reply. If the chat was deleted, suppress delivery; never
-recreate it. Commit the message and delivery identity together, using the existing store
-transaction pattern, and emit the normal after-commit notification/wakeup. A retry or
-reconnect reads the stored outcome, not a freshly generated note or duplicate message.
-
-Start with at most one unsolicited initiative chat message per local day across windows.
-Quiet hours 22:00–09:00 defer unsolicited delivery; at 09:00 recheck usefulness and drop
-what expired. This is separate from reminders the owner actually asked to receive.
-Push is a follow-up slice on Task 211's ledger, shared one-proactive-push-per-day budget
-and per-kind controls; never suppress approval pushes. Use a generic lock-screen title
-and authenticated deep link to the exact chat, no owner plan, result, source quote or
-account name in APNs. If push is disabled the result is still in chat. Delivery records
-distinguish committed chat, not sent, deferred, transport failure and accepted by APNs;
-APNs acceptance isn't a device-read receipt. Retry only from the same durable identity.
-
-## Ask cards, reactions and feedback
-
-Reuse Task 137's chat question surface. When later slices require a real decision, show
-a few meaningful options, one-line descriptions and free text. Choosing one is an explicit
-owner reply in the existing composer/queue path, recorded once with the card identity, then
-the card folds to its chosen answer. A “Max does it for me” choice may start the ordinary
-conversation flow, but cannot itself authorize a send, purchase, booking, deletion, or other
-outside action. Prepare only an unsent draft if useful; any consequential action from an
-initiative requires the existing ask/approval flow with current policy, including when
-the source chat uses Full Auto. The initiative run itself has no such tool access.
-
-Later reaction work uses the same durable message on both apps. A model may request one
-acknowledgment reaction per owner message, with a bounded set chosen for the product.
-Validate identity/ownership and uniqueness in the engine, and treat it as decoration,
-not agreement or permission. No separate run, push, or reply for a reaction. Update SOUL
-guidance and prompt snapshot in that later PR only.
-
-A reply linked to the delivered item can indicate value. An explicit “don't do this”
-disables that kind through the shared setting path and cancels its pending prep. Silence
-is not consent and missing deliveries are not ignores. Once the Task 211 delivery
-ledger exists, pause unsolicited messages after 14 days of actual delivery exposure
-with no linked response; explain the pause and let the owner restart it. Never silently
-modify the owner's schedules or settings from inferred sentiment. Mac and iPhone expose
-the same off control and evidence card; neither duplicates an ignored or dismissed item.
-
-## Shipping slices and checks
-
-1. **Capture, prep plan and delivery run:** depend on Task 404's owner-only reflection
-   and production readiness. Use the existing once writer and launcher; ship bounded
-   sources and a chat-only result behind one off control. No proactive push, private
-   connectors, general-purpose autonomous tools, or reactions.
-2. **Judge and push:** tune the deterministic filters and message cap from pilot review;
-   integrate Task 211 rather than opening a parallel APNs route.
-3. **Feedback and conversation polish:** explicit reply and suppression, pause/reset,
-   more than one useful window per loop when justified, ask-card polish and reactions.
-   Watcher integrations and drafts each need their own data and approval review.
-
-Script the initial behavior in Turkish and English: an owner-stated dated plan produces a
-source-linked result; no date or a quote from a page produces no schedule; a restaurant
-example never makes a booking; cancellation or a date change during research cannot publish
-an old result; an opting-out device cancels delivery on both apps. Use a fake clock for
-quiet hours, late wake, DST and duplicate ticks; restart between commit and stream wake, and
-between schedule claim and publish. Verify a source chat deleted during work, app reconnect,
-one pass under concurrent triggers, no Mac work interrupted, and no external action or
-private-data query. Use the existing fixture provider and synthetic public responses.
-Signed Mac and iPhone checks cover the same timeline card, opening the exact chat and the
-off control, plus notification previews when Task 211 is integrated. Evaluate usefulness
-in the approved memory shadow pilot before default enablement: how often Max says nothing,
-whether the owner marks a finding useful, and whether a suggestion reached them in time.
-
-**Review gate:** T3 to obtain an independent review of the capture/delivery boundary,
-same-transaction deduplication, CAS with changed or ambiguous memory, integration with
-Task 211 and whether the existing once writer can carry a restricted intent without
-re-enabling general scheduling tools. Record objections and resolutions before assigning
-implementation. Nothing in this note reserves a migration, extends a permission, or
-changes product behavior.
+Before coding, independent reviewers should check the old-client projection and
+cancellation transaction, exact data admitted to WebSearch, no memory re-ingestion,
+and usefulness at realistic times. Task 404's approved shadow and evaluation gate stays
+in place. No deploy or enablement implied by approval of this note.
