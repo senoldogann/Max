@@ -13,14 +13,18 @@ no tab is left behind unrecorded.
 import asyncio
 import contextlib
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from dataclasses import dataclass
 from typing import TypedDict, cast
 
-from playwright.async_api import Browser, BrowserContext, Page
+from playwright.async_api import Browser, BrowserContext, Frame, Page
 from playwright.async_api import Error as PlaywrightError
 
-from maxd.browser.driver.types import BrowserDriverError, RawSnapshot
+from maxd.action_identity import TARGET_CHANGED
+from maxd.browser.driver.page_events import PageEvents
+from maxd.browser.driver.types import ApprovalTargetChangedError, BrowserDriverError, RawSnapshot
 from maxd.json_types import JsonObject
+from maxd.local_network import is_local_address, is_local_url
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
 
@@ -159,3 +163,50 @@ async def close_left_targets(browser: Browser, left: frozenset[str]) -> int:
         with contextlib.suppress(PlaywrightError):
             await session.detach()
     return closed
+
+
+MOVED_TO_LOCAL = (
+    "error [local_network]: the page moved to an address on your local network, and Max "
+    "did not read it; use browser_look to read it (Max checks the owner's permissions first)"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovedRead:
+    url: str
+    local: bool
+
+    def verify(self, url: str, server: str | None) -> None:
+        if not self.local and (
+            is_local_url(url) or (server is not None and is_local_address(server))
+        ):
+            raise ApprovalTargetChangedError(MOVED_TO_LOCAL)
+        if url != self.url:
+            raise ApprovalTargetChangedError(TARGET_CHANGED)
+
+
+@contextlib.asynccontextmanager
+async def guard_read(
+    page: Page, events: PageEvents, approved: ApprovedRead
+) -> AsyncGenerator[None]:
+    """Reject even a navigation away and back while the read awaits Chrome."""
+    moved = False
+
+    def navigated(frame: Frame) -> None:
+        nonlocal moved
+        if frame is page.main_frame:
+            moved = True
+
+    async def verify() -> None:
+        server = await events.served_from(page)
+        approved.verify(page.url, server)
+        if moved:
+            raise ApprovalTargetChangedError(TARGET_CHANGED)
+
+    page.on("framenavigated", navigated)
+    try:
+        await verify()
+        yield
+        await verify()
+    finally:
+        page.remove_listener("framenavigated", navigated)

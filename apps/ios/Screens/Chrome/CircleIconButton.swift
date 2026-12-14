@@ -16,17 +16,28 @@ struct CircleIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            icon.image
-                .renderingMode(.template)
-                .resizable()
-                .scaledToFit()
-                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                .frame(width: diameter, height: diameter)
-                .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
+            CircleIconLabel(icon: icon, diameter: diameter)
         }
         .buttonStyle(.plain)
         .frame(minWidth: MaxTheme.Spacing.minTouchTarget, minHeight: MaxTheme.Spacing.minTouchTarget)
         .accessibilityLabel(label)
+    }
+}
+
+/// The circle itself, without a button around it: a menu's label wears
+/// the same circle a button would.
+struct CircleIconLabel: View {
+    let icon: MaxIcon
+    let diameter: CGFloat
+
+    var body: some View {
+        icon.image
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+            .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+            .frame(width: diameter, height: diameter)
+            .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
     }
 }

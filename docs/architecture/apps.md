@@ -8,6 +8,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **One app.** Max.app embeds MaxAgent.app at `Contents/Library/LoginItems/` and its LaunchAgent plist at
   `Contents/Library/LaunchAgents/` (with `BundleProgram`), registered with `SMAppService.agent(plistName:)`. One
   install, one version, shown properly in Login Items; approval state is readable in code.
+- **Open at login.** Max.app also registers itself with `SMAppService.mainApp` (`apps/mac/LoginItemRegistration.swift`),
+  which brings the app, its menu bar item and the approval and pairing notices back after a restart; Login Items
+  lists it as a second "Max" entry next to MaxAgent. The first launch registers it (on by default); the
+  `loginItemRegistrationAttempted` flag is written once the item reads on, including when it was already on, so
+  turning it off later is never undone. A failed first attempt leaves the flag unset, shows the error in Setup, and
+  is retried at the next launch. The Setup switch (`.maxSwitch`) always shows what macOS reports.
 - **MaxAgent** is the C launcher ported from Dot (`dot_app.c`), signed with the owner's Developer ID under a fixed
   bundle id, hardened runtime, secure timestamp. Grants stick to bundle id + team id, so updates keep them. It never
   disclaims responsibility, never starts maxd through `open`, never double-forks. Its Info.plist carries every usage
@@ -35,7 +41,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
   endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
-  No Apple Events targets are scripted today, so the Automation report is empty.
+  No Apple Events targets are scripted today, so the Automation report is empty. Mac Settings → Claude reads
+  and saves the Claude model and effort through the Mac listener's `GET /v1/settings` and `PUT /v1/settings/claude`; a save stops
+  maxd so it starts again with the values, and the pane says so.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
@@ -51,6 +59,15 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Mac is unreachable the app shows cached history read-only. The cache belongs to one pairing (endpoint and token):
   another pairing's cache is never shown, and unpairing deletes the cache and the pending-message journal.
   Installed through Xcode or TestFlight internal testing; no App Store.
+- **Menu bar status and notices:** one app-owned poller (`apps/mac/MaxStatusPoller.swift`) reads
+  `GET /v1/runs/active`, `GET /v1/approvals?status=pending` and `GET /v1/feed` together every five seconds for
+  the life of the app, because scheduled work ends or waits with no window open. It is the only background
+  polling loop: the approval notifier is handed each poll's pending list instead of polling itself. The menu bar
+  item shows idle, working with a run count, or needs-you with the waiting approval count, and sets the Dock
+  badge to that count. A newly finished, failed or interrupted scheduled run posts one local notification, titled
+  by its prompt (or the app's "Scheduled work") and worded by the app's catalog; the feed rows from the first
+  poll after launch are taken as already read, so a launch never replays yesterday's runs, and nothing is posted
+  while Max's main window is key. Permission is asked on the first notification, never at launch.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
   background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
   app (see the Browser bullet). Dictation as on iOS.
@@ -93,3 +110,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `MAX_PUBLIC_URL` supplies the advertised pairing URL when configured. MagicDNS and HTTPS certificates
   are needed and the tailnet name appears in public certificate logs. Ports 443 and 10000 belong to
   another app and are never touched; Funnel stays off.
+
+### Mac app at login
+
+A login-item launch leaves Max in the menu bar, with no restored app window. Launching Max
+from the Dock, Finder or Spotlight opens its main window. The menu bar's **Open Max** command
+also brings it forward. The engine startup and notification listeners do not require a window.

@@ -90,7 +90,7 @@ def test_an_oversized_page_is_refused_with_its_size(tmp_path: Path) -> None:
 
 def test_present_page_puts_one_page_item_on_the_run(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path)
-    run = RunContext("run-1", "full_auto", None)
+    run = RunContext("run-1", "full_auto", None, "chat-1")
     tool = PresentPage(workspace)
     result = asyncio.run(tool.call(run, cast(JsonObject, {"path": "index.html"})))
     assert result.is_error is False
@@ -104,7 +104,7 @@ def test_present_page_puts_one_page_item_on_the_run(tmp_path: Path) -> None:
 
 def test_present_page_refuses_a_path_outside_the_workspace(tmp_path: Path) -> None:
     workspace = _workspace(tmp_path)
-    run = RunContext("run-1", "full_auto", None)
+    run = RunContext("run-1", "full_auto", None, "chat-1")
     result = asyncio.run(
         PresentPage(workspace).call(run, cast(JsonObject, {"path": "/etc/passwd"}))
     )
