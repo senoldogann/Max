@@ -12,8 +12,11 @@ import UserNotifications
 /// the first feed answer are taken as already read, because those rows
 /// finished before this app could have noticed them and Feed still lists
 /// them, and every poll after that reports only the runs that just arrived.
-/// Nothing is posted while the owner has Max's main window in front, where
-/// Feed and Activity already say it.
+/// A finished run about the chat already on screen posts nothing and
+/// refreshes that chat instead (task 229, the same decision the iPhone
+/// makes for a push); every other finished run banners, main window in
+/// front or not, because Feed and Activity are not where the owner is
+/// looking.
 @MainActor
 final class RunNotifier {
     /// The banner category: the approval notifier's delegate reads the
@@ -22,6 +25,13 @@ final class RunNotifier {
     nonisolated static let categoryID = "scheduled-run-finished"
     nonisolated static let conversationIDKey = "conversation_id"
     nonisolated static let runIDKey = "run_id"
+
+    /// The conversation on screen right now, kept current by the root
+    /// view; read only while the main window is key.
+    var visibleConversationID: String?
+    /// Refreshes the open chat, set by the root view with the session
+    /// it runs.
+    var onRefreshOpenChat: (() -> Void)?
 
     private var seenIDs: Set<String> = []
     private var hasSeeded = false
@@ -38,9 +48,22 @@ final class RunNotifier {
         let fresh = newFinishedRuns(seenIDs: seenIDs, items: items)
         guard !fresh.isEmpty else { return }
         seenIDs.formUnion(fresh.map(\.id))
-        guard !AppWindows.mainIsKey else { return }
-        guard await NotificationPermission.granted() else { return }
+        let visible = AppWindows.mainIsKey ? visibleConversationID : nil
+        var toPost: [FeedItem] = []
         for item in fresh {
+            switch pushPresentation(
+                kind: .runFinished(conversationID: item.conversationID, runID: item.id),
+                openConversationID: visible
+            ) {
+            case .refreshOpenChat:
+                onRefreshOpenChat?()
+            case .banner:
+                toPost.append(item)
+            }
+        }
+        guard !toPost.isEmpty else { return }
+        guard await NotificationPermission.granted() else { return }
+        for item in toPost {
             await post(item)
         }
     }

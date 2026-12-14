@@ -20,15 +20,41 @@ private nonisolated struct ResponseCompletion: @unchecked Sendable {
     let handler: () -> Void
 }
 
+/// The presentation completion handler, carried the same way: the
+/// decision reads the visible chat, which lives on the main actor.
+private nonisolated struct PresentationCompletion: @unchecked Sendable {
+    let handler: (UNNotificationPresentationOptions) -> Void
+}
+
 extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// A push that arrives in the foreground still banners: an approval
-    /// waiting on the owner is worth interrupting for.
+    /// waiting on the owner is worth interrupting for. The one exception
+    /// is a finished run about the chat already on screen (task 229):
+    /// no banner, and the chat refreshes so the reply appears in it.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        var payload: [String: Any] = [:]
+        for (key, value) in notification.request.content.userInfo {
+            if let key = key as? String {
+                payload[key] = value
+            }
+        }
+        let kind = pushKind(userInfo: payload)
+        let completion = PresentationCompletion(handler: completionHandler)
+        Task { @MainActor in
+            switch pushPresentation(
+                kind: kind, openConversationID: self.visibleConversationID
+            ) {
+            case .refreshOpenChat:
+                self.onRefreshOpenChat?()
+                completion.handler([])
+            case .banner:
+                completion.handler([.banner, .list, .sound])
+            }
+        }
     }
 
     /// Allow and Deny decide the approval before the system hears back, so

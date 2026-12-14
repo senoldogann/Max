@@ -112,6 +112,8 @@ struct IOSRootView: View {
                 reloadFeed()
             }
         }
+        .onAppear(perform: updatePushVisibleChat)
+        .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
         .modifier(IOSDiagnosticsHooks(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
         .modifier(IOSRootSheets(
@@ -374,6 +376,24 @@ struct IOSRootView: View {
                 openConversation(conversationID)
             }
         }
+    }
+
+    /// The chat on screen, for push presentation (task 229): the open
+    /// conversation while the Chat tab shows it and no sheet covers it.
+    private var visibleChatID: String? {
+        guard selection == .chat, profileSheetSegment == nil,
+            !isSettingsPresented, !isDrawerPresented
+        else { return nil }
+        return chatSession?.openConversationID
+    }
+
+    /// Keeps the push registrar's visible chat and refresh current, so
+    /// a finished-run push about the open chat refreshes it instead of
+    /// bannering over it.
+    private func updatePushVisibleChat() {
+        push.visibleConversationID = visibleChatID
+        let session = chatSession
+        push.onRefreshOpenChat = { session?.refreshOpenChat() }
     }
 
     /// Opens one conversation in the Chat tab, from a feed row, an

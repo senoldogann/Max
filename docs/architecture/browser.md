@@ -33,6 +33,20 @@
   up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
   the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
   current tab, or, given a file input's ref from the latest view, fills that input with no chooser.
+  A page that takes files only through a drop zone takes the same tool with `drop` and the zone's ref:
+  the same files, the same plan, the same approval card, whose Action row reads drop and whose Control
+  row names the zone. The approved buffers are built into a synthetic `DataTransfer` in the page's main
+  world and `dragenter`, `dragover` and `drop` are dispatched on the captured element; CDP
+  `Input.dispatchDragEvent` was refused because its file list carries paths the browser opens itself,
+  after Max's checks. A capture listener on the target's window records whether a drop with exactly the
+  approved names and sizes reached the page, and whether the zone was still in the page then. The result
+  says the drop reached the page and tells the agent to look, never that the page uploaded it; no record
+  is unconfirmed. The events are composed, so a zone inside a shadow root is recorded too. Page script can
+  fake a matching record, so a confirmed drop is never proof the page kept the files. A zone gone before the
+  drop reads as a changed target; one removed during it leaves no record and reads as unconfirmed. A page that refuses untrusted events refuses
+  this drop, because a dispatched event is untrusted, and `webkitGetAsEntry()` returns nothing for a File
+  built in the page, so a widget that reads file-system entries does not take it. A zone with no role and
+  no accessible name has no ref in the snapshot, and Max refuses instead of guessing by coordinates.
   Only a file the run itself downloaded goes as web browsing; any other file, including one from the
   owner's `~/Downloads`, is a Send, one absolute path per call, shown in full (as resolved on disk, with
   its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run

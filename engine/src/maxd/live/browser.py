@@ -22,6 +22,7 @@ from playwright.async_api import Error as PlaywrightError
 from maxd.browser.driver import ChromeSession
 from maxd.live.browser_capture import BrowserCapture
 from maxd.live.browser_cdp import NoPage
+from maxd.live.browser_input import BrowserInput, InputUnavailable
 from maxd.live.browser_stream import (
     BROWSER_UNAVAILABLE,
     MAX_FPS,
@@ -40,6 +41,7 @@ __all__ = [
     "MAX_FPS",
     "BrowserIdle",
     "BrowserLiveHub",
+    "InputUnavailable",
     "LiveSubscription",
     "LiveSubscriptionClosed",
     "frame_interval",
@@ -55,11 +57,12 @@ logger = logging.getLogger(__name__)
 PROBE_INTERVAL_SECONDS = 1.0
 
 
-class BrowserLiveHub(BrowserCapture):
+class BrowserLiveHub(BrowserCapture, BrowserInput):
     """Fan the browser screencast out to whoever is watching."""
 
     def __init__(self, session: ChromeSession | Callable[[], Awaitable[ChromeSession]]) -> None:
-        super().__init__()
+        BrowserCapture.__init__(self)
+        BrowserInput.__init__(self)
         # A session, or an async provider for the shared one (the browser
         # service owns the profile; screencast must not hold its actions
         # lock, it only needs the session once capture starts).
@@ -169,6 +172,7 @@ class BrowserLiveHub(BrowserCapture):
             self._closed = True
             self._end_watchers(None)
             await self._stop_capture()
+        await self.close_input()
 
     def _end_watchers(self, error: str | None) -> None:
         watchers, self._watchers = self._watchers, set()

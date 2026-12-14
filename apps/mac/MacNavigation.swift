@@ -1,10 +1,14 @@
 import MaxKit
 import SwiftUI
 
-/// Which panel the inspector shows; the app owns the choice so the menu bar item can set it.
-/// The cases run in the order of the inspector's segmented bar, which matches the
-/// iPhone profile's segments.
+/// Which panel the inspector shows. The choice is remembered per window
+/// (`@SceneStorage` in `MacRootView`); the menu bar asks for the live
+/// segment through a request count instead of owning the choice.
+/// The cases run in the order of the inspector's segmented bar
+/// (`docs/mac-design.md` step 4), which matches the iPhone profile's
+/// segments with Schedules folded into Activity's summary.
 enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
+    case activity
     case approvals
     case live
     case memory
@@ -13,6 +17,7 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
 
     var title: String {
         switch self {
+        case .activity: return String(localized: "Activity")
         case .approvals: return String(localized: "Approvals")
         case .live: return String(localized: "Live view")
         case .memory: return String(localized: "Soul and Memory")
@@ -21,9 +26,20 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
 
     var icon: MaxIcon {
         switch self {
+        case .activity: return .list
         case .approvals: return .shieldCheck
         case .live: return .monitor
         case .memory: return .fingerprint
+        }
+    }
+
+    /// ⌥⌘1 to ⌥⌘4, in segment order; plain ⌘1 to ⌘6 stay the rail's.
+    var shortcut: KeyEquivalent {
+        switch self {
+        case .activity: return "1"
+        case .approvals: return "2"
+        case .live: return "3"
+        case .memory: return "4"
         }
     }
 }

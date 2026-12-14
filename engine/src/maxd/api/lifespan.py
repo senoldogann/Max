@@ -11,12 +11,15 @@ from fastapi import FastAPI
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
+from maxd.attachments.limits import SWEEP_INTERVAL_SECONDS
+from maxd.attachments.sweep import sweep_forever
 from maxd.browser.service import BrowserService
 from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.pairing.state import Pairing
 from maxd.schedules.scheduler import FAILURE_BACKOFF_SECONDS, Clock, Scheduler
+from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import ScheduleStore
 
 logger = logging.getLogger(__name__)
@@ -54,6 +57,7 @@ def engine_lifespan(
     pairing: Pairing,
     desktop: DesktopLiveHub,
     teach: TeachService,
+    attachments: AttachmentStore,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
@@ -76,12 +80,17 @@ def engine_lifespan(
                 ideas.daily,
                 FAILURE_BACKOFF_SECONDS,
             )
+            sweeper = asyncio.create_task(
+                sweep_forever(attachments, SWEEP_INTERVAL_SECONDS), name="attachment-sweep"
+            )
             worker = asyncio.create_task(scheduler.run(), name="schedule-loop")
             try:
                 yield
             finally:
                 worker.cancel()
-                with suppress(asyncio.CancelledError):
-                    await worker
+                sweeper.cancel()
+                for task in (worker, sweeper):
+                    with suppress(asyncio.CancelledError):
+                        await task
 
     return lifespan

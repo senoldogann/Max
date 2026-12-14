@@ -81,6 +81,12 @@ extension ChatSession {
             engineHasScheduleHomeChat = info.features.map {
                 $0.contains(EngineFeature.scheduleHomeChat.rawValue)
             }
+            engineHasLiveRemoteInput = info.features.map {
+                $0.contains(EngineFeature.liveRemoteInput.rawValue)
+            }
+            if let liveBrowserModel {
+                syncLiveControl(to: liveBrowserModel)
+            }
             consecutiveFailures = 0
             markReached(at: .now)
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)

@@ -16,6 +16,13 @@ extension ChatSession {
     /// its reply each show within one tick. No chat open, a lost engine, an
     /// engine without the route, a background app, this device's own
     /// stream or a discarded session polls nothing.
+    /// Refreshes the open chat now, for a push about it that arrived
+    /// while it is on screen (task 229): the same change poll the
+    /// watch tick runs, so the finished reply appears in place.
+    public func refreshOpenChat() {
+        Task { await pollChangeOnce() }
+    }
+
     func pollChangeOnce() async {
         guard !isDiscarded, engineServesChangeToken, isForegroundActive,
             connectionState == .live, !isReadOnly, !changePollInFlight,

@@ -45,6 +45,7 @@ from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
+from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
@@ -258,6 +259,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        AttachmentStore(settings.database_path, settings.attachments_dir),
         browser.owner_control,
         RunWatchers(),
         TeachService(
@@ -295,6 +297,7 @@ def _build_surfaces(
             parts.pairing,
             parts.desktop,
             parts.teach,
+            parts.attachments,
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)
