@@ -1,132 +1,190 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "Quick ask" : {
+    "Expanded" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hızlı sor"
+            "value" : "Genişletildi"
           }
         }
       }
     },
-    "Ask Max anything" : {
+    "Collapsed" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapsed"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max’a istediğini sor"
+            "value" : "Daraltıldı"
           }
         }
       }
     },
-    "Command-Return sends." : {
+    "No scheduled tasks yet." : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No scheduled tasks yet."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Göndermek için Command-Return."
+            "value" : "Henüz zamanlanmış görev yok."
           }
         }
       }
     },
-    "Ask" : {
+    "Opens the Schedules page" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the Schedules page"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sor"
+            "value" : "Zamanlamalar sayfasını açar"
           }
         }
       }
     },
-    "Shortcut" : {
+    "See all scheduled tasks" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See all scheduled tasks"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kısayol"
+            "value" : "Tüm zamanlanmış görevleri gör"
           }
         }
       }
     },
-    "Press a key combination…" : {
+    "The waiting approval is in the chat." : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The waiting approval is in the chat."
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir tuş birleşimine bas…"
+            "value" : "Bekleyen onay sohbette."
           }
         }
       }
     },
-    "Change" : {
+    "%@, %lld approvals waiting" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, %lld approvals waiting"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Değiştir"
+            "value" : "%@, %lld onay bekliyor"
           }
         }
       }
     },
-    "Another app already uses this shortcut. Choose a different one." : {
+    "%lld scheduled tasks" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld scheduled task"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld scheduled tasks"
+                }
+              }
+            }
+          }
+        },
         "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu kısayolu başka bir uygulama kullanıyor. Başka bir tane seç."
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zamanlanmış görev"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld zamanlanmış görev"
+                }
+              }
+            }
           }
         }
       }
     },
-    "Use Option-Command-Space" : {
+    "Scheduled work: %@" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled work: %@"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Option-Command-Space kullan"
+            "value" : "Zamanlanmış iş: %@"
           }
         }
       }
     },
-    "The shortcut opens the quick-ask panel from any app, over the one you are using." : {
+    "Open System Settings for sleep" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kısayol, hızlı sor panelini kullandığın uygulamanın üzerinde her uygulamadan açar."
+            "value" : "Uyku için Sistem Ayarları’nı aç"
           }
         }
       }
     },
-    "Press a letter, a number, a function key or Space." : {
+    "Power" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bir harfe, sayıya, işlev tuşuna veya Space’e bas."
-          }
-        }
-      }
-    },
-    "Add Command, Option or Control to the key." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tuşa Command, Option veya Control ekle."
-          }
-        }
-      }
-    },
-    "Shift alone is typing. Add Command, Option or Control." : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shift tek başına yazı yazmaktır. Command, Option veya Control ekle."
+            "value" : "Güç"
           }
         }
       }
@@ -1409,6 +1467,12 @@
     },
     "Settings" : {
       "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
@@ -2655,6 +2719,38 @@
         }
       }
     },
+    "Can approve" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can approve"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylayabilir"
+          }
+        }
+      }
+    },
+    "This device can approve permission changes." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This device can approve permission changes."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihaz izin değişikliklerini onaylayabilir."
+          }
+        }
+      }
+    },
     "This copy of Max is older than your data, so Max kept the engine that was running. Install the latest Max to update." : {
       "localizations" : {
         "en" : {
@@ -2715,90 +2811,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti sil…"
-          }
-        }
-      }
-    },
-    "Can approve" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Can approve"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Onaylayabilir"
-          }
-        }
-      }
-    },
-    "This device can approve permission changes." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This device can approve permission changes."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu cihaz izin değişikliklerini onaylayabilir."
-          }
-        }
-      }
-    },
-    "Scheduled work: %@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scheduled work: %@"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlanmış iş: %@"
-          }
-        }
-      }
-    },
-    "Open System Settings for sleep" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Uyku için Sistem Ayarları’nı aç"
-          }
-        }
-      }
-    },
-    "Power" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Güç"
-          }
-        }
-      }
-    },
-    "Settings" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Settings"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ayarlar"
           }
         }
       }

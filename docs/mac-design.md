@@ -126,8 +126,9 @@ The "Chats" pill opens a floating panel (~340 pt wide, radius 24, `surface`, sof
 anchored under the pill, over the chat. It holds what the sidebar's Chats section holds today:
 a search field at the top (the same engine `query` filtering, 250 ms debounce), then the side
 chats newest first — title in `body`, one-line `textSecondary` preview, relative time on the
-right — and a New chat row pinned at the bottom. Right-click renames (the same 1–120 character
-rule). `Esc` or a click outside closes it; opening a chat closes it and shows that chat. The
+right — and a New chat row pinned at the bottom. Right-click Rename opens an editor inside the
+panel (the same 1–120 character rule). `Esc` or a click outside closes the panel; opening a
+chat closes it and shows that chat. The
 caption "Chats you start show up here." stays for the empty state. The panel is a popover, not
 a column: the chat behind it does not resize.
 
