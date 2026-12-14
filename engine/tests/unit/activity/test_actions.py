@@ -52,6 +52,9 @@ EXPECTED_TOOLS = {
     "messages_send",
     "one_time_code",
     "web_fetch",
+    "shell_run",
+    "shell_poll",
+    "shell_kill",
     "request_secret",
 }
 

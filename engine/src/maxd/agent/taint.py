@@ -24,11 +24,10 @@ def note_untrusted_read(run: RunContext, source: TaintSource) -> None:
     del run, source
 
 
-def conversation_tainted(run: RunContext) -> bool:
-    """Whether ``run``'s conversation holds untrusted text.
+def conversation_tainted() -> bool:
+    """Whether the run's conversation holds untrusted text.
 
     Always true until conversation taint lands, so a rule gated on taint
     applies everywhere rather than nowhere.
     """
-    del run
     return True
