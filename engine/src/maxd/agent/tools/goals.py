@@ -257,12 +257,19 @@ class GoalTools:
         except ValidationError as error:
             return ToolResult(f"Invalid schedule: {_first_error(error)}", True)
         when = spec.cron if spec.kind == "cron" else str(spec.run_at)
+        # Every field the owner approves is on the card (PR #312 review):
+        # the goal it attaches to (or an explicit "no goal") and whether
+        # it needs the desktop, beside the prompt, timing and zone. The
+        # whole displayed tuple is validated before authorizing, so a
+        # clean prompt cannot carry a field the card cannot show whole.
         stored = (
             ("Prompt", spec.prompt),
             ("When", f"{spec.kind}: {when}"),
             ("Timezone", spec.timezone),
+            ("Goal ID", spec.goal_id if spec.goal_id is not None else "no goal"),
+            ("Needs desktop", str(spec.needs_desktop).lower()),
         )
-        if refused := self._card_refusal(run, (("Prompt", spec.prompt),)):
+        if refused := self._card_refusal(run, stored):
             return refused
         if denied := await self._authorize(run, "schedule_create", spec.prompt[:100], stored):
             return denied

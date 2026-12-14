@@ -66,6 +66,76 @@ def test_a_tainted_schedule_write_asks_as_memory_with_the_prompt_on_the_card(
     asyncio.run(scenario())
 
 
+def test_the_schedule_card_shows_goal_and_desktop_as_saved(tmp_path: Path) -> None:
+    """Astra's PR #312 review: goal_id and needs_desktop were not on the card.
+
+    Changing either field changes the card, a missing goal reads as an
+    explicit "no goal", and every card value matches the saved row.
+    """
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        tools = _goal_tools(fixture)
+        clean = fixture.run("full_auto")
+        created = await tools.call(clean, "goal_create", {"title": "Save", "category": "money"})
+        assert not created.is_error, created.text
+        goal_id = json.loads(created.text.splitlines()[2])["id"]
+        variants: list[tuple[str | None, bool]] = [
+            (None, False),
+            (goal_id, False),
+            (goal_id, True),
+            (None, True),
+        ]
+        cards: list[dict[str, str]] = []
+        for index, (goal, desktop) in enumerate(variants):
+            prompt = f"Variant {index}"
+            args = _schedule_args(prompt) | {"needs_desktop": desktop}
+            if goal is not None:
+                args["goal_id"] = goal
+            task = asyncio.create_task(tools.call(_tainted_run(fixture), "schedule_create", args))
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                while not (pending := fixture.store.list(["pending"], 10)):
+                    await asyncio.sleep(0.01)
+            [card] = pending
+            rows = {detail.label: detail.value for detail in card.details}
+            cards.append(rows)
+            assert rows["Goal ID"] == (goal if goal is not None else "no goal")
+            assert rows["Needs desktop"] == str(desktop).lower()
+            assert fixture.broker.decide(card.id, True, fixture.device_id, None) is not None
+            assert not (await task).is_error
+            [saved] = [
+                row
+                for row in ScheduleStore(fixture.settings.database_path).list(None)
+                if row.prompt == prompt
+            ]
+            assert saved.goal_id == goal
+            assert saved.needs_desktop is desktop
+            assert rows["Goal ID"] == (saved.goal_id or "no goal")
+            assert rows["Needs desktop"] == str(saved.needs_desktop).lower()
+        # Each field on its own changes the card the owner approves.
+        assert cards[0] != cards[1] and cards[1] != cards[2] and cards[0] != cards[3]
+
+    asyncio.run(scenario())
+
+
+def test_a_schedule_field_that_does_not_fit_the_card_is_refused(tmp_path: Path) -> None:
+    """Astra's PR #312 review: the whole displayed tuple is validated.
+
+    A clean prompt does not carry a goal_id the card cannot show whole:
+    the write is refused before the gate and no card is created.
+    """
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 3)
+        args = _schedule_args("Clean prompt") | {"goal_id": "goal\u200b1"}
+        result = await _goal_tools(fixture).call(_tainted_run(fixture), "schedule_create", args)
+        assert result.is_error and "280 characters" in result.text
+        assert fixture.store.list(["pending"], 10) == []
+        assert ScheduleStore(fixture.settings.database_path).list(None) == []
+
+    asyncio.run(scenario())
+
+
 def test_a_tainted_write_that_does_not_fit_the_card_is_refused_before_the_gate(
     tmp_path: Path,
 ) -> None:
