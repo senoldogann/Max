@@ -348,6 +348,9 @@ class DesktopService:
             return live is None or live()
 
         def require_live() -> None:
+            # Only called inside ``bring_in``/``perform`` below, which
+            # run on the desktop worker thread: ``live`` re-reads the
+            # gate's database and must stay off the event loop.
             if not still_live():
                 raise DesktopError(ACTION_STOPPED)
 
