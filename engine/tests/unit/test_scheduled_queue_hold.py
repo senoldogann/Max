@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from pathlib import Path
 
-from maxd.api.scheduled_queue import ScheduledQueue
+from maxd.api.scheduled_queue import QueueItem, ScheduledQueue
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.store import initialize_database
@@ -28,7 +28,12 @@ def test_a_run_ending_does_not_start_the_slot_that_waited_behind_it(tmp_path: Pa
     due = _due(db)
     launched: list[datetime] = []
     holding = False
-    queue = ScheduledQueue(1, lambda item: launched.append(item.at), lambda: False, lambda: holding)
+
+    def launch(item: QueueItem) -> None:
+        assert isinstance(item, DueSlot)
+        launched.append(item.at)
+
+    queue = ScheduledQueue(1, launch, lambda: False, lambda: holding)
     queue.track("run-1")
     queue.offer(due)
     assert launched == [], "a slot started with no place free"
