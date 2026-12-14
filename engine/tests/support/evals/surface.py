@@ -52,11 +52,11 @@ SURFACE_DIR = Path("tests") / "evals" / "prompt_surface"
 REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: The most characters one run may send as its system prompt and tool schemas.
 #: Raise it only in a PR that says why: every character is sent on every run.
-#: 41,500 since task 310's fill_secret and vault_list joined the surface
-#: (40,500 before, for task 576's request_secret and task 560's extension
-#: tools): the run sends 41,270, and the two vault descriptions carry the
+#: 42,600 since task 310's fill_secret and vault_list joined the surface on
+#: top of task 576's request_secret, task 560's extension tools and task 550's
+#: additions: the run sends 42,541, and the two vault descriptions carry the
 #: never-see-the-value guidance the fill's safety rests on.
-SURFACE_CEILING_CHARS = 41_500
+SURFACE_CEILING_CHARS = 42_600
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

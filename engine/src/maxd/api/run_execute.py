@@ -20,6 +20,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
@@ -39,10 +40,12 @@ from maxd.providers.base import (
     RunEvent,
     StreamEvent,
     TextDelta,
+    ToolCall,
 )
 from maxd.providers.events import event_to_dict
 from maxd.rich_items import MessageItem, stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
+from maxd.schedules.due import DueSlot
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
@@ -70,6 +73,7 @@ class RunToolAccess:
     tokens: RunTokens
     web_search: bool
     policy: PolicyStore
+    scheduled_actions: ScheduledActions | None = None
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
@@ -109,6 +113,7 @@ class RunPlan:
     choice: ModelChoice
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
+    due: DueSlot | None = None
 
 
 def owner_prompt(
@@ -139,7 +144,9 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """A chat or scheduled run records every provider event as it came."""
+    """Preserve tool identity, but never journal newly supplied replay field values."""
+    if isinstance(event, ToolCall) and event.name == "browser_action_run":
+        return ToolCall(event.id, event.name)
     return event
 
 
@@ -187,14 +194,19 @@ async def _stream_run(
     run: RunContext,
     plan: RunPlan,
     mcp: McpConnection | None,
+    prompt: ProviderPrompt | None = None,
+    attempt: ScheduleAttempt | None = None,
 ) -> _Outcome:
     store = RunStore(settings.database_path)
+    prompt = prompt if prompt is not None else plan.prompt()
     text: list[str] = []
-    prompt = plan.prompt()
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
-    events = provider.stream(prompt.history, prompt.system, mcp, plan.choice)
+    system = prompt.system
+    if attempt is not None:
+        system += "\n\n" + attempt.provider_note()
+    events = provider.stream(prompt.history, system, mcp, plan.choice)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
@@ -315,15 +327,34 @@ async def execute_run(
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
+    run = RunContext(
+        record.id,
+        record.approval_mode,
+        record.schedule_id,
+        conversation_id=record.conversation_id,
+        schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
+    )
+    scheduled = plan.access.scheduled_actions if plan.access is not None else None
+    attempt = None
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
     else:
         try:
+            prompt = plan.prompt()
             lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
             with lease as connection:
-                outcome = await _stream_run(settings, provider, run, plan, connection)
+                if scheduled is not None and plan.due is not None:
+                    attempt = await scheduled.before(run, plan.due)
+                    if attempt is not None:
+                        await persist_event(
+                            RunStore(settings.database_path),
+                            run.run_id,
+                            ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
+                        )
+                outcome = await _stream_run(
+                    settings, provider, run, plan, connection, prompt, attempt
+                )
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = _Outcome(Error("malformed", str(error)), "")
@@ -350,6 +381,13 @@ async def execute_run(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
     )
     if finalized:
+        if (
+            scheduled is not None
+            and plan.due is not None
+            and isinstance(outcome.event, Done)
+            and not run.activity.turn_ended()
+        ):
+            await scheduled.done(run, plan.due, attempt)
         await _notify_ended(
             notify, record, outcome, owner_visible, desktop_failure, schedule_failures
         )

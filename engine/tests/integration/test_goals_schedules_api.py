@@ -14,7 +14,7 @@ from maxd.store import MIGRATIONS, DeviceTokenStore, connect
 from maxd.store.goals import ScheduleStore
 
 
-def _client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
+def goals_client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
     settings = Settings(data_dir=tmp_path, provider=provider)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
@@ -25,7 +25,7 @@ def _client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
 
 
 def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:
-    with _client(tmp_path, "claude-subscription") as client:
+    with goals_client(tmp_path, "claude-subscription") as client:
         goal = client.post("/v1/goals", json={"title": "Plan week", "category": "Life"})
         assert goal.status_code == 201
         key = cast(str, goal.json()["id"])
@@ -75,14 +75,14 @@ def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:
 
 
 def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) -> None:
-    with _client(tmp_path, "claude-subscription") as client:
+    with goals_client(tmp_path, "claude-subscription") as client:
         client.headers.pop("Authorization")
         for path in ("/v1/goals", "/v1/schedules"):
             for method in ("GET", "POST"):
                 assert client.request(method, path).status_code == 401
             for method in ("GET", "PATCH", "DELETE"):
                 assert client.request(method, f"{path}/example").status_code == 401
-    with _client(tmp_path, "claude-subscription") as client:
+    with goals_client(tmp_path, "claude-subscription") as client:
         base = {"prompt": "Plan", "kind": "cron", "cron": "0 9 * * *"}
         for update, field in (
             ({"timezone": "Mars/Missing"}, "timezone"),
@@ -98,7 +98,7 @@ def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) 
 
 
 def test_patch_once_schedule_run_at_stores_utc_and_rejects_invalid(tmp_path: Path) -> None:
-    with _client(tmp_path, "claude-subscription") as client:
+    with goals_client(tmp_path, "claude-subscription") as client:
         goal = client.post("/v1/goals", json={"title": "Plan week", "category": "Life"})
         key = cast(str, goal.json()["id"])
         schedule = client.post(
@@ -126,7 +126,7 @@ def test_patch_once_schedule_run_at_stores_utc_and_rejects_invalid(tmp_path: Pat
 def test_once_run_at_must_be_in_the_future_but_pausing_an_old_one_works(
     tmp_path: Path,
 ) -> None:
-    with _client(tmp_path, "claude-subscription") as client:
+    with goals_client(tmp_path, "claude-subscription") as client:
         past = client.post(
             "/v1/schedules",
             json={"prompt": "Call", "kind": "once", "run_at": "2020-01-01T09:00:00Z"},
@@ -173,7 +173,7 @@ def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:
             " VALUES ('m1', 'older', 'user', 'Old chat', '2026-12-01')"
         )
     for _ in range(2):
-        with _client(tmp_path, "claude-subscription") as client:
+        with goals_client(tmp_path, "claude-subscription") as client:
             assert client.get("/v1/goals").json() == []
             assert client.get("/v1/conversations").json()[0]["id"] == "older"
     with closing(connect(settings.database_path)) as db:
@@ -182,7 +182,7 @@ def test_v2_store_upgrades_without_losing_existing_data(tmp_path: Path) -> None:
 
 
 def test_schedules_run_on_the_configured_provider(tmp_path: Path) -> None:
-    with _client(tmp_path, "opencode-go") as client:
+    with goals_client(tmp_path, "opencode-go") as client:
         # A body that omits the provider gets the configured one.
         created = client.post(
             "/v1/schedules",
@@ -247,7 +247,7 @@ def test_a_schedule_without_a_zone_is_saved_in_the_owner_zone(
 ) -> None:
     monkeypatch.setenv("TZ", "Europe/Istanbul")
     body = {"prompt": "Plan the day", "kind": "cron", "cron": "0 8 * * *"}
-    with _client(tmp_path, "claude-subscription") as client:
+    with goals_client(tmp_path, "claude-subscription") as client:
         implied = client.post("/v1/schedules", json=body)
         assert implied.status_code == 201, implied.text
         assert implied.json()["timezone"] == "Europe/Istanbul"
@@ -265,7 +265,7 @@ def test_a_schedule_without_a_zone_is_saved_in_the_owner_zone(
 def test_a_too_frequent_cron_and_a_twenty_first_enabled_schedule_are_refused(
     tmp_path: Path,
 ) -> None:
-    with _client(tmp_path, "claude-subscription") as client:
+    with goals_client(tmp_path, "claude-subscription") as client:
         frequent = client.post(
             "/v1/schedules",
             json={"prompt": "Plan", "kind": "cron", "cron": "* * * * *"},

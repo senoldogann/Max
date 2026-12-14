@@ -3801,6 +3801,30 @@
             "title": "Progress Note",
             "default": ""
           },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "previous_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReopenGoalStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -3873,6 +3897,20 @@
               }
             ],
             "title": "Progress Note"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           }
         },
         "additionalProperties": false,
@@ -3905,6 +3943,20 @@
             "pattern": "^[^\\r\\n]*$",
             "title": "Progress Note",
             "default": ""
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           }
         },
         "additionalProperties": false,
@@ -4635,6 +4687,13 @@
           "name"
         ],
         "title": "RenameDeviceBody"
+      },
+      "ReopenGoalStatus": {
+        "type": "string",
+        "enum": [
+          "tracking",
+          "active"
+        ]
       },
       "RunErrorDetail": {
         "properties": {
@@ -5810,6 +5869,11 @@
               }
             ],
             "title": "Features"
+          },
+          "goal_hierarchy": {
+            "type": "boolean",
+            "title": "Goal Hierarchy",
+            "default": true
           }
         },
         "type": "object",
