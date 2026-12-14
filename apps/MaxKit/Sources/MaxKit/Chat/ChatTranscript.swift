@@ -57,6 +57,15 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     }
 }
 
+/// A card in the transcript still waiting on the owner, by kind and id.
+/// The waiting caption and the scroll to the card name it this way, so a
+/// secret request and an approval that share an id never stand in for
+/// each other.
+public enum PendingChatCard: Equatable, Hashable, Sendable {
+    case secret(String)
+    case approval(String)
+}
+
 /// What the chat screen shows: the messages plus the state of the current run.
 ///
 /// A plain value. `applying(_:to:)` folds run events into it, so the streaming logic is
@@ -130,6 +139,20 @@ public struct ChatTranscript: Equatable, Sendable {
     /// The secret card waiting on the owner, for the live viewer's banner.
     public var pendingSecretRequest: ChatSecretRequest? {
         secretRequests.first { $0.status == .pending }
+    }
+
+    /// The approval card waiting on the owner, if any.
+    public var pendingApproval: ChatApproval? {
+        approvals.first { $0.status == .pending }
+    }
+
+    /// The one card the waiting caption stands for: a secret request
+    /// before an approval, the caption's own order. Nil when the run
+    /// waits on nobody.
+    public var pendingCard: PendingChatCard? {
+        if let request = pendingSecretRequest { return .secret(request.id) }
+        if let approval = pendingApproval { return .approval(approval.id) }
+        return nil
     }
 
     /// A transcript with these messages and no run.

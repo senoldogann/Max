@@ -56,6 +56,14 @@ public final class ChatSession {
     public internal(set) var isLoading = false
     /// A stop request for the running reply is in flight, so a second tap sends no second one.
     var isStoppingRun = false
+    /// The pending cards the transcript currently shows on screen, as
+    /// the chat screen reports them. The waiting caption hides while
+    /// the transcript's pending card is among them (decision 3317: one
+    /// place per thing).
+    public internal(set) var visiblePendingCards: Set<PendingChatCard> = []
+    /// Taps on the waiting caption, counted so the chat screen scrolls
+    /// to the pending card on every tap, even a repeat.
+    public internal(set) var pendingCardScrollRequests = 0
 
     let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -189,6 +197,29 @@ public final class ChatSession {
         speaker.onSpeakingChanged = { [weak self] speaking in
             self?.isSpeakingReply = speaking
         }
+    }
+
+    /// Whether the transcript's pending card is on screen right now.
+    public var pendingCardVisible: Bool {
+        guard let pending = transcript.pendingCard else { return false }
+        return visiblePendingCards.contains(pending)
+    }
+
+    /// The chat screen reports a pending card entering or leaving the
+    /// viewport. A card leaving only clears its own mark, so another
+    /// pending card already in view keeps its caption hidden.
+    public func pendingCardVisibilityChanged(_ card: PendingChatCard, visible: Bool) {
+        if visible {
+            visiblePendingCards.insert(card)
+        } else {
+            visiblePendingCards.remove(card)
+        }
+    }
+
+    /// The waiting caption was tapped: the chat screen scrolls the
+    /// pending card into view.
+    public func scrollToPendingCard() {
+        pendingCardScrollRequests += 1
     }
 
     public var avatarState: AvatarState {

@@ -10,7 +10,9 @@ import SwiftUI
 /// A reply that never arrived leaves its caption under the owner's message, where the
 /// reply would have been, so an old failure stays with its message as the chat goes on.
 public struct ChatScreen: View {
-    @Bindable private var session: ChatSession
+    // Internal, not private: the scroll callbacks in
+    // `ChatScreenScroll.swift` read the session too.
+    @Bindable var session: ChatSession
     @Environment(\.calendar) private var calendar
     @Environment(\.locale) private var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
@@ -245,6 +247,9 @@ public struct ChatScreen: View {
             .onChange(of: chatScrollTail(session.transcript)) { old, new in
                 followTail(from: old, to: new, proxy: proxy)
             }
+            // A tap on the waiting caption brings the pending card back
+            // into view (decision 3317).
+            .onChange(of: session.pendingCardScrollRequests) { scrollToPendingCard(proxy) }
         }
     }
 
@@ -282,19 +287,47 @@ public struct ChatScreen: View {
         case .message(let message):
             messageRow(message, separator: separators[message.id])
         case .approval(let approval):
-            ApprovalCard(approval: approval) { allow in
-                Task { await session.decideApproval(id: approval.id, allow: allow) }
-            }
-        case .secret(let request):
-            SecretRequestCard(
-                request: request,
-                onSave: { value in
-                    Task { await session.saveSecret(id: request.id, value: value) }
+            pendingCardTracked(
+                ApprovalCard(approval: approval) { allow in
+                    Task { await session.decideApproval(id: approval.id, allow: allow) }
                 },
-                onCancel: {
-                    Task { await session.cancelSecret(id: request.id) }
-                }
+                card: approval.status == .pending ? .approval(approval.id) : nil
             )
+        case .secret(let request):
+            pendingCardTracked(
+                SecretRequestCard(
+                    request: request,
+                    onSave: { value in
+                        Task { await session.saveSecret(id: request.id, value: value) }
+                    },
+                    onCancel: {
+                        Task { await session.cancelSecret(id: request.id) }
+                    }
+                ),
+                card: request.status == .pending ? .secret(request.id) : nil
+            )
+        }
+    }
+
+    /// A pending card reports whether it is on screen, so the waiting
+    /// caption shows only while the card is scrolled out of view
+    /// (decision 3317: one place per thing). Half the card in the
+    /// viewport counts as on screen. A resolved card reports nothing:
+    /// it no longer waits on anybody. Leaving the lazy stack also
+    /// reports not visible, for a card scrolled far away between two
+    /// visibility callbacks.
+    @ViewBuilder
+    private func pendingCardTracked<Content: View>(
+        _ content: Content, card: PendingChatCard?
+    ) -> some View {
+        if let card {
+            content
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    session.pendingCardVisibilityChanged(card, visible: visible)
+                }
+                .onDisappear { session.pendingCardVisibilityChanged(card, visible: false) }
+        } else {
+            content
         }
     }
 

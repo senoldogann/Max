@@ -38,11 +38,15 @@ final class SecretRequestTests: XCTestCase {
         XCTAssertEqual(transcript.pendingSecretRequest?.id, "s1")
         XCTAssertFalse(showsChatTypingIndicator(transcript))
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: Locale(identifier: "tr"))?.text,
+            chatStatusLine(
+                for: transcript, pendingCardVisible: false, locale: Locale(identifier: "tr")
+            )?.text,
             "Bilgi gerekiyor"
         )
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: Locale(identifier: "en"))?.text,
+            chatStatusLine(
+                for: transcript, pendingCardVisible: false, locale: Locale(identifier: "en")
+            )?.text,
             "Information needed"
         )
 

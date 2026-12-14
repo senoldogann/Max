@@ -837,6 +837,16 @@
         }
       }
     },
+    "Scrolls to the card" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta kaydırır"
+          }
+        }
+      }
+    },
     "Search" : {
       "localizations" : {
         "en" : {
