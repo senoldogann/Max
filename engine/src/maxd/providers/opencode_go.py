@@ -9,11 +9,26 @@ from datetime import datetime
 
 import httpx
 
+from maxd.attachments.render import (
+    EARLIER,
+    LATEST,
+    UnreadableAttachment,
+    new_nonce,
+    turn_with_files,
+)
 from maxd.model_choice import ModelChoice
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    Error,
+    McpConnection,
+    StreamEvent,
+    TextDelta,
+    Usage,
+)
 
 from ._opencode_http import GoFailure, QuotaWindow, stream_go
 from ._opencode_stream import GoDone, GoEvent, GoText, GoTool
-from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, Usage
 from .secrets import SecretReadError, Secrets
 
 _ENV_KEY = "MAX_OPENCODE_GO_KEY"
@@ -31,8 +46,21 @@ type GoRoundEvent = TextDelta | GoRound | Error
 
 
 def go_history(messages: list[ChatMessage], system_prompt: str) -> list[dict[str, object]]:
+    """The wire history for one Go run, attachments fenced in front of their turn.
+
+    Both Go paths build their history here -- the chat-only stream and the
+    public-read tool continuation -- so a text file the owner attached
+    travels as fenced untrusted text on either, and an image or PDF on the
+    newest message raises :class:`UnreadableAttachment` for the caller to
+    turn into an error, never a silently dropped file.
+    """
+    nonce = new_nonce()
     history: list[dict[str, object]] = [
-        {"role": message.role, "content": message.text} for message in messages
+        {
+            "role": message.role,
+            "content": _content(message, position, len(messages), nonce),
+        }
+        for position, message in enumerate(messages)
     ]
     if system_prompt:
         history.insert(0, {"role": "system", "content": system_prompt})
@@ -63,7 +91,12 @@ class OpenCodeGo:
         # This provider's model is the configured one; it never takes another
         # from a run, so a schedule's Claude model cannot change it silently.
         del choice
-        async with aclosing(self._wire(go_history(messages, system_prompt), ())) as wire:
+        try:
+            history = go_history(messages, system_prompt)
+        except UnreadableAttachment as error:
+            yield Error("unavailable", str(error))
+            return
+        async with aclosing(self._wire(history, ())) as wire:
             async for event in wire:
                 match event:
                     case GoText(text):
@@ -129,6 +162,18 @@ class OpenCodeGo:
                     yield event
         except GoFailure as failure:
             yield _error(failure)
+
+
+def _content(message: ChatMessage, position: int, count: int, nonce: str) -> str:
+    """One turn's text, with any text file it carried fenced in front of it.
+
+    OpenCode Go's chat request carries text only, so a text attachment travels
+    as fenced untrusted text. An earlier message's image or PDF is a stub that
+    names it; the newest message's never reaches this provider, because the
+    message call refuses those before a run starts.
+    """
+    turn = LATEST if position == count - 1 else EARLIER
+    return turn_with_files(message.text, message.attachments, turn, nonce)
 
 
 def _count(usage: Mapping[str, object], key: str) -> int | None:

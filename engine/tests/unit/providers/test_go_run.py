@@ -9,6 +9,7 @@ import httpx
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import go_run
+from maxd.attachments.records import PromptAttachment
 from maxd.providers.base import ChatMessage, Done, Error, ProviderPrompt, TextDelta, ToolCall
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
@@ -128,8 +129,30 @@ class GoRunTests(IsolatedAsyncioTestCase):
         self.assertEqual(contexts, [])
         self.assertIsInstance(events[-1], Error)
 
+    async def test_text_attachment_travels_fenced_on_the_tool_path(self) -> None:
+        note = PromptAttachment("file-1", "text", "notes.txt", "text/plain", 11, b"hello files")
+        message = ChatMessage("user", "What grows in the garden?", (note,))
+        events, wire, _ = await self._run([reply({"content": "Iris"}, "stop")], message)
+        self.assertEqual(events, [TextDelta("Iris"), Done()])
+        messages = cast(list[dict[str, Any]], wire[0]["messages"])
+        self.assertIn("<max_attachment", messages[-1]["content"])
+        self.assertIn("hello files", messages[-1]["content"])
+
+    async def test_unreadable_attachment_errors_on_the_tool_path(self) -> None:
+        photo = PromptAttachment("file-2", "image", "cat.jpg", "image/jpeg", 3, b"\xff\xd8\xff")
+        message = ChatMessage("user", "What grows in the garden?", (photo,))
+        events, wire, contexts = await self._run([], message)
+        self.assertEqual(wire, [])
+        self.assertEqual(contexts, [])
+        [error] = events
+        assert isinstance(error, Error)
+        self.assertEqual(error.code, "unavailable")
+        self.assertIn("cat.jpg", error.message)
+
     async def _run(
-        self, responses: list[httpx.Response]
+        self,
+        responses: list[httpx.Response],
+        message: ChatMessage | None = None,
     ) -> tuple[list[object], list[dict[str, object]], list[RunContext]]:
         wire: list[dict[str, object]] = []
         contexts: list[RunContext] = []
@@ -158,7 +181,8 @@ class GoRunTests(IsolatedAsyncioTestCase):
             )
             run = RunContext("test-run", "ask_risky", None, "test-chat")
             prompt = ProviderPrompt(
-                [ChatMessage("user", "What grows in the garden?")], "Read public text."
+                [message or ChatMessage("user", "What grows in the garden?")],
+                "Read public text.",
             )
             access = go_run.GoToolAccess()
             tools = go_run.GoTools(access, registry)

@@ -105,7 +105,7 @@ def test_an_interactive_run_pushes_its_finish_when_no_device_watches(tmp_path: P
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
-        fixture.launcher.interactive(conversation.id, "hello", None)
+        fixture.launcher.interactive(conversation.id, "hello", None, ())
         run_id = last_run_id(fixture.settings)
         await wait_finished(fixture.settings, run_id)
         await settle(fixture)
@@ -124,7 +124,7 @@ def test_an_interactive_run_a_device_watches_pushes_nothing(tmp_path: Path) -> N
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
-        run_id = fixture.launcher.interactive(conversation.id, "hello", None)
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
         assert run_id is not None
         with fixture.watchers.watching(run_id):
             await wait_finished(fixture.settings, run_id)
@@ -139,7 +139,7 @@ def test_an_interactive_run_whose_end_a_device_read_pushes_nothing(tmp_path: Pat
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
-        run_id = fixture.launcher.interactive(conversation.id, "hello", None)
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
         assert run_id is not None
         # The reader took the run's terminal event and then closed its stream.
         fixture.watchers.delivered(run_id)
@@ -155,7 +155,7 @@ def test_a_chat_run_the_owner_stopped_pushes_nothing(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
-        run_id = fixture.launcher.interactive(conversation.id, "hello", None)
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
         assert run_id is not None
         record = await wait_finished(fixture.settings, run_id)
         await settle(fixture)
@@ -176,7 +176,7 @@ def test_a_chat_run_blocked_by_its_window_pushes_the_window_once(tmp_path: Path)
     async def scenario() -> None:
         fixture = build(Settings(data_dir=tmp_path), Done(), "sent", tokens=1)
         conversation = ConversationStore(fixture.settings.database_path).create_conversation("Chat")
-        run_id = fixture.launcher.interactive(conversation.id, "hello", None)
+        run_id = fixture.launcher.interactive(conversation.id, "hello", None, ())
         assert run_id is not None
         record = await wait_finished(fixture.settings, run_id)
         await settle(fixture)

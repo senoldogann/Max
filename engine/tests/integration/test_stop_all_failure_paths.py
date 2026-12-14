@@ -35,7 +35,7 @@ def _status(settings: Settings, run_id: str) -> str:
 
 
 def _accept(launcher: run_launch.RunLauncher, conversation_id: str, text: str) -> str:
-    run_id = launcher.interactive(conversation_id, text, None)
+    run_id = launcher.interactive(conversation_id, text, None, ())
     assert run_id is not None
     return run_id
 
@@ -83,7 +83,7 @@ def test_a_failed_snapshot_read_starts_no_queued_message(
             second = _accept(launcher, x.id, "second")
             # A waiting message in an idle chat: a resume would start it.
             waiting = accept_chat_message(
-                settings.database_path, y.id, "waiting", settings.provider, None
+                settings.database_path, y.id, "waiting", settings.provider, None, ()
             )
             assert waiting is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
