@@ -247,7 +247,7 @@ def test_change_token_moves_on_accept_claim_and_finish(
         store.add_message(other.id, "user", "Elsewhere")
         assert client.get(path).json()["change_token"] == baseline
 
-        run_id = accept_chat_message(store.database_path, chat.id, "Hi", "test", None)
+        run_id = accept_chat_message(store.database_path, chat.id, "Hi", "test", None, ())
         assert run_id is not None
         accepted = client.get(path).json()["change_token"]
         assert accepted != baseline
@@ -264,7 +264,7 @@ def test_change_token_moves_on_accept_claim_and_finish(
 
         # A queued run ended before its turn writes no message and still
         # moves the token.
-        later = accept_chat_message(store.database_path, chat.id, "Later", "test", None)
+        later = accept_chat_message(store.database_path, chat.id, "Later", "test", None, ())
         assert later is not None
         waiting = client.get(path).json()["change_token"]
         assert RunStore(store.database_path).try_interrupt_run(later, "Stopped")
