@@ -1,8 +1,8 @@
 # Max Mac redesign
 
 The Mac app's look is below the bar. This note is the redesign plan for the desktop app, screen by
-screen, against the owner's reference assistant app on the desktop. The owner reviews this note
-before any Swift task starts; nothing here is built yet.
+screen, against the owner's reference assistant app on the desktop. Step 1 (tokens and frame)
+is built; the later steps land one task at a time in the order below.
 
 The reference was supplied as screenshots that contain personal data, and this repo is public, so
 the screenshots are described in words and never committed. Max keeps its own avatar, name and
@@ -332,7 +332,8 @@ check t3 runs). A task is not done on a green build alone; the screenshot is the
 
 ## Decisions for the owner
 
-Recommended option first in each.
+Decided: the lead took all eight on the recommended option, under owner delegation
+(2026-12-14). The recommended option is first in each.
 
 1. **Rail replaces the sidebar** (recommended) vs. a collapsible sidebar beside the rail. The
    reference has no sidebar; the chat list panel covers what the sidebar did.

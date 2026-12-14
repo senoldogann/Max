@@ -1,11 +1,12 @@
 import MaxKit
 import SwiftUI
 
-/// `NavigationSplitView` with the destinations in the sidebar and the chat in the detail column.
+/// The Mac frame of `docs/mac-design.md`: the icon rail, then the column
+/// the selected destination shows, with the floating pills over the chat.
 ///
-/// The window toolbar has no title and no background on every destination:
-/// each page carries its own title, and the content scrolls under the
-/// toolbar's buttons with the soft scroll edge, as on the iPhone.
+/// The window has no toolbar and no title text: the rail is the
+/// navigation, the pills float over the column, and the traffic lights
+/// sit in the rail's top area over the background.
 struct MacRootView: View {
     /// Internal, not private, because the detail columns live in
     /// `MacRootView+Columns.swift`; the sessions below are too.
@@ -28,37 +29,44 @@ struct MacRootView: View {
     let reportCenter: MacReportCenter
     @State private var sideChatList: SideChatList?
     @State private var chatSearchText = ""
+    @State private var isChatsPanelShown = false
+    @State private var isConfirmingStop = false
     @State var isRetrying = false
     @Binding var showInspector: Bool
     @Binding var inspectorPanel: InspectorPanel
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-        } detail: {
-            detail
-                .background(MaxTheme.ColorToken.background.color)
+        HStack(spacing: 0) {
+            MacRail(
+                selection: selection,
+                session: connection.session,
+                connectionState: railConnectionState,
+                pendingApprovals: approvalNotifier.pendingCount,
+                isInspectorShown: showInspector,
+                canStartNewChat: sideChatList != nil,
+                onSelect: { selection = $0 },
+                onSearch: openChatsPanel,
+                onNewChat: startNewChat,
+                onAvatar: toggleInspector,
+                onStopEverything: stopEverythingAction
+            )
+            Rectangle()
+                .fill(MaxTheme.ColorToken.separator.color)
+                .frame(width: 1)
+                .accessibilityHidden(true)
+            column
         }
+        .background(MaxTheme.ColorToken.background.color)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         // The toolbar shows no title, but the Window menu and Mission
         // Control still name the page.
         .navigationTitle(Text(verbatim: selection?.title ?? "Max"))
-        .toolbar {
-            if sideChatList != nil {
-                Button {
-                    startNewChat()
-                } label: {
-                    Label {
-                        Text("New chat")
-                    } icon: {
-                        MaxIcon.squarePen.image
-                    }
-                }
-                .keyboardShortcut("n", modifiers: .command)
-                .help("New chat")
-                .accessibilityLabel("New chat")
-            }
+        .alert("Stop everything?", isPresented: $isConfirmingStop) {
+            Button("Cancel", role: .cancel) {}
+            Button("Stop", role: .destructive) { stopEverything() }
+        } message: {
+            MaxTheme.text("Every task in flight stops.", style: .caption)
         }
         .task(id: engineConnectionGeneration) {
             if isConnecting { reconnectWhenIdle = true } else { await connect() }
@@ -85,58 +93,92 @@ struct MacRootView: View {
         })
     }
 
-    // MARK: - Sidebar
-
-    private var sidebar: some View {
-        List {
-            Section {
-                ForEach(Destination.allCases) { destination in
-                    MacDestinationRow(
-                        destination: destination,
-                        isSelected: isDestinationSelected(destination)
-                    ) {
-                        selection = destination
-                    }
+    /// The column beside the rail, with the floating pills over the chat:
+    /// "Chats" top-left, the status pill top-right. Other destinations
+    /// carry their own titles until the page frame lands (step 5).
+    private var column: some View {
+        detail
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(MaxTheme.ColorToken.background.color)
+            .overlay(alignment: .topLeading) {
+                if selection == .chat, sideChatList != nil {
+                    chatsPill
+                        .padding(.leading, 16)
+                        .padding(.top, 12)
                 }
             }
-            if let sideChatList {
-                Section {
-                    MacSidebarChats(
+            .overlay(alignment: .topTrailing) {
+                if selection == .chat {
+                    MacStatusPill(
+                        session: connection.session,
+                        connectionState: railConnectionState,
+                        isInspectorShown: showInspector,
+                        onOpenInspector: toggleInspector,
+                        onReconnect: retry
+                    )
+                    .padding(.trailing, 16)
+                    .padding(.top, 12)
+                }
+            }
+    }
+
+    /// The "Chats" pill and the panel it opens, anchored under it.
+    private var chatsPill: some View {
+        MacChatsPill { isChatsPanelShown.toggle() }
+            .popover(isPresented: $isChatsPanelShown, arrowEdge: .bottom) {
+                if let sideChatList {
+                    MacChatListPanel(
                         list: sideChatList,
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
-                        onOpen: openSideChat,
+                        onOpen: { id in
+                            isChatsPanelShown = false
+                            openSideChat(id)
+                        },
                         onRename: renameSideChat,
-                        onDelete: deleteSideChat
+                        onDelete: deleteSideChat,
+                        onNewChat: {
+                            isChatsPanelShown = false
+                            startNewChat()
+                        }
                     )
-                } header: {
-                    MaxTheme.text("Chats", style: .sectionHeader)
                 }
             }
-        }
-        .safeAreaInset(edge: .top) {
-            MacSidebarLiveIdentity(session: connection.session)
-        }
-        // Side chats scroll under the avatar; the soft edge fades them instead of
-        // cutting them off.
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .navigationSplitViewColumnWidth(min: 220, ideal: 240)
     }
 
-    /// The open chat while Chat shows, so its row in the list carries the
-    /// selection; nil on every other destination.
+    /// Search from the rail: the chat, with the panel open on its search
+    /// field. The panel anchors to the "Chats" pill, so it opens after
+    /// the column has switched and the pill is on screen.
+    private func openChatsPanel() {
+        selection = .chat
+        DispatchQueue.main.async { isChatsPanelShown = true }
+    }
+
+    /// The connection state the rail dot and the status pill carry.
+    private var railConnectionState: MacConnectionState {
+        switch connection {
+        case .ready: return .connected
+        case .starting, .offline: return .reconnecting
+        case .needsUpdate, .unavailable: return .notRunning
+        }
+    }
+
+    /// Stop everything from the rail menu, nil while maxd is unreachable.
+    private var stopEverythingAction: (() -> Void)? {
+        guard case .ready = connection else { return nil }
+        return { isConfirmingStop = true }
+    }
+
+    private func stopEverything() {
+        guard case .ready(_, _, _, _, let client) = connection else { return }
+        Task { _ = try? await client.stopAllRuns() }
+    }
+
+    /// The open chat while Chat shows, so its row in the panel carries
+    /// the selection; nil on every other destination.
     private var selectedChatID: String? {
         guard selection == .chat else { return nil }
         return connection.session?.openConversationID
-    }
-
-    /// One selection in the sidebar at a time: on Chat, the open chat's row
-    /// is selected when the list holds it, and the Chat row only for a new
-    /// chat that is not in the list yet.
-    private func isDestinationSelected(_ destination: Destination) -> Bool {
-        guard destination == selection else { return false }
-        guard destination == .chat, let selectedChatID else { return true }
-        return !(sideChatList?.rows.contains { $0.id == selectedChatID } ?? false)
     }
 
     /// Reloads the side chats without changing the search. The open chat
@@ -300,7 +342,7 @@ struct MacRootView: View {
     }
 
     /// Shows or hides the inspector. Opening it while approvals wait shows
-    /// them, since the toggle's badge is what invited the click.
+    /// them, since the avatar's badge is what invited the click.
     func toggleInspector() {
         if showInspector {
             showInspector = false

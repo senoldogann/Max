@@ -49,7 +49,8 @@ extension MacRootView {
         MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
-    /// The live chat with its inspector and the one toolbar toggle for it.
+    /// The live chat with its inspector; the rail avatar and the status
+    /// pill toggle it, so the chat itself carries no toolbar.
     private func liveChat(
         session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
     ) -> some View {
@@ -68,11 +69,6 @@ extension MacRootView {
                     break
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    inspectorToggle
-                }
-            }
             .inspector(isPresented: $showInspector) {
                 MacInspector(
                     panel: $inspectorPanel,
@@ -84,25 +80,8 @@ extension MacRootView {
                     chatSession: session,
                     highlightedApprovalID: highlightedApprovalID
                 )
-                .inspectorColumnWidth(min: 300, ideal: 360)
+                .inspectorColumnWidth(min: 300, ideal: MaxTheme.Spacing.inspectorWidth, max: MaxTheme.Spacing.inspectorWidth)
             }
-    }
-
-    /// Shows or hides the inspector; the badge counts approvals waiting.
-    private var inspectorToggle: some View {
-        Button {
-            toggleInspector()
-        } label: {
-            Label {
-                Text(showInspector ? "Hide panel" : "Show panel")
-            } icon: {
-                MaxIcon.panelRight.image
-            }
-        }
-        .keyboardShortcut("i", modifiers: [.command, .option])
-        .help(showInspector ? "Hide panel" : "Show panel")
-        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
-        .badge(approvalNotifier.pendingCount)
     }
 
     /// The chat on its cached history. Its own line under the composer
@@ -122,7 +101,7 @@ extension MacRootView {
     /// The schedules screen, or a short wait while its session is made.
     ///
     /// The design lists Schedules among the inspector segments; it is a
-    /// sidebar destination for now, because its rows and create sheet need
+    /// rail destination too, because its rows and create sheet need
     /// more width than the chat inspector gives.
     @ViewBuilder
     var schedulesColumn: some View {

@@ -32,6 +32,69 @@ final class MaxMacUITests: XCTestCase {
         )
     }
 
+
+    /// The rail replaces the sidebar (task 262): every destination icon
+    /// switches the column and carries the selection, ⌘1 to ⌘6 do the
+    /// same from the keyboard, the "Chats" pill opens the chat list
+    /// panel, and the status pill floats over the chat. Identifiers and
+    /// selection state only, never words.
+    @MainActor
+    func testRailNavigationAndShortcuts() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear; the chat is the landing screen"
+        )
+        XCTAssertTrue(
+            app.buttons["mac-status-pill"].waitForExistence(timeout: 10),
+            "status pill did not appear over the chat"
+        )
+
+        for destination in ["feed", "ideas", "goals", "activity", "schedules", "chat"] {
+            E2EHarness.openRailDestination(destination, in: app)
+            assertRailSelected(destination, in: app)
+        }
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 10),
+            "composer did not return with the chat icon"
+        )
+
+        // ⌘2 is Feed in rail order, ⌘1 is Chat again.
+        app.typeKey("2", modifierFlags: .command)
+        assertRailSelected("feed", in: app)
+        app.typeKey("1", modifierFlags: .command)
+        assertRailSelected("chat", in: app)
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 10),
+            "composer did not return with ⌘1"
+        )
+
+        // The "Chats" pill opens the panel; Esc closes it.
+        let chatsPill = app.buttons["mac-chats-pill"].firstMatch
+        XCTAssertTrue(chatsPill.waitForExistence(timeout: 10), "Chats pill did not appear")
+        E2EHarness.activate(chatsPill)
+        XCTAssertTrue(
+            app.buttons["chats-panel-new-chat"].waitForExistence(timeout: 10),
+            "chat list panel did not open"
+        )
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(
+            app.buttons["chats-panel-new-chat"].waitForNonExistence(timeout: 10),
+            "chat list panel did not close on Esc"
+        )
+    }
+
+    @MainActor
+    private func assertRailSelected(_ destination: String, in app: XCUIApplication) {
+        let icon = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
+        let selected = NSPredicate(format: "isSelected == true")
+        let expectation = XCTNSPredicateExpectation(predicate: selected, object: icon)
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [expectation], timeout: 10), .completed,
+            "rail icon '\(destination)' did not take the selection"
+        )
+    }
+
     /// Activity reloads on reappear: open Etkinlik, go back to Sohbet,
     /// return to Etkinlik, and it loads again (empty state or rows, with
     /// the refresh toolbar button present both times).
@@ -43,16 +106,16 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        E2EHarness.openSidebarDestination("activity", in: app)
+        E2EHarness.openRailDestination("activity", in: app)
         assertActivityLoaded(in: app)
 
-        E2EHarness.openSidebarDestination("chat", in: app)
+        E2EHarness.openRailDestination("chat", in: app)
         XCTAssertTrue(
             E2EHarness.composer(in: app).waitForExistence(timeout: 10),
             "composer did not return with Sohbet"
         )
 
-        E2EHarness.openSidebarDestination("activity", in: app)
+        E2EHarness.openRailDestination("activity", in: app)
         assertActivityLoaded(in: app)
     }
 
@@ -75,7 +138,7 @@ final class MaxMacUITests: XCTestCase {
             "composer did not appear; the chat is the landing screen"
         )
 
-        E2EHarness.openSidebarDestination("activity", in: app)
+        E2EHarness.openRailDestination("activity", in: app)
         assertActivityLoaded(in: app)
 
         // A row that carries an approval ("Waiting for your approval: …")
@@ -95,7 +158,7 @@ final class MaxMacUITests: XCTestCase {
         )
     }
 
-    // MARK: - Sidebar and activity helpers
+    // MARK: - Rail and activity helpers
 
     /// Activity has loaded when its refresh button is up and the column
     /// shows the empty state or at least one row. A failed load shows an

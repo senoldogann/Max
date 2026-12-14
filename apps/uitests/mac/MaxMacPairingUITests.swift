@@ -173,7 +173,7 @@ final class MaxMacPairingUITests: XCTestCase {
         }
     }
 
-    /// The app launched in English names its composer and its sidebar
+    /// The app launched in English names its composer and its rail
     /// chat row in English; relaunched in Turkish through launch arguments,
     /// the chat still routes: a message is sent and the scripted reply
     /// lands. The controls are found by identifier; the English words are
@@ -186,9 +186,9 @@ final class MaxMacPairingUITests: XCTestCase {
         let englishComposer = E2EHarness.composer(in: english)
         XCTAssertTrue(englishComposer.waitForExistence(timeout: 20), "composer did not appear")
         XCTAssertEqual(englishComposer.label, "Message", "the composer is not named in English")
-        let chatRow = english.buttons[E2EHarness.ID.sidebar("chat")].firstMatch
-        XCTAssertTrue(chatRow.waitForExistence(timeout: 5), "no sidebar chat row")
-        XCTAssertEqual(chatRow.label, "Chat", "the sidebar chat row is not named in English")
+        let chatRow = english.buttons[E2EHarness.ID.rail("chat")].firstMatch
+        XCTAssertTrue(chatRow.waitForExistence(timeout: 5), "no rail chat icon")
+        XCTAssertEqual(chatRow.label, "Chat", "the rail chat icon is not named in English")
         english.terminate()
 
         let app = E2EHarness.launch(dataDirectory: dataDirectory)

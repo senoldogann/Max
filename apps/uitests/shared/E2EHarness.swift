@@ -40,9 +40,9 @@ enum E2EHarness {
         /// The sentence and the action of a one-line failure (MaxKit `MaxInlineError`).
         static let inlineErrorMessage = "inline-error-message"
         static let inlineErrorAction = "inline-error-action"
-        /// Mac sidebar destination rows, by `Destination` raw value (`MacSidebar`).
-        static func sidebar(_ destination: String) -> String { "sidebar-\(destination)" }
-        /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView+Columns`).
+        /// Mac rail destination icons, by `Destination` raw value (`MacRail`).
+        static func rail(_ destination: String) -> String { "rail-\(destination)" }
+        /// Mac rail avatar, the inspector toggle while it is closed (`MacRail`).
         static let showInspector = "inspector-show"
         /// Mac inspector Approvals segment (`MacInspector`).
         static let inspectorApprovals = "inspector-segment-approvals"
@@ -165,13 +165,13 @@ enum E2EHarness {
     }
 
     #if os(macOS)
-        /// Clicks a Mac sidebar destination by its `Destination` raw value,
-        /// such as "ideas": each row is a plain button (`MacDestinationRow`).
-        static func openSidebarDestination(_ destination: String, in app: XCUIApplication) {
-            let row = app.buttons[ID.sidebar(destination)].firstMatch
+        /// Clicks a Mac rail destination by its `Destination` raw value,
+        /// such as "ideas": each icon is a plain button (`MacRail`).
+        static func openRailDestination(_ destination: String, in app: XCUIApplication) {
+            let row = app.buttons[ID.rail(destination)].firstMatch
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
-                "sidebar row '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
+                "rail icon '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
             )
             activate(row)
         }

@@ -1,13 +1,13 @@
 import MaxKit
 import SwiftUI
 
-/// The rows of the sidebar's "Chats" section: search, then every chat newest
-/// first, with the open one marked. The root owns the list and the actions;
-/// this only draws what `SideChatList` holds and collects a rename or a delete.
-///
-/// Text starts at `MacSidebarMetrics.labelInset`, the same inset as the
-/// destination labels above, so the sidebar has one left edge.
-struct MacSidebarChats: View {
+/// The chat list panel the "Chats" pill opens (`docs/mac-design.md`):
+/// search, then every chat newest first, with the open one marked, and
+/// New chat pinned at the foot. The root owns the list and the actions;
+/// this only draws what `SideChatList` holds and collects a rename or a
+/// delete. It is a popover over the chat, never a column: the chat behind
+/// it does not resize.
+struct MacChatListPanel: View {
     let list: SideChatList
     @Binding var searchText: String
     /// The chat shown in the Chat destination right now, or nil when another
@@ -16,6 +16,8 @@ struct MacSidebarChats: View {
     let onOpen: (String) -> Void
     let onRename: (String, String) -> Void
     let onDelete: (String) -> Void
+    let onNewChat: () -> Void
+    @Environment(\.locale) private var locale
 
     /// The chat being renamed, and the title the alert's field holds.
     @State private var renamingID: String?
@@ -24,19 +26,31 @@ struct MacSidebarChats: View {
     @State private var deletingChat: DrawerSideChat?
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
             searchField
-            if let failure = list.failure {
-                failureLine(failure)
-            }
-            if list.rows.isEmpty {
-                emptyText
-            } else {
-                ForEach(list.rows) { chat in
-                    row(chat)
+                .padding([.horizontal, .top], 12)
+                .padding(.bottom, 8)
+            ScrollView {
+                VStack(spacing: 2) {
+                    if let failure = list.failure {
+                        failureLine(failure)
+                    }
+                    if list.rows.isEmpty {
+                        emptyText
+                    } else {
+                        ForEach(list.rows) { chat in
+                            row(chat)
+                        }
+                    }
                 }
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
             }
+            Divider()
+            newChatRow
         }
+        .frame(width: MaxTheme.Spacing.chatListPanelWidth, height: 440)
+        .background(MaxTheme.ColorToken.surface.color)
         .alert(
             "Rename chat",
             isPresented: Binding(
@@ -62,13 +76,13 @@ struct MacSidebarChats: View {
     /// engine search through `SideChatList.setQuery`, which debounces a typed
     /// query and loads at once when cleared.
     private var searchField: some View {
-        HStack(spacing: MacSidebarMetrics.iconGap) {
+        HStack(spacing: 8) {
             MaxIcon.search.image
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 14, height: 14)
-                .frame(width: MacSidebarMetrics.iconSize)
+                .frame(width: 18)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             TextField("Search chats", text: $searchText)
@@ -92,13 +106,12 @@ struct MacSidebarChats: View {
                 .accessibilityLabel("Clear search")
             }
         }
-        .padding(.horizontal, MacSidebarMetrics.rowPadding)
+        .padding(.horizontal, 8)
         .frame(height: 28)
         .background(
             MaxTheme.ColorToken.surfaceMuted.color,
-            in: RoundedRectangle(cornerRadius: MacSidebarMetrics.cornerRadius, style: .continuous)
+            in: RoundedRectangle(cornerRadius: 8, style: .continuous)
         )
-        .padding(.bottom, 4)
         .onChange(of: searchText) { _, newValue in
             list.setQuery(newValue)
         }
@@ -110,24 +123,24 @@ struct MacSidebarChats: View {
                 ? "Chats you start show up here." : "No chats match your search.",
             style: .caption
         )
-        .padding(.leading, MacSidebarMetrics.labelInset)
+        .padding(.horizontal, 8)
     }
 
     /// A failed load, rename or delete, in words; the next load or search retries.
     private func failureLine(_ failure: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: MacSidebarMetrics.iconGap) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             MaxIcon.alert.image
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 12, height: 12)
-                .frame(width: MacSidebarMetrics.iconSize)
+                .frame(width: 18)
                 .foregroundStyle(MaxTheme.ColorToken.destructive.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(failure, style: .caption)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, MacSidebarMetrics.rowPadding)
+        .padding(.horizontal, 8)
         .accessibilityElement(children: .combine)
     }
 
@@ -148,10 +161,10 @@ struct MacSidebarChats: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.leading, MacSidebarMetrics.labelInset)
-            .padding(.trailing, MacSidebarMetrics.rowPadding)
+            .padding(.horizontal, 8)
+            .padding(.trailing, 8)
             .padding(.vertical, 6)
-            .macSidebarSelection(isSelected)
+            .macRowSelection(isSelected)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -173,8 +186,40 @@ struct MacSidebarChats: View {
         }
     }
 
+    /// New chat, pinned at the panel's foot.
+    private var newChatRow: some View {
+        Button(action: onNewChat) {
+            HStack(spacing: 8) {
+                MaxIcon.squarePlus.view(size: 16)
+                    .accessibilityHidden(true)
+                MaxTheme.text("New chat", style: .body)
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("New chat"))
+        .accessibilityIdentifier("chats-panel-new-chat")
+    }
+
     private func beginRename(_ chat: DrawerSideChat) {
         renameDraft = chat.title
         renamingID = chat.id
+    }
+}
+
+extension View {
+    /// The quiet selection of `docs/design.md`: a `surfaceMuted` rounded
+    /// fill behind the row, never the accent.
+    func macRowSelection(_ isSelected: Bool) -> some View {
+        background {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(MaxTheme.ColorToken.surfaceMuted.color)
+            }
+        }
     }
 }
