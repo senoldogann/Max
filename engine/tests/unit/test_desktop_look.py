@@ -12,7 +12,7 @@ from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, S
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 class DenseDriver:
@@ -22,6 +22,7 @@ class DenseDriver:
         self.applied: list[str] = []
         self.window_key_value = 514
         self.status = "Inbox"
+        self.first_message = "Sender 0"
         self.front = "test.editor"
         self.truncated = False
         self.flat = False
@@ -48,6 +49,11 @@ class DenseDriver:
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
         return None
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
     def read(self, app: str | None) -> Snapshot:
         sidebar = AxNode(
@@ -84,7 +90,11 @@ class DenseDriver:
                         "AXCell",
                         1001 + index * 10,
                         children=(
-                            AxNode("AXStaticText", 1002 + index * 10, value=f"Sender {index}"),
+                            AxNode(
+                                "AXStaticText",
+                                1002 + index * 10,
+                                value=self.first_message if index == 0 else f"Sender {index}",
+                            ),
                         ),
                     ),
                     AxNode(
@@ -211,7 +221,7 @@ def test_a_repeat_look_in_the_same_run_returns_a_diff() -> None:
             assert '"Inbox (3)"' in looked.text
             assert "Sender 42" not in looked.text
             # A different run never diffs against a view it never saw.
-            other = RunContext("other-run", "full_auto", None)
+            other = RunContext("other-run", "full_auto", None, "fixture-chat")
             fresh = await tools.call(other, "desktop_look", {})
             assert "# dense window" in fresh.text
             # Nor does the same run at a different window of the same app.
@@ -236,13 +246,53 @@ def test_expand_is_refused_without_a_skeleton_from_the_same_run() -> None:
             looked = await tools.call(_RUN, "desktop_look", {})
             region = _region_ref(looked.text, "Messages")
             # Another run cannot expand this run's skeleton.
-            other = RunContext("other-run", "full_auto", None)
+            other = RunContext("other-run", "full_auto", None, "fixture-chat")
             refused = await tools.call(other, "desktop_look", {"expand": region})
             assert refused.is_error
             # A ref that is not a shown region cannot be expanded.
             refused = await tools.call(_RUN, "desktop_look", {"expand": "a9999"})
             assert refused.is_error
             assert "region reference" in refused.text
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_ref_can_only_be_used_by_the_run_it_was_issued_to() -> None:
+    """Task 353, from the #319 review: DesktopService is shared by all runs,
+    so run B could act on a ref only run A was shown, as long as A looked
+    last. B is refused until it looks itself."""
+
+    async def scenario() -> None:
+        driver = DenseDriver()
+        service = DesktopService(driver, monotonic)
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            other = RunContext("other-run", "full_auto", None, "fixture-chat")
+            looked = await tools.call(_RUN, "desktop_look", {})
+            expanded = await tools.call(
+                _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
+            )
+            refresh = _region_ref(expanded.text, "Refresh")
+            refused = await tools.call(
+                other, "desktop_act", {"steps": [{"action": "click", "ref": refresh}]}
+            )
+            assert refused.is_error
+            assert "Look again and use a reference from the latest desktop view." in refused.text
+            assert driver.applied == []
+            # After its own look, the other run can act on the ref it was shown.
+            looked = await tools.call(other, "desktop_look", {})
+            expanded = await tools.call(
+                other, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
+            )
+            acted = await tools.call(
+                other,
+                "desktop_act",
+                {"steps": [{"action": "click", "ref": _region_ref(expanded.text, "Refresh")}]},
+            )
+            assert not acted.is_error
+            assert driver.applied[:1] == ["click"]
         finally:
             await service.close()
 

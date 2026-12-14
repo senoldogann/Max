@@ -357,4 +357,75 @@ MIGRATIONS: tuple[str, ...] = (
     """
     ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
     """,
+    # Migration 22 (task 341): the Claude model and effort one schedule may
+    # pin for its runs. NULL follows the settings; an empty model and
+    # 'default' ask the CLI for its own choice. Additive only.
+    """
+    ALTER TABLE schedules ADD COLUMN model TEXT
+        CHECK (model IS NULL OR length(model) <= 100);
+    ALTER TABLE schedules ADD COLUMN effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high'));
+    """,
+    # Migration 23 (task 565): a conversation's kind is stored, set at
+    # creation, instead of deriving its origin from its runs. Backfill:
+    # engine where title_kind names an engine job, schedule where the old
+    # derivation (a run with a schedule_id) said scheduled, chat
+    # otherwise. The default keeps older writers that name no kind
+    # creating owner chats; every current writer sets it explicitly.
+    """
+    ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine'));
+    UPDATE conversations SET kind = CASE
+        WHEN title_kind IN ('ideas', 'memory_tidy') THEN 'engine'
+        WHEN EXISTS (SELECT 1 FROM runs r
+            WHERE r.conversation_id = conversations.id
+            AND r.schedule_id IS NOT NULL) THEN 'schedule'
+        ELSE 'chat' END;
+    CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+    """,
+    # Migration 24 (task 566): every schedule runs in one home chat.
+    # ``schedules.conversation_id`` points at it; deleting the home
+    # chat nulls the pointer (ON DELETE SET NULL) and the next run
+    # creates a fresh dedicated chat. Existing schedules keep NULL
+    # (no backfill) and get a dedicated home on their next run. A
+    # scheduled run's user turn is stored with kind
+    # 'scheduled_event' so history bounding and the API can tell it
+    # from an owner turn without a join; every other message keeps
+    # NULL.
+    """
+    ALTER TABLE schedules ADD COLUMN conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    ALTER TABLE messages ADD COLUMN kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event');
+    """,
+    # Migration 25 (task 576): secret cards the owner answers in chat.
+    # The row holds only what the card may show and how it ended; there
+    # is no value column, because the typed secret goes from the app
+    # to the vault seam and is never stored, evented or logged by the
+    # engine. `entry_ref` is the opaque vault ref once saved.
+    # Additive only.
+    """
+    CREATE TABLE secret_requests (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        label TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        site TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('password', 'api_key', 'code')),
+        status TEXT NOT NULL
+            CHECK (status IN ('pending', 'saved', 'cancelled', 'expired')),
+        entry_ref TEXT,
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id),
+        decided_credential_kind TEXT
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof')),
+        CHECK ((status = 'saved') = (entry_ref IS NOT NULL))
+    );
+    CREATE INDEX secret_requests_status_created
+        ON secret_requests(status, created_at);
+    CREATE UNIQUE INDEX secret_request_once_pending
+        ON secret_requests(run_id) WHERE status = 'pending';
+    """,
 )

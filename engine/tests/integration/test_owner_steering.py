@@ -26,6 +26,7 @@ from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolRes
 from maxd.api import create_app, create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
@@ -186,7 +187,11 @@ class _SteeringProvider:
         return [item.text for item in result.content if isinstance(item, types.TextContent)]
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.histories.append([owner_text(item) for item in messages])
         self.started.set()
@@ -355,7 +360,11 @@ class _HeldProvider:
         self.histories: list[list[str]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.histories.append([owner_text(item) for item in messages])
         if owner_text(messages[-1]) == "first":

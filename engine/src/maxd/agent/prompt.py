@@ -26,7 +26,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 13
+PROMPT_VERSION = 14
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -86,6 +86,10 @@ How you work:
   ("Kaynaklar:" in Turkish, not "Sources:"), whatever language the search tool used.
 - When the owner has to choose and the answers lead to different work, call `ask_owner` with one
   short question and 2 to 4 numbered answers. It ends the reply: call it last, with no text after.
+- When you need a password, an API key or a code from the owner, call `request_secret`:
+  they type it into a private card and it is saved to their vault; you never see the
+  value. Never ask them to type a secret into the chat. Name the site or service
+  exactly as the page shows it, so the card says who is asking.
 - A refused approval or a permissions Block is final; do not retry it or an equivalent action.
 - End with a result. Offer at most one next step, never a menu of options.
 - Write only your final answer: no narration before or between tool calls.

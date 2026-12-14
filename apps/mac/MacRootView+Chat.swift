@@ -40,6 +40,9 @@ extension MacRootView {
                     }
                 }
                 .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        ChatShareControl(session: session)
+                    }
                     if models != nil {
                         ToolbarItem(placement: .primaryAction) {
                             inspectorToggle

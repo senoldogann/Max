@@ -8,16 +8,15 @@ question the owner never saw.
 """
 
 import asyncio
-from collections.abc import Callable
 from pathlib import Path
-from typing import cast
 
 import pytest
 
+from maxd.agent.tools import approval_gate
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.types import Approval, ApprovalRequest
+from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import Policy, PolicyStore
+from maxd.store.gate_state import GateState
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
 
@@ -42,22 +41,25 @@ def test_block_between_policy_read_and_card_opening_leaves_no_card(
         fixture = PolicyFixture(tmp_path, 30)
         fixture.set_policy("send", "ask")
         run = fixture.run("full_auto")
-        read = PolicyStore.read
+        read = approval_gate.read_gate_state
         flipped = False
 
-        def read_then_block(store: PolicyStore) -> Policy:
+        def read_then_block(database_path: Path, run_id: str) -> GateState:
             # The gate's snapshot still says Ask; the owner's Block and the
             # card expiry that follows it land before the card is opened,
-            # exactly as the policy route applies them.
+            # exactly as the policy route applies them. The gate reads
+            # that snapshot through ``read_gate_state`` in a thread
+            # (task 397), so the flip hangs off that read, not
+            # ``PolicyStore.read``, which the gate no longer calls.
             nonlocal flipped
-            policy = read(store)
+            state = read(database_path, run_id)
             if not flipped:
                 flipped = True
                 fixture.set_policy("send", "block")
                 fixture.broker.expire_category("send")
-            return policy
+            return state
 
-        monkeypatch.setattr(PolicyStore, "read", read_then_block)
+        monkeypatch.setattr(approval_gate, "read_gate_state", read_then_block)
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
         try:
             # Wait until the check either finishes or leaves a card behind.
@@ -89,44 +91,30 @@ def test_card_expired_before_the_waiter_registers_still_answers(
     """
 
     async def scenario() -> None:
-        fixture = PolicyFixture(tmp_path, 30)
+        # The approval timeout outlasts the hang guard below, so only a
+        # waiter that was actually answered finishes inside the guard;
+        # waiting out the timeout cannot pass this test.
+        fixture = PolicyFixture(tmp_path, HANG_GUARD_SECONDS + 30)
         fixture.set_policy("send", "ask")
         run = fixture.run("full_auto")
         store = fixture.store
-        open_card = ApprovalStore.open
+        try_open = ApprovalStore.try_open
 
-        def open_then_expire(self: ApprovalStore, request: ApprovalRequest) -> Approval | None:
-            approval = open_card(self, request)
+        def try_open_then_expire(
+            self: ApprovalStore, request: ApprovalRequest, approval_id: str | None = None
+        ) -> tuple[Approval | None, ApprovalOpenRefusal | None]:
+            approval, refusal = try_open(self, request, approval_id)
             if approval is not None:
                 store.expire(approval.id)
-            return approval
+            return approval, refusal
 
-        monkeypatch.setattr(ApprovalStore, "open", open_then_expire)
-        try_open = cast(
-            "Callable[[ApprovalStore, ApprovalRequest], tuple[Approval | None, str | None]] | None",
-            getattr(ApprovalStore, "try_open", None),
-        )
-        if try_open is not None:
-
-            def try_open_then_expire(
-                self: ApprovalStore, request: ApprovalRequest
-            ) -> tuple[Approval | None, str | None]:
-                approval, refusal = try_open(self, request)
-                if approval is not None:
-                    store.expire(approval.id)
-                return approval, refusal
-
-            monkeypatch.setattr(ApprovalStore, "try_open", try_open_then_expire)
+        monkeypatch.setattr(ApprovalStore, "try_open", try_open_then_expire)
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
         try:
-            # No timer is involved: a few yields let the check reach its
-            # wait, and an answered check is done by then.
-            for _ in range(10):
-                await asyncio.sleep(0)
-                if task.done():
-                    break
-            assert task.done()
-            decision = task.result()
+            # The snapshot and the card open run in threads (task 397),
+            # so yields alone do not let the check reach its wait; wait
+            # for the answer itself, under the hang guard.
+            decision = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
             assert not decision.allowed
             assert fixture.store.list(["pending"], 10) == []
         finally:

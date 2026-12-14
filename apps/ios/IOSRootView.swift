@@ -1,3 +1,4 @@
+import Foundation
 import MaxKit
 import SwiftUI
 
@@ -25,6 +26,8 @@ struct IOSRootView: View {
     @State var goalsSession: GoalsSession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
+    /// The "What should I call you?" question; nil until the first usable connection.
+    @State var ownerNotes: OwnerNotesSession?
     /// Internal, not private, because the report logic in
     /// `IOSRootView+Reports.swift` reads the visible screen and
     /// dismisses sheets before the report sheet opens.
@@ -46,6 +49,8 @@ struct IOSRootView: View {
     @State var pendingReport: IOSReportPresentation?
     /// The live screen's width, for the drawer's slide. Measured from the screen itself.
     @State private var containerWidth: CGFloat = 0
+    /// Offers the open chat or the current tab to the Mac.
+    @State private var handoff = IOSHandoff()
 
     /// `sessions` are the ones `connection` runs, built by the caller once
     /// per connection; this initializer only hands them to state, so a view
@@ -123,9 +128,23 @@ struct IOSRootView: View {
         .onReceive(NotificationCenter.default.publisher(for: .maxShakeToReport)) {
             openReport(screenshotJPEG: $0.object as? Data)
         }
+        .sheet(isPresented: ownerNotesPresented) {
+            if let ownerNotes { OwnerNotesSheet(session: ownerNotes) }
+        }
         .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
         .environment(toastAnchor)
         .reportToast(reportCenter.toast, anchor: toastAnchor)
+        .modifier(
+            IOSHandoffPublisher(
+                handoff: handoff,
+                selection: selection,
+                conversationID: chatSession?.openConversationID
+            )
+        )
+        // A continuation the owner picks on the Mac, or on this iPhone's own
+        // offer coming back: both carry the same route.
+        .onContinueUserActivity(MaxHandoffActivity.chat) { continueHandoff($0) }
+        .onContinueUserActivity(MaxHandoffActivity.screen) { continueHandoff($0) }
     }
 
     /// The live screen. While the drawer is open it slides right and takes rounded corners.
@@ -202,6 +221,7 @@ struct IOSRootView: View {
                     isConnected: connection.isConnected,
                     contextIcon: .more,
                     contextLabel: String(localized: "Open the profile"),
+                    sharesChat: destination == .chat,
                     onMenu: openDrawer,
                     onContext: profileOpener
                 )
@@ -306,6 +326,26 @@ struct IOSRootView: View {
     private func reloadFeed() {
         guard let feedSession else { return }
         Task { await feedSession.load() }
+    }
+
+    /// Opens what the Mac handed over: the chat it names, or the screen it
+    /// names. Activity and Schedules have no tab on the phone, so they open
+    /// the profile sheet on that segment, as a tapped push does.
+    private func continueHandoff(_ activity: NSUserActivity) {
+        guard let route = activity.maxHandoffRoute else { return }
+        let open = handoffOpen(for: route)
+        switch open.screen {
+        case .activity:
+            openPushedDestination(.activity)
+        case .schedules:
+            openPushedDestination(.schedules)
+        case .chat, .feed, .ideas, .goals:
+            guard let destination = Destination(rawValue: open.screen.rawValue) else { return }
+            selection = destination
+            if let conversationID = open.conversationID {
+                openConversation(conversationID)
+            }
+        }
     }
 
     /// Opens one conversation in the Chat tab, from a feed row, an

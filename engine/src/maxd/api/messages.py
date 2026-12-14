@@ -125,6 +125,7 @@ def message_responses(
             ),
             items_schema=message.items_schema if items else None,
             items=items,
+            kind="scheduled_event" if message.kind == "scheduled_event" else None,
         )
         for position, message in enumerate(messages, start=1)
         for items in [decode_items(message.items_json, message.items_schema)]

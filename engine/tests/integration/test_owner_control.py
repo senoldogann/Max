@@ -38,7 +38,7 @@ from maxd.store import DeviceTokenStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-RUN = RunContext("fixture", "full_auto", None)
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 CLICK_A1: JsonObject = {"steps": [{"action": "click", "ref": "a1"}]}
@@ -118,6 +118,11 @@ class _Driver:
 
     def restore_focus(self) -> str | None:
         return None
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]

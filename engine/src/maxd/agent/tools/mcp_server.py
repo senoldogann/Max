@@ -33,7 +33,7 @@ MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
-ITEM_TOOLS = frozenset({"present_items", "ask_owner"})
+ITEM_TOOLS = frozenset({"present_items", "ask_owner", "request_secret"})
 #: Tools whose full definition loads into the prompt at run start (task 343):
 #: the browser and memory tools, asking and presenting to the owner, and
 #: looking at the Mac. Every other served tool stays deferred behind the CLI's

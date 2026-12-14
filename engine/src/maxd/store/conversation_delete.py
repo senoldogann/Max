@@ -17,9 +17,12 @@ DeleteConversationResult = Literal["deleted", "missing", "active"]
 #: Every row that names the conversation or one of its runs, children
 #: first so no foreign key is left dangling. ``messages.run_id`` references
 #: ``runs``, so messages go before runs. Activity and Feed rows are read
-#: from runs, so they go with them. Nothing else in the store or under the
-#: data dir is keyed by a conversation: schedules, goals, ideas and problem
-#: reports do not reference one by key.
+#: from runs, so they go with them. A schedule does reference a
+#: conversation now: its home pointer (``schedules.conversation_id``,
+#: task 566) is ``ON DELETE SET NULL``, so deleting a home chat leaves
+#: the schedule homeless and its next run creates a fresh dedicated
+#: chat; the delete still refuses a queued or running run. Goals, ideas
+#: and problem reports do not reference a conversation by key.
 _DELETES: tuple[str, ...] = (
     "DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",

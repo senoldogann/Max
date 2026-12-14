@@ -15,6 +15,7 @@ from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.run_watchers import RunWatchers
 from maxd.schedules.scheduler import SystemClock
+from maxd.secret_requests.broker import SecretBroker
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.goals import GoalStore, ScheduleStore
 
@@ -35,6 +36,7 @@ class EngineParts:
     pairing: Pairing
     sessions: DeviceSessions
     approval_broker: ApprovalBroker
+    secret_broker: SecretBroker
     launcher: RunLauncher
     goals: GoalStore
     ideas: IdeaGeneration

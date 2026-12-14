@@ -69,25 +69,32 @@ def expire_run_approvals(db: sqlite3.Connection, run_id: str, now: str) -> None:
 class ApprovalStore:
     database_path: Path
 
-    def open(self, request: ApprovalRequest) -> Approval | None:
+    def open(self, request: ApprovalRequest, approval_id: str | None = None) -> Approval | None:
         """The opened card, or None when no card opened (see ``try_open``)."""
-        approval, _refusal = self.try_open(request)
+        approval, _refusal = self.try_open(request, approval_id)
         return approval
 
     def try_open(
-        self, request: ApprovalRequest
+        self, request: ApprovalRequest, approval_id: str | None = None
     ) -> tuple[Approval | None, ApprovalOpenRefusal | None]:
-        """Open one pending card, or say why none opened (task 424)."""
+        """Open one pending card, or say why none opened (task 424).
+
+        ``approval_id`` is the id the broker already registered its
+        waiter under (task 397), so the waiter exists before this
+        row can be seen.
+        """
         # A malformed set never becomes a card the owner could allow.
         categories = categories_of(list(request.categories), request.category)
         now = _now()
-        key = uuid4().hex
+        # The broker passes the id it already registered its waiter
+        # under, so the waiter exists before this row can be seen.
+        key = approval_id or uuid4().hex
         with closing(connect(self.database_path)) as db, db:
             db.execute("BEGIN IMMEDIATE")
             # Either mode may ask now: an explicit Ask applies in Full
             # Auto too, so only a running run is required.
             live = db.execute(
-                "SELECT 1 FROM runs WHERE id=? AND status='running'",
+                "SELECT conversation_id FROM runs WHERE id=? AND status='running'",
                 (request.run_id,),
             ).fetchone()
             if live is None:
@@ -159,6 +166,7 @@ class ApprovalStore:
             None,
             None,
             categories=categories,
+            conversation_id=str(live[0]),
             title_key=request.title_key,
             title_args=request.title_args,
             icon=request.icon,

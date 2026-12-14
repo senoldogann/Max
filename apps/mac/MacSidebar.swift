@@ -71,6 +71,9 @@ struct MacDestinationRow: View {
 struct MacSidebarIdentity: View {
     let avatarState: AvatarState
     let statusLine: ChatStatusLine?
+    /// Scrolls to the pending card; only the waiting caption calls it,
+    /// and only while that caption shows (decision 3317).
+    let onCaptionTap: (() -> Void)?
     let onReactionFinished: (AvatarState) -> Void
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
@@ -85,25 +88,44 @@ struct MacSidebarIdentity: View {
                 )
                 namePill
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Max"))
             if let statusLine {
-                MaxTheme.verbatim(
-                    statusLine.text, style: .caption,
-                    color: statusLine.needsApproval ? .link : .textSecondary
-                )
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-                }
+                statusPill(statusLine)
             }
         }
         .padding(.top, 4)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(statusLine.map { "Max, \($0.text)" } ?? "Max"))
+    }
+
+    /// The status pill under the name. The waiting caption is a button
+    /// that scrolls to the pending card it stands for; any other status
+    /// is plain text.
+    @ViewBuilder
+    private func statusPill(_ statusLine: ChatStatusLine) -> some View {
+        let pill = MaxTheme.verbatim(
+            statusLine.text, style: .caption,
+            color: statusLine.needsApproval ? .link : .textSecondary
+        )
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
+        if statusLine.scrollsToPendingCard, let onCaptionTap {
+            Button(action: onCaptionTap) { pill }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(statusLine.text))
+                .accessibilityHint(Text("Scrolls to the card"))
+                .accessibilityIdentifier("sidebar-waiting-caption")
+        } else {
+            pill
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(statusLine.text))
+        }
     }
 
     private var namePill: some View {

@@ -24,6 +24,7 @@
             static let approvalCard = "approval-card"
             static let approvalsInspector = "approvals-inspector"
             static let liveInspector = "live-inspector"
+            static let memoryInspector = "memory-inspector"
             static let activity = "activity"
             static let feed = "feed"
             static let ideas = "ideas"
@@ -63,7 +64,7 @@
         }
 
         /// The pages around the seeded chat: onboarding, the chat with history,
-        /// the two inspectors, the five destinations, Settings and the menu bar.
+        /// the three inspectors, the five destinations, Settings and the menu bar.
         @MainActor
         func testChatPagesInBothAppearances() async throws {
             try requireTour("chat")
@@ -113,6 +114,10 @@
             capture(Page.liveInspector)
             clickInspectorSegment("inspector-segment-approvals", in: app)
             capture(Page.approvalsInspector)
+            clickInspectorSegment("inspector-segment-memory", in: app)
+            E2EHarness.assertExists("memory-card-soul", in: app)
+            E2EHarness.assertExists("memory-card-memory", in: app)
+            capture(Page.memoryInspector)
             closeInspector(app)
 
             captureDestination("activity", Page.activity, in: app)
