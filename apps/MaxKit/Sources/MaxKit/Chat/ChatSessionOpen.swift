@@ -49,6 +49,7 @@ extension ChatSession {
             }
             engineHasQueue = info.chatQueue == true
             enginePushAvailable = info.pushAvailable
+            engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
         }
         guard applies(ticket) else {
             dropStaleLoad("start", failure: staleStartFailure(round))
@@ -153,6 +154,7 @@ extension ChatSession {
         }
         detachReply()
         stopSpeaking()
+        editingMessageID = nil
         conversationID = id
         landedOnNewConversation = false
         approvalMode = fetched.opened.approvalMode

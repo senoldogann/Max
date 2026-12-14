@@ -22,12 +22,16 @@ from support.api_compat_toys import (
 )
 
 
-def test_a_removed_route_breaks_the_old_app_and_an_added_one_the_new() -> None:
+def test_a_removed_route_breaks_the_old_app_and_an_added_one_is_compatible() -> None:
+    """A removed route is still breaking for an old app with a new engine.
+    An added one is compatible for both pairs (task 453, the lead's rule):
+    an app reaches a new route only when `GET /v1/version` lists its
+    feature, so an engine without the route never sees the call."""
     base = schema({"/v1/old": {"get": operation({"type": "object"}, None, None)}}, {})
     head = schema({"/v1/new": {"get": operation({"type": "object"}, None, None)}}, {})
     verdicts = both(base, head)
     assert verdicts[OLD_APP] == {"breaking", "compatible"}
-    assert verdicts[NEW_APP] == {"breaking", "compatible"}
+    assert verdicts[NEW_APP] == {"compatible"}
 
 
 def test_a_renamed_component_with_the_same_fields_is_noise() -> None:
