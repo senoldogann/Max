@@ -20,7 +20,7 @@ from maxd.api.run_stream import persist_event as persist_event
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.ideas.store import IdeaStoreError
-from maxd.providers.base import Done, Error, Provider
+from maxd.providers.base import Done, Error, Provider, ToolCall
 from maxd.rich_items import stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
@@ -111,15 +111,34 @@ async def execute_run(
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
+    run = RunContext(
+        record.id,
+        record.approval_mode,
+        record.schedule_id,
+        conversation_id=record.conversation_id,
+        schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
+    )
+    scheduled = plan.access.scheduled_actions if plan.access is not None else None
+    attempt = None
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = RunOutcome(Error("unavailable", reason), "")
     else:
         try:
+            prompt = plan.prompt()
             lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
             with lease as connection:
-                outcome = await stream_run(settings, provider, run, plan, connection)
+                if scheduled is not None and plan.due is not None:
+                    attempt = await scheduled.before(run, plan.due)
+                    if attempt is not None:
+                        await persist_event(
+                            RunStore(settings.database_path),
+                            run.run_id,
+                            ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
+                        )
+                outcome = await stream_run(
+                    settings, provider, run, plan, connection, prompt, attempt
+                )
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = RunOutcome(Error("malformed", str(error)), "")
@@ -146,6 +165,13 @@ async def execute_run(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
     )
     if finalized:
+        if (
+            scheduled is not None
+            and plan.due is not None
+            and isinstance(outcome.event, Done)
+            and not run.activity.turn_ended()
+        ):
+            await scheduled.done(run, plan.due, attempt)
         await _notify_ended(
             notify, record, outcome, owner_visible, desktop_failure, schedule_failures
         )

@@ -69,7 +69,7 @@
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
-  calls and short results are stored as a digest with its assistant message (migration 26) and
+  calls and short results are stored as a digest with its assistant message (migration 27) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the
   prompt names as data, not instructions. The digest is engine-internal: the API never sends it,
   and private runs (memory tidy, text jobs) never store one, because their tool results can hold

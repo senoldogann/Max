@@ -21,6 +21,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.text_job import TextJobInvalid
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
@@ -43,6 +44,7 @@ from maxd.providers.base import (
     event_to_dict,
 )
 from maxd.rich_items import MessageItem
+from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
@@ -64,6 +66,7 @@ class RunToolAccess:
     tokens: RunTokens
     web_search: bool
     policy: PolicyStore
+    scheduled_actions: ScheduledActions | None = None
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
@@ -103,6 +106,7 @@ class RunPlan:
     choice: ModelChoice
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
+    due: DueSlot | None = None
     #: A chat or scheduled run stores a digest of its tool calls and their
     #: results with the reply (task 338). Private runs (memory tidy, text
     #: jobs) never do: their tool results can hold memory text or private
@@ -138,7 +142,9 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """A chat or scheduled run records every provider event as it came."""
+    """Preserve tool identity, but never journal newly supplied replay field values."""
+    if isinstance(event, ToolCall) and event.name == "browser_action_run":
+        return ToolCall(event.id, event.name)
     return event
 
 
@@ -222,15 +228,20 @@ async def stream_run(
     run: RunContext,
     plan: RunPlan,
     mcp: McpConnection | None,
+    prompt: ProviderPrompt | None = None,
+    attempt: ScheduleAttempt | None = None,
 ) -> RunOutcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
     ledger = ToolLedger(plan.keep_tool_digest)
-    prompt = plan.prompt()
+    prompt = prompt if prompt is not None else plan.prompt()
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
-    events = provider.stream(prompt.history, prompt.system, mcp, plan.choice)
+    system = prompt.system
+    if attempt is not None:
+        system += "\n\n" + attempt.provider_note()
+    events = provider.stream(prompt.history, system, mcp, plan.choice)
     cleanup = (
         aclosing(cast(AsyncGenerator[ProviderEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
@@ -262,9 +273,12 @@ async def stream_run(
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
-                if isinstance(event, ToolCall):
-                    ledger.note_call(event)
                 kept = plan.keep(event)
+                if isinstance(kept, ToolCall):
+                    # The digest records the kept call, so a redacted
+                    # replay (keep_event) keeps its field values out of
+                    # the digest too, not only out of the journal.
+                    ledger.note_call(kept)
                 if kept is None:
                     continue
                 await persist_event(store, run.run_id, kept)

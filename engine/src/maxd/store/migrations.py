@@ -428,14 +428,22 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE UNIQUE INDEX secret_request_once_pending
         ON secret_requests(run_id) WHERE status = 'pending';
     """,
-    # Migration 26 (task 338): history across turns. An assistant message
+    # Migration 26 (task 244): nullable links and completion history.
+    """
+    ALTER TABLE goals ADD COLUMN parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
+        CHECK (parent_id IS NULL OR parent_id <> id);
+    ALTER TABLE goals ADD COLUMN previous_status TEXT
+        CHECK (previous_status IN ('tracking', 'active'));
+    CREATE INDEX goals_parent_id ON goals(parent_id);
+    """,
+    # Migration 27 (task 338): history across turns. An assistant message
     # keeps a short digest of the tool calls its run made and what they
     # returned, so a later run still sees a fact an earlier tool found.
     # A conversation keeps the folded summary of its older turns and the
     # id of the last message that summary covers, once its history passes
     # the budget (maxd.agent.history). All nullable; older rows read as
-    # no digest and no summary. Additive only. Renumbered 26 at the
-    # msg 3596 merge: main took 22-25 while this branch waited.
+    # no digest and no summary. Additive only. Renumbered 27 at the
+    # merge after #378 took 26 on main (decision 3786: next free number).
     """
     ALTER TABLE messages ADD COLUMN tool_digest TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary TEXT;

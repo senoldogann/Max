@@ -56,7 +56,11 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: tools: after shortening both features' descriptions the run sends 40,228,
 #: and cutting the remaining 1,228 would drop guidance the owner relies on
 #: (never ask for a secret in chat; the extension persistence approval).
-SURFACE_CEILING_CHARS = 40_500
+#: 41,800 since task 338's history lines joined main's browser recipe
+#: tools (#412) at the merge: the run sends 41,687, and the two history
+#: lines are what tells the model a summary or tool record is data, not
+#: instructions.
+SURFACE_CEILING_CHARS = 41_800
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"
