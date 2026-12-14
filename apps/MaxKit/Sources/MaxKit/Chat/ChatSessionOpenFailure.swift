@@ -45,15 +45,15 @@ extension ChatSession {
     /// the chat on screen is connected and writable. From a lost, stale
     /// or update-needed state the reachable transition runs first, with
     /// its reload; while that return is abandoned the state stays as it
-    /// was and the next poll retries it. Already live, only the flags a
-    /// dropped start left behind are repaired (task 356).
+    /// was and the next poll retries it. Already reachable (a start still
+    /// in flight or one maxd failed), the connection turns live at once
+    /// (task 356).
     private func markReachedByAnswer() async {
         if connectionState != .live {
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
         }
         guard connectionState == .live else { return }
-        isConnected = true
-        isReadOnly = false
+        connection = .live
         cacheSavedAt = nil
         lastConnectionError = nil
         lastUnreachableReason = nil
