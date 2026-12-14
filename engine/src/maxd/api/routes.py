@@ -137,7 +137,9 @@ def _created_run(launcher: RunLauncher, run_id: str) -> CreatedRun:
     """The answer both a send and a revision give: the run and its state."""
     run = RunStore(launcher.settings.database_path).get_run(run_id)
     state = cast(ChatRunState, run.status) if run else None
-    return CreatedRun(run_id=run_id, run_state=state)
+    return CreatedRun(
+        run_id=run_id, run_state=state, steered_into=run.steered_into if run else None
+    )
 
 
 def _admit_message(
@@ -325,7 +327,7 @@ def register_routes(
 
     register_conversations(protected, parts.conversation_store, parts.run_store, attachments)
     _register_message_route(protected, parts.launcher, attachments)
-    register_run_events(protected, parts.run_store, settings)
+    register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)

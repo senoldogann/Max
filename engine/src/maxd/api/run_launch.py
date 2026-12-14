@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, ValuesView
 from datetime import datetime
 from functools import partial
 
@@ -83,7 +83,6 @@ class RunLauncher:
         self.settings = settings
         self.provider = provider
         self._now = now
-        self.tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
@@ -112,11 +111,15 @@ class RunLauncher:
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
         self._blocked_logged: set[tuple[str, str]] = set()
 
+    @property
+    def tasks(self) -> ValuesView[asyncio.Task[None]]:
+        """The runs still in flight, as a read-only view of the one task map."""
+        return self._run_tasks.values()
+
     def _paused(self) -> bool:
         return self._closing or self._stopping_all > 0
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
-        self.tasks.discard(task)
         shutdown_cancelled = task in self._shutdown_cancelled
         self._shutdown_cancelled.discard(task)
         if self._run_tasks.get(run.id) is task:
@@ -276,7 +279,6 @@ class RunLauncher:
                 finalize,
             )
         )
-        self.tasks.add(task)
         self._run_tasks[run.id] = task
         task.add_done_callback(partial(self._task_done, run))
         self._watchdogs.arm(run.id, kind)

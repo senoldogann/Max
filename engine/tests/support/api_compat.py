@@ -23,7 +23,12 @@ in openapi.json; task 391), error statuses and codes (401, 403
 and omitted versus null. A route added is compatible for both pairs
 by the project's rule that an app reaches a new route only when
 ``GET /v1/version`` lists its feature; the gate cannot read the app's
-gating.
+gating. A value added to a request enum (a parameter or a request
+body field) is likewise compatible for both pairs: an older app
+only sends values that already existed, and a newer app sends the
+new value only where the engine serves it; removing a request
+value still breaks the old app, and response values keep their
+open-fields rule.
 
 An untagged union becoming a discriminated one is visible but
 over-strict: it reports unclassified until a rule exists. Only

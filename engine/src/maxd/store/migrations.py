@@ -350,7 +350,14 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
-    # Migration 21 (task 248): composer attachments (docs/composer-attachments.md).
+    # Migration 21 (task 340): owner steering. A queued owner message a
+    # running chat run took in at a tool boundary ends done without its
+    # own reply; steered_into names the run that received it. Nullable,
+    # so every other run keeps NULL. Additive only.
+    """
+    ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
+    """,
+    # Migration 22 (task 248): composer attachments (docs/composer-attachments.md).
     # One row per stored file; the file itself is attachments/<id> under the
     # data dir. message_id is null until the message that carries the file is
     # inserted, in that message's own transaction. Additive only: no existing

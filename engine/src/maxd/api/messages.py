@@ -127,6 +127,7 @@ def message_responses(
             failure=failures.get(message.id),
             run_id=message.run_id,
             run_state=_run_state(message, message.id in failures),
+            steered_into=message.steered_into,
             text_kind=engine_message_kind(
                 conversation.title_kind, position, message.role, message.text
             ),

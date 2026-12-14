@@ -86,7 +86,11 @@ def enum(
                 + (" (baseline reads it openly)" if open_field else ""),
             )
         else:
-            differences += both("compatible", "breaking", f"{where}: value {value!r} added")
+            # A request value added breaks neither pair: an older app
+            # only sends values that already existed, and a newer app
+            # sends the new value only where the engine serves it, the
+            # same gating the route-added rule relies on.
+            differences += both("compatible", "compatible", f"{where}: value {value!r} added")
     removed = [v for v in _unique(base_values) if v not in head_values]
     for value in sorted(removed, key=repr):
         if direction == "response":

@@ -16,17 +16,17 @@ own. A retried stream is one reply, not two: when the CLI retries after a break,
 message repeats the fragment (or the whole answer) and ``ReplyStream`` emits only the text
 past what already went out. A message that streamed no deltas still yields its whole
 assistant text, from its ``assistant`` line or, failing that, from the ``result`` line.
+
+The command, the prompt and the version check live in ``command`` and are re-exported here;
+the names both halves share live in ``names`` (task 549 split the file under the 400-line
+rule without changing a caller).
 """
 
 import json
-import re
-from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import cast
 
 from maxd.providers.base import (
-    ChatMessage,
     Done,
     Error,
     ErrorCode,
@@ -35,140 +35,42 @@ from maxd.providers.base import (
     ToolCall,
     Usage,
 )
+from maxd.providers.claude_cli.command import (
+    MINIMUM_CLAUDE_VERSION,
+    build_command,
+    build_prompt,
+    format_cli_version,
+    parse_cli_version,
+)
+from maxd.providers.claude_cli.names import (
+    MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
+    TOOL_SEARCH_TOOL,
+    WEB_SEARCH_TOOL,
+)
 from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
+
+__all__ = [
+    "MCP_TOKEN_ENV",
+    "MCP_WAIT_MS",
+    "MINIMUM_CLAUDE_VERSION",
+    "TOOL_SEARCH_TOOL",
+    "WEB_SEARCH_TOOL",
+    "ReplyStream",
+    "build_command",
+    "build_prompt",
+    "format_cli_version",
+    "parse_cli_version",
+    "parse_stream_line",
+]
 
 JsonObject = dict[str, object]
 
 _STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "quota"}
 
 
-MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
-MCP_WAIT_MS = 720_000
-
-
-#: The one built-in tool Max lets the CLI use on the owner's behalf: its own web
-#: search. Physical browsing (opening pages, clicking, signing in) stays on Max's
-#: browser tools.
-WEB_SEARCH_TOOL = "WebSearch"
-
-#: The CLI's own lookup for deferred MCP tool definitions (task 343). Tool search
-#: is on by default in Claude Code, but leaving ``ToolSearch`` out of ``--tools``
-#: loads every MCP definition upfront instead, so a run with Max's tools names
-#: it explicitly. It is an internal lookup, never an owner-facing step: the
-#: parser drops its calls instead of emitting them as run events.
-TOOL_SEARCH_TOOL = "ToolSearch"
-
-#: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
-#: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
-#: of them upfront or reject ``ToolSearch`` in ``--tools``, so it is refused instead of
-#: running on a slower prompt. The 2.x stream-json output is what the parser is built and
-#: tested against (the owner's installed CLI is 2.1.337); see ``parse_cli_version``.
-MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 1, 7)
-
-_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-
-
-def parse_cli_version(output: str) -> tuple[int, int, int] | None:
-    """The first dotted triple in ``claude --version`` output, or ``None`` when it has none.
-
-    The real CLI prints ``2.1.337 (Claude Code)``; anything without a triple (a broken
-    install, a stand-in executable) is unparseable and the caller decides what to do.
-    """
-    match = _VERSION_RE.search(output)
-    if match is None:
-        return None
-    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-
-
-def format_cli_version(version: tuple[int, int, int]) -> str:
-    """A dotted triple back to the ``2.1.337`` form the CLI itself prints."""
-    return ".".join(str(part) for part in version)
-
-
 #: The CLI's built-in tool names as Max's run events and apps name them.
 _BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
-
-
-def build_command(
-    executable: Path,
-    system_prompt_file: Path,
-    mcp_url: str | None,
-    built_in_tools: Sequence[str],
-    stream_json_input: bool,
-) -> list[str]:
-    """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
-    prompt from a private file (never argv, where any local process could read
-    SOUL and MEMORY), only the named built-in tools, no settings from the owner's
-    Claude Code setup, and no saved session. The prompt itself goes to stdin;
-    ``stream_json_input`` makes stdin one JSON user message, which a run with
-    an attached image or PDF needs (a plain prompt carries text only).
-
-    Print mode denies any tool that is not allowed, so each built-in tool is both made
-    available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
-    A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
-    so the rarely used definitions stay deferred out of the prompt; a tool-free run
-    gets neither it nor any other built-in the caller did not name.
-    """
-    tools = list(built_in_tools)
-    if mcp_url is not None and TOOL_SEARCH_TOOL not in tools:
-        tools.append(TOOL_SEARCH_TOOL)
-    command = [
-        str(executable),
-        "-p",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        "--system-prompt-file",
-        str(system_prompt_file),
-        "--tools",
-        ",".join(tools),
-        "--strict-mcp-config",
-        "--setting-sources",
-        "",
-        "--no-session-persistence",
-    ]
-    if stream_json_input:
-        command.extend(["--input-format", "stream-json"])
-    allowed: list[str] = list(tools)
-    if mcp_url is not None:
-        config = {
-            "mcpServers": {
-                "max": {
-                    "type": "http",
-                    "url": mcp_url,
-                    "timeout": MCP_WAIT_MS,
-                    "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
-                }
-            }
-        }
-        command.extend(["--mcp-config", json.dumps(config)])
-        allowed.insert(0, "mcp__max__*")
-    if allowed:
-        command.extend(["--allowedTools", ",".join(allowed)])
-    return command
-
-
-def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def build_prompt(messages: Sequence[ChatMessage]) -> str:
-    """One prompt from the conversation: earlier turns as a tagged transcript, then the
-    latest user message as is. The CLI keeps no session, so the history travels each time.
-
-    Raises ``ValueError`` when the conversation does not end with a user message.
-    """
-    if not messages or messages[-1].role != "user":
-        raise ValueError("the conversation must end with a user message")
-    latest: str = messages[-1].text
-    earlier: Sequence[ChatMessage] = messages[:-1]
-    if not earlier:
-        return latest
-    turns: str = "\n".join(
-        f'<message role="{message.role}">{_escape(message.text)}</message>' for message in earlier
-    )
-    return f"<conversation_history>\n{turns}\n</conversation_history>\n\n{latest}"
 
 
 def _object(value: object) -> JsonObject | None:
