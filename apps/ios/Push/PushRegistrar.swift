@@ -65,6 +65,11 @@ final class PushRegistrar: NSObject {
     /// (docs/architecture/agent.md): Deny only, so the lock screen never
     /// offers Allow for it. Its Deny is the same action as APPROVAL's.
     static let denyOnlyCategoryID = "APPROVAL_DENY_ONLY"
+    /// The category maxd puts in `aps.category` for an approval whose
+    /// card has a Command row: no actions, so a tap opens the full
+    /// card instead of offering Allow for a command the push cannot
+    /// show whole (review-424-r2).
+    static let openCategoryID = "APPROVAL_OPEN"
     static let allowActionID = "APPROVAL_ALLOW"
     static let denyActionID = "APPROVAL_DENY"
     /// The category of the local notification saying an Allow or Deny from
@@ -122,6 +127,13 @@ final class PushRegistrar: NSObject {
             hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
             options: [.hiddenPreviewsShowTitle]
         )
+        let approvalOpen = UNNotificationCategory(
+            identifier: openCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
         let failed = UNNotificationCategory(
             identifier: failedCategoryID,
             actions: [],
@@ -147,7 +159,7 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        return [approval, denyOnly, failed, finishedCategory, blockedCategory]
+        return [approval, denyOnly, approvalOpen, failed, finishedCategory, blockedCategory]
     }
 
     /// The usable connection to decide approvals and store the token

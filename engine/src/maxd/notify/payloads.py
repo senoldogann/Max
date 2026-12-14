@@ -1,10 +1,10 @@
 """APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from typing import Literal
 
-from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS
+from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS, ApprovalDetail
 from maxd.json_types import JsonObject
 
 #: Apple rejects a payload larger than this many bytes.
@@ -19,6 +19,9 @@ APPROVAL_CATEGORY = "APPROVAL"
 #: 528). An app older than that registration shows no action at all,
 #: which is safe: the owner opens the app.
 APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
+#: The category with no actions, for an approval whose card the owner
+#: must open to see what they would allow (review-424-r2).
+APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The categories the apps register so the lock screen hides a finished
 #: run's reply and a blocked run's message behind a placeholder.
 FINISHED_CATEGORY = "RUN_FINISHED"
@@ -87,14 +90,30 @@ def _aps(
     return aps
 
 
-def approval_push_category(categories: Collection[str]) -> str:
+def has_command_row(details: Iterable[ApprovalDetail]) -> bool:
+    """Whether a presentation carries a command row.
+
+    A shell command is chunked across ``command``-kind rows; a
+    notification cannot show it whole (the body is cut), so such an
+    approval gets no Allow or Deny action and a tap opens the full
+    card instead (review-424-r2). The row kind is the explicit engine
+    field; the English label is never read (review-424-r3).
+    """
+    return any(detail.kind == "command" for detail in details)
+
+
+def approval_push_category(categories: Collection[str], *, actionable: bool = True) -> str:
     """The push category for an approval covering ``categories``.
 
-    Allow is offered only when every covered category is one every
-    supported app knows; anything else -- a newer category, or one
-    this engine does not know at all -- gets Deny only, so the lock
-    screen never offers Allow for an approval the app cannot describe.
+    A card with a Command row (not ``actionable``) gets no action at
+    all, whatever its categories (review-424-r2). Otherwise Allow is
+    offered only when every covered category is one every supported
+    app knows; anything else -- a newer category, or one this engine
+    does not know at all -- gets Deny only, so the lock screen never
+    offers Allow for an approval the app cannot describe (task 528).
     """
+    if not actionable:
+        return APPROVAL_OPEN_CATEGORY
     if categories and all(
         category in CATEGORIES_KNOWN_TO_SUPPORTED_APPS for category in categories
     ):
@@ -108,19 +127,28 @@ def approval_payload(
     run_id: str,
     conversation_id: str | None,
     categories: Collection[str],
+    *,
+    actionable: bool = True,
 ) -> JsonObject:
-    """An actionable push for this approval; Deny only when it covers a
-    category the oldest supported app does not know.
+    """A push for this approval, its actions per ``approval_push_category``.
 
-    It carries the run and its conversation, so the app can open the
-    chat the approval belongs to (a scheduled run's home chat, task
-    566); the conversation is omitted only when it is not known.
+    ``actionable`` is false when the card has a Command row: the
+    category then carries no actions, so the owner opens the full
+    card before deciding (review-424-r2). An approval covering a
+    category the oldest supported app does not know offers Deny only
+    (task 528). The payload carries the run
+    and its conversation, so the app can open the chat the approval
+    belongs to (a scheduled run's home chat, task 566); the
+    conversation is omitted only when it is not known.
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
     payload: JsonObject = {
         "aps": _aps(
-            alert, approval_push_category(categories), conversation_id, level="time-sensitive"
+            alert,
+            approval_push_category(categories, actionable=actionable),
+            conversation_id,
+            level="time-sensitive",
         ),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,

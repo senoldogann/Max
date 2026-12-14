@@ -34,7 +34,7 @@ final class ChatLoadFailureTests: XCTestCase {
     }
 
     func testARejectedTokenIsUnauthorized() {
-        XCTAssertEqual(chatLoadFailure(for: MaxClientError.http(statusCode: 401, body: "")), .unauthorized)
+        XCTAssertEqual(chatLoadFailure(for: MaxClientError.deviceTokenRejected), .unauthorized)
     }
 
     /// The side the 426 body names travels with the failure, for both

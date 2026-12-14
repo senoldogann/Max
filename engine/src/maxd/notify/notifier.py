@@ -18,6 +18,7 @@ from maxd.notify.payloads import (
     disabled_payload,
     failed_payload,
     finished_payload,
+    has_command_row,
     secret_payload,
     soul_changed_payload,
 )
@@ -88,6 +89,7 @@ class PushNotifier:
                 approval.run_id,
                 approval.conversation_id,
                 approval.categories,
+                actionable=not has_command_row(approval.details),
             ),
             PushOptions(expires, approval.id),
         )

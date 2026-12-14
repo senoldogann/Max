@@ -212,7 +212,7 @@ async def _live(tmp_path: Path, executable: Path) -> None:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None, "fixture-chat"))
-        connection = McpConnection(site + MCP_PATH, token, web_search=True)
+        connection = McpConnection(site + MCP_PATH, token)
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)), asyncio.timeout(90):
@@ -404,7 +404,6 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         connection = McpConnection(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
             mcp.tokens.mint(RunContext("long-probe", "ask_risky", None, "fixture-chat")),
-            web_search=True,
         )
         async with _serve(listener, _app(settings, mcp, provider)):
             try:

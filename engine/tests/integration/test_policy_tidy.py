@@ -78,12 +78,16 @@ class _Setup:
         self.policy = PolicyStore(self.settings.database_path)
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
-        self.memory = MemoryTools(self.files, FullAutoGate(), tmp_path / "memory-backups")
+        self.memory = MemoryTools(
+            self.files, FullAutoGate(), tmp_path / "memory-backups", tmp_path / "maxd.sqlite3"
+        )
         browser = BrowserService(
             BrowserConfig.from_settings(self.settings), None, HANDOFF_KEEP_SECONDS
         )
         self.broker = ApprovalBroker(ApprovalStore(self.settings.database_path), timeout)
-        self.consolidation = MemoryConsolidation(tmp_path, self.files, self.policy, COOLDOWN)
+        self.consolidation = MemoryConsolidation(
+            tmp_path, self.files, self.policy, COOLDOWN, self.memory.writer
+        )
         self.memory.on_memory_change(self.consolidation.changed)
         tidy_tokens = RunTokens()
         tidy_gate = ApprovalGate(self.broker, tidy_tokens, self.policy)
@@ -121,17 +125,13 @@ class _Setup:
         self.policy.patch("memory", choice, self.policy.read().revision)  # type: ignore[arg-type]
 
     async def write_over_budget(self) -> None:
-        from maxd.agent.run_context import RunContext
-
-        result = await self.memory.memory_write(
-            RunContext("owner", "full_auto", None, "fixture-chat"),
-            {
-                "file": "memory",
-                "revision": self.files.snapshot("memory").revision,
-                "content": "a" * (MEMORY_BUDGET_BYTES + 100),
-            },
+        # Task 543: whole-file MEMORY.md writes are owner saves.
+        saved = self.memory.writer.owner_save(
+            "memory",
+            "a" * (MEMORY_BUDGET_BYTES + 100),
+            self.files.snapshot("memory").sha256,
         )
-        assert not result.is_error
+        self.consolidation.changed(len(saved.data))
 
 
 def test_memory_block_skips_the_tidy_before_backup_or_dispatch(tmp_path: Path) -> None:
