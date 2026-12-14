@@ -15,7 +15,6 @@ import pytest
 
 from maxd.attachments.limits import MAX_MESSAGE_BYTES, MAX_MESSAGE_PDF_PAGES
 from maxd.attachments.message_limits import MessageTooLarge
-from maxd.attachments.render import EARLIER, LATEST, turn_with_files
 from maxd.settings import Settings
 from maxd.store import RunStore, connect
 from maxd.store.attachments import AttachmentStore
@@ -25,6 +24,7 @@ from support.attachments_api import (
     RecordingProvider,
     client_for,
     conversation,
+    go_provider,
     upload,
     wait_finished,
 )
@@ -144,9 +144,9 @@ def test_opencode_go_answers_in_a_chat_that_once_carried_an_image(tmp_path: Path
         )
         wait_finished(settings, str(first.json()["run_id"]))
 
-    provider = RecordingProvider()
+    bodies: list[bytes] = []
     switched = Settings(data_dir=tmp_path, provider="opencode-go")
-    with client_for(switched, provider) as client:
+    with client_for(switched, go_provider(bodies)) as client:
         notes = upload(client, chat, text_file("buy milk"), "notes.txt")
         later = client.post(
             f"/v1/conversations/{chat}/messages",
@@ -154,14 +154,13 @@ def test_opencode_go_answers_in_a_chat_that_once_carried_an_image(tmp_path: Path
         )
         assert later.status_code == 201, later.text
         wait_finished(switched, str(later.json()["run_id"]))
-        history = provider.calls[-1]
-        assert history[0].attachments[0].data is None
-        assert history[-1].attachments[0].data == b"buy milk"
-        # What OpenCode Go sends: the photo as a stub naming it, the notes as text.
-        earlier = turn_with_files(history[0].text, history[0].attachments, EARLIER, "n")
-        assert photo in earlier and "earlier message" in earlier
-        latest = turn_with_files(history[-1].text, history[-1].attachments, LATEST, "n")
-        assert "buy milk" in latest
+        # A Go run sends only the current message (task 374): the notes
+        # travel fenced, and the earlier photo is not in the request at
+        # all -- no bytes, no stub naming it.
+        [body] = bodies
+        assert b"<max_attachment" in body
+        assert b"buy milk" in body
+        assert photo.encode() not in body
 
 
 def test_the_sweep_keeps_a_claimed_row_whose_file_is_gone(tmp_path: Path) -> None:

@@ -2,8 +2,13 @@
 
 - **Runs and the loop:** with the Claude subscription, `claude -p --output-format stream-json` owns the loop and
   calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs
-  inside those MCP handlers. maxd runs no tool loop of its own: `opencode-go` is chat only, and an API provider
-  with a maxd-owned loop is **planned**. Tool schemas are defined once in Python.
+  inside those MCP handlers. In an interactive OpenCode Go chat maxd owns the loop for public
+  read-only `web_fetch` only. It validates the whole completed batch before dispatching calls
+  sequentially, using the same gate, approval broker and call lifecycle as MCP but an in-process
+  run lease instead of a bearer token. Stop ends the run and its approval waits. One Go run
+  has at most five model rounds, eight tool calls, and 15 minutes total (including approval
+  waits). An interrupted or malformed tool batch is not replayed. Tool schemas are defined
+  once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
   The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
   searches use it instead of a search engine in Max's browser, and its call reaches the run events as
@@ -12,6 +17,7 @@
   and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
   Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+  Go has no built-in search or browser tools; it may only read a public page with `web_fetch`.
 - **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
   `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
   only where an allowlisted extractor can name one without content (a site's host with port and userinfo
