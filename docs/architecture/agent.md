@@ -43,6 +43,21 @@
   `anthropic/alwaysLoad` key, and the 2.1.7 changelog entry enables MCP tool search auto mode by
   default; that the owner's CLI (2.1.337) actually defers in a Max run was not verified live, and
   neither was the live eval suite (it spends the owner's subscription).
+- **Owner steering (task 340):** a message the owner sends while a chat run is working is stored
+  at once with its own queued run, as before, and delivered to the running run at its next MCP
+  tool boundary: after the tool result is built, one atomic store claim takes every queued owner
+  message in the same conversation — only while that run is still running and is an interactive
+  chat run (no schedule), so parallel tool calls race and exactly one result carries the notes,
+  and the memory tidy endpoint, which has no steering store, never steers. The model sees one
+  extra text block after the tool result (result text and error flag untouched), each message in
+  order inside an `<owner_message>` fence under a line saying the owner sent it while the run was
+  working and it steers the current reply; the base prompt says owner messages can arrive this
+  way. A steered run ends `done` with `chat_started` set, a terminal `Done` event and
+  `runs.steered_into` naming the run that received it, so its watchers see started then done; it
+  gets no activity row, and the transcript keeps the owner message where it was sent, before the
+  reply that answers it. `steered_into` rides additively on the message and created-run responses
+  (API 3). If the run ends or stops before any boundary, nothing is claimed and the queued run
+  starts next, as it did before steering.
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:
@@ -106,7 +121,11 @@
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
   APNs environment of its build with its push token, so
-  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
+  (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
+  run's event stream: a device reading the stream already has the reply on screen. A chat the owner stopped and a
+  used-up usage window stay silent there, since the stop is the owner's own act and the window has its own push.
+  A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
   push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
   row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the

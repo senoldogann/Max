@@ -5,7 +5,13 @@ from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from maxd.approvals.types import Approval, ApprovalCategory, ApprovalRequest, ApprovalResolution
+from maxd.approvals.types import (
+    Approval,
+    ApprovalCategory,
+    ApprovalOpenRefusal,
+    ApprovalRequest,
+    ApprovalResolution,
+)
 from maxd.store.approvals import ApprovalStore
 from maxd.store.device_proof import DeviceProof
 
@@ -44,7 +50,8 @@ class ApprovalBroker:
         """How long one approval waits before it expires; pushes expire with it."""
         return self._timeout
 
-    async def request(self, request: ApprovalRequest) -> ApprovalResolution | None:
+    async def request(self, request: ApprovalRequest) -> ApprovalResolution | ApprovalOpenRefusal:
+        """The card's resolution, or why no card opened (task 424)."""
         # Register the waiter before opening the card: opening is a
         # database write in a thread, so a locked database waits
         # there, not on the loop (task 397), and the pending row can
@@ -60,18 +67,19 @@ class ApprovalBroker:
         pending = _Pending(request.run_id, float("inf"), loop.create_future(), loop)
         self._pending[approval_id] = pending
         try:
-            approval = await self._open(approval_id, request)
+            approval, refusal = await self._open(approval_id, request)
             if approval is None:
-                return None
+                return refusal if refusal is not None else "not_running"
             pending = replace(pending, deadline=loop.time() + self._timeout)
             self._pending[approval_id] = pending
             try:
-                if self.notify is not None and not pending.waiter.done():
-                    # Tell the phone once; the wait below starts after
-                    # the push is queued. A waiter already resolved
-                    # during the open needs no push.
-                    await self.notify.approval_needed(approval)
                 async with asyncio.timeout_at(pending.deadline):
+                    if self.notify is not None and not pending.waiter.done():
+                        # Tell the phone once, inside the deadline and
+                        # the cleanup below: a failed push never leaves
+                        # a pending card nobody is waiting on. A waiter
+                        # already resolved during the open needs no push.
+                        await self.notify.approval_needed(approval)
                     return await pending.waiter
             except TimeoutError:
                 await asyncio.to_thread(self.store.expire, approval_id)
@@ -79,12 +87,19 @@ class ApprovalBroker:
             except asyncio.CancelledError:
                 await self._expire_after_cancel(approval_id)
                 raise
+            except Exception:
+                await asyncio.to_thread(self.store.expire, approval_id)
+                raise
         finally:
             self._pending.pop(approval_id, None)
 
-    async def _open(self, approval_id: str, request: ApprovalRequest) -> Approval | None:
+    async def _open(
+        self, approval_id: str, request: ApprovalRequest
+    ) -> tuple[Approval | None, ApprovalOpenRefusal | None]:
         """Open the card in a thread; a cancel mid-open expires what opened."""
-        opening = asyncio.ensure_future(asyncio.to_thread(self.store.open, request, approval_id))
+        opening = asyncio.ensure_future(
+            asyncio.to_thread(self.store.try_open, request, approval_id)
+        )
         try:
             return await asyncio.shield(opening)
         except asyncio.CancelledError:
@@ -97,7 +112,7 @@ class ApprovalBroker:
                 except asyncio.CancelledError:
                     continue
             if opening.exception() is None:
-                approval = opening.result()
+                approval, _refusal = opening.result()
                 if approval is not None:
                     await self._expire_after_cancel(approval.id)
             raise
