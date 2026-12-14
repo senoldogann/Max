@@ -65,6 +65,7 @@ public struct ChatTranscript: Equatable, Sendable {
     public var messages: [ChatMessage]
     /// The approval cards asked in this chat, in the order Max asked them.
     public var approvals: [ChatApproval]
+    var recoverySteps: [ChatRecoveryStep] = []
     /// The reply segment still being collected from text deltas. It stays
     /// hidden until a non-text event or the end of the run completes it,
     /// then the whole bubble pops in at once.
@@ -189,6 +190,13 @@ public func applying(
             {
                 next.browserHost = host
             }
+        }
+    case .recoveryStep(let id, let channel, let failed):
+        if let anchor = next.runOwnerMessageID ?? next.messages.last(where: { $0.role == .owner })?.id {
+            next.recoverySteps = addingRecoveryStep(
+                ChatRecoveryStep(callID: id, channel: channel, failed: failed, afterMessageID: anchor),
+                to: next.recoverySteps
+            )
         }
     case .usage:
         break

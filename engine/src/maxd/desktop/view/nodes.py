@@ -109,8 +109,10 @@ class RefTable:
     The caller owns one table per conversation and threads it through every build:
     ``view, refs = build_view(root, limits, refs)``, starting from an empty ``RefTable()``.
     An element seen before keeps its ref wherever it moves in the tree; a new element
-    takes ``next_ref``. Entries are never dropped and refs are never reused, so a ref the
-    model read in an earlier view can never come to name a different element.
+    takes ``next_ref``. The caller may drop the entries of elements the latest view no
+    longer shows (the desktop service keeps only the visible keys), but ``next_ref`` is
+    kept, so refs are never reused and a ref the model read in an earlier view can never
+    come to name a different element.
     """
 
     by_key: Mapping[int, int] = field(default_factory=lambda: MappingProxyType({}))

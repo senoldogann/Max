@@ -10,6 +10,7 @@ from maxd.agent.prompt import (
     TOOL_FREE_BASE_PROMPT,
     base_system_prompt,
     build_system_prompt,
+    chat_working_prompt,
     context_block,
     current_time_line,
 )
@@ -32,7 +33,8 @@ _FINGERPRINTS: dict[int, str] = {
     10: "2a87eb7e3cf5a9818f416d8d6e2c4867a1577a139cfad023f37d6c52ae866823",
     11: "a66d845fed1ec29589d607e453cc227746534ba17835ca9ba5895950c13a5641",
     12: "37d66c1af5ad0b8aec82ec30844172311596f7aaf1a0995e74181c7e96e71163",
-    13: "17908f7606ae580e5583cb521803879c61ff42ca879c07e611ee98fdc549f28b",
+    13: "a6e17c49154384c14a4901a43d22549a8338b79d025197c53f6756cb3b16ddac",
+    14: "0744eb136983df9cc880a154d7077f0ccbdcf6eb86fc47d204049cd56ebf4d98",
 }
 
 
@@ -44,6 +46,7 @@ def _template_text() -> str:
     contents = MemoryContents("soul", "memory", "00000000000000aa", "00000000000000bb")
     context = context_block(moment, "Europe/Istanbul", "tr-TR")
     bases = [base_system_prompt(name) for name in get_args(ProviderName.__value__)]
+    bases.extend(chat_working_prompt(base, "full_auto") for base in tuple(bases))
     prompts = [build_system_prompt(base, contents, context) for base in bases]
     prompts.append(build_system_prompt(TOOL_FREE_BASE_PROMPT, contents, context))
     prompts.append(current_time_line(moment, "Europe/Istanbul"))

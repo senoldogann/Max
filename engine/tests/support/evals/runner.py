@@ -22,7 +22,12 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.routing import Route
 
-from maxd.agent.prompt import base_system_prompt, current_time_line, with_current_time
+from maxd.agent.prompt import (
+    base_system_prompt,
+    chat_working_prompt,
+    current_time_line,
+    with_current_time,
+)
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
@@ -250,11 +255,13 @@ async def run_case(provider: Provider, case: ToolCase, scratch: Path) -> tuple[T
         HANDOFF_KEEP_SECONDS,
     )
     mcp = LocalMcp(browser, inert_registry(served_tools()), RunTokens())
-    system = fixed_system_prompt(base_system_prompt("claude-subscription"))
+    system = fixed_system_prompt(
+        chat_working_prompt(base_system_prompt("claude-subscription"), case.approval_mode)
+    )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{listener.getsockname()[1]}{MCP_PATH}"
-        token = mcp.tokens.mint(RunContext(f"eval-{case.id}", "full_auto", None))
+        token = mcp.tokens.mint(RunContext(f"eval-{case.id}", case.approval_mode, None))
         connection = McpConnection(url, token, web_search=True)
         async with _served(listener, mcp), asyncio.timeout(CASE_TIMEOUT_SECONDS):
             events = provider.stream(case_history(case), system, connection)
