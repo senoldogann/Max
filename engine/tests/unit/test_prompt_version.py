@@ -1,6 +1,6 @@
 """PROMPT_VERSION is a deterministic, opaque id of the prompt template text."""
 
-from maxd.agent.prompt import PROMPT_VERSION, prompt_template_text, prompt_version
+from maxd.agent.prompt_version import PROMPT_VERSION, prompt_template_text, prompt_version
 
 
 def test_prompt_version_is_deterministic_and_in_the_positive_63_bit_range() -> None:

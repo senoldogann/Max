@@ -10,7 +10,7 @@ if ! git diff --check; then
     echo "finish_merge.sh: git diff --check reported conflict markers or whitespace errors; resolve them before regenerating" >&2
     exit 1
 fi
-if git grep -n '^<<<<<<< '; then
+if git grep -n -E '^(<<<<<<<|>>>>>>>) '; then
     echo "finish_merge.sh: conflict markers remain; resolve them before regenerating" >&2
     exit 1
 fi

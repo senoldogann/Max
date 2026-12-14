@@ -11,11 +11,11 @@ from functools import partial
 from maxd.agent.history import HistoryTurn, build_history
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import (
-    PROMPT_VERSION,
     TOOL_FREE_BASE_PROMPT,
     base_system_prompt,
     chat_working_prompt,
 )
+from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.chat_history import chat_history, current_chat_attachments
 from maxd.api.go_run import GoTools, PublicGoPrompt

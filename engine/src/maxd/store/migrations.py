@@ -283,7 +283,7 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # Migration 19 (task 285), after task 272's migration 18: the system
     # prompt version a chat or scheduled run was built with
-    # (maxd.agent.prompt.PROMPT_VERSION). Additive; older runs, and runs on
+    # (maxd.agent.prompt_version.PROMPT_VERSION). Additive; older runs, and runs on
     # their own prompt (memory tidy, ideas), keep NULL.
     """
     ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);

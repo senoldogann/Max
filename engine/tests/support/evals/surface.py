@@ -24,7 +24,6 @@ from pathlib import Path
 from time import monotonic
 
 from maxd.agent.prompt import (
-    PROMPT_VERSION,
     TOOL_FREE_BASE_PROMPT,
     base_system_prompt,
     build_system_prompt,
@@ -32,6 +31,7 @@ from maxd.agent.prompt import (
     context_block,
     with_scheduled_frame,
 )
+from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import ToolSpec
 from maxd.api.go_run import GO_CHAT_PROMPT, GO_PUBLIC_PROMPT
@@ -90,14 +90,17 @@ def _parse_raise(name: str, content: str) -> int:
     if file_match is None or file_match.group(1) != task:
         raise ValueError(f"{name}: file name must be <task>-<slug>.txt for task {task}")
     delta = int(amount)
+    if delta == 0:
+        raise ValueError(f"{name}: a zero delta changes nothing; remove the file")
     return delta if sign == "+" else -delta
 
 
 def parse_surface_budget(files: Sequence[tuple[str, str]]) -> int:
     """The ceiling from budget file ``(name, content)`` pairs: ``base.txt``
     holds the base integer, every other file a signed delta and a non-empty
-    reason. Raises ``ValueError`` naming the file on a bad line or malformed
-    name, on a missing or extra base, and when the total is not above 0."""
+    reason. Raises ``ValueError`` naming the file on a bad line, a malformed
+    name, a zero delta or a second file for one task, on a missing or extra
+    base, and when the total is not above 0."""
     base_files = [(name, content) for name, content in files if name == "base.txt"]
     if not base_files:
         raise ValueError("surface budget: missing base.txt; exactly one base is required")
@@ -105,20 +108,29 @@ def parse_surface_budget(files: Sequence[tuple[str, str]]) -> int:
         raise ValueError("surface budget: extra base.txt; exactly one base is allowed")
     base_name, base_content = base_files[0]
     total = _parse_base(base_name, base_content)
+    tasks: dict[str, str] = {}
     for name, content in files:
         if name == "base.txt":
             continue
         total += _parse_raise(name, content)
+        task = name.split("-", 1)[0]
+        if task in tasks:
+            raise ValueError(f"{name}: task {task} already has {tasks[task]}; one file per task")
+        tasks[task] = name
     if total <= 0:
         raise ValueError(f"{base_name}: surface budget total {total} is not above 0")
     return total
 
 
 def read_surface_budget(directory: Path) -> int:
-    """Read every ``*.txt`` file in ``directory`` and parse its ceiling."""
-    files = tuple(
-        (path.name, path.read_text(encoding="utf-8")) for path in sorted(directory.glob("*.txt"))
-    )
+    """Read every entry in ``directory`` and parse its ceiling. Any entry that is
+    not a file is refused, and every file name goes through the parser's name
+    check, so a budget file with the wrong name fails instead of being skipped."""
+    entries = sorted(directory.iterdir())
+    for path in entries:
+        if not path.is_file():
+            raise ValueError(f"{path.name}: surface budget entries must be files")
+    files = tuple((path.name, path.read_text(encoding="utf-8")) for path in entries)
     return parse_surface_budget(files)
 
 
