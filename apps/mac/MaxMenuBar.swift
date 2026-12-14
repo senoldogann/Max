@@ -17,7 +17,8 @@ struct MaxMenuBar: View {
     /// lose clicks, so the report gets its own window.
     let reportCenter: MacReportCenter
     @Binding var showInspector: Bool
-    @Binding var inspectorPanel: InspectorPanel
+    /// Bumped for "Show live view"; the main window owns its segment.
+    @Binding var liveViewRequestCount: Int
 
     @Environment(\.openWindow) private var openWindow
     /// True while the stop button asks before it stops. Inline, not a sheet:
@@ -40,7 +41,7 @@ struct MaxMenuBar: View {
                     menuRowLabel("Open Max", icon: .appWindow)
                 }
                 Button {
-                    inspectorPanel = .live
+                    liveViewRequestCount += 1
                     showInspector = true
                     openMainWindow()
                 } label: {

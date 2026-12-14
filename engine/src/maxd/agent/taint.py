@@ -66,6 +66,14 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "memory_append": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
+    # A page from Max's own workspace, like present_items: the result
+    # names the page and its beside-files, nothing from outside.
+    "present_page": "trusted",
+    # The owner's own saved-login metadata, and a fill whose result is a
+    # fixed outcome code: no page text and no secret value reaches the
+    # model through either.
+    "vault_list": "trusted",
+    "fill_secret": "trusted",
     # The owner's own answer to a question the run asked; the question text
     # is the model's, derived from what the run already had.
     "ask_owner": "trusted",

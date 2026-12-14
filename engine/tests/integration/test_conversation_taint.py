@@ -186,7 +186,7 @@ def test_a_web_search_in_the_stream_taints_the_conversation(tmp_path: Path) -> N
         chat = ConversationStore(settings.database_path).create_conversation("search")
         taint = ConversationTaintStore(settings.database_path)
         assert not taint.is_tainted(chat.id)
-        run_id = launcher.interactive(chat.id, "What is new?", None)
+        run_id = launcher.interactive(chat.id, "What is new?", None, ())
         assert run_id is not None
         runs = RunStore(settings.database_path)
         async with asyncio.timeout(HANG_GUARD_SECONDS):

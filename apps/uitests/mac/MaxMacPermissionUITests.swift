@@ -51,7 +51,7 @@ final class MaxMacPermissionUITests: XCTestCase {
         )
         // The Settings window remembers its last section, so the test picks
         // the Permissions one instead of trusting where it opens. The window
-        // opens from the row at the foot of the sidebar, as the owner opens it.
+        // opens from the icon at the foot of the rail, as the owner opens it.
         E2EHarness.openSettings(in: app)
         let section = app.descendants(matching: .any)["settings-section-permissions"].firstMatch
         XCTAssertTrue(

@@ -154,7 +154,7 @@ def test_a_deleted_home_is_recreated_by_the_next_run(tmp_path: Path) -> None:
     home = schedule.conversation_id
     assert home is not None
 
-    assert delete_conversation(chats.database_path, home) == "deleted"
+    assert delete_conversation(chats.database_path, tmp_path / "attachments", home) == "deleted"
     stored = schedules.get(schedule.id)
     assert stored is not None and stored.conversation_id is None
 
@@ -173,7 +173,7 @@ def test_a_busy_home_queues_the_run_and_keeps_its_mode(tmp_path: Path) -> None:
     schedules = ScheduleStore(chats.database_path)
     schedule = schedules.create_from_chat(_once("Remind me"), _NOW, chat.id)
     owner_run_id = accept_chat_message(
-        chats.database_path, chat.id, "Working on it", "claude-subscription", None
+        chats.database_path, chat.id, "Working on it", "claude-subscription", None, ()
     )
     assert owner_run_id is not None
     owner = claim_next_chat_message(chats.database_path, chat.id)
@@ -345,7 +345,7 @@ def test_the_sixth_run_history_drops_the_first_turn(tmp_path: Path) -> None:
         if day < 5:
             assert finish_chat_message(chats.database_path, claimed, Done(), f"brief {day + 1}")
             owner_id = accept_chat_message(
-                chats.database_path, home, f"owner note {day + 1}", "claude-subscription", None
+                chats.database_path, home, f"owner note {day + 1}", "claude-subscription", None, ()
             )
             assert owner_id is not None
             owner = claim_next_chat_message(chats.database_path, home)
@@ -400,7 +400,7 @@ def test_the_wire_marks_scheduled_turns_and_the_home(tmp_path: Path) -> None:
 
     conversation = chats.get_conversation(chat.id)
     assert conversation is not None
-    responses = message_responses(chats, RunStore(chats.database_path), conversation)
+    responses = message_responses(chats, RunStore(chats.database_path), conversation, {})
     by_text = {response.text: response for response in responses}
     assert by_text["Remind me"].kind == "scheduled_event"
     assert by_text["Owner words"].kind is None

@@ -21,7 +21,9 @@
         private enum Page {
             static let onboarding = "onboarding"
             static let chat = "chat-history"
+            static let chatsPanel = "chats-panel"
             static let approvalCard = "approval-card"
+            static let activityInspector = "activity-inspector"
             static let approvalsInspector = "approvals-inspector"
             static let liveInspector = "live-inspector"
             static let memoryInspector = "memory-inspector"
@@ -64,7 +66,7 @@
         }
 
         /// The pages around the seeded chat: onboarding, the chat with history,
-        /// the three inspectors, the five destinations, Settings and the menu bar.
+        /// the four inspector segments, the five destinations, Settings and the menu bar.
         @MainActor
         func testChatPagesInBothAppearances() async throws {
             try requireTour("chat")
@@ -95,7 +97,9 @@
                 capture(Page.approvalCard)
                 openInspector(app)
                 clickInspectorSegment("inspector-segment-approvals", in: app)
-                E2EHarness.assertExists(E2EHarness.ID.approvalRowSummary, in: app)
+                // The card is on screen in the chat, so the segment
+                // stands down for it and says where it is (task 265).
+                E2EHarness.assertExists("approval-on-screen-note", in: app)
                 capture(Page.approvalsInspector)
                 app.terminate()
             }
@@ -109,7 +113,16 @@
             E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
 
+            E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)
+            E2EHarness.assertExists("chats-panel-search", in: app)
+            capture(Page.chatsPanel)
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.textFields["chats-panel-search"].waitForNonExistence(timeout: 10))
+
             openInspector(app)
+            clickInspectorSegment("inspector-segment-activity", in: app)
+            E2EHarness.assertExists("inspector-schedules-summary", in: app)
+            capture(Page.activityInspector)
             clickInspectorSegment("inspector-segment-live", in: app)
             capture(Page.liveInspector)
             clickInspectorSegment("inspector-segment-approvals", in: app)
@@ -130,22 +143,22 @@
             captureMenuBar(in: app)
         }
 
-        /// One sidebar destination: its row must carry the selected trait, which
-        /// the row sets from the app's own selection, so the page is the one the
+        /// One rail destination: its icon must carry the selected trait, which
+        /// the icon sets from the app's own selection, so the page is the one the
         /// screenshot shows.
         @MainActor
         private func captureDestination(
             _ destination: String, _ page: String, in app: XCUIApplication
         ) {
-            E2EHarness.openSidebarDestination(destination, in: app)
-            let row = app.buttons[E2EHarness.ID.sidebar(destination)].firstMatch
+            E2EHarness.openRailDestination(destination, in: app)
+            let row = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
-                "the sidebar row '\(destination)' is missing"
+                "the rail icon '\(destination)' is missing"
             )
             XCTAssertTrue(
                 row.isSelected,
-                "the sidebar row '\(destination)' is not the selected one"
+                "the rail icon '\(destination)' is not the selected one"
             )
             capture(page)
         }
@@ -231,8 +244,8 @@
             show.click()
         }
 
-        /// The toolbar toggle's other identifier while the inspector is open
-        /// (`MacRootView+Columns` sets one or the other).
+        /// The floating toggle's other identifier while the inspector is open
+        /// (`MacFloatingPill` sets one or the other).
         @MainActor
         private func closeInspector(_ app: XCUIApplication) {
             let hide = app.buttons["inspector-hide"].firstMatch

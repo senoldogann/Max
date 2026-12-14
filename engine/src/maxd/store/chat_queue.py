@@ -10,7 +10,9 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.diagnostics.current import write_run_end
-from maxd.providers.base import Done, Error, event_to_dict
+from maxd.providers.base import Done, Error
+from maxd.providers.events import event_to_dict
+from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.run_wake import notify_run_changed
@@ -30,8 +32,19 @@ class MessageIDConflict(Exception):
 
 
 def accept_chat_message(
-    path: Path, conversation_id: str, text: str, provider: str, message_id: str | None
+    path: Path,
+    conversation_id: str,
+    text: str,
+    provider: str,
+    message_id: str | None,
+    attachment_ids: tuple[str, ...],
 ) -> str | None:
+    """Record the owner's message and its run, claiming the files it carries.
+
+    The claim is part of the same transaction: either the message exists with
+    every attachment bound to it, or nothing is written and no run starts
+    (docs/composer-attachments.md, "Claiming").
+    """
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -46,7 +59,20 @@ def accept_chat_message(
             if row is not None:
                 if row[:3] != (conversation_id, text, "user") or row[3] is None:
                     raise MessageIDConflict
+                claimed = {
+                    item[0]
+                    for item in cast(
+                        "list[tuple[str]]",
+                        db.execute(
+                            "SELECT id FROM attachments WHERE message_id = ?", (message_id,)
+                        ).fetchall(),
+                    )
+                }
+                if claimed != set(attachment_ids):
+                    raise MessageIDConflict
                 return row[3]
+        if attachment_ids:
+            unclaimed_rows(db, conversation_id, attachment_ids)
         stamp = datetime.now(UTC).isoformat()
         inserted = db.execute(
             "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
@@ -55,12 +81,14 @@ def accept_chat_message(
         )
         if inserted.rowcount != 1:
             return None
+        stored_message_id = message_id or uuid4().hex
         folded, turkish = search_keys(text)
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
             " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
-            (message_id or uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
+            (stored_message_id, conversation_id, text, stamp, run_id, folded, turkish),
         )
+        claim_rows(db, stored_message_id, attachment_ids)
     return run_id
 
 
@@ -117,6 +145,29 @@ def existing_message_run(
     if row is None or row[:3] != (conversation_id, text, "user"):
         return None
     return row[3]
+
+
+def current_chat_text(path: Path, run: Run) -> str | None:
+    """Read only the authenticated user message accepted for this run, not its transcript."""
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str] | None",
+            db.execute(
+                "SELECT text FROM messages WHERE run_id = ? AND conversation_id = ? AND role"
+                " = 'user'",
+                (run.id, run.conversation_id),
+            ).fetchone(),
+        )
+    return row[0] if row is not None else None
+
+
+def message_id_taken(path: Path, message_id: str | None) -> bool:
+    """Whether a message with this client id is already stored, in any chat."""
+    if message_id is None:
+        return False
+    with closing(connect(path)) as db:
+        row = db.execute("SELECT 1 FROM messages WHERE id = ?", (message_id,)).fetchone()
+    return row is not None
 
 
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
@@ -243,6 +294,7 @@ def finish_chat_message(
     reply: str,
     items_json: str | None = None,
     items_schema: int | None = None,
+    tool_digest: str | None = None,
 ) -> bool:
     """Commit the transcript, terminal event and status as one outcome."""
     data = event_to_dict(event)
@@ -259,8 +311,8 @@ def finish_chat_message(
             folded, turkish = search_keys(reply)
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr, items_json, items_schema)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                " search_text, search_text_tr, items_json, items_schema, tool_digest)"
+                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     uuid4().hex,
                     run.conversation_id,
@@ -271,6 +323,7 @@ def finish_chat_message(
                     turkish,
                     items_json,
                     items_schema,
+                    tool_digest,
                 ),
             )
         db.execute(

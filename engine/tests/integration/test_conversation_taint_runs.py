@@ -133,7 +133,7 @@ def test_a_tainted_conversation_asks_in_a_real_second_run(tmp_path: Path) -> Non
         RunStore(settings.database_path).finish_existing_run(first, Done(), "")
         before = (tmp_path / "MEMORY.md").read_bytes()
 
-        run_id = launcher.interactive(chat.id, "remember this", None)
+        run_id = launcher.interactive(chat.id, "remember this", None, ())
         assert run_id is not None
         store = ApprovalStore(settings.database_path)
         card = None
@@ -198,7 +198,7 @@ def test_a_store_failure_on_the_stream_mark_fails_the_run_closed(
 
         monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
         chat = ConversationStore(settings.database_path).create_conversation("search")
-        run_id = launcher.interactive(chat.id, "What is new?", None)
+        run_id = launcher.interactive(chat.id, "What is new?", None, ())
         assert run_id is not None
         finished = await _wait_status(settings, run_id, "error")
         assert finished.status == "error"

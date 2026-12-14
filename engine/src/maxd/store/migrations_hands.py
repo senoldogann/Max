@@ -92,12 +92,63 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         CHECK (previous_status IN ('tracking', 'active'));
     CREATE INDEX goals_parent_id ON goals(parent_id);
     """,
+    # Migration 27 (task 248): composer attachments (docs/composer-attachments.md).
+    # One row per stored file; the file itself is attachments/<id> under the
+    # data dir. message_id is null until the message that carries the file is
+    # inserted, in that message's own transaction. Additive only: no existing
+    # table changes shape. The size bound is the largest single file any kind
+    # allows (20 MiB), an image always carries both dimensions, and a PDF its
+    # page count, so a message's page total is checked without reading files.
+    """
+    CREATE TABLE attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        message_id TEXT REFERENCES messages(id),
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text')),
+        name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 20971520),
+        sha256 TEXT NOT NULL,
+        width INTEGER CHECK (width IS NULL OR width > 0),
+        height INTEGER CHECK (height IS NULL OR height > 0),
+        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
+        created_at TEXT NOT NULL,
+        CHECK ((kind = 'image') = (width IS NOT NULL)),
+        CHECK ((kind = 'image') = (height IS NOT NULL)),
+        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
+    );
+    CREATE INDEX attachments_message ON attachments(message_id);
+    CREATE INDEX attachments_conversation ON attachments(conversation_id);
+    CREATE INDEX attachments_unclaimed_created
+        ON attachments(created_at) WHERE message_id IS NULL;
+    CREATE TABLE attachment_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+    CREATE INDEX attachment_admissions_device_window
+        ON attachment_admissions(device_id, received_at);
+    CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
+    """,
+    # Migration 28 (task 338): history across turns. An assistant message
+    # keeps a short digest of the tool calls its run made and what they
+    # returned, so a later run still sees a fact an earlier tool found.
+    # A conversation keeps the folded summary of its older turns and the
+    # id of the last message that summary covers, once its history passes
+    # the budget (maxd.agent.history). All nullable; older rows read as
+    # no digest and no summary. Additive only. Renumbered 28 at the
+    # merge after attachments took 27 on main (#375).
+    """
+    ALTER TABLE messages ADD COLUMN tool_digest TEXT;
+    ALTER TABLE conversations ADD COLUMN history_summary TEXT;
+    ALTER TABLE conversations ADD COLUMN history_summary_through TEXT;
+    """,
     # No reserved migration numbers and no placeholder migrations, ever
     # (postoffice msg 3786): a migration takes the next free number when
     # its PR lands, so a store never records a version whose real
-    # migrations it has not run. After #378's migration 26, this PR's
-    # taint and run_commands migrations are 27 and 28.
-    # Migration 27 (task 319): conversation taint. Untrusted text (a web
+    # migrations it has not run. After main's migrations 27 (attachments)
+    # and 28 (history), this PR's taint and run_commands migrations are
+    # 29 and 30.
+    # Migration 29 (task 319): conversation taint. Untrusted text (a web
     # page, a web search, another app's window) has entered the
     # conversation; it never clears. Existing conversations that already
     # used one of those tools start tainted, because their history replays
@@ -107,7 +158,7 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     # caller starts tainted conservatively even though new recalls mark
     # only on a tainted hit. A row whose data is not JSON is skipped,
     # never fails the migration. Edited in place before shipping (PR #312
-    # review): migration 27 has reached no install yet.
+    # review): migration 29 has reached no install yet.
     """
     ALTER TABLE conversations ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0
         CHECK (tainted IN (0, 1));
@@ -123,7 +174,7 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         )
     );
     """,
-    # Migration 28 (task 320): the run_commands permission category, for
+    # Migration 30 (task 320): the run_commands permission category, for
     # the shell and the file writes outside the workspace that come later.
     # Every existing policy row gets Inherit, which asks in Ask Risky and
     # allows in Full Auto unless the conversation is tainted. The approvals

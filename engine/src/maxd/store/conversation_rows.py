@@ -75,6 +75,11 @@ class Message:
     #: version they were written with. Both null on every plain text message.
     items_json: str | None = None
     items_schema: int | None = None
+    #: The short record of the tool calls the run that wrote this reply
+    #: made and what they returned (task 338). Null on owner messages and
+    #: on replies whose run called no tool. History building reads it;
+    #: the apps never see it.
+    tool_digest: str | None = None
     #: ``scheduled_event`` on a scheduled run's user turn (migration
     #: 23), null on every owner or engine message.
     kind: str | None = None
@@ -105,11 +110,12 @@ type MessageRow = tuple[
     int | None,
     str | None,
     str | None,
+    str | None,
 ]
 
 
 def row_to_message(row: MessageRow) -> Message:
-    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10], row[11], row[12])
+    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10], row[11], row[12], row[13])
 
 
 # Per-conversation correlated lookups over the

@@ -28,6 +28,10 @@ class ToolTarget:
     #: approves the text itself, so it is never cut. It is not a target
     #: the classifier reads and never enters the summary.
     stored: tuple[tuple[str, str], ...] = field(default=(), repr=False)
+    #: The drop zone an upload was dropped on (task 504): its role and
+    #: accessible name, for the card's Control row. Its presence is what
+    #: makes the card read "drop" instead of "upload".
+    drop_target: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

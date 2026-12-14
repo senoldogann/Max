@@ -6,7 +6,6 @@ import asyncio
 import base64
 import logging
 from pathlib import Path
-from time import perf_counter
 from typing import cast
 
 from mcp import types
@@ -20,11 +19,10 @@ from starlette.types import Receive, Scope, Send
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.steering import owner_steering_block
-from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
+from maxd.agent.tools.dispatch import dispatch_tool
+from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
-from maxd.diagnostics.current import write_line
-from maxd.diagnostics.lines import ToolStep
 from maxd.store.chat_queue import claim_steered_messages
 
 logger = logging.getLogger(__name__)
@@ -32,9 +30,6 @@ logger = logging.getLogger(__name__)
 MCP_PATH = "/mcp"
 MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
-#: Tools that draw something for the owner. They must run alone in a model
-#: step, so a card never shows results another running tool has not returned.
-ITEM_TOOLS = frozenset({"present_items", "ask_owner", "request_secret"})
 #: Tools whose full definition loads into the prompt at run start (task 343):
 #: the browser and memory tools, asking and presenting to the owner, and
 #: looking at the Mac. Every other served tool stays deferred behind the CLI's
@@ -57,22 +52,6 @@ CORE_TOOLS = frozenset(
         "present_items",
     }
 )
-
-
-def _sink_step(
-    run_id: str, registry: ToolRegistry, name: str, result: ToolResult, started: float
-) -> None:
-    """One ``tool_step`` line per call; a name the registry does not know is ``external``."""
-    tool = name if name in {spec.name for spec in registry.specs} else "external"
-    write_line(
-        ToolStep(
-            run_id,
-            tool,
-            "error" if result.is_error else "ok",
-            round((perf_counter() - started) * 1000, 3),
-            None,
-        )
-    )
 
 
 class LocalMcp:
@@ -121,20 +100,7 @@ class LocalMcp:
                     ],
                     isError=True,
                 )
-            # Count this call so an item tool can tell whether another tool is
-            # still running in the same model step (the drawn-too-early rule).
-            alongside = run.activity.begin()
-            started = perf_counter()
-            result = ToolResult("", True)
-            try:
-                result = (
-                    ToolResult("draw it from the results", True)
-                    if name in ITEM_TOOLS and alongside
-                    else await registry.call(run, name, cast(JsonObject, arguments))
-                )
-            finally:
-                run.activity.end()
-                _sink_step(run.run_id, registry, name, result, started)
+            result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments))
             content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
             content.extend(
                 types.ImageContent(

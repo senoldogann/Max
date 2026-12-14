@@ -1,4 +1,4 @@
-"""Migration 27: the conversation taint column and its backfill (task 319)."""
+"""Migration 29: the conversation taint column and its backfill (task 319)."""
 
 import json
 import sqlite3
@@ -14,7 +14,7 @@ from maxd.store.conversation_taint import (
     RunMissingError,
 )
 
-_TAINT_MIGRATION = 27
+_TAINT_MIGRATION = 29
 
 
 def _tainted(path: Path) -> dict[str, int]:

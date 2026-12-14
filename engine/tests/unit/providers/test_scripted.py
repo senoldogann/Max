@@ -13,7 +13,15 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval
 from maxd.model_choice import CLI_DEFAULT
-from maxd.providers.base import Done, Error, McpConnection, StreamEvent, TextDelta, ToolCall, Usage
+from maxd.providers.base import (
+    Done,
+    Error,
+    McpConnection,
+    ProviderEvent,
+    TextDelta,
+    ToolCall,
+    Usage,
+)
 from maxd.providers.scripted import ScriptedProvider, ScriptError, load_script
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
@@ -62,8 +70,8 @@ def _provider(tmp_path: Path, script: object) -> ScriptedProvider:
     return _fixture(tmp_path, script).provider
 
 
-def _collect(provider: ScriptedProvider, mcp: McpConnection | None = None) -> list[StreamEvent]:
-    async def run() -> list[StreamEvent]:
+def _collect(provider: ScriptedProvider, mcp: McpConnection | None = None) -> list[ProviderEvent]:
+    async def run() -> list[ProviderEvent]:
         return [event async for event in provider.stream([], "", mcp, CLI_DEFAULT)]
 
     return asyncio.run(run())
@@ -112,7 +120,7 @@ async def _wait_pending(approvals: ApprovalStore) -> Approval:
             await asyncio.sleep(0.01)
 
 
-async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent]:
+async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[ProviderEvent]:
     """One approval step through the real gate and broker on a tmp store.
 
     ``allow`` decides via the broker; ``None`` lets a short approval timeout
@@ -134,7 +142,7 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent
     )
     mcp = McpConnection("http://127.0.0.1:8771/mcp", token, web_search=False)
 
-    async def collect() -> list[StreamEvent]:
+    async def collect() -> list[ProviderEvent]:
         return [event async for event in fixture.provider.stream([], "", mcp, CLI_DEFAULT)]
 
     turn = asyncio.create_task(collect())

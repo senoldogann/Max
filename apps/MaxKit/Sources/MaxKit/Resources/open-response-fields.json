@@ -84,6 +84,18 @@
     "type": "ApprovalTitleKey"
   },
   {
+    "field": "GET /v1/runs/{run_id}/events response 200<tool_step>.kind",
+    "type": "ToolStepKind"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<tool_step>.outcome",
+    "type": "ToolStepOutcome"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<tool_step>.reason",
+    "type": "ToolStepReason"
+  },
+  {
     "field": "GET /v1/version response 200.features[]",
     "type": "EngineFeature"
   },

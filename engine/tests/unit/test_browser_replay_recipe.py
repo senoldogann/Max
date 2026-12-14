@@ -1,11 +1,28 @@
 """Browser playback persists a narrow same-origin recipe, not raw input (Task 550)."""
 
+import asyncio
+from collections.abc import AsyncIterator
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
-from maxd.api.run_execute import keep_event
+from maxd.agent.run_context import ConversationTaint, RunContext
+from maxd.api.run_execute import RunPlan, keep_event
+from maxd.api.run_stream import stream_run
 from maxd.browser.replay_recipe import ReplayAddress, ReplayBatch, ReplayRecipe, ReplayStep
-from maxd.providers.base import ToolCall
+from maxd.model_choice import ModelChoice
+from maxd.providers.base import (
+    ChatMessage,
+    Done,
+    McpConnection,
+    ProviderEvent,
+    ProviderPrompt,
+    ToolCall,
+    ToolResult,
+)
+from maxd.settings import Settings
+from maxd.store import ConversationStore, RunStore
 
 _TARGET = "a" * 64
 
@@ -42,3 +59,39 @@ def test_rejects_raw_input_selector_or_ref() -> None:
 def test_journal_keeps_replay_action_but_not_its_runtime_values() -> None:
     replay = ToolCall("local-fixture", "browser_action_run", '{"values":{"field":"hello"}}')
     assert keep_event(replay) == ToolCall("local-fixture", "browser_action_run")
+
+
+class _ReplayProvider:
+    """One replay call carrying a field value, then its result."""
+
+    async def stream(
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
+    ) -> AsyncIterator[ProviderEvent]:
+        del messages, system_prompt, mcp, choice
+        yield ToolCall("t1", "browser_action_run", '{"values":{"field":"never keep this"}}')
+        yield ToolResult("t1", "replayed")
+        yield Done()
+
+
+def test_the_tool_digest_keeps_replay_values_out_too(tmp_path: Path) -> None:
+    """Task 338 merge: the digest records the kept call, like the journal."""
+    settings = Settings(data_dir=tmp_path)
+    conversation = ConversationStore(settings.database_path).create_conversation("replay")
+    record = RunStore(settings.database_path).create_run(conversation.id)
+    run = RunContext(record.id, "ask_risky", None, record.conversation_id, ConversationTaint(False))
+    plan = RunPlan(
+        prompt=lambda: ProviderPrompt([ChatMessage("user", "Replay it")], "system"),
+        access=None,
+        keep=keep_event,
+        choice=settings.claude_choice,
+        keep_tool_digest=True,
+    )
+    outcome = asyncio.run(stream_run(settings, _ReplayProvider(), run, plan, None))
+
+    assert outcome.digest is not None
+    assert "browser_action_run" in outcome.digest
+    assert "never keep this" not in outcome.digest

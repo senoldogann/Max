@@ -127,13 +127,13 @@ def test_a_timed_out_background_open_closes_the_target(
     """A background open that times out leaves no tab behind (task 327)."""
     import maxd.browser.driver.read as read_mod
 
-    original = read_mod._target_id  # pyright: ignore[reportPrivateUsage]
+    original = read_mod.target_id
 
     async def slow_target_id(context: BrowserContext, page: Page) -> str:
         await asyncio.sleep(1)
         return await original(context, page)
 
-    monkeypatch.setattr(read_mod, "_target_id", slow_target_id)
+    monkeypatch.setattr(read_mod, "target_id", slow_target_id)
 
     async def run() -> None:
         async with async_playwright() as pw:

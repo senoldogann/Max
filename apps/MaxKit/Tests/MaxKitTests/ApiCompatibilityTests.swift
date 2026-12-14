@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import MaxKit
 
@@ -61,6 +62,62 @@ final class ApiCompatibilityTests: XCTestCase {
             compatibility(server: server(7), client: ClientVersion(apiVersion: 3)),
             .updateApp
         )
+    }
+
+    /// Task 390, found by the task 365 design review: a 426 body names
+    /// the engine's version, and the side to update follows from it. A
+    /// newer engine updates this app, an older engine updates Max on
+    /// the Mac, and a body without a readable version falls back to
+    /// this app, as the engine's own sentence does.
+    func testA426BodyNamesTheSideToUpdate() {
+        let client = ClientVersion(apiVersion: 3)
+        XCTAssertEqual(
+            updateNeededSide(body: body(apiVersion: 4), client: client), .app
+        )
+        XCTAssertEqual(
+            updateNeededSide(body: body(apiVersion: 2), client: client), .mac
+        )
+        XCTAssertEqual(
+            updateNeededSide(body: body(apiVersion: 3), client: client), .app
+        )
+        XCTAssertEqual(updateNeededSide(body: "", client: client), .app)
+        XCTAssertEqual(updateNeededSide(body: "not json", client: client), .app)
+        XCTAssertEqual(
+            updateNeededSide(body: #"{"detail":"too old"}"#, client: client), .app
+        )
+    }
+
+    /// Each side's update sentence exists in English and Turkish, and
+    /// the two sides never read the same in either language.
+    func testEachSidesUpdateMessageExistsInEnglishAndTurkish() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        XCTAssertEqual(
+            updateNeededMessage(side: .app, locale: english),
+            "Update this app to keep using Max. Max on your Mac no longer "
+                + "supports this app’s version (\(ClientVersion.current.apiVersion))."
+        )
+        XCTAssertEqual(
+            updateNeededMessage(side: .mac, locale: english),
+            "Update Max on your Mac. It doesn’t support this app’s version "
+                + "(\(ClientVersion.current.apiVersion)) yet."
+        )
+        XCTAssertEqual(
+            updateNeededMessage(side: .app, locale: turkish),
+            "Max’i kullanmaya devam etmek için bu uygulamayı güncelle. "
+                + "Mac’teki Max bu uygulamanın sürümünü "
+                + "(\(ClientVersion.current.apiVersion)) artık desteklemiyor."
+        )
+        XCTAssertEqual(
+            updateNeededMessage(side: .mac, locale: turkish),
+            "Mac’teki Max’i güncelle. Bu uygulamanın sürümünü "
+                + "(\(ClientVersion.current.apiVersion)) henüz desteklemiyor."
+        )
+    }
+
+    /// The engine's 426 detail object, as `require_api_version` writes it.
+    private func body(apiVersion: Int) -> String {
+        #"{"detail":{"code":"api_version_mismatch","error":"too old","api_version":\#(apiVersion)}}"#
     }
 
     func testAnEngineDecodesThePublishedVersionFields() throws {

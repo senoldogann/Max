@@ -5,32 +5,6 @@ import UIKit
 import UserNotifications
 import os
 
-/// Where tapping a push takes the owner.
-enum PushDestination: Equatable {
-    /// The profile sheet on its Approvals segment.
-    case approvals
-    /// The home chat a finished scheduled run wrote to, scrolled to
-    /// that run when the payload names it.
-    case conversation(String, runID: String?)
-    /// The profile sheet on its Activity segment.
-    case activity
-    /// The profile sheet on its Schedules segment.
-    case schedules
-}
-
-/// The screen a tap on a push's body opens, as a pure function of its kind.
-func pushTapDestination(_ kind: PushKind) -> PushDestination {
-    switch kind {
-    case .approval: return .approvals
-    case .secretRequest(let conversationID):
-        return conversationID.map { .conversation($0, runID: nil) } ?? .activity
-    case .runFinished(let conversationID, let runID):
-        return .conversation(conversationID, runID: runID)
-    case .runBlocked, .runFailed: return .activity
-    case .scheduleDisabled: return .schedules
-    }
-}
-
 /// Push registration and notification answers for the iOS app.
 ///
 /// Owned by the app delegate, so the categories and the notification
@@ -57,6 +31,15 @@ final class PushRegistrar: NSObject {
     /// itself is consumed once, which also covers a cold-launch tap that
     /// arrived before the root view could hear the bump.
     private(set) var navigationCount = 0
+
+    /// The conversation on screen right now, kept current by the root
+    /// view: a finished-run push about it refreshes the chat instead
+    /// of bannering over it (task 229). Nil when no chat is showing.
+    var visibleConversationID: String?
+    /// Refreshes the open chat, set by the root view with the session
+    /// it runs; called for a push `pushPresentation` answers
+    /// `.refreshOpenChat` for.
+    var onRefreshOpenChat: (() -> Void)?
 
     private var pendingDestination: PushDestination?
     /// The live connection's client, set by `start`. Internal, not
@@ -251,6 +234,11 @@ final class PushRegistrar: NSObject {
             "push registration failed: \(error.localizedDescription)"
         )
     }
+
+    /// The destination a tapped push asked for, still waiting to be
+    /// consumed: the hooks peek so a tap that must wait for the first
+    /// connect stays queued instead of being taken and dropped.
+    var waitingDestination: PushDestination? { pendingDestination }
 
     /// The destination a tapped push asked for, once.
     func consumeDestination() -> PushDestination? {

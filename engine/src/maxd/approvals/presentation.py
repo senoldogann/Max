@@ -106,11 +106,14 @@ def _browser(
 
 
 def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
-    """Giving a page's file chooser files: the card names every file in full.
+    """Giving a page files: the card names every file in full.
 
     The name carries each file's resolved path and its size; paths are
     capped at 280 characters before they reach the gate, so 300 keeps the
-    whole row, size included, where the stored rows are cut.
+    whole row, size included, where the stored rows are cut. A drop on a
+    drop zone (task 504) adds a Control row naming the zone and reads
+    "drop": for a file input the input is implied by the site, for a drop
+    area the owner must see where the files go.
     """
     host = punycode_host(target.url)
     return ApprovalPresentation(
@@ -121,7 +124,8 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
             # The origin, not the bare host: scheme and a non-default port
             # are part of which site receives the file (task 327).
             _row("Site", site_origin(target.url)),
-            _row("Action", "upload"),
+            _row("Action", "drop" if target.drop_target else "upload"),
+            _row("Control", clean_label(target.drop_target, 100)),
             _row("Files", clean_label(target.name, 300)),
             _category(category),
         ),
@@ -254,6 +258,10 @@ def approval_presentation(
                 else "browser_use_control"
             )
             return _browser(category, target, key)
+        case "fill_secret":
+            # A fill signs in on the top-level host; the card names the
+            # control like any other browser act on it.
+            return _browser(category, target, "browser_use_control")
         case "desktop_look":
             return _desktop(category, target, look=True)
         case "desktop_act":
