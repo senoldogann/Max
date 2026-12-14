@@ -233,6 +233,8 @@ async def _hand_over(
     """
     if command.holder is Holder.OWNER:
         state = viewer.control.take_over(command.run_id, viewer.connection, command.finish_step)
+        # The owner drives now: Max's pointer and badge leave the tab (task 608).
+        await viewer.browser.hide_cursor(command.run_id)
     else:
         before = viewer.control.get(command.run_id)
         state = viewer.control.hand_back(command.run_id, viewer.connection)

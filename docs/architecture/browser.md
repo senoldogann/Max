@@ -137,6 +137,25 @@
   the address it was served from) is System settings in the gate; a click or redirect that lands there is not
   read until a gated look. maxd's own ports are never opened.
 
+## Max's pointer in the page
+
+While a run drives a tab, the page shows Max's own pointer: a Max-blue arrow with a white edge, a soft halo,
+a label naming the step ("Max · click") and a ring on each click, plus a small "Max bu sekmede çalışıyor"
+badge in the top right corner. It is drawn inside the page, so it shows the same in Max's Chrome, in the owner's
+own Chrome session and in the live view stream. One overlay element per tab is put in through CDP, by
+`Page.addScriptToEvaluateOnNewDocument` for every document a navigation opens and by an evaluate for the
+current one; its markup lives in a closed shadow root and its state in the named CDP isolated world
+`max-agent-cursor`, so the page's own scripts cannot read or style it. The host is a random custom element
+name per session with `pointer-events: none`, `aria-hidden` and the top z-index, so it never takes a click,
+never appears in the accessibility snapshot and never shifts layout. Every `browser_act` step that has a point
+(click, type, select, scroll, click_at, drag_at) moves the pointer there before it acts and rings on a click; an
+upload moves it to the input before the files go in. A navigation keeps the pointer where it last was. The
+overlay is taken out before any picture the model gets (`browser_screenshot`, the masked screenshot and the
+human check's crop), at run end, on Stop, on Stop all and when the owner takes control, and a tab the run
+hands to the owner keeps no badge. `prefers-reduced-motion` turns the sway, the halo and the ring off. A
+cursor call is bounded (250 ms) and never fails an action: the pointer is decoration, so a page that does not
+answer it still gets the step.
+
 ## Saved browser actions
 
 When the owner asks Max to save a routine, `browser_action_save` can name the

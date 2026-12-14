@@ -9,6 +9,7 @@ import asyncio
 
 from playwright.async_api import BrowserContext, Page
 
+from maxd.browser.driver.cursor import PageCursor
 from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
@@ -34,6 +35,7 @@ class TabBookkeeping:
     _events: PageEvents
     _records: TabWatch
     _files: RunFiles
+    _cursor: PageCursor
     _issued_refs: dict[str, dict[str, ElementRef]]
     _ledger: TabLedger
 
@@ -84,6 +86,8 @@ class TabBookkeeping:
         self._events.forget(run_id, pages)
         self._records.forget(run_id)
         self._files.forget(run_id)
+        for page in pages:
+            await self._cursor.forget(page)
         await close_pages(pages)
         await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
 
@@ -103,6 +107,8 @@ class TabBookkeeping:
         self._events.watch(run_id, page)
         self._records.watch(run_id, page)
         self._files.watch(run_id, page)
+        # Max's pointer on this tab, from its first document (task 608).
+        self._cursor.track_later(page)
 
     async def _open_page(self) -> Page:
         startup, self._startup_page = self._startup_page, None

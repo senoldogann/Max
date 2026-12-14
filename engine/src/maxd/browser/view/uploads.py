@@ -135,6 +135,7 @@ class UploadsView:
         is taken between the recheck and the fill. The files are buffers
         the tool read after the gate, never paths.
         """
+        await self._session.move_cursor_to(self._run_id, handle, "upload")
         await self._session.files.fill_file_input(handle, files, refusal)
 
     async def drop_files(
