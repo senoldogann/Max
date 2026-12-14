@@ -107,7 +107,16 @@
   event loop, so a locked database waits in a thread instead of holding the loop.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
-  fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text
+  fields), not the bare call, using Dot's payment guard as the starting point. A browser button
+  no label pattern reads is judged deterministically by its form (`gate/judge.py`): icon-only in a
+  content form sends, in a search form it searches, and an unreadable label in a content form — or
+  an icon with no recognisable form — is unknown and asks instead of allowing. A known
+  non-sending label stays harmless in a form, including one that only opens a file chooser or
+  stages a file ("Attachment", "Dosya ekle"), because the upload itself has its own gate; a
+  label that also carries a commit word ("Upload and send") still asks. A model judge
+  would sit behind that same function, consulted only on unknown; it is not built because a
+  provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
+  must keep the unknown verdict, never fall back to allowing. Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
@@ -166,15 +175,19 @@
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
-  APNs environment of its build with its push token, so
-  the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
+  APNs environment of its build with its push token. Approval and blocked-run pushes are Time Sensitive when
+  iOS permits it; every other push stays Active. Pushes with a known chat group by its opaque ID, never by
+  preview text or run ID. Signed iPhone builds require the Time Sensitive Notifications capability and matching
+  provisioning; verify Focus delivery on a signed device.
+  The APNs host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
   (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
   run's event stream: a device reading the stream already has the reply on screen. A chat the owner stopped and a
   used-up usage window stay silent there, since the stop is the owner's own act and the window has its own push.
   A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
   push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
-  row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
+  row (a success or switching it on resets the count; a blocked, desktop-readiness or account/network
+  (`auth`/`entitlement`/`transient`) run never feeds it): the
   first failure after a success pushes once, the rest of the streak stays silent, and the tenth switches the
   schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its

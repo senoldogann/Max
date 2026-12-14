@@ -236,14 +236,26 @@ class MemoryConsolidation:
             _LOG.exception("memory_consolidation_start_failed")
 
     def _memory_blocked(self) -> bool:
-        """Whether Memory effectively blocks the tidy run (Full Auto)."""
+        """Whether Memory effectively blocks the tidy run (Full Auto).
+
+        An unreadable policy blocks the tidy: ``changed`` runs after a
+        memory write has committed, so a policy read failure here must
+        never propagate and turn that saved write into a reported
+        failure. The next memory change re-evaluates.
+        """
         from maxd.store.policy import PolicyCorruptError, effective_result
 
         try:
             policy = self._policy.read()
+            return effective_result("memory", policy.choice_for("memory"), "full_auto") == "block"
         except PolicyCorruptError:
             return True
-        return effective_result("memory", policy.choice_for("memory"), "full_auto") == "block"
+        except Exception as error:
+            _LOG.warning(
+                "memory_consolidation_policy_check_failed",
+                extra={"error": type(error).__name__},
+            )
+            return True
 
     def _running(self) -> _TidyInFlight | None:
         """The tidy still able to write, or None once it has ended or is ending."""

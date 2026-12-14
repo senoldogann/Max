@@ -1,17 +1,17 @@
 import Foundation
 
-/// One of Max's Markdown documents. Mirrors the engine's `MemoryFile`.
-///
-/// An unknown file from a newer engine decodes as `.unknown` instead of
-/// failing the document, so the row still shows (task 540: the engine
-/// may only send a new value once a stable build reads it openly).
+/// One memory document the engine serves. Mirrors the engine's
+/// `MemoryFile`. A file this build does not know decodes as `.unknown`
+/// with its raw value kept, so a newer engine's document still reads
+/// whole instead of failing the reply; the card shows the generic
+/// title for it. `allCases` stays the three documents this build lists.
 public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
     case identity
     case soul
     case memory
     case unknown(String)
 
-    public static var allCases: [MemoryDocumentFile] { [.identity, .soul, .memory] }
+    public static let allCases: [MemoryDocumentFile] = [.identity, .soul, .memory]
 
     public init(rawValue: String) {
         switch rawValue {
@@ -22,6 +22,7 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
         }
     }
 
+    /// The wire value, so an unknown file round-trips unchanged.
     public var rawValue: String {
         switch self {
         case .identity: return "identity"
@@ -31,6 +32,7 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
         }
     }
 
+    /// Whether the engine sent a file this build does not know yet.
     public var isUnknown: Bool {
         if case .unknown = self { return true }
         return false
@@ -38,13 +40,14 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
 
     public var id: String { rawValue }
 
-    /// The row title: "Identity", "Soul" or "Memory".
+    /// The row title: "Identity", "Soul", "Memory", or the generic
+    /// title for a file from a newer engine.
     public var title: String {
         switch self {
         case .identity: return String(localized: "Identity", bundle: .module)
         case .soul: return String(localized: "Soul", bundle: .module)
         case .memory: return String(localized: "Memory", bundle: .module)
-        case .unknown(let raw): return raw
+        case .unknown: return String(localized: "Unknown", bundle: .module)
         }
     }
 
@@ -66,7 +69,10 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
                 bundle: .module
             )
         case .unknown:
-            return ""
+            return String(
+                localized: "A memory file this version of Max does not know yet.",
+                bundle: .module
+            )
         }
     }
 }

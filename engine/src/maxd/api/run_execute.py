@@ -73,7 +73,11 @@ def finish_existing_run(
 
 
 def record_schedule_outcome(
-    database_path: Path, record: Run, event: Done | Error, desktop_failure: bool
+    database_path: Path,
+    record: Run,
+    event: Done | Error,
+    desktop_failure: bool,
+    final_write_failed: bool = False,
 ) -> int | None:
     """Feed a scheduled run's outcome to its failure streak.
 
@@ -82,6 +86,11 @@ def record_schedule_outcome(
     switching off at its limit, are the schedule's own rule, not a
     side effect of having an APNs key. A store failure is logged
     and never touches the run's own outcome.
+
+    A final write that failed counts by its cause, not its event
+    code: the event says ``transient`` (uncounted, the network's
+    state), but a result Max itself could not save is Max's own
+    failure, so ``final_write_failed`` overrides the code rule.
     """
     if record.schedule_id is None:
         return None
@@ -90,7 +99,9 @@ def record_schedule_outcome(
         if isinstance(event, Done):
             schedules.record_success(record.schedule_id)
             return None
-        if desktop_failure or not counts_toward_schedule_failure(event.code):
+        if desktop_failure or (
+            not final_write_failed and not counts_toward_schedule_failure(event.code)
+        ):
             return None
         return schedules.record_failure(record.schedule_id)
     except Exception as error:

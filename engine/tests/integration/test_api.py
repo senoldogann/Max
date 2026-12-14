@@ -94,6 +94,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_home_chat",
                 "claude_model_choice",
                 "live_remote_input",
+                "scheduler_hold",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),

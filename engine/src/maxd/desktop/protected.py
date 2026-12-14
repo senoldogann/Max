@@ -3,8 +3,8 @@
 Pure path rules, no I/O beyond canonicalizing the paths handed in: the Mac
 driver reads the target window's ``AXDocument`` right before native input
 and asks here whether that document may receive it. In ``full_auto`` a
-document in Max's data dir (``SOUL.md``, ``MEMORY.md``) would otherwise be
-edited through TextEdit, skipping the SOUL hard Ask, and the same path
+document in Max's data dir (``IDENTITY.md``, ``SOUL.md``, ``MEMORY.md``) would
+otherwise be edited through TextEdit, skipping the hard Ask, and the same path
 reaches ``~/.ssh``, the Keychains and browser profiles.
 
 Only one direction counts: the document is a protected root or under

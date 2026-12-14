@@ -199,7 +199,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
         case "memory_write":
             file = arguments.get("file")
             return (
-                {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(file)
+                {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "MEMORY.md"}.get(file)
                 if isinstance(file, str)
                 else None
             )
@@ -278,7 +278,9 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
         case "desktop_look":
             return app_target(target.app_bundle_id)
         case "memory_write":
-            return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
+            return {"identity": "IDENTITY.md", "soul": "SOUL.md", "memory": "MEMORY.md"}.get(
+                target.name or ""
+            )
         case _:
             return None
 

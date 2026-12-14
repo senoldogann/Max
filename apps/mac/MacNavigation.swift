@@ -15,6 +15,15 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
 
     var id: String { rawValue }
 
+    var reportSegment: ReportPanelSegment {
+        switch self {
+        case .activity: return .activity
+        case .approvals: return .approvals
+        case .live: return .live
+        case .memory: return .identity
+        }
+    }
+
     var title: String {
         switch self {
         case .activity: return String(localized: "Activity")

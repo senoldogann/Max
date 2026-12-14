@@ -71,7 +71,24 @@ class Scheduler:
             exc_info=error,
         )
 
-    def _tick(self, now: datetime) -> float:
+    def hold_paused(self) -> bool:
+        """Whether the scheduler-wide hold is on.
+
+        A read that fails counts as held: starting work the owner paused
+        is worse than waiting one tick, and the failure is logged.
+        """
+        try:
+            return self._store.scheduler_hold().paused
+        except Exception:
+            _LOG.exception("scheduler_hold_unavailable")
+            return True
+
+    def _tick(self, now: datetime, paused: bool) -> float:
+        # Read the hold again here, not only in ``run``: an owner who sets
+        # it while this iteration awaited the built-in checks must not have
+        # a slot fire after the request already answered (review 400, item 2).
+        if paused or self.hold_paused():
+            return _MAX_SLEEP_SECONDS
         try:
             schedules = self._store.list(None)
         except Exception:
@@ -86,6 +103,10 @@ class Scheduler:
                 seconds = min(seconds, _delay(schedule, now))
             except Exception:
                 _LOG.exception("schedule_slot_failed", extra={"schedule_id": schedule.id})
+        if due and self.hold_paused():
+            # The second read of this tick, right before firing: everything
+            # above may have taken time.
+            return seconds
         for item in sorted(due, key=lambda item: (item.at, item.schedule.id)):
             try:
                 self._fire(item)
@@ -118,13 +139,18 @@ class Scheduler:
                 self._log_loop_failure("clock", error)
                 await asyncio.sleep(self._failure_backoff_seconds)
                 continue
+            # The hold pauses the whole scheduler, builtins included.
+            # Slots keep their last_slot while held, so releasing fires
+            # the latest missed one (due_slots collapses the rest).
+            paused = self.hold_paused()
+            if not paused:
+                try:
+                    await self._check_builtin(now)
+                except Exception as error:
+                    # One builtin failure must not stop due schedules firing.
+                    self._log_loop_failure("check_builtin", error)
             try:
-                await self._check_builtin(now)
-            except Exception as error:
-                # One builtin failure must not stop due schedules firing.
-                self._log_loop_failure("check_builtin", error)
-            try:
-                await self._wait(self._tick(now))
+                await self._wait(self._tick(now, paused))
             except Exception as error:
                 # A failing clock sleep must not kill the loop either; the
                 # next iteration still ticks. Back off on the real clock so

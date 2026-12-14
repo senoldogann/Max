@@ -92,7 +92,10 @@ struct MacRootView: View {
         .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
         .modifier(MacScreenDiagnostics(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
-        .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
+        .modifier(MacReportHooks(
+            center: reportCenter, connection: connection, selection: selection,
+            visibleInspector: showInspector && showsInspectorToggle ? inspectorPanel : nil
+        ))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
@@ -278,11 +281,15 @@ struct MacRootView: View {
     private func deleteSideChat(id: String) {
         connection.session?.deletionStarted(id: id)
         Task {
-            if await sideChatList?.delete(id: id) == true {
-                await connection.session?.conversationWasDeleted(id: id)
-                await reloadSideChats()
-            } else {
+            guard let outcome = await sideChatList?.delete(id: id) else {
                 connection.session?.deletionFailed(id: id)
+                return
+            }
+            // The session decides what the outcome leaves: see
+            // `deletionEnded(id:outcome:)`.
+            let left = await connection.session?.deletionEnded(id: id, outcome: outcome) ?? false
+            if left {
+                await reloadSideChats()
             }
         }
     }

@@ -49,6 +49,22 @@
         }
       }
     },
+    "A memory file this version of Max does not know yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A memory file this version of Max does not know yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Max sürümünün henüz tanımadığı bir bellek dosyası."
+          }
+        }
+      }
+    },
     "Action" : {
       "localizations" : {
         "en" : {
@@ -461,6 +477,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu iş bitmeden Max yeniden başladı."
+          }
+        }
+      }
+    },
+    "Memory file" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory file"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafıza dosyası"
           }
         }
       }
@@ -3207,6 +3239,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu gün hiç mesaj yok."
+          }
+        }
+      }
+    },
+    "No schedule will start. Tasks already running keep going." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No schedule will start. Tasks already running keep going."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir zamanlama başlamaz. Zaten çalışan görevler devam eder."
           }
         }
       }
@@ -6613,6 +6661,22 @@
         }
       }
     },
+    "Pause all schedules" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause all schedules"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm zamanlamaları duraklat"
+          }
+        }
+      }
+    },
     "Paused" : {
       "localizations" : {
         "en" : {
@@ -6881,6 +6945,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu işlemi onayla"
+          }
+        }
+      }
+    },
+    "Approve: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayla: %@"
           }
         }
       }
@@ -8579,6 +8659,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti paylaş"
+          }
+        }
+      }
+    },
+    "Show desktop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show desktop"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü göster"
           }
         }
       }

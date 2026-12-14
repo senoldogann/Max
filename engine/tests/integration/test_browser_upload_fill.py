@@ -144,9 +144,10 @@ def test_a_blocking_change_on_the_chooser_says_the_page_may_have_the_files(
         files: list[FilePayload],
         page: Page,
         refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         await blocking_change(7)(page)
-        await original_answer(self, run_id, chooser, files, page, refusal)
+        await original_answer(self, run_id, chooser, files, page, refusal, detached)
 
     monkeypatch.setattr(RunFiles, "answer", blocking_answer)
 

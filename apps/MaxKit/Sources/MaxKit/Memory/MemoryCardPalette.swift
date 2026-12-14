@@ -42,7 +42,7 @@ public func memoryCardPalette(for file: MemoryDocumentFile) -> MemoryCardPalette
             ],
             grainSeed: 0x9E3779B97F4A7C15
         )
-    case .memory:
+    case .memory, .unknown:
         return MemoryCardPalette(
             stops: [
                 MemoryCardStop(token: .memoryCardStart, location: 0),
@@ -67,6 +67,7 @@ public func memoryCardIcon(for file: MemoryDocumentFile) -> MaxIcon {
     case .identity, .unknown: return .fingerprint
     case .soul: return .heartFilled
     case .memory: return .chatFilled
+    case .unknown: return .fileText
     }
 }
 
@@ -82,6 +83,7 @@ public func memoryCardSubtitle(for file: MemoryDocumentFile, locale: Locale) -> 
     case .identity, .unknown: key = "Name and character"
     case .soul: key = "Who Max is"
     case .memory: key = "What Max knows"
+    case .unknown: key = "Memory file"
     }
     return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
 }
