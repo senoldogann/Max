@@ -24,6 +24,7 @@ from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
     MINIMUM_CLAUDE_VERSION,
+    SUBAGENT_TOOL,
     WEB_SEARCH_TOOL,
     ReplyStream,
     build_command,
@@ -40,13 +41,17 @@ _HIDDEN_ENV = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "MAX_OPENC
 _BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+")
 
 
-def _child_env(connection: McpConnection | None) -> dict[str, str]:
+def child_env(connection: McpConnection | None) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
         if key not in _HIDDEN_ENV and key != MCP_TOKEN_ENV
     }
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
+    # Sub-agents run in the foreground (task 547). In the background (the CLI's
+    # default in 2.1.347) the main agent ends its turn at once, the stream carries a
+    # ``result`` before the sub-agent is done, and the run would end there and kill it.
+    env["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1"
     if connection is not None:
         # Defer rarely used MCP definitions out of the prompt (task 343): pin tool
         # search on for Max's runs instead of inheriting whatever the owner's shell
@@ -75,10 +80,12 @@ def _diagnostic(text: str, mcp: McpConnection | None) -> str:
     return _BEARER.sub(r"\1[redacted]", _redact_local_token(text, mcp))
 
 
-def _built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
-    """The CLI's own tools a run may use: web search, only for a run whose tool access
-    allows it. A tool-free text job has no access at all, so it gets none."""
-    return (WEB_SEARCH_TOOL,) if mcp is not None and mcp.web_search else ()
+def built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
+    """The CLI's own tools a run may use: web search and sub-agents (task 547), only for
+    a run whose tool access allows web search. A sub-agent inherits the run's tools, so
+    it could search too; the memory tidy run and a run under a Block on Web browsing get
+    neither. A tool-free text job has no access at all, so it gets none."""
+    return (WEB_SEARCH_TOOL, SUBAGENT_TOOL) if mcp is not None and mcp.web_search else ()
 
 
 def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
@@ -140,7 +147,8 @@ def _version_error(version: tuple[int, int, int]) -> Error:
 
 class ClaudeSubscriptionProvider:
     """Streams a run from ``claude -p`` with Max's system prompt, Max's MCP tools and,
-    when the run's access allows it, the CLI's own web search; no other built-in tool."""
+    when the run's access allows it, the CLI's own web search and sub-agents; no other
+    built-in tool."""
 
     def __init__(self, executable: Path, cwd: Path) -> None:
         self._executable = executable
@@ -192,7 +200,7 @@ class ClaudeSubscriptionProvider:
                 self._executable,
                 prompt_file,
                 mcp.url if mcp else None,
-                _built_in_tools(mcp),
+                built_in_tools(mcp),
                 choice,
                 prompt.stream_json,
             )
@@ -202,7 +210,7 @@ class ClaudeSubscriptionProvider:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=self._cwd,
-                env=_child_env(mcp),
+                env=child_env(mcp),
                 limit=_LINE_LIMIT_BYTES,
             )
             # The model and effort are the owner's choice, never a value guessed here.

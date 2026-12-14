@@ -12,6 +12,9 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - top-level ``tool_result`` blocks → ``ToolResult``, the internal event run execution
   folds into the assistant message's tool digest (task 338); never a run event
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
+- lines with a ``parent_tool_use_id`` come from a sub-agent the CLI's ``Agent`` tool
+  started (task 547): their tool calls carry its index and depth (see ``agents``), its
+  usage is reported when it hands back and counted in the run's, and its text is dropped
 
 Model message starts delimit reply turns; other framing lines do not emit events on their
 own. A retried stream is one reply, not two: when the CLI retries after a break, the new
@@ -25,18 +28,15 @@ rule without changing a caller).
 """
 
 import json
-from datetime import UTC, datetime
 from typing import cast
 
-from maxd.providers.base import (
-    Done,
-    Error,
-    ErrorCode,
-    ProviderEvent,
-    TextDelta,
-    ToolCall,
-    ToolResult,
-    Usage,
+from maxd.providers.base import ProviderEvent, TextDelta, ToolCall, ToolResult, Usage
+from maxd.providers.claude_cli.agents import (
+    MAIN_AGENT,
+    SUBAGENT_TOOL_NAME,
+    SUBAGENT_TOOLS,
+    AgentRef,
+    AgentTracker,
 )
 from maxd.providers.claude_cli.command import (
     MINIMUM_CLAUDE_VERSION,
@@ -45,9 +45,18 @@ from maxd.providers.claude_cli.command import (
     format_cli_version,
     parse_cli_version,
 )
+from maxd.providers.claude_cli.lines import (
+    JsonObject,
+    content_blocks,
+    json_object,
+    rate_limit,
+    result_events,
+    tool_results,
+)
 from maxd.providers.claude_cli.names import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
+    SUBAGENT_TOOL,
     TOOL_SEARCH_TOOL,
     WEB_SEARCH_TOOL,
 )
@@ -58,6 +67,7 @@ __all__ = [
     "MCP_TOKEN_ENV",
     "MCP_WAIT_MS",
     "MINIMUM_CLAUDE_VERSION",
+    "SUBAGENT_TOOL",
     "TOOL_SEARCH_TOOL",
     "WEB_SEARCH_TOOL",
     "ReplyStream",
@@ -68,34 +78,21 @@ __all__ = [
     "parse_stream_line",
 ]
 
-JsonObject = dict[str, object]
-
-_STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "quota"}
-
-
 #: The CLI's built-in tool names as Max's run events and apps name them.
-_BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
-
-
-def _object(value: object) -> JsonObject | None:
-    if not isinstance(value, dict):
-        return None
-    items = cast("dict[object, object]", value)
-    return {str(key): item for key, item in items.items()}
-
-
-def _int(value: object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+_BUILT_IN_TOOL_NAMES: dict[str, str] = {
+    WEB_SEARCH_TOOL: "web_search",
+    **{name: SUBAGENT_TOOL_NAME for name in SUBAGENT_TOOLS},
+}
 
 
 def _delta_text(line: JsonObject) -> str | None:
     """The text of a top-level text delta, or ``None`` when the line carries none."""
     if line.get("parent_tool_use_id") is not None:
         return None
-    event: JsonObject | None = _object(line.get("event"))
+    event: JsonObject | None = json_object(line.get("event"))
     if event is None or event.get("type") != "content_block_delta":
         return None
-    delta: JsonObject | None = _object(event.get("delta"))
+    delta: JsonObject | None = json_object(event.get("delta"))
     if delta is None or delta.get("type") != "text_delta":
         return None
     text: object = delta.get("text")
@@ -113,8 +110,8 @@ def _tool_name(raw_name: str) -> str:
     return raw_name.removeprefix("mcp__max__")
 
 
-def _tool_call(block: JsonObject) -> ToolCall | None:
-    """One content block as a ``ToolCall``, or ``None`` when it is not a usable call."""
+def _tool_call(block: JsonObject, agent: AgentRef = MAIN_AGENT) -> ToolCall | None:
+    """One content block as ``agent``'s ``ToolCall``, or ``None`` when it is not a usable call."""
     if block.get("type") != "tool_use" or block.get("name") == TOOL_SEARCH_TOOL:
         # A ToolSearch call only loads a deferred definition into the model's
         # context; it is not a step the owner sees, and no activity kind names it.
@@ -122,150 +119,29 @@ def _tool_call(block: JsonObject) -> ToolCall | None:
     call_id = block.get("id")
     raw_name = block.get("name")
     name = _tool_name(raw_name) if isinstance(raw_name, str) else ""
-    arguments = _object(block.get("input"))
+    arguments = json_object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
-        return ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
+        arguments_json = json.dumps(arguments) if arguments is not None else None
+        return ToolCall(call_id, name, arguments_json, agent.index, agent.depth)
     return None
 
 
 def _tool_calls(line: JsonObject) -> list[ProviderEvent]:
     if line.get("parent_tool_use_id") is not None:
         return []
-    message = _object(line.get("message"))
-    content = message.get("content") if message is not None else None
-    if not isinstance(content, list):
-        return []
-    events: list[ProviderEvent] = []
-    for value in cast("list[object]", content):
-        block = _object(value)
-        if block is None:
-            continue
-        call = _tool_call(block)
-        if call is not None:
-            events.append(call)
-    return events
+    return [call for block in content_blocks(line) if (call := _tool_call(block)) is not None]
 
 
 def _tool_search_call_ids(line: JsonObject) -> set[str]:
     """The ids of one assistant line's ``ToolSearch`` calls (dropped, task 343)."""
-    message = _object(line.get("message"))
-    content = message.get("content") if message is not None else None
-    if not isinstance(content, list):
-        return set()
-    ids: set[str] = set()
-    for value in cast("list[object]", content):
-        block = _object(value)
-        if (
-            block is None
-            or block.get("type") != "tool_use"
-            or block.get("name") != TOOL_SEARCH_TOOL
-        ):
-            continue
-        call_id = block.get("id")
-        if isinstance(call_id, str) and call_id:
-            ids.add(call_id)
-    return ids
-
-
-def _result_text(content: object) -> str:
-    """A tool result's text: a plain string, or its text blocks joined.
-
-    An image block keeps only a marker; the digest a result feeds is text,
-    and the image itself is gone with the run either way.
-    """
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    parts: list[str] = []
-    for value in cast("list[object]", content):
-        block = _object(value)
-        if block is None:
-            continue
-        if block.get("type") == "text" and isinstance(block.get("text"), str):
-            parts.append(cast(str, block["text"]))
-        elif block.get("type") == "image":
-            parts.append("[image]")
-    return "\n".join(parts)
-
-
-def _tool_results(line: JsonObject) -> list[ProviderEvent]:
-    """Top-level ``tool_result`` blocks as ``ToolResult`` events (task 338).
-
-    The CLI echoes every tool result back as a ``user`` line, Max's MCP
-    tools and its own WebSearch alike; run execution folds them into the
-    assistant message's tool digest. A subagent's results
-    (``parent_tool_use_id`` set) stay inside that subagent.
-    """
-    if line.get("parent_tool_use_id") is not None:
-        return []
-    message = _object(line.get("message"))
-    content = message.get("content") if message is not None else None
-    if not isinstance(content, list):
-        return []
-    events: list[ProviderEvent] = []
-    for value in cast("list[object]", content):
-        block = _object(value)
-        if block is None or block.get("type") != "tool_result":
-            continue
-        call_id = block.get("tool_use_id")
-        if isinstance(call_id, str) and call_id:
-            events.append(
-                ToolResult(
-                    call_id, _result_text(block.get("content")), block.get("is_error") is True
-                )
-            )
-    return events
-
-
-def _rate_limit(line: JsonObject) -> list[ProviderEvent]:
-    info: JsonObject | None = _object(line.get("rate_limit_info"))
-    if info is None or info.get("status") != "rejected":
-        return []
-    window: object = info.get("rateLimitType")
-    resets: object = info.get("resetsAt")
-    epoch: int | None = None
-    if isinstance(resets, int) and not isinstance(resets, bool):
-        epoch = resets
-    when: str = (
-        datetime.fromtimestamp(epoch, UTC).isoformat() if epoch is not None else "an unknown time"
-    )
-    name: str = window.replace("_", "-") if isinstance(window, str) else "usage"
-    return [
-        Error(
-            code="quota",
-            message=f"the Claude {name} limit is used up; it resets at {when}",
-            resets_at=epoch,
-        )
-    ]
-
-
-def _error_code(status: object) -> ErrorCode:
-    code: int = _int(status)
-    if code in _STATUS_CODES:
-        return _STATUS_CODES[code]
-    return "transient" if code >= 500 else "unavailable"
-
-
-def _result(line: JsonObject) -> list[ProviderEvent]:
-    if line.get("is_error") is True:
-        message: object = line.get("result")
-        return [
-            Error(
-                code=_error_code(line.get("api_error_status")),
-                message=message if isinstance(message, str) and message else "claude failed",
-            )
-        ]
-    usage: JsonObject = _object(line.get("usage")) or {}
-    input_tokens: int = (
-        _int(usage.get("input_tokens"))
-        + _int(usage.get("cache_creation_input_tokens"))
-        + _int(usage.get("cache_read_input_tokens"))
-    )
-    return [
-        Usage(input_tokens=input_tokens, output_tokens=_int(usage.get("output_tokens"))),
-        Done(),
-    ]
+    return {
+        call_id
+        for block in content_blocks(line)
+        if block.get("type") == "tool_use"
+        and block.get("name") == TOOL_SEARCH_TOOL
+        and isinstance(call_id := block.get("id"), str)
+        and call_id
+    }
 
 
 def parse_stream_line(raw: str) -> list[ProviderEvent]:
@@ -282,7 +158,7 @@ def _decode_line(raw: str) -> JsonObject | None:
     stripped: str = raw.strip()
     if not stripped:
         return None
-    line: JsonObject | None = _object(json.loads(stripped))
+    line: JsonObject | None = json_object(json.loads(stripped))
     if line is None:
         raise ValueError(f"claude stream line is not a JSON object: {stripped[:200]}")
     return line
@@ -295,11 +171,11 @@ def _line_events(line: JsonObject) -> list[ProviderEvent]:
         case "assistant":
             return _tool_calls(line)
         case "user":
-            return _tool_results(line)
+            return tool_results(line)
         case "rate_limit_event":
-            return _rate_limit(line)
+            return rate_limit(line)
         case "result":
-            return _result(line)
+            return result_events(line)
         case _:
             return []
 
@@ -307,10 +183,10 @@ def _line_events(line: JsonObject) -> list[ProviderEvent]:
 def _message_start(line: JsonObject) -> JsonObject | None:
     if line.get("type") != "stream_event" or line.get("parent_tool_use_id") is not None:
         return None
-    event = _object(line.get("event"))
+    event = json_object(line.get("event"))
     if event is None or event.get("type") != "message_start":
         return None
-    return _object(event.get("message"))
+    return json_object(event.get("message"))
 
 
 class ReplyStream:
@@ -326,9 +202,15 @@ class ReplyStream:
     and starts one.
     A message that streamed no deltas still yields its whole assistant text, from its
     ``assistant`` line or, failing that, from the ``result`` line.
+
+    Sub-agents (task 547): a line that names a ``parent_tool_use_id`` belongs to a
+    sub-agent. Its tool calls come out with the sub-agent's index and depth, each one
+    reports its usage when it hands back, and the run's usage counts every agent. Its
+    text never reaches the reply and its lines never move the reply's turn boundaries.
     """
 
     def __init__(self) -> None:
+        self._agents = AgentTracker()
         self._steps = RecoverySteps()
         self._message_id: str | None = None
         self._has_message_starts = False
@@ -377,10 +259,18 @@ class ReplyStream:
             case "user":
                 # Both readings of a tool-result envelope: the internal
                 # ToolResult for the digest (task 338) and the redacted
-                # recovery step the apps may see (task 577).
-                return [*_tool_results(line), *self._steps.results(line)]
+                # recovery step the apps may see (task 577), then what a
+                # sub-agent that handed back here used (task 547).
+                return [
+                    *tool_results(line),
+                    *self._steps.results(line),
+                    *self._agents.finish(line),
+                ]
             case "result":
-                events = _line_events(line)
+                events = [
+                    self._agents.with_subagents(event) if isinstance(event, Usage) else event
+                    for event in _line_events(line)
+                ]
                 if line.get("is_error") is True:
                     return events
                 result = line.get("result")
@@ -411,6 +301,8 @@ class ReplyStream:
         return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
 
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        if call.name == SUBAGENT_TOOL_NAME:
+            self._agents.start(call.id, MAIN_AGENT)
         self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
@@ -423,10 +315,24 @@ class ReplyStream:
             self._assistant_text = ""
         return call
 
+    def _subagent_events(self, line: JsonObject) -> list[ProviderEvent]:
+        """A sub-agent's ``assistant`` line: its tool calls only, never its text."""
+        agent = self._agents.source(line)
+        self._agents.note_message(agent, line)
+        events: list[ProviderEvent] = []
+        for block in content_blocks(line):
+            call = _tool_call(block, agent)
+            if call is None:
+                continue
+            if call.name == SUBAGENT_TOOL_NAME:
+                self._agents.start(call.id, agent)
+            events.append(call)
+        return events
+
     def _assistant_events(self, line: JsonObject) -> list[ProviderEvent]:
         if line.get("parent_tool_use_id") is not None:
-            return []
-        message = _object(line.get("message"))
+            return self._subagent_events(line)
+        message = json_object(line.get("message"))
         content = message.get("content") if message is not None else None
         if not isinstance(content, list):
             return []
@@ -450,7 +356,7 @@ class ReplyStream:
         self._assistant_id = message_id
         events: list[ProviderEvent] = []
         for value in cast("list[object]", content):
-            block = _object(value)
+            block = json_object(value)
             if block is None:
                 continue
             if block.get("type") == "text":

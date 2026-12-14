@@ -1,0 +1,209 @@
+"""Unit tests: the claude stream parser follows the CLI's sub-agents (task 547).
+
+``claude_subagent.jsonl`` is a real stream from Claude Code 2.1.347, recorded with one
+sub-agent that called an MCP tool (``browser_navigate`` on a stub MCP server) and scrubbed
+of ids and paths. It was recorded with ``CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1``, which
+the provider sets, so the sub-agent ran in the foreground.
+"""
+
+import json
+from pathlib import Path
+
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import Done, McpConnection, ProviderEvent, TextDelta, ToolCall, Usage
+from maxd.providers.claude_cli.parse import SUBAGENT_TOOL, ReplyStream, build_command
+from maxd.providers.claude_cli.provider import built_in_tools, child_env
+
+_FIXTURE = Path(__file__).parent / "fixtures" / "claude_subagent.jsonl"
+_MAIN_REPLY = 'The page title is "Example Domain."'
+
+
+def _events(lines: list[str]) -> list[ProviderEvent]:
+    stream = ReplyStream()
+    return [event for line in lines for event in stream.parse(line)]
+
+
+def _recorded() -> list[ProviderEvent]:
+    return _events(_FIXTURE.read_text(encoding="utf-8").splitlines())
+
+
+def _line(value: object) -> str:
+    return json.dumps(value)
+
+
+def _assistant(
+    blocks: list[object], parent: str | None = None, message_id: str = "m", usage: object = None
+) -> str:
+    message: dict[str, object] = {"id": message_id, "content": blocks}
+    if usage is not None:
+        message["usage"] = usage
+    return _line({"type": "assistant", "parent_tool_use_id": parent, "message": message})
+
+
+def _use(call_id: str, name: str, arguments: object = None) -> dict[str, object]:
+    return {"type": "tool_use", "id": call_id, "name": name, "input": arguments or {}}
+
+
+def _result_line(call_id: str, parent: str | None = None, hand_back: object = None) -> str:
+    line: dict[str, object] = {
+        "type": "user",
+        "parent_tool_use_id": parent,
+        "message": {"content": [{"type": "tool_result", "tool_use_id": call_id, "content": "ok"}]},
+    }
+    if hand_back is not None:
+        line["tool_use_result"] = hand_back
+    return _line(line)
+
+
+def _done(input_tokens: int = 10, output_tokens: int = 5) -> str:
+    usage = {"input_tokens": input_tokens, "output_tokens": output_tokens}
+    return _line({"type": "result", "is_error": False, "result": "", "usage": usage})
+
+
+def test_the_recorded_sub_agent_call_is_agent_one_and_only_the_main_reply_streams() -> None:
+    events = _recorded()
+    calls = [event for event in events if isinstance(event, ToolCall)]
+    assert [(call.name, call.agent, call.depth) for call in calls] == [
+        ("subagent", 0, 0),
+        ("browser_navigate", 1, 1),
+    ]
+    assert json.loads(calls[1].arguments_json or "{}") == {"url": "https://example.com/"}
+    reply = "".join(event.text for event in events if isinstance(event, TextDelta))
+    assert reply == _MAIN_REPLY
+    # The sub-agent's own report ("The page title is **Example Domain**.") never streams.
+    assert "**" not in reply
+    assert isinstance(events[-1], Done)
+
+
+def test_the_recorded_run_counts_the_sub_agent_in_its_usage() -> None:
+    usages = [event for event in _recorded() if isinstance(event, Usage)]
+    assert [usage.agent for usage in usages] == [1, None]
+    sub_agent, total = usages
+    assert sub_agent.depth == 1
+    # Its one tool-asking message (input 3,961, output 24) plus the hand-back report it
+    # wrote in the foreground (input 5,007, output 61), read from tool_use_result.
+    assert (sub_agent.input_tokens, sub_agent.output_tokens) == (8968, 85)
+    # The result line's main-agent usage (8,758 in, 157 out) plus the sub-agent's.
+    assert (total.input_tokens, total.output_tokens) == (8758 + 8968, 157 + 85)
+
+
+def test_sub_agent_text_and_deltas_never_reach_the_reply() -> None:
+    events = _events(
+        [
+            _assistant([_use("agent-1", "Agent")]),
+            _line(
+                {
+                    "type": "stream_event",
+                    "parent_tool_use_id": "agent-1",
+                    "event": {
+                        "type": "content_block_delta",
+                        "delta": {"type": "text_delta", "text": "sub-agent draft"},
+                    },
+                }
+            ),
+            _assistant([{"type": "text", "text": "sub-agent report"}], parent="agent-1"),
+            _result_line("agent-1"),
+            _assistant([{"type": "text", "text": "Main answer."}], message_id="m2"),
+            _done(),
+        ]
+    )
+    reply = "".join(event.text for event in events if isinstance(event, TextDelta))
+    assert reply.strip() == "Main answer."
+
+
+def test_agents_are_numbered_by_start_order_and_nest() -> None:
+    events = _events(
+        [
+            _assistant([_use("a", "Agent"), _use("b", "Task")]),
+            _assistant([_use("b-1", "mcp__max__goal_list")], parent="b"),
+            _assistant([_use("a-1", "WebSearch", {"query": "q"})], parent="a"),
+            _assistant([_use("a-nested", "Agent")], parent="a", message_id="m-a2"),
+            _assistant([_use("n-1", "mcp__max__memory_recall")], parent="a-nested"),
+            _assistant([_use("search", "ToolSearch")], parent="a-nested", message_id="m-n2"),
+            _done(),
+        ]
+    )
+    calls = [(e.id, e.name, e.agent, e.depth) for e in events if isinstance(e, ToolCall)]
+    assert calls == [
+        ("a", "subagent", 0, 0),
+        ("b", "subagent", 0, 0),
+        ("b-1", "goal_list", 2, 1),
+        ("a-1", "web_search", 1, 1),
+        ("a-nested", "subagent", 1, 1),
+        ("n-1", "memory_recall", 3, 2),
+    ]
+
+
+def test_a_sub_agent_message_counts_once_and_its_report_only_when_unseen() -> None:
+    usage = {"input_tokens": 100, "cache_read_input_tokens": 20, "output_tokens": 7}
+    report = {"usage": {"input_tokens": 50, "output_tokens": 3}}
+    events = _events(
+        [
+            _assistant([_use("a", "Agent"), _use("b", "Agent")]),
+            # One message written as two lines carries its usage on both.
+            _assistant([_use("a-1", "mcp__max__goal_list")], "a", "ma", usage),
+            _assistant([_use("a-2", "mcp__max__goal_list")], "a", "ma", usage),
+            _result_line("a", hand_back=report),
+            # This sub-agent's last message was its text report: the hand-back is it.
+            _assistant([{"type": "text", "text": "done"}], "b", "mb", usage),
+            _result_line("b", hand_back=report),
+            _done(),
+        ]
+    )
+    usages = [(e.agent, e.input_tokens, e.output_tokens) for e in events if isinstance(e, Usage)]
+    assert usages == [(1, 170, 10), (2, 120, 7), (None, 10 + 290, 5 + 17)]
+
+
+def test_a_sub_agent_cut_off_before_reporting_still_counts_in_the_total() -> None:
+    usage = {"input_tokens": 40, "output_tokens": 4}
+    events = _events(
+        [
+            _assistant([_use("a", "Agent")]),
+            _assistant([_use("a-1", "mcp__max__goal_list")], "a", "ma", usage),
+            _done(),
+        ]
+    )
+    [total] = [event for event in events if isinstance(event, Usage)]
+    assert (total.agent, total.input_tokens, total.output_tokens) == (None, 50, 9)
+
+
+def _connection(web_search: bool) -> McpConnection:
+    return McpConnection("http://127.0.0.1:8770/mcp", "token", web_search=web_search)
+
+
+def _command(mcp: McpConnection | None) -> list[str]:
+    url = mcp.url if mcp is not None else None
+    return build_command(Path("claude"), Path("prompt"), url, built_in_tools(mcp), CLI_DEFAULT)
+
+
+def _flag(command: list[str], name: str) -> list[str]:
+    return command[command.index(name) + 1].split(",")
+
+
+def test_a_run_with_web_search_may_start_sub_agents() -> None:
+    command = _command(_connection(True))
+    assert SUBAGENT_TOOL == "Agent"
+    assert SUBAGENT_TOOL in _flag(command, "--tools")
+    assert SUBAGENT_TOOL in _flag(command, "--allowedTools")
+
+
+def test_a_text_job_gets_no_sub_agent_tool() -> None:
+    """A tool-free text job has no MCP access at all, so it gets no built-in either."""
+    command = _command(None)
+    assert _flag(command, "--tools") == [""]
+    assert "--allowedTools" not in command
+    assert SUBAGENT_TOOL not in " ".join(command)
+
+
+def test_a_run_without_web_search_gets_no_sub_agent_tool() -> None:
+    """The memory tidy run and a run under a Block on Web browsing: a sub-agent could search."""
+    command = _command(_connection(False))
+    assert SUBAGENT_TOOL not in _flag(command, "--tools")
+    assert SUBAGENT_TOOL not in _flag(command, "--allowedTools")
+
+
+def test_sub_agents_run_in_the_foreground() -> None:
+    """In the background the main agent ends its turn and the run would end at the first
+    result line, killing the sub-agent (seen with CLI 2.1.347, task 547)."""
+    assert child_env(None)["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"
+    assert child_env(_connection(True))["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] == "1"

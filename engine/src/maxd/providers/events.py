@@ -57,13 +57,22 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             data: JsonObject = {"type": "tool_call", "id": call_id, "name": name}
             if arguments_json is not None:
                 data["arguments_json"] = arguments_json
+            if event.agent:
+                # A sub-agent's call (task 547); the main agent's calls keep
+                # the shape they always had.
+                data["agent"] = event.agent
+                data["depth"] = event.depth
             return data
         case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
-            return {
+            usage: JsonObject = {
                 "type": "usage",
                 "input_tokens": input_tokens,
                 "output_tokens": output_tokens,
             }
+            if event.agent is not None:
+                usage["agent"] = event.agent
+                usage["depth"] = event.depth
+            return usage
         case Done():
             return {"type": "done"}
         case VaultFill() as fill:
@@ -150,6 +159,16 @@ def _optional_tokens(data: JsonObject, key: str) -> int | None:
     raise ValueError(f"event field {key!r} must be an integer or null")
 
 
+def _optional_index(data: JsonObject, key: str) -> int | None:
+    """An agent index or depth (task 547): absent, or a non-negative integer."""
+    value = data.get(key)
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return value
+    raise ValueError(f"event field {key!r} must be a non-negative integer")
+
+
 def _optional_epoch(data: JsonObject, key: str) -> int | None:
     """An epoch-second field, rejecting a bool, which JSON readers treat as an int."""
     value = data.get(key)
@@ -224,11 +243,15 @@ def event_from_dict(data: JsonObject) -> RunEvent:
                 id=_require_string(data, "id"),
                 name=_require_string(data, "name"),
                 arguments_json=arguments,
+                agent=_optional_index(data, "agent") or 0,
+                depth=_optional_index(data, "depth") or 0,
             )
         case "usage":
             return Usage(
                 input_tokens=_optional_tokens(data, "input_tokens"),
                 output_tokens=_optional_tokens(data, "output_tokens"),
+                agent=_optional_index(data, "agent"),
+                depth=_optional_index(data, "depth") or 0,
             )
         case "done":
             return Done()

@@ -20,3 +20,10 @@ WEB_SEARCH_TOOL = "WebSearch"
 #: it explicitly. It is an internal lookup, never an owner-facing step: the
 #: parser drops its calls instead of emitting them as run events.
 TOOL_SEARCH_TOOL = "ToolSearch"
+
+#: The CLI's sub-agent tool (task 547), ``Task`` before the CLI renamed it. A run whose
+#: tool access allows web search may start sub-agents; they run inside the same CLI
+#: process, inherit ``--tools`` and ``--allowedTools`` (so they reach only Max's MCP tools
+#: and the same built-ins), call Max through the same MCP server and run token, and die
+#: with the process when the run stops. A tool-free text job never gets it.
+SUBAGENT_TOOL = "Agent"

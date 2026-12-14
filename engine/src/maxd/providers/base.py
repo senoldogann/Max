@@ -81,11 +81,16 @@ class ToolCall:
     """A request from the model to call a tool.
 
     ``id`` is the provider's call id; the tool result must echo it back.
+    ``agent`` says which agent made the call: 0 is the main agent, and
+    1, 2, ... are sub-agents in the order they started (task 547);
+    ``depth`` is how deeply that agent is nested (0 for the main one).
     """
 
     id: str
     name: str
     arguments_json: str | None = None
+    agent: int = 0
+    depth: int = 0
 
 
 RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]
@@ -117,10 +122,18 @@ class ToolResult:
 
 @dataclass(frozen=True, slots=True)
 class Usage:
-    """Token usage for the run so far; either count may be unknown."""
+    """Token usage; either count may be unknown.
+
+    Without ``agent`` it is the run's usage so far, every agent counted.
+    With ``agent`` (1, 2, ... by start order, task 547) it is what that one
+    sub-agent used, reported once when it hands back; the run's total that
+    follows already includes it, so a reader never adds the two.
+    """
 
     input_tokens: int | None = None
     output_tokens: int | None = None
+    agent: int | None = None
+    depth: int = 0
 
 
 @dataclass(frozen=True, slots=True)
