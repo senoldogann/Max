@@ -8,114 +8,28 @@ on site B could have the run upload a statement it had downloaded while
 signed in to site A, with no card. A download given to a different
 origin than the page it came from is an ``upload`` now: a send that
 always asks, with both sites on the card. Back to the same origin it
-stays silent, as before.
+stays silent, as before. The review round (t3) found the record could
+still be talked around: a ``blob:`` or ``data:`` download inside a
+cross-origin iframe was credited to the top page, and the origin was
+keyed by file name alone, so a download renamed over another download's
+name inherited that name's origin. A ``blob:`` download is credited to
+the origin inside its URL, a ``data:`` one to no site (it asks), and
+the record is trusted only for the file identity it was recorded for.
 """
 
 import asyncio
-import threading
-from collections.abc import Generator
-from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
-from maxd.agent.tools.registry import ToolResult
-from maxd.browser.service import BrowserService
-from support.browser_verify import make_service, ref, wait_pending
+from support.browser_origin import STATEMENT as _STATEMENT
+from support.browser_origin import chosen as _chosen
+from support.browser_origin import download_statement as _download
+from support.browser_origin import open_attachment as _open
+from support.browser_origin import serve_pair as _serve_pair
+from support.browser_origin import start_upload as _start_upload
+from support.browser_verify import make_service, wait_pending
 from support.policy_fixture import PolicyFixture
-
-_STATEMENT = b"day,steps\n2026-12-11,9000\n"
-_PAGE = """<!doctype html><title>Files</title>
-<a href="{statement_origin}/statement.csv">Get statement</a>
-<label>Attachment <input type="file" id="attachment" multiple
-  onchange="chosen.textContent = [...this.files].map((f) => f.name + ':' + f.size).join(',')">
-</label>
-<div id="chosen">nothing chosen</div>"""
-
-
-class _Site(BaseHTTPRequestHandler):
-    #: Both sites' Get statement link points here: site A serves the
-    #: file whichever site's page the run clicked it on.
-    statement_origin = ""
-
-    def do_GET(self) -> None:
-        if self.path == "/statement.csv":
-            body, kind, disposition = _STATEMENT, "text/csv", 'attachment; filename="statement.csv"'
-        else:
-            page = _PAGE.format(statement_origin=type(self).statement_origin)
-            body, kind, disposition = page.encode(), "text/html", None
-        self.send_response(200)
-        self.send_header("Content-Type", kind)
-        if disposition is not None:
-            self.send_header("Content-Disposition", disposition)
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, format: str, *args: object) -> None:
-        pass
-
-
-@contextmanager
-def _serve_pair() -> Generator[tuple[str, str]]:
-    """Two sites: the same pages on two ports, so two origins."""
-    servers = [ThreadingHTTPServer(("127.0.0.1", 0), _Site) for _ in range(2)]
-    _Site.statement_origin = f"http://127.0.0.1:{servers[0].server_address[1]}"
-    for server in servers:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-    try:
-        yield (
-            f"http://127.0.0.1:{servers[0].server_address[1]}",
-            f"http://127.0.0.1:{servers[1].server_address[1]}",
-        )
-    finally:
-        for server in servers:
-            server.shutdown()
-            server.server_close()
-
-
-async def _open(tools: BrowserTools, run: RunContext, origin: str) -> str:
-    """Navigate to ``origin`` and return the Attachment input's ref."""
-    navigated = await tools.navigate(run, {"url": origin + "/"})
-    assert not navigated.is_error, navigated.text
-    looked = await tools.look(run, {})
-    assert not looked.is_error, looked.text
-    return ref(looked.text, "button", "Attachment")
-
-
-async def _download(tools: BrowserTools, run: RunContext, origin: str) -> None:
-    navigated = await tools.navigate(run, {"url": origin + "/"})
-    assert not navigated.is_error, navigated.text
-    looked = await tools.look(run, {})
-    assert not looked.is_error, looked.text
-    acted = await tools.act(
-        run, {"steps": [{"action": "click", "ref": ref(looked.text, "link", "Get statement")}]}
-    )
-    assert not acted.is_error, acted.text
-    assert 'downloaded a file: "statement.csv"' in acted.text, acted.text
-
-
-async def _chosen(service: BrowserService, run: RunContext) -> str:
-    """What the page's input holds, read without a look (a look would
-    move the view epoch the pending upload's recheck compares)."""
-    page = (await service.session()).page_of(run.run_id)
-    assert page is not None
-    chosen = await page.evaluate("document.getElementById('chosen').textContent")
-    assert isinstance(chosen, str)
-    return chosen
-
-
-async def _start_upload(
-    files: BrowserFileTools,
-    tools: BrowserTools,
-    run: RunContext,
-    origin: str,
-    name: str = "statement.csv",
-) -> asyncio.Task[ToolResult]:
-    attachment = await _open(tools, run, origin)
-    return asyncio.create_task(files.upload(run, {"files": [name], "ref": attachment}))
 
 
 def test_a_download_given_to_another_site_asks_and_names_both_sites(tmp_path: Path) -> None:

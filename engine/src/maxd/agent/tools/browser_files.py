@@ -134,7 +134,10 @@ def _target(start: UploadStart, plan: UploadPlan) -> ToolTarget:
     telling the run to hand it a file the run downloaded while signed
     in elsewhere, so it reaches the gate as ``upload``, which always
     asks, and the card names where each file came from. A download
-    whose origin is unknown counts as another site's. A drop (task 504)
+    whose origin is unknown counts as another site's, and so does a
+    file under a kept download's name whose device and inode are not
+    the recorded ones: the name alone never carries the origin, so a
+    download renamed over another's name inherits nothing. A drop (task 504)
     also names the drop zone, so the owner sees where it lands; a
     chooser whose input is not in the page is named as what is known:
     the page opened the chooser (task 503).
@@ -148,7 +151,8 @@ def _target(start: UploadStart, plan: UploadPlan) -> ToolTarget:
         role = "file chooser"
     sources: list[str | None] = []
     for file in plan.browsing_files:
-        source = start.download_origins.get(file.real.name)
+        origin, device, inode = start.download_origins.get(file.real.name, (None, -1, -1))
+        source = origin if (device, inode) == (file.device, file.inode) else None
         if source not in sources:
             sources.append(source)
     elsewhere = any(source != start.origin for source in sources)

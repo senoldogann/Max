@@ -70,12 +70,15 @@ class UploadStart:
     #: itself runs at capture on both paths, so a folder input is
     #: refused before the card too (round 9).
     multiple: bool
-    #: Kept download name -> origin the file came from, ``site_origin``
-    #: of the source URL RunFiles recorded when the download started,
-    #: so it compares alike with ``origin`` (task 398). ``None``, or
-    #: no entry, is a download of unknown origin: a source with no
-    #: origin Max can spell, or a file Max did not see arrive.
-    download_origins: dict[str, str | None]
+    #: Kept download name -> (origin the file came from, the kept
+    #: file's device, its inode): ``site_origin`` of the source URL
+    #: RunFiles recorded when the download started, so it compares
+    #: alike with ``origin`` (task 398). A ``None`` origin, no entry,
+    #: or a file whose identity is not the recorded one is a download
+    #: of unknown origin: a source with no origin Max can spell, a
+    #: file Max did not see arrive, or another file renamed over the
+    #: kept name.
+    download_origins: dict[str, tuple[str | None, int, int]]
     #: Whether the files go on this element as a drop (task 504): a page
     #: with a drop zone and no file input. Then the element is not checked
     #: as a file input, it takes any number of files, and the driver
@@ -142,7 +145,8 @@ async def capture(
         chooser = view.chooser()
         downloads = view.downloads_dir()
         download_origins = {
-            name: site_origin(url) or None for name, url in view.download_source_urls().items()
+            name: (site_origin(url) or None if url is not None else None, device, inode)
+            for name, (url, device, inode) in view.download_sources().items()
         }
         element = None if ref is None else view.issued_ref(ref)
         if drop and ref is None:

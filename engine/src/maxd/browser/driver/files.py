@@ -4,11 +4,10 @@ A download a run's tab starts is copied into ``<runs_dir>/<run_id>/downloads``
 under a safe, unique name and reported with its size; Chrome's progress
 events cancel one past the cap mid-transfer, and the finished size is
 checked again before the copy. Max never opens a download. Where the
-file came from is kept under the name it got -- the download's own URL
-for an http(s) download, the URL of the page it started on for one the
-page itself made (a ``data:`` or ``blob:`` link) -- so an upload can
-tell whether the file is going back to the site it came from
-(task 398); only that URL's origin is ever derived from it.
+file came from is kept under the name it got, with the kept file's
+device and inode (task 398; see ``_source_url``), so an upload can tell
+whether the very file that was kept is going back to its site; only
+that URL's origin is ever derived from it.
 A file chooser is intercepted, so no native dialog appears: it waits as
 the run's pending chooser until ``browser_upload`` answers it or a
 newer one replaces it.
@@ -70,19 +69,28 @@ def _logged[T](task: "asyncio.Task[T]") -> None:
         _LOG.warning("browser_files_step_failed", extra={"error": str(error)})
 
 
-def _source_url(page: Page, download: Download) -> str:
-    """The URL a download came from, for its origin (task 398).
+def _source_url(download: Download) -> str | None:
+    """The URL a download came from, for its origin, or ``None`` (task 398).
 
-    An http(s) download came from the site that served it, not from
-    the page that linked to it: a page on site B linking to site A's
-    statement leaves the tab on B while the file arrives, and the
-    file is A's all the same. A download the page itself made (a
-    ``data:`` or ``blob:`` link) has no serving site, so it came from
-    the page it started on.
+    An http(s) download came from the site that served it, not the
+    page that linked to it: site B linking to site A's statement
+    leaves the tab on B, and the file is A's all the same; a
+    redirecting URL is the serving site's by the time it starts. A
+    ``blob:`` download carries its maker's origin inside its URL
+    (``blob:<origin>/<id>``), that frame's origin even inside a
+    cross-origin iframe. A ``data:`` download names no site, and
+    neither does any other scheme: ``None``, unknown, never the top
+    page's URL, which would let an iframe's file go back to the top
+    site unasked.
     """
-    if urlsplit(download.url).scheme.lower() in ("http", "https"):
+    scheme = urlsplit(download.url).scheme.lower()
+    if scheme in ("http", "https"):
         return download.url
-    return page.url
+    if scheme == "blob":
+        inner = download.url[len("blob:") :]
+        if urlsplit(inner).scheme.lower() in ("http", "https", "file"):
+            return inner
+    return None
 
 
 async def _discard(download: Download) -> None:
@@ -107,9 +115,12 @@ class RunFiles:
         self._watching: dict[str, set[Page]] = {}
         self._too_large: dict[str, Counter[tuple[Page, str, str]]] = {}
         self._choosers: dict[str, FileChooser] = {}
-        #: Run id -> kept file name -> source URL, read when the
-        #: download started (task 398; see ``_source_url``).
-        self._download_sources: dict[str, dict[str, str]] = {}
+        #: Run id -> kept file name -> (source URL or ``None``, the
+        #: kept file's device, its inode), the URL read when the
+        #: download started (task 398; see ``_source_url``). The
+        #: identity is part of the record: a different file later
+        #: renamed over the kept name is not the download.
+        self._download_sources: dict[str, dict[str, tuple[str | None, int, int]]] = {}
         self._naming = asyncio.Lock()
 
     def run_dir(self, run_id: str) -> Path:
@@ -201,12 +212,14 @@ class RunFiles:
         """The run's pending file chooser, if a page opened one."""
         return self._choosers.get(run_id)
 
-    def download_source_urls(self, run_id: str) -> dict[str, str]:
-        """Kept download name -> the URL the file came from (task 398).
+    def download_sources(self, run_id: str) -> dict[str, tuple[str | None, int, int]]:
+        """Kept download name -> (source URL or ``None``, device, inode).
 
         A copy: the caller derives each origin from the URL with the
         same function it uses for the upload's destination, so the two
-        compare alike. A file with no entry is of unknown origin.
+        compare alike, and trusts it only for a file whose device and
+        inode are the recorded ones (task 398). A file with no entry,
+        or a different identity under a kept name, is of unknown origin.
         """
         return dict(self._download_sources.get(run_id, {}))
 
@@ -361,14 +374,14 @@ class RunFiles:
         name = safe_file_name(download.suggested_filename)
         # Where the file came from, read now, when the download
         # starts: the tab may navigate while it is still arriving.
-        source = _source_url(page, download)
+        source = _source_url(download)
         task = asyncio.ensure_future(self._save(run_id, page, download, name, source))
         saving = self._saving.setdefault(run_id, {})
         saving[task] = name
         task.add_done_callback(lambda done: saving.pop(done, None))
 
     async def _save(
-        self, run_id: str, page: Page, download: Download, name: str, source_url: str
+        self, run_id: str, page: Page, download: Download, name: str, source_url: str | None
     ) -> None:
         key = (page, download.url, download.suggested_filename)
         try:
@@ -393,12 +406,14 @@ class RunFiles:
             if size > self._max_bytes:
                 self._note(run_id, too_large_notice(name, self._max_bytes))
                 return
-            kept = await self._keep(run_id, download, name)
+            kept, device, inode = await self._keep(run_id, download, name)
             # Recorded before the notice, with no await between: a
             # file the run is told about always has its source recorded,
             # and the record for a kept name never changes (the next
-            # download of the same name is kept under a new one).
-            self._download_sources.setdefault(run_id, {})[kept] = source_url
+            # download of the same name is kept under a new one). The
+            # kept file's identity goes with it, so a different file
+            # renamed over the name does not inherit the origin.
+            self._download_sources.setdefault(run_id, {})[kept] = (source_url, device, inode)
             self._note(run_id, saved_notice(kept, size))
         except PlaywrightError as error:
             _LOG.warning("browser_download_failed", extra={"error": str(error)})
@@ -411,11 +426,13 @@ class RunFiles:
             with suppress(PlaywrightError):
                 await download.delete()
 
-    async def _keep(self, run_id: str, download: Download, name: str) -> str:
-        """Copy the finished download into the run's folder; return the name it got."""
+    async def _keep(self, run_id: str, download: Download, name: str) -> tuple[str, int, int]:
+        """Copy the download into the run's folder; return its name and
+        (device, inode), stated under the naming lock (task 398)."""
         folder = self.downloads_dir(run_id)
         async with self._naming:
             folder.mkdir(parents=True, exist_ok=True)
             final = unique_name(name, frozenset(path.name for path in folder.iterdir()))
             await download.save_as(folder / final)
-        return final
+            info = (folder / final).stat()
+        return final, info.st_dev, info.st_ino
