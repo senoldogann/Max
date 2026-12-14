@@ -54,6 +54,16 @@ class DueSlot:
     schedule: ScheduleOut
     at: datetime
 
+    @property
+    def schedule_id(self) -> str:
+        return self.schedule.id
+
+    @property
+    def queue_key(self) -> str:
+        # A waiting slot is replaced in place by a newer offer of the
+        # same schedule, so the queue keys it by schedule alone.
+        return f"schedule:{self.schedule.id}"
+
 
 def due_slots(schedules: list[ScheduleOut], now: datetime) -> list[DueSlot]:
     due: list[DueSlot] = []
