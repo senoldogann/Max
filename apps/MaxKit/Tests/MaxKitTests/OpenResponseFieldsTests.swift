@@ -151,6 +151,23 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.status?.isUnknown == true
+        case "GET /v1/version response 200.features[]":
+            // This route answers one object, so the object is its own row: an
+            // unknown feature name from a newer engine must leave the list
+            // readable, and the known name beside it still counts.
+            let decoded = try JSONDecoder().decode(
+                VersionOut.self,
+                from: Data(
+                    """
+                    {"api_version":3,"engine_version":"0.1.0","chat_queue":true,\
+                    "features":["message_edit","a_value_from_the_future"]}
+                    """.utf8
+                )
+            )
+            return decoded.supports(.messageEdit)
+                && decoded.features?.contains("a_value_from_the_future") == true
+                // The typed reading skips the name this build does not know.
+                && decoded.engineFeatures == Set([EngineFeature.messageEdit])
         default:
             XCTFail("open-response-fields.json lists \(field) with no row decode check")
             return false

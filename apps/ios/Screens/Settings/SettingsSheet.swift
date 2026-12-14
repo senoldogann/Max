@@ -6,7 +6,8 @@ import MaxKit
 ///
 /// The sheet is `groupedBackground` and the cards `groupedSurface`, so the cards stand
 /// out in light and dark. See `docs/design.md`, "Settings".
-/// Devices, Permissions and Appearance push their screens (Devices and Permissions on the
+/// Devices, Permissions, Appearance and Dictation push their screens, and Privacy pushes its
+/// screen once the engine lists `data_export` (Devices, Permissions and Privacy on the
 /// connection). Rows for screens that are not built are not listed at all.
 ///
 /// Every page, the root and each pushed page, hides the system navigation bar and pins the
@@ -30,6 +31,11 @@ struct SettingsSheet: View {
     /// The report row: opens the report sheet from the root.
     let onReportProblem: () -> Void
 
+    /// The engine's optional features, read once when the sheet opens: a row
+    /// behind one is listed only when the engine has it. Nil before the answer
+    /// and when Max is not reachable, which keeps such a row out.
+    @State private var engineFeatures: Set<EngineFeature>?
+
     init(
         connection: IOSConnection,
         onUnpaired: @escaping () -> Void,
@@ -48,8 +54,8 @@ struct SettingsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: MaxTheme.Spacing.settingsSectionGap) {
-                    ForEach(SettingsCatalog.groups.indices, id: \.self) { index in
-                        card(rows: SettingsCatalog.groups[index])
+                    ForEach(settingsGroups.indices, id: \.self) { index in
+                        card(rows: settingsGroups[index])
                     }
                     ReportSettingsCard(
                         center: reportCenter, onReportProblem: onReportProblem
@@ -68,6 +74,7 @@ struct SettingsSheet: View {
                 buttonEdge: .trailing
             )
             .keepsSwipeBack()
+            .task(id: connection.token) { await loadEngineFeatures() }
             .navigationDestination(for: SettingsItem.self) { item in
                 switch item.id {
                 case "Appearance":
@@ -82,6 +89,8 @@ struct SettingsSheet: View {
                         onUnpaired: onUnpaired,
                         unavailableButton: unavailableButton
                     )
+                case "Dictation":
+                    DictationSettingsView()
                 case "Privacy":
                     PrivacySettingsView(
                         connection: connection,
@@ -94,6 +103,23 @@ struct SettingsSheet: View {
                 }
             }
         }
+    }
+
+    /// The card the sheet lists: the catalog without the rows this engine has
+    /// no route for.
+    private var settingsGroups: [[SettingsItem]] {
+        SettingsCatalog.groups(for: engineFeatures)
+    }
+
+    /// Reads the engine's features once per connection, so a gated row appears
+    /// only where the engine has it. Without a live client there is nothing to
+    /// ask, and those rows stay out.
+    private func loadEngineFeatures() async {
+        guard case .connected(let client, _) = connection else {
+            engineFeatures = nil
+            return
+        }
+        engineFeatures = await readEngineFeatures(client)
     }
 
     private func card(rows: [SettingsItem]) -> some View {

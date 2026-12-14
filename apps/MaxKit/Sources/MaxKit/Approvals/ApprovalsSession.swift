@@ -48,8 +48,8 @@ public final class ApprovalsSession {
 
     /// Sends the owner's decision for one pending approval, then reloads so
     /// the row moves into the history. A failure reloads too, because maxd
-    /// may have settled the approval another way, and keeps maxd's own
-    /// message on screen.
+    /// may have settled the approval another way, and keeps the app's own
+    /// words for it on screen.
     public func decide(id: String, allow: Bool) async {
         guard pending.contains(where: { $0.id == id }), !decidingIDs.contains(id) else {
             return
@@ -66,7 +66,7 @@ public final class ApprovalsSession {
                 }
             )
         } catch {
-            failure = looseningFailureText(for: error, locale: .current)
+            failure = approvalDecisionErrorText(for: error)
         }
         decidingIDs.remove(id)
         await load()
@@ -76,16 +76,15 @@ public final class ApprovalsSession {
     }
 
     private func fetch() async throws {
+        // One request for the history statuses: maxd lists every status in
+        // one call, newest first across them, so the limit covers all three.
+        // The old four-request load read 30 rows per status; 90 keeps that.
         async let pendingRows = client.listApprovals(status: .pending, limit: 30)
-        async let allowedRows = client.listApprovals(status: .allowed, limit: 30)
-        async let deniedRows = client.listApprovals(status: .denied, limit: 30)
-        async let expiredRows = client.listApprovals(status: .expired, limit: 30)
+        async let historyRows = client.listApprovals(
+            statuses: [.allowed, .denied, .expired], limit: 90
+        )
         pending = try await pendingRows
-        history = mergedApprovalHistory([
-            try await allowedRows,
-            try await deniedRows,
-            try await expiredRows,
-        ])
+        history = mergedApprovalHistory([try await historyRows])
         hasLoaded = true
     }
 }

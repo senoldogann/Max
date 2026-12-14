@@ -80,6 +80,9 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             # A development checkout has no build-id file.
             "engine_build": None,
             "chat_queue": True,
+            # No APNs settings in this test, so no pushes from this Mac.
+            "push_available": False,
+            "features": ["message_edit", "data_export"],
         }
     finally:
         client.close()

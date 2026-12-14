@@ -89,6 +89,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   transaction, so a send accepted meanwhile either refuses the delete or finds no chat. Activity and Feed rows
   are read from runs, so a deleted scheduled chat leaves them too; stream readers of its runs are woken and
   end. No files belong to a conversation under the data dir, so the rows are all of it.
+  **Revising a turn:** `POST /v1/conversations/{conversation_id}/messages/{message_id}/edit` takes a new `text`
+  for one of the owner's messages, and `POST .../messages/{message_id}/regenerate` (no body) asks the same turn
+  again, named by the owner's message or by its reply. Either cuts the chat back to that turn: every later
+  message is deleted, the cut runs stay in `runs` and in Activity, and one fresh run answers the kept turn from
+  the stored history. Providers get the whole history on every run and keep no session, so the cut is the whole
+  of the provider-side reset. Both answer 201 with the run, 404 for an unknown chat or message, 422 when the
+  named message is not a turn that route can cut (a reply cannot be edited, a reply with no owner turn above it
+  cannot be re-asked), 409 while the chat has a queued or running run (the client stops it first), and 503 while
+  the engine is stopping. The cut, the new run and the message's new `run_id` commit in one write transaction. A
+  revision is not replayed automatically: an ambiguous failure is left to the chat's next load. The routes are
+  listed as the `message_edit` feature of `GET /v1/version`, and an app reaches them only when it is listed.
   `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   `status` repeats, so one request lists several statuses newest first across them all.
@@ -159,7 +170,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   no new chat message (503, as during any shutdown) until it has restarted. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
-- **Owner data:** Settings → Privacy (both apps) reads `GET /v1/privacy`, downloads one
+- **Owner data (`data_export`):** Settings → Privacy (both apps, listed once the engine's
+  `GET /v1/version` lists this feature) reads `GET /v1/privacy`, downloads one
   `application/zip` from `GET /v1/privacy/export`, and erases from `POST /v1/privacy/erase`. The word
   `erase`, typed by the owner, is required everywhere; a paired device must also send a device proof
   with target and purpose `erase`, while the Mac's local device needs only the word, because a Mac
@@ -223,8 +235,13 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   snapshot to regenerate after a release install. What the gate cannot see is listed once, in
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
-  installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
-  and `chat_queue`.
+  installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
+  `chat_queue` and `features`, the optional route families this engine has. An app reaches a route
+  behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
+  does not offer the action, and adding such a route needs no API version bump. There are two:
+  `message_edit` (the message revision routes) and `data_export` (the owner-data routes of Settings →
+  Privacy). An engine that predates `features` omits it, and every feature then reads as off. The contract gate classes a route added to the schema as compatible for both
+  pairs on that rule, and records that it cannot read the app's gating.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
   `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the
