@@ -97,20 +97,25 @@ def test_backfill_covers_every_tool_trust_source_in_isolation(
     One isolated chat per classified tool, upgraded from schema 26, so a
     source the migration list forgets cannot hide behind another tool in
     the same chat. Historical memory_recall counts too (next test), so it
-    is the one conditional tool expected tainted here.
+    is the one conditional tool expected tainted here. Clipboard tools
+    are registered after this backfill and have no pre-migration calls.
     """
     path = tmp_path / "maxd.sqlite3"
     shipped = migrations.MIGRATIONS
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped[: _TAINT_MIGRATION - 1])
     db.initialize_database(path)
+    post_backfill_tools = {"desktop_clipboard_read", "desktop_clipboard_write"}
+    historical = {
+        tool: trust for tool, trust in TOOL_TRUST.items() if tool not in post_backfill_tools
+    }
     with sqlite3.connect(path) as connection, connection:
-        for tool in TOOL_TRUST:
+        for tool in historical:
             _insert_chat(connection, tool, [tool])
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
     assert _tainted(path) == {
         tool: int(trust == "untrusted" or tool == "memory_recall")
-        for tool, trust in TOOL_TRUST.items()
+        for tool, trust in historical.items()
     }
 
 

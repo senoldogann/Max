@@ -145,6 +145,12 @@ def keyboard(
     status = ax.AXUIElementSetAttributeValue(element, "AXSelectedText", step.text)
     if status == 0:
         return
+    if step.action == "paste":
+        if status in {-25205, -25208}:
+            raise DesktopError(
+                "This Mac field does not support direct paste. No clipboard was used."
+            )
+        raise DesktopError("The Mac field did not confirm the paste. Look again.")
     if status not in {-25205, -25208}:  # only unsupported attribute / not implemented
         raise DesktopError("The Mac field did not confirm text entry. Look again.")
     if "\n" in step.text or "\t" in step.text:

@@ -59,7 +59,8 @@ class DesktopTools:
                         "open starts an app by bundle ID or name; focus brings a running one "
                         'forward. menu presses a menu bar path such as ["File", "Save As…"]; '
                         "key_combo sends a shortcut such as cmd+s to the app; select picks an "
-                        "option in a popup ref. Click a dialog's button to answer it. "
+                        "option in a popup ref. Paste inserts text only in a focused editable ref; "
+                        "it never touches the clipboard. Click a dialog's button to answer it. "
                         "Send a risky step, open or focus on its own. Max itself, "
                         "password managers and system agents are refused.",
                         _Act,

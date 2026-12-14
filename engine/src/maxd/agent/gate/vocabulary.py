@@ -29,7 +29,7 @@ PASSIVE_ACTIONS = frozenset(
 UPLOAD_ACTIONS = frozenset({"upload"})
 # Browser actions that open or read a page (browser_find reads as "look").
 PAGE_VISIT_ACTIONS = frozenset({"navigate", "look"})
-TYPING_ACTIONS = frozenset({"type", "fill", "set value", "setvalue"})
+TYPING_ACTIONS = frozenset({"type", "paste", "fill", "set value", "setvalue"})
 SUBMIT_ACTIONS = frozenset({"submit", "press enter", "pressenter", "enter"})
 SUBMIT_KEYS = frozenset({"enter", "return"})
 SETTINGS_CHANGE_ACTIONS = frozenset({"toggle", "set value", "setvalue", "select"})

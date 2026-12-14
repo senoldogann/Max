@@ -35,6 +35,8 @@ EXPECTED_TOOLS = {
     "browser_extract",
     "desktop_look",
     "desktop_act",
+    "desktop_clipboard_read",
+    "desktop_clipboard_write",
     "goal_list",
     "goal_create",
     "goal_update_progress",

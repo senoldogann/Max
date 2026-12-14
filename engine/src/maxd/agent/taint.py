@@ -48,6 +48,8 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # The text of any page or PDF on the web, read without a browser.
     "web_fetch": "untrusted",
     "desktop_look": "untrusted",
+    "desktop_clipboard_read": "untrusted",
+    "desktop_clipboard_write": "trusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
     # Their results may carry other people's words (an invite's title, a
@@ -110,6 +112,7 @@ TAINTED_CARD_REFUSAL = (
 #: goal or a schedule (a schedule prompt is a standing instruction).
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
+        "desktop_clipboard_write",
         "memory_append",
         "memory_write",
         "goal_create",

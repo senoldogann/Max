@@ -54,6 +54,15 @@
   The presentation rules are pure functions in
   `desktop/view/look.py`, the diff context rule in `desktop/view/context.py`. A search of the view exists in `desktop/view/render.py`, but no tool uses it yet.
 
+  **Paste and clipboard:** `desktop_act` paste inserts the supplied text into the focused,
+  still-valid editable ref using Accessibility selected text; unsupported fields are refused.
+  It never types a fallback keystroke or touches the clipboard. Separate clipboard tools handle
+  plain text only. Reading requires an explicit approval in every mode, taints the conversation,
+  and keeps the raw tool result out of later-turn tool digests. A deliberate replacement uses
+  Desktop Control, also requires Send approval when tainted, and shows the exact approved text
+  in that case. Either applicable Block refuses. A copy observed while approval was pending
+  stops the replacement; macOS does not provide an atomic compare-and-replace for the clipboard.
+
   The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view, by accessibility actions and
   pid-targeted events, so the app may stay behind the owner's front app and nothing is activated for a click,

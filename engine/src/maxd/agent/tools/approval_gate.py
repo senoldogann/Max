@@ -155,6 +155,8 @@ def _applicable(
         # A SOUL.md write changes standing behavior: system settings on top
         # of memory, so a Block on either refuses it.
         risk: CategoryId | None = "system_settings"
+    elif tool == "desktop_clipboard_write" and tainted:
+        risk = "send"
     else:
         risk = _RISK.get(classify(classifier_target(tool, target)).category)
     found = {category for category in (own, risk) if category is not None}
@@ -175,7 +177,7 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     a web page, so the instruction may have come from the page, and a file
     that leaves the Mac cannot be taken back. A file the run downloaded
     itself reaches the gate as ``upload_run_file``, never ``upload``."""
-    if tool == "memory_write" and target.name == "soul":
+    if tool == "desktop_clipboard_read" or (tool == "memory_write" and target.name == "soul"):
         return True
     # Loading an extension is code that sees every page and every sign-in and is
     # loaded again at each start (task 560): both cards are asked in every mode.
@@ -351,6 +353,8 @@ class ApprovalGate:
             # thread (``refusal_off_loop``, the drivers' step checks),
             # and the desktop driver already calls it on its worker.
             if not self.tokens.is_live(run):
+                return False
+            if tool == "desktop_clipboard_write" and run.taint.is_set() != tainted:
                 return False
             state = self._snapshot(run)
             return state.running and _blocking_category(state, categories, mode) is None

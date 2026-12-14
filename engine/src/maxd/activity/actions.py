@@ -48,6 +48,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "web_fetch": "browsed_web",
     "desktop_look": "used_mac",
     "desktop_act": "used_mac",
+    "desktop_clipboard_read": "used_mac",
+    "desktop_clipboard_write": "used_mac",
     "goal_list": "read_goals",
     "goal_create": "updated_goals",
     "goal_update_progress": "updated_goals",

@@ -266,6 +266,18 @@ def approval_presentation(
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
+        case "desktop_clipboard_read" | "desktop_clipboard_write":
+            return ApprovalPresentation(
+                "generic",
+                ApprovalTitleArgs(control="Mac clipboard"),
+                "generic",
+                _rows(
+                    _row("Action", clean_label(target.action, 32)),
+                    _row("Control", "Mac clipboard"),
+                    *(_row(label, _excerpt(value)) for label, value in target.stored),
+                    _category(category),
+                ),
+            )
         case "memory_recall" | "memory_write" | "memory_append":
             return _memory(category, target)
         case "goal_list" | "schedule_list":

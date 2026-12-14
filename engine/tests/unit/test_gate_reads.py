@@ -20,9 +20,10 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget, refusal_off_loop
 from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.types import ApprovalRequest, ApprovalResolution
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import PolicyStore
+from maxd.store.policy import CategoryId, PolicyStore
 from support.waits import HANG_GUARD_SECONDS
 
 _CLICK = ToolTarget("https://example.test/", "click", "button", "Count")
@@ -163,3 +164,46 @@ def test_gate_over_two_databases_keeps_separate_reads(tmp_path: Path) -> None:
         assert decision.live is not None and decision.live()
 
     asyncio.run(scenario())
+
+
+def test_clipboard_read_asks_in_full_auto_and_write_rechecks_taint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 610: Full Auto cannot skip a read card or tainted write card."""
+    gate, run, _ = _gate(tmp_path)
+    seen: list[ApprovalRequest] = []
+
+    async def allow(_broker: ApprovalBroker, request: ApprovalRequest) -> ApprovalResolution:
+        seen.append(request)
+        return "allowed"
+
+    monkeypatch.setattr(ApprovalBroker, "request", allow)
+    target = ToolTarget("", "clipboard access")
+
+    async def scenario() -> None:
+        assert (await gate.check(run, "desktop_clipboard_read", target)).allowed
+        still_clean = await gate.check(run, "desktop_clipboard_write", target)
+        assert still_clean.allowed and still_clean.live is not None
+        assert [card.tool for card in seen] == ["desktop_clipboard_read"]
+        run.taint.mark()
+        assert not still_clean.live()
+        assert (await gate.check(run, "desktop_clipboard_write", target)).allowed
+        assert set(seen[-1].categories) == {"desktop_control", "send"}
+        assert seen[-1].category == "send"
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("category", ["desktop_control", "send"])
+def test_either_block_denies_a_tainted_clipboard_write(
+    tmp_path: Path, category: CategoryId
+) -> None:
+    """Task 610: an explicit write must pass both applicable policy categories."""
+    gate, run, database = _gate(tmp_path)
+    policy = PolicyStore(database)
+    policy.patch(category, "block", policy.read().revision)
+    run.taint.mark()
+    decision = asyncio.run(
+        gate.check(run, "desktop_clipboard_write", ToolTarget("", "replace clipboard"))
+    )
+    assert not decision.allowed and category in decision.reason

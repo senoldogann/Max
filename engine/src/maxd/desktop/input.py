@@ -117,7 +117,7 @@ class Step(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
 
     action: Literal[
-        "click", "type", "press", "scroll", "focus", "open", "menu", "key_combo", "select"
+        "click", "type", "paste", "press", "scroll", "focus", "open", "menu", "key_combo", "select"
     ]
     ref: str | None = Field(default=None, pattern=r"^a[1-9][0-9]{0,15}$")
     text: str | None = Field(default=None, min_length=1, max_length=4000)
@@ -134,6 +134,7 @@ class Step(BaseModel):
         required = {
             "click": {"ref"},
             "type": {"ref", "text"},
+            "paste": {"ref", "text"},
             "press": {"ref", "key"},
             "scroll": {"ref", "delta"},
             "focus": {"app"},

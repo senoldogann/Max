@@ -65,6 +65,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "web_fetch": "web_fetch",
     "desktop_look": "app_read",
     "desktop_act": "app_act",
+    "desktop_clipboard_read": "app_read",
+    "desktop_clipboard_write": "app_act",
     "calendar_events": "calendar_read",
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.

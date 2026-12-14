@@ -23,6 +23,7 @@ from maxd.agent.tools.browser_actions import BrowserActionTools
 from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.browser_tab import BrowserTabTools
+from maxd.agent.tools.clipboard import ClipboardTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
@@ -30,6 +31,7 @@ from maxd.agent.tools.replay_guard import REPLAY_BATCH
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
+from maxd.desktop.clipboard import MacClipboard
 from maxd.desktop.service import DesktopService
 from maxd.live.handoff import (
     OWNER_HAS_CONTROL,
@@ -50,6 +52,7 @@ INPUT_TOOLS = frozenset(
         "browser_check",
         "browser_upload",
         "desktop_act",
+        "desktop_clipboard_write",
         "fill_secret",
         "browser_extension_load",
         "browser_extension_remove",
@@ -230,5 +233,6 @@ def controlled_tools(
         .combined(BrowserTabTools(browser, controlled).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())
+        .combined(ClipboardTools(MacClipboard(), controlled).registry())
     )
     return web.combined(guard_tools(other, control, trail)).combined(replay.registry())
