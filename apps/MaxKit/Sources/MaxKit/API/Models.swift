@@ -307,9 +307,6 @@ public struct VersionOut: Codable, Equatable, Sendable {
     public var engineBuild: String?
     /// Whether the engine queues messages sent while a reply is running.
     public var chatQueue: Bool?
-    /// A missing feature list never implies support on an older engine.
-    public var features: [String]?
-
     public var supportsSkills: Bool { features?.contains("skills") == true }
     /// Whether this Mac can send pushes: nil from an older engine, which
     /// never said, so the phone keeps asking as before.
@@ -333,7 +330,6 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineVersion = "engine_version"
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
-        case features
         case pushAvailable = "push_available"
         case features
     }
