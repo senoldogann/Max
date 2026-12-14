@@ -34,6 +34,9 @@ loop, and the delays grow past that timeout: the writer holding the lock gets
 room to finish and the loop is not stalled back to back.
 """
 
+SCHEDULED_RETRY_SECONDS = 15.0
+"""Delay before the one automatic retry of a cut-off scheduled run (task 333)."""
+
 _MINUTES: dict[RunKind, int] = {
     "chat": CHAT_RUN_LIMIT_MINUTES,
     "scheduled": SCHEDULED_RUN_LIMIT_MINUTES,
@@ -69,6 +72,7 @@ class RunLimits:
     text_job_seconds: float
     scheduled_concurrency: int
     advance_retry_seconds: tuple[float, ...]
+    scheduled_retry_seconds: float = SCHEDULED_RETRY_SECONDS
 
 
 RUN_LIMITS = RunLimits(

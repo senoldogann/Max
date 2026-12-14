@@ -26,6 +26,9 @@ DeleteConversationResult = Literal["deleted", "missing", "active"]
 #: chat; the delete still refuses a queued or running run. Goals, ideas
 #: and problem reports do not reference a conversation by key.
 _DELETES: tuple[str, ...] = (
+    "DELETE FROM run_resumes WHERE original_run_id IN"
+    " (SELECT id FROM runs WHERE conversation_id = ?)"
+    " OR new_run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM attachments WHERE conversation_id = ?",
@@ -81,7 +84,7 @@ def delete_conversation(
             connection, "SELECT id FROM attachments WHERE conversation_id = ?", conversation_id
         )
         for statement in _DELETES:
-            connection.execute(statement, (conversation_id,))
+            connection.execute(statement, (conversation_id,) * statement.count("?"))
     for run_id in run_ids:
         notify_run_changed(database_path, run_id)
     for attachment_id in attachment_ids:

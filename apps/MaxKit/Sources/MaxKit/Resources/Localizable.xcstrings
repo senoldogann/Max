@@ -33,6 +33,226 @@
         }
       }
     },
+    "Teach a browser action" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarayıcıda bir işlem öğret"
+          }
+        }
+      }
+    },
+    "Continue on your Mac to review or end this lesson." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydı incelemek veya bitirmek için Mac’inde devam et."
+          }
+        }
+      }
+    },
+    "Saved browser action: %@" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarayıcı işlemi kaydedildi: %@"
+          }
+        }
+      }
+    },
+    "Recording steps: %lld" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydedilen adım: %lld"
+          }
+        }
+      }
+    },
+    "Recording stopped. Review the steps before saving." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıt durdu. Kaydetmeden önce adımları incele."
+          }
+        }
+      }
+    },
+    "This lesson stopped without saving." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kayıt kaydedilmeden durdu."
+          }
+        }
+      }
+    },
+    "Show Max what to click in a separate Chrome tab. Form filling is not supported." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayrı bir Chrome sekmesinde Max’e nereye tıklayacağını göster. Form doldurma desteklenmiyor."
+          }
+        }
+      }
+    },
+    "Start a browser lesson on your Mac." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarayıcı kaydını Mac’inde başlat."
+          }
+        }
+      }
+    },
+    "Stop recording" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydı durdur"
+          }
+        }
+      }
+    },
+    "Filled a field" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir alan dolduruldu"
+          }
+        }
+      }
+    },
+    "Clicked a control" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir öğeye tıklandı"
+          }
+        }
+      }
+    },
+    "Action name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşlem adı"
+          }
+        }
+      }
+    },
+    "Use up to 48 lowercase letters, numbers, hyphens or underscores." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En fazla 48 küçük harf, rakam, kısa çizgi veya alt çizgi kullan."
+          }
+        }
+      }
+    },
+    "Save action" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İşlemi kaydet"
+          }
+        }
+      }
+    },
+    "Discard recording" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydı sil"
+          }
+        }
+      }
+    },
+    "Start recording" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydı başlat"
+          }
+        }
+      }
+    },
+    "A sensitive field isn’t teachable." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hassas bir alan kayda alınamaz."
+          }
+        }
+      }
+    },
+    "A file upload isn’t teachable." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosya yükleme kayda alınamaz."
+          }
+        }
+      }
+    },
+    "The lesson moved outside its starting page." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıt, başladığı sayfanın dışına çıktı."
+          }
+        }
+      }
+    },
+    "The lesson reached its recording limit." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıt, adım sınırına ulaştı."
+          }
+        }
+      }
+    },
+    "There were no supported steps to save." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydedilebilecek bir adım yoktu."
+          }
+        }
+      }
+    },
+    "Max couldn’t identify a step safely." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bir adımı güvenli biçimde tanımlayamadı."
+          }
+        }
+      }
+    },
     "A chat you wrote in was deleted on another device. Your unsent text is in this new chat’s message field." : {
       "localizations" : {
         "en" : {

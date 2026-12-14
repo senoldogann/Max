@@ -158,6 +158,10 @@ _ALIASES = {
     "secret-save": "secret-requests",
     "secret-cancel": "secret-requests",
     "ideas-refresh": "message-send",
+    "browser-teach-start": "browser-teach",
+    "browser-teach-stop": "browser-teach",
+    "browser-teach-discard": "browser-teach",
+    "browser-teach-save": "browser-teach",
 }
 
 

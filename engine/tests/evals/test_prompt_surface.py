@@ -108,6 +108,11 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "mail_read",
         "mail_draft",
         "web_fetch",
+        # Task 321: the shell tools are deferred like the goal tools;
+        # the prompt names shell_run, so ToolSearch loads it on demand.
+        "shell_run",
+        "shell_poll",
+        "shell_kill",
         "vault_list",
         "fill_secret",
         "present_page",

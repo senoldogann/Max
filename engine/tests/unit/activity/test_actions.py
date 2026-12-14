@@ -52,6 +52,9 @@ EXPECTED_TOOLS = {
     "mail_read",
     "mail_draft",
     "web_fetch",
+    "shell_run",
+    "shell_poll",
+    "shell_kill",
     "request_secret",
 }
 

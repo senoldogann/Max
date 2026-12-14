@@ -32,6 +32,13 @@ def test_mail_reads_are_sources_and_a_draft_is_not() -> None:
     assert not is_taint_source("mail_draft")
 
 
+def test_shell_output_is_a_source() -> None:
+    """Merge of main into #522: main's shell tools served with no class, so
+    the served-tool check failed; a command prints outside words."""
+    for tool in ("shell_run", "shell_poll", "shell_kill"):
+        assert is_taint_source(tool)
+
+
 def test_a_reply_notice_is_an_untrusted_item_with_fixed_text() -> None:
     """review-522-r1, findings 2 and 5: the notice's card holds the stranger's
     words, and its text, which history replays, holds none of them."""

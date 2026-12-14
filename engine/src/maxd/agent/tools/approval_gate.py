@@ -1,41 +1,37 @@
 """Approvals, decided by the permission policy in every approval mode.
 
-The gate reads the policy fresh on every check (docs/permissions.md):
-the applicable categories are the tool's own category plus the resolved
-risk category, and Block beats Ask, which beats Allow, across them. An
-explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
-saved mode deciding. A SOUL.md write always asks unless blocked, and so
-does giving a page a file the run did not download itself. An
-unreadable policy fails closed for categorized tools, and ``live``
-re-reads the policy so a mid-run Block refuses the next step of a
-multi-step act. Each check and each ``live`` reads the policy and the
-run state in one statement on one connection, off the event loop, so
-a locked database waits in a thread and never holds the loop
-(task 397).
+The gate reads the policy fresh on every check (docs/permissions.md): the applicable categories are
+the tool's own category plus the resolved risk category, and Block beats Ask, which beats Allow,
+across them. An explicit Ask or Block applies in Full Auto too; Inherit keeps the run's saved mode
+deciding. A SOUL.md write, giving a page a file the run did not download, and a run download going
+to another site (task 398) always ask unless blocked. An unreadable policy fails closed for
+categorized tools, and ``live`` re-reads the policy so a mid-run Block refuses the next step of a
+multi-step act. Each check and each ``live`` reads the policy and the run state in one statement on
+one connection, off the event loop, so a locked database never blocks the loop (task 397).
 """
 
 import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
+from dataclasses import replace
 from time import perf_counter
 from typing import Protocol
 
-from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_categories import (
-    RISK,
     always_asks,
-    applicable,
+    applicable_categories,
     blocked_reason,
     blocking_category,
     line_category,
     never_asks,
+    risk_category,
+    shell_categories,
 )
-from maxd.agent.tools.gate_redaction import redacted_details, redacted_presentation
-from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import (
+    ApprovalPresentation,
     approval_presentation,
     presentation_json,
 )
@@ -44,6 +40,7 @@ from maxd.approvals.types import (
     ApprovalOpenRefusal,
     ApprovalRequest,
     ApprovalResolution,
+    ApprovalTitleArgs,
 )
 from maxd.desktop.protected import (
     PROTECTED_APP_BUNDLE_IDS,
@@ -55,6 +52,7 @@ from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
+from maxd.json_types import JsonObject
 from maxd.store.gate_state import GateState, read_gate_state
 from maxd.store.policy import (
     CategoryId,
@@ -77,25 +75,56 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
     "hard_deny": "hard_denied",
 }
 
-#: Set while a check is showing the owner a card, so the sink's line can say
-#: ``asked`` rather than a plain ``allowed`` or ``refused``.
+#: Set while a check shows a card, so the sink's line can say ``asked``.
 _ASKED: ContextVar[bool] = ContextVar("max_gate_asked", default=False)
-#: The broker's answer when a card was shown: allow, deny or expired. A support
-#: reader needs it to tell "I said no" from "it timed out".
+#: The broker's answer when a card was shown: allow, deny or expired.
 _RESOLUTION: ContextVar[ApprovalResolution | None] = ContextVar("max_gate_resolution", default=None)
-#: Why this check refused, so a refusal reads as a Block, an unreadable policy,
-#: a run that ended, a hard denial or the owner's own decision.
+#: Why this check refused: Block, unreadable policy, ended, hard deny, owner.
 _REASON: ContextVar[GateReason | None] = ContextVar("max_gate_reason", default=None)
-
 _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
 _REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
-
 _ENDED = "This run has ended. The action was not taken."
 
 
 class RunLiveness(Protocol):
     def is_live(self, run: RunContext) -> bool: ...
+
+
+def _redacted_presentation(
+    run: RunContext, presentation: ApprovalPresentation
+) -> ApprovalPresentation:
+    """The card with the run's filled secrets redacted from its title args and rows."""
+    redact = run.activity.redact
+    args = presentation.title_args
+    return replace(
+        presentation,
+        title_args=ApprovalTitleArgs(
+            site=redact(args.site),
+            app=redact(args.app),
+            control=redact(args.control),
+            goal=redact(args.goal),
+            file=redact(args.file),
+        ),
+        details=tuple(
+            replace(detail, value=redact(detail.value)) for detail in presentation.details
+        ),
+    )
+
+
+def _redacted_details(run: RunContext, details: JsonObject) -> JsonObject:
+    """``details`` with its strings redacted through the run's filled secrets."""
+    redacted: JsonObject = {}
+    for key, value in details.items():
+        if isinstance(value, str):
+            redacted[key] = run.activity.redact(value)
+        elif isinstance(value, list):
+            redacted[key] = [
+                run.activity.redact(item) if isinstance(item, str) else item for item in value
+            ]
+        else:
+            redacted[key] = value
+    return redacted
 
 
 class ApprovalGate:
@@ -128,10 +157,15 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = RISK.get(classify(classifier_target(tool, target)).category)
-        if risk is None:
+        # A shell line's union can ask on a non-primary kind (r4):
+        # delete=Allow with send=Ask still asks.
+        risks = shell_categories(target) if tool == "shell_run" else ()
+        if tool != "shell_run":
+            risk = risk_category(tool, target)
+            risks = (risk,) if risk is not None else ()
+        if not risks:
             return False
-        categories, _ = applicable(tool, target)
+        categories, _ = applicable_categories(tool, target)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
@@ -140,7 +174,7 @@ class ApprovalGate:
             category: effective_result(category, policy.choice_for(category), run.approval_mode)
             for category in categories
         }
-        return results.get(risk) == "ask" and "block" not in results.values()
+        return any(results.get(risk) == "ask" for risk in risks) and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it.
@@ -183,16 +217,14 @@ class ApprovalGate:
         )
 
     async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        categories, primary = applicable(tool, target)
+        categories, primary = applicable_categories(tool, target)
         mode = run.approval_mode
 
         def live() -> bool:
-            # Every allowed decision carries ``live`` so each step of a
-            # multi-step act re-checks after a Stop and after a policy
-            # change to Block, not only approved risky steps. One
-            # snapshot read; callers on the event loop run it in a
-            # thread (``refusal_off_loop``, the drivers' step checks),
-            # and the desktop driver already calls it on its worker.
+            # Every allowed decision carries ``live`` so each step of a multi-step
+            # act re-checks after a Stop and after a policy change to Block, not
+            # only approved risky steps. One snapshot read; event-loop callers run
+            # it in a thread, and the desktop driver calls it on its worker.
             if not self.tokens.is_live(run):
                 return False
             state = self._snapshot(run)
@@ -201,6 +233,11 @@ class ApprovalGate:
         if not self.tokens.is_live(run):
             _REASON.set("ended")
             return GateDecision(False, _ENDED)
+        if tool == "shell_run" and "refused" in target.shell_kinds:
+            # Hard deny, defense in depth: the tool refuses sudo before
+            # the gate, and no approval may allow it here either.
+            _REASON.set("hard_deny")
+            return GateDecision(False, "sudo is refused; the owner runs it.")
         # Bundle IDs compare case-folded: Launch Services resolves them
         # case-insensitively, so a wrong-case ID is the same app (task 323).
         bundle = (target.app_bundle_id or "").casefold()
@@ -257,13 +294,12 @@ class ApprovalGate:
         _ASKED.set(True)
         started = perf_counter()
         started_at = utc_now_iso()
-        # The summary and details are owner-facing, and the target can
-        # carry a filled secret (a page echo, a field name): redact them
-        # — and the card built from the same target — through the run's
-        # ledger before they reach a card or the trail.
-        details = redacted_details(run, target_details(target))
+        # The summary and details are owner-facing, and the target can carry a
+        # filled secret (a page echo, a field name): redact them — and the card
+        # built from the same target — before they reach a card or the trail.
+        details = _redacted_details(run, target_details(target))
         summary = run.activity.redact(approval_summary(primary, details))
-        presentation = redacted_presentation(run, approval_presentation(tool, primary, target))
+        presentation = _redacted_presentation(run, approval_presentation(tool, primary, target))
         details["presentation"] = presentation_json(presentation)
         try:
             status = await self.broker.request(

@@ -2,10 +2,10 @@
 
 ``TAINT_SOURCES`` names every tool whose result carries words Max and
 the owner did not write: a page, an app's screen, a calendar invite, a
-mail, or an earlier chat that may hold them. Conversation taint (task
-319) marks the conversation for exactly these names before the model
-reads the result; until it lands, the registry is the contract, and a
-test fails when a served tool is in neither set below.
+mail, a command's output, or an earlier chat that may hold them.
+Conversation taint (task 319) marks the conversation for exactly these
+names before the model reads the result; until it lands, the registry
+is the contract, and a test fails when a served tool is in neither set below.
 
 ``OWN_TEXT_TOOLS`` are the tools whose result is the engine's own words
 or the owner's: a status line, the owner's answer, a stored goal.
@@ -44,6 +44,12 @@ TAINT_SOURCES: frozenset[str] = frozenset(
         "memory_recall",
         "mail_search",
         "mail_read",
+        # A command's output is whatever the program printed: a file, a
+        # download, a server's reply (task 321). A kill returns the job's
+        # last output too.
+        "shell_run",
+        "shell_poll",
+        "shell_kill",
     }
 )
 

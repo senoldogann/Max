@@ -1,4 +1,4 @@
--- user_version 30
+-- user_version 31
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -110,6 +110,12 @@ CREATE INDEX secret_requests_status_created
 -- (implicit);
 
 -- index sqlite_autoindex_problem_reports_1 on problem_reports
+-- (implicit);
+
+-- index sqlite_autoindex_run_resumes_1 on run_resumes
+-- (implicit);
+
+-- index sqlite_autoindex_run_resumes_2 on run_resumes
 -- (implicit);
 
 -- index sqlite_autoindex_runs_1 on runs
@@ -300,6 +306,17 @@ CREATE TABLE run_events (
         type TEXT NOT NULL,
         data TEXT NOT NULL,
         created_at TEXT NOT NULL
+    );
+
+-- table run_resumes on run_resumes
+CREATE TABLE run_resumes (
+        original_run_id TEXT PRIMARY KEY REFERENCES runs(id),
+        new_run_id TEXT UNIQUE REFERENCES runs(id),
+        kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
+        note TEXT NOT NULL,
+        due_at TEXT,
+        created_at TEXT NOT NULL,
+        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
     );
 
 -- table runs on runs

@@ -1,9 +1,10 @@
-"""Which permission categories a tool call falls under, and when it asks.
+"""Which permission categories a gated tool call falls under.
 
-Pure: the gate (``approval_gate``) reads the policy and the run state;
-these functions only map a tool and its target to categories and say
-whether a call asks whatever the mode. Split out of the gate to keep it
-under the file limit (review-522-r1).
+Split from :mod:`maxd.agent.tools.approval_gate` (review-424-r2, the
+400-line limit): pure policy over the tool name and its resolved
+target, with no broker, store or run state. The gate reads the policy
+and decides; this module only names the categories that decision
+covers, which of them is most specific, and the calls that always ask.
 """
 
 from maxd.agent.gate.classifier import RiskCategory, classify
@@ -13,7 +14,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.store.gate_state import GateState
 from maxd.store.policy import CATEGORIES, CategoryId, effective_result
 
-RISK: dict[RiskCategory, CategoryId] = {
+_RISK_CATEGORIES: dict[RiskCategory, CategoryId] = {
     RiskCategory.PAYMENT: "payment",
     RiskCategory.SEND: "send",
     RiskCategory.DELETE: "delete",
@@ -36,7 +37,7 @@ def line_category(tool: str, target: ToolTarget) -> CategoryId | None:
     A goal tool has no category at all, so its line carries none rather than
     failing the check it reports on.
     """
-    categories, primary = applicable(tool, target)
+    categories, primary = applicable_categories(tool, target)
     if primary is not None:
         return primary
     return categories[0] if categories else None
@@ -65,7 +66,63 @@ def tool_category(tool: str) -> CategoryId | None:
     return None
 
 
-def applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
+def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
+    match kind:
+        case "delete":
+            return "delete"
+        case "send":
+            return "send"
+        case "run_commands" | "always_ask":
+            return "system_settings"
+        case "safe" if tainted:
+            return "system_settings"
+        case _:
+            return None
+
+
+def shell_categories(target: ToolTarget) -> tuple[CategoryId, ...]:
+    """The categories a shell command's classification maps to (task 321).
+
+    A line carries the union of its segments' kinds (review-424-r4),
+    so it can fall under several categories at once: ``rm x; curl -d
+    @f URL`` is delete and send, and a Block on either blocks it. A
+    safe read-only command has none and never asks in a clean chat;
+    in a tainted chat every command asks, safe ones included, in every
+    mode (lead decision on task 321, matching memory writes). Deletes
+    and network senders use their own categories. Everything else is
+    the ``run_commands`` category of task 320, which has not landed:
+    until it does, it interim-maps to ``system_settings`` and always
+    asks (see ``always_asks``), which is stricter than the design,
+    never looser. Landing 320 replaces this mapping with
+    ``run_commands``.
+    """
+    found = {
+        category
+        for kind in target.shell_kinds
+        if (category := _kind_category(kind, target.tainted)) is not None
+    }
+    return tuple(category for category in CATEGORIES if category in found)
+
+
+def shell_category(target: ToolTarget) -> CategoryId | None:
+    """The primary shell category: the primary kind's mapping."""
+    primary = target.shell_kind
+    return _kind_category(primary, target.tainted) if primary is not None else None
+
+
+def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    if tool == "memory_write" and target.name == "soul":
+        # A SOUL.md write changes standing behavior: system settings on top
+        # of memory, so a Block on either refuses it.
+        return "system_settings"
+    if tool == "shell_run":
+        return shell_category(target)
+    return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
+
+
+def applicable_categories(
+    tool: str, target: ToolTarget
+) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
     """Applicable categories in catalog order, and the most specific one.
 
     The most specific is the resolved risk category when there is one,
@@ -73,13 +130,11 @@ def applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], C
     ``category`` older readers see.
     """
     own = tool_category(tool)
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
-        # of memory, so a Block on either refuses it.
-        risk: CategoryId | None = "system_settings"
-    else:
-        risk = RISK.get(classify(classifier_target(tool, target)).category)
+    risk = risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
+    if tool == "shell_run":
+        # Every kind in the union applies, not only the primary (r4).
+        found |= set(shell_categories(target))
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
@@ -95,13 +150,26 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     cannot relax it below Ask. So does giving a page a file the run did
     not download itself (task 327): the upload happens after the run read
     a web page, so the instruction may have come from the page, and a file
-    that leaves the Mac cannot be taken back. A file the run downloaded
-    itself reaches the gate as ``upload_run_file``, never ``upload``. The
-    Mail tools ask too (``MAIL_TOOLS``)."""
+    that leaves the Mac cannot be taken back. A download given to a
+    different origin than it came from, or one whose origin is
+    unknown, is the same case (task 398): the page asking for it may be
+    another site harvesting a file from a signed-in one. Both reach the
+    gate as ``upload``; only a download going back to its own origin
+    reaches it as ``upload_run_file``. The Mail tools ask too
+    (``MAIL_TOOLS``)."""
     if tool == "memory_write" and target.name == "soul":
         return True
     if tool in MAIL_TOOLS:
         return True
+    if tool == "shell_run":
+        # osascript always asks, and so does every command in a tainted
+        # conversation, safe ones included, Full Auto included (lead
+        # decision on task 321). A plain run_commands command also asks
+        # until the category lands (task 320): the interim mapping is
+        # stricter than the design, and landing 320 drops that clause.
+        if target.shell_kinds & {"run_commands", "always_ask"}:
+            return True
+        return target.tainted and bool(target.shell_kinds) and "refused" not in target.shell_kinds
     # Loading an extension is code that sees every page and every sign-in and is
     # loaded again at each start (task 560): both cards are asked in every mode.
     if tool == "browser_extension_load" and target.action in ("install", "persistence"):

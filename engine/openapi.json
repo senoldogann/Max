@@ -6,6 +6,138 @@
     "x-max-api-version": 3
   },
   "paths": {
+    "/v1/browser-teach/start": {
+      "post": {
+        "summary": "Start",
+        "operationId": "start_v1_browser_teach_start_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach/stop": {
+      "post": {
+        "summary": "Stop",
+        "operationId": "stop_v1_browser_teach_stop_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeachLessonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach/discard": {
+      "post": {
+        "summary": "Discard",
+        "operationId": "discard_v1_browser_teach_discard_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeachLessonBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach/save": {
+      "post": {
+        "summary": "Save",
+        "operationId": "save_v1_browser_teach_save_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeachSaveBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/health": {
       "get": {
         "summary": "Health",
@@ -35,6 +167,24 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VersionOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/browser-teach": {
+      "get": {
+        "summary": "Status",
+        "operationId": "status_v1_browser_teach_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachState"
                 }
               }
             }
@@ -741,6 +891,45 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/runs/{run_id}/resume": {
+      "post": {
+        "summary": "Resume Run",
+        "operationId": "resume_run_v1_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -2779,6 +2968,11 @@
           "is_main_chat": {
             "type": "boolean",
             "title": "Is Main Chat"
+          },
+          "can_resume": {
+            "type": "boolean",
+            "title": "Can Resume",
+            "default": false
           }
         },
         "type": "object",
@@ -2830,6 +3024,10 @@
             "type": "boolean",
             "title": "Sensitive",
             "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalDetailKind",
+            "default": "detail"
           }
         },
         "type": "object",
@@ -2838,6 +3036,13 @@
           "value"
         ],
         "title": "ApprovalDetailEvent"
+      },
+      "ApprovalDetailKind": {
+        "type": "string",
+        "enum": [
+          "detail",
+          "command"
+        ]
       },
       "ApprovalDetailOut": {
         "properties": {
@@ -2853,6 +3058,10 @@
             "type": "boolean",
             "title": "Sensitive",
             "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalDetailKind",
+            "default": "detail"
           }
         },
         "type": "object",
@@ -4615,6 +4824,11 @@
                 "type": "null"
               }
             ]
+          },
+          "can_resume": {
+            "type": "boolean",
+            "title": "Can Resume",
+            "default": false
           }
         },
         "type": "object",
@@ -4623,7 +4837,7 @@
           "message"
         ],
         "title": "MessageFailureOut",
-        "description": "The error that ended the run a user message started, when it left no reply."
+        "description": "The error that ended the run a user message started, when it left no reply.\n\n``can_resume`` says the run was cut off and the owner may resume it\nthrough ``POST /v1/runs/{run_id}/resume`` (task 333); additive, and\nfalse for every failure an older engine would have shown."
       },
       "MessageOut": {
         "properties": {
@@ -6224,6 +6438,121 @@
             "const": "invalid"
           }
         ]
+      },
+      "TeachIssue": {
+        "type": "string",
+        "enum": [
+          "address",
+          "sensitive",
+          "upload",
+          "popup",
+          "frame",
+          "ambiguous",
+          "limit",
+          "empty",
+          "interrupted"
+        ],
+        "title": "TeachIssue"
+      },
+      "TeachLessonBody": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Lesson Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id"
+        ],
+        "title": "TeachLessonBody"
+      },
+      "TeachPhase": {
+        "type": "string",
+        "enum": [
+          "recording",
+          "review",
+          "unsupported"
+        ],
+        "title": "TeachPhase"
+      },
+      "TeachSaveBody": {
+        "properties": {
+          "lesson_id": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{32}$",
+            "title": "Lesson Id"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lesson_id",
+          "name"
+        ],
+        "title": "TeachSaveBody"
+      },
+      "TeachState": {
+        "properties": {
+          "phase": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeachPhase"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lesson_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lesson Id"
+          },
+          "steps": {
+            "type": "integer",
+            "title": "Steps",
+            "default": 0
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TeachIssue"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "review": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "click",
+                "type",
+                "scroll"
+              ]
+            },
+            "type": "array",
+            "title": "Review",
+            "default": []
+          }
+        },
+        "type": "object",
+        "title": "TeachState"
       },
       "TextDeltaEvent": {
         "properties": {
