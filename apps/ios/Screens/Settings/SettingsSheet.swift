@@ -72,6 +72,8 @@ struct SettingsSheet: View {
                 switch item.id {
                 case "Appearance":
                     AppearanceSettingsView()
+                case "About":
+                    AboutSettingsView(connection: connection)
                 case "Permissions":
                     PermissionsSettingsView(
                         connection: connection, unavailableButton: unavailableButton
