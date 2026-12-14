@@ -6,8 +6,9 @@ other people's words, so it is fenced like web content and reported to
 the taint seam. Sending goes through the approval gate as a send and asks
 in every mode while the chat is tainted, then through the AppleScript
 adapter. ``one_time_code`` returns only a code, its sender and its age,
-from a text naming the registrable domain of the http(s) page the run is
-on, and nothing without such a page. All three ask in every mode until
+from a text naming the host of the http(s) page the run is on (or a domain
+that host sits under), and nothing without such a page. All three ask in
+every mode until
 conversation taint lands (:mod:`maxd.agent.taint`). No message text or
 code reaches a log, a step, a diagnostics line or the stored tool digest:
 results go to the model only.
@@ -170,18 +171,23 @@ class MessagesTools:
         except ValidationError:
             return ToolResult("one_time_code takes no arguments.", True)
         # No http(s) page, no code (review 528 r1, H4): with no site to
-        # match, any service's code could go anywhere.
-        domain = registrable_domain(await self._page_host(run))
+        # match, any service's code could go anywhere. The match is on the
+        # page's full host, not its registrable domain, so a user-content
+        # page under a first-party domain gets nothing (review 528 r2, N3).
+        host = (await self._page_host(run) or "").strip(".").lower()
+        domain = registrable_domain(host)
         if domain is None:
             return ToolResult(_NO_PAGE, True)
-        decision = await self._gate.check(
-            run, "one_time_code", ToolTarget("", "one_time_code", name=domain)
-        )
+        target = ToolTarget("", "read", name=host, app_bundle_id=MESSAGES_BUNDLE_ID)
+        decision = await self._gate.check(run, "one_time_code", target)
         if refusal := await refusal_off_loop(decision, "Messages access denied."):
             return ToolResult(refusal, True)
         # The tab may have moved while the card waited: the code is for
-        # the page the owner approved, and only while it is still open.
-        if registrable_domain(await self._page_host(run)) != domain:
+        # the page the owner approved, and only while it is still open on
+        # the same registrable domain. matching_codes then binds the code
+        # to the current host, so a user-content host never reuses it.
+        current = (await self._page_host(run) or "").strip(".").lower()
+        if registrable_domain(current) != domain:
             return ToolResult("The page changed; call one_time_code again on it.", True)
         now = self._now()
         since = now - timedelta(minutes=DEFAULT_WINDOW_MINUTES)
@@ -192,7 +198,7 @@ class MessagesTools:
         except TimeoutError:
             return ToolResult("Reading Messages timed out. Try again.", True)
         note_untrusted_read(run, "one_time_code")
-        found = matching_codes(texts, now, DEFAULT_WINDOW_MINUTES, domain)
+        found = matching_codes(texts, now, DEFAULT_WINDOW_MINUTES, current)
         return ToolResult(describe_codes(found, now, domain, DEFAULT_WINDOW_MINUTES), False)
 
     async def send(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -229,7 +235,9 @@ class MessagesTools:
         return ToolResult(f"Messages accepted the message to {recipient.value}.", False)
 
     async def _read_refusal(self, run: RunContext, tool: str) -> str | None:
-        decision = await self._gate.check(run, tool, ToolTarget("", tool))
+        decision = await self._gate.check(
+            run, tool, ToolTarget("", "read", app_bundle_id=MESSAGES_BUNDLE_ID)
+        )
         return await refusal_off_loop(decision, "Messages access denied.")
 
     async def _off_loop[T](self, read: Callable[[], T]) -> T:

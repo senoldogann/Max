@@ -14,7 +14,7 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 """
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.message_card import message_presentation
+from maxd.approvals.message_card import message_presentation, messages_read_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
@@ -331,6 +331,8 @@ def approval_presentation(
             return _shell(category, target)
         case "messages_send":
             return message_presentation(_category(category), target)
+        case "messages_read" | "one_time_code":
+            return messages_read_presentation(_category(category), target)
         case _:
             return _generic(category, target)
 

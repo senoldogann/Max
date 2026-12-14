@@ -3,18 +3,23 @@
 A message counts only when it says it carries a code (a keyword in English
 or Turkish), and the code is the candidate nearest that keyword. A code is
 returned only for an http(s) page, and only from a message that names that
-page's registrable domain (eTLD+1 by the public suffix list, private
-section included) as a whole token: ``mybank.com`` for
-``login.mybank.com``, never ``mybank`` alone, a lookalike suffix, a shared
-host's parent (``github.io``) or the sender (review 528 r1, H3). With no
-such page there is no code at all (H4). Two senders with different codes
-naming one domain are ambiguous, so neither is returned (L5): anyone can
-text the owner a code. Only the code, the sender and the age leave this
-module; the message text never does.
+page's host as a whole token: the page host itself, or a subdomain of a
+host the message names (``@mybank.com`` serves ``login.mybank.com``), never
+``mybank`` alone, a lookalike suffix, a shared host's parent
+(``github.io``) or the sender (review 528 r1, H3), a user-content host
+under the same registrable domain (``@accounts.google.com`` serves
+``accounts.google.com``, never ``sites.google.com``; review 528 r2, N3),
+or the ASCII tail of an IDN name (``şirket.com.tr`` never names
+``irket.com.tr``; N1). With no such page there is no code at all (H4).
+Two senders with different codes naming one domain are ambiguous, so
+neither is returned (L5): anyone can text the owner a code. Only the
+code, the sender and the age leave this module; the message text never
+does.
 """
 
 import ipaddress
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -39,6 +44,37 @@ _CANDIDATE = re.compile(
 _CURRENCY_AFTER = re.compile(r"\s?(?:tl|try|usd|eur|gbp|lira|dollars?|euros?)\b", re.IGNORECASE)
 #: A domain-like run of characters in a message, compared whole.
 _DOMAIN_TOKEN = re.compile(r"[a-z0-9](?:[a-z0-9.\-]*[a-z0-9])?")
+
+
+def _continues_word(text: str, index: int) -> bool:
+    """Whether the character at ``index`` is part of a word the token split.
+
+    A letter or a digit does it, ASCII or not, and so does a combining mark:
+    a decomposed ``ü`` is a letter plus U+0308, and the mark sits between
+    that letter and the ASCII tail (review 528 r2, N1).
+    """
+    char = text[index]
+    return char.isalnum() or unicodedata.category(char)[0] == "M"
+
+
+def _domain_tokens(text: str) -> list[str]:
+    """Domain-like tokens in ``text``, each bounded by a non-letter, non-digit.
+
+    ``_DOMAIN_TOKEN`` stops at a non-ASCII letter, so a text naming an IDN
+    domain (``şirket.com.tr``) also carries the ASCII tail after the last
+    non-ASCII letter (``irket.com.tr``). A token that starts or ends next
+    to a letter or digit — ASCII or not, a combining mark included — is
+    that tail, not a domain the text names, so it is dropped
+    (review 528 r2, N1).
+    """
+    tokens: list[str] = []
+    for match in _DOMAIN_TOKEN.finditer(text):
+        if match.start() and _continues_word(text, match.start() - 1):
+            continue
+        if match.end() < len(text) and _continues_word(text, match.end()):
+            continue
+        tokens.append(match.group())
+    return tokens
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,22 +142,41 @@ def registrable_domain(host: str | None) -> str | None:
 def names_domain(text: str, domain: str) -> bool:
     """Whether ``text`` names ``domain`` as a whole token, or a subdomain of it."""
     return any(
-        token == domain or token.endswith(f".{domain}")
-        for token in _DOMAIN_TOKEN.findall(text.casefold())
+        token == domain or token.endswith(f".{domain}") for token in _domain_tokens(text.casefold())
     )
 
 
+def names_page_host(text: str, host: str) -> bool:
+    """Whether ``text`` names ``host`` or a domain ``host`` sits under.
+
+    A WebOTP-style code binds to the page's exact host, so a text naming
+    ``accounts.google.com`` must not hand its code to a user-content page
+    on ``sites.google.com`` even though both share the registrable domain
+    (review 528 r2, N3). ``host`` matches a token the text names only when
+    it equals the token or is a subdomain of it, and the token stays inside
+    ``host``'s registrable domain (the floor that keeps a bare suffix like
+    ``com`` from matching every ``*.com`` page).
+    """
+    domain = registrable_domain(host)
+    if domain is None:
+        return False
+    for token in _domain_tokens(text.casefold()):
+        if (token == host or host.endswith(f".{token}")) and registrable_domain(token) == domain:
+            return True
+    return False
+
+
 def matching_codes(
-    texts: Sequence[IncomingText], now: datetime, minutes: int, domain: str
+    texts: Sequence[IncomingText], now: datetime, minutes: int, host: str
 ) -> tuple[FoundCode, ...]:
-    """Codes within ``minutes`` of ``now`` from texts naming ``domain``, newest first."""
+    """Codes within ``minutes`` of ``now`` from texts naming ``host``, newest first."""
     since = now - timedelta(minutes=minutes)
     found: list[FoundCode] = []
     for item in sorted(texts, key=lambda text: text.received_at, reverse=True):
         if item.received_at < since or item.received_at > now + timedelta(minutes=1):
             continue
         code = extract_code(item.text)
-        if code is not None and names_domain(item.text, domain):
+        if code is not None and names_page_host(item.text, host):
             found.append(FoundCode(code, item.source, item.sender, item.received_at))
     return tuple(found)
 

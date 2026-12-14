@@ -125,10 +125,15 @@ _RECIPIENT_HELP = (
 
 def text_refusal(text: str) -> str | None:
     """Why ``text`` cannot be sent, or ``None``: a NUL or other control character
-    other than a newline or tab is refused before the gate (review 528 r1, M3).
-    Format characters stay; the card shows them as escapes (H1)."""
+    other than a newline or tab is refused before the gate (review 528 r1, M3),
+    and so is a variation selector from the supplement block, which has no use
+    in chat and can smuggle bytes past a card (review 528 r2, N2). Other
+    format and variation-selector characters stay; the card shows them as
+    escapes (H1, N2)."""
     if any(unicodedata.category(c) == "Cc" and c not in _TEXT_CONTROLS_ALLOWED for c in text):
         return "text has a control character; send plain text (newlines and tabs are fine)."
+    if any(0xE0100 <= ord(c) <= 0xE01EF for c in text):
+        return "text has variation selectors; send plain text without them."
     return None
 
 
