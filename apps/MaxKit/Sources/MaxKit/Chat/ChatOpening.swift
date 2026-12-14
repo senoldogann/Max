@@ -83,7 +83,8 @@ public func fetchCarriedChatStart(
         let mode = try? await conversation.get()
         return OpenedConversation(
             id: id, messages: stored,
-            approvalMode: mode.flatMap { conversationApprovalMode($0) }
+            approvalMode: mode.flatMap { conversationApprovalMode($0) },
+            origin: mode?.origin
         )
     }
     return ChatStartRound(server: await server, opened: await opened)
