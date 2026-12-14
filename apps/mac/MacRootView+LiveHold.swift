@@ -1,6 +1,15 @@
 import MaxKit
 import SwiftUI
 
+/// The live models held through an offline spell: the browser and desktop
+/// streams, the client they came from, and what the owner had open.
+struct MacLiveModels {
+    let live: LiveViewModel
+    let desktop: DesktopLiveViewModel
+    let client: MaxClient
+    let open: LiveOpenSurfaces
+}
+
 /// Holding the live view through an offline spell, split out of
 /// `MacRootView.swift` so each file stays under the size rule.
 extension MacRootView {

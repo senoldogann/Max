@@ -60,7 +60,7 @@ final class ChatLiveBrowserAdoptionTests: XCTestCase {
             session: URLSession(configuration: .ephemeral),
             diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 10)
         )
-        return ChatSession(client: client, speaker: QuietSpeaker(), cacheStore: nil)
+        return ChatSession(client: client, speaker: QuietSpeaker(), cacheStore: nil, lastReached: nil)
     }
 }
 
