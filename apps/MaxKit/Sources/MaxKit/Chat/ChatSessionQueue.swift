@@ -8,7 +8,16 @@ extension ChatSession {
             return
         }
         let scope = await client.pendingChatScope()
+        let legacyScope = await client.legacyPendingChatScope()
         guard !loadedPendingPosts else { return }
+        do {
+            try migrateLegacyPendingChatScope(root: directory, legacyScope: legacyScope, currentScope: scope)
+        } catch {
+            // The files not moved yet stay where they are; the next launch tries again.
+            chatCacheLogger.warning(
+                "legacy_journal_move_failed error=\(String(describing: error), privacy: .public) legacy_scope=\(legacyScope, privacy: .public) scope=\(scope, privacy: .public)"
+            )
+        }
         let store = PendingChatStore(directory: directory.appendingPathComponent(scope, isDirectory: true))
         pendingStore = store
         do {
@@ -26,7 +35,7 @@ extension ChatSession {
     /// chat the owner never sends in never reaches maxd or the drawer.
     public func send(spoken: Bool, language: String) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isReadOnly else { return }
+        guard !text.isEmpty, canCompose else { return }
         let conversationID: String
         do {
             guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
@@ -43,7 +52,7 @@ extension ChatSession {
         // A session the root replaced meanwhile sends nothing: the text is
         // still in the draft it handed over.
         guard !isDiscarded, self.conversationID == conversationID,
-              draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, !isReadOnly
+              draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, canCompose
         else { return }
         guard loadedPendingPosts else {
             transcript.failure = pendingSaveError()
@@ -53,7 +62,8 @@ extension ChatSession {
         let post = PendingChatSend(
             id: retry?.text == text && retry?.conversationID == conversationID
                 ? (retry?.id ?? UUID()) : UUID(),
-            conversationID: conversationID, text: text, date: retry?.date ?? .now,
+            conversationID: conversationID, text: text,
+            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
             spokenLanguage: spoken ? language : nil, dictated: draftIsDictated
         )
         do {
@@ -235,7 +245,7 @@ extension ChatSession {
     private func reloadAcceptedQueue(in id: String) async throws {
         let stored = try await client.messages(conversationID: id)
         guard conversationID == id, replyTask == nil else { return }
-        transcript.messages = try stored.map(chatMessage(from:))
+        transcript.messages = try chatMessages(from: stored)
         restorePendingBubbles()
     }
 
@@ -250,7 +260,7 @@ extension ChatSession {
         guard replyTask == nil, !isReadOnly, !isDiscarded, let id = conversationID,
             let owner = transcript.messages.first(where: {
                 $0.role == .owner && $0.runID != nil
-                    && ($0.runState == .running || $0.runState == .queued)
+                    && ($0.runState?.isUnfinished ?? false)
             }),
             let runID = owner.runID
         else { return }
@@ -329,7 +339,7 @@ extension ChatSession {
             return
         }
         guard conversationID == id, replyGeneration == generation else { return }
-        guard let messages = try? stored.map(chatMessage(from:)), !messages.isEmpty else { return }
+        guard let messages = try? chatMessages(from: stored), !messages.isEmpty else { return }
         transcript.messages = messages
         restorePendingBubbles()
         writeCache()

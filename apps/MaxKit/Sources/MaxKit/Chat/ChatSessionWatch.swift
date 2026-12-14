@@ -69,6 +69,7 @@ extension ChatSession {
                 return
             }
             engineHasQueue = info.chatQueue == true
+            enginePushAvailable = info.pushAvailable
             consecutiveFailures = 0
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
             flushPendingPosts()
@@ -219,7 +220,7 @@ extension ChatSession {
         let ticket = continuingTicket()
         let stored: [ChatMessage]
         do {
-            stored = try await client.messages(conversationID: id).map(chatMessage(from:))
+            stored = try chatMessages(from: try await client.messages(conversationID: id))
         } catch {
             guard applies(ticket) else {
                 dropStaleLoad("reload after reconnect", failure: error)

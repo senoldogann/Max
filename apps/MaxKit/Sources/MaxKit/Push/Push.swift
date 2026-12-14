@@ -30,13 +30,20 @@ public func hexPushToken(_ token: Data) -> String {
 /// and its `aps.category` is `APPROVAL`; the run kinds carry a string
 /// `run_id`, and a finished run's `aps.category` is `RUN_FINISHED` while
 /// a blocked run's is `RUN_BLOCKED`, so the lock screen hides their text
-/// behind the placeholder the app registered for each category.
-/// Decoding lives here alone, so a key change on the engine
+/// behind the placeholder the app registered for each category. A blocked
+/// run also carries an optional integer `resets_at`, the epoch second its
+/// usage window resets, when the provider said so. A desktop block never
+/// carries one. Decoding lives here alone, so a key change on the engine
 /// side is a one-file change.
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
     case runFinished
-    case runBlocked
+    /// A run blocked on a used-up usage window: the reset second is nil
+    /// when the provider did not say, or the block is a desktop one.
+    /// The owner reads it from the blocked run's activity row, which
+    /// formats the same reset from the feed; the push body stays the
+    /// engine's text.
+    case runBlocked(resetsAt: Int?)
     /// A scheduled run's first failure after a success.
     case runFailed
     /// Ten failures in a row switched the schedule off.
@@ -54,7 +61,7 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     case "run_finished":
         return .runFinished
     case "run_blocked":
-        return .runBlocked
+        return .runBlocked(resetsAt: userInfo["resets_at"] as? Int)
     case "run_failed":
         return .runFailed
     case "schedule_disabled":

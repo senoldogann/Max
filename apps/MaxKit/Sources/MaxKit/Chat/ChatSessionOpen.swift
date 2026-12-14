@@ -48,6 +48,7 @@ extension ChatSession {
                 return round.server
             }
             engineHasQueue = info.chatQueue == true
+            enginePushAvailable = info.pushAvailable
         }
         guard applies(ticket) else {
             dropStaleLoad("start", failure: staleStartFailure(round))
@@ -58,7 +59,7 @@ extension ChatSession {
         do {
             _ = try round.server.get()
             opened = try round.opened.get()
-            connection = .connected(try (opened?.messages ?? []).map(chatMessage(from:)))
+            connection = .connected(try chatMessages(from: opened?.messages ?? []))
         } catch {
             opened = nil
             connection = isConnectionError(error)
@@ -136,7 +137,7 @@ extension ChatSession {
         let messages: [ChatMessage]
         do {
             fetched = try await fetchConversationOpening(id: id, calls: .live(client))
-            messages = try fetched.opened.messages.map(chatMessage(from:))
+            messages = try chatMessages(from: fetched.opened.messages)
         } catch {
             await openFailed(error, id: id, ticket: ticket)
             return
@@ -332,7 +333,7 @@ func loadedChatCache(from store: ChatCacheStore) -> LoadedChatCache {
     }
     guard case .cache(let cache) = load else { return LoadedChatCache(load: load, messages: nil) }
     do {
-        return LoadedChatCache(load: load, messages: try cache.messages.map(chatMessage(from:)))
+        return LoadedChatCache(load: load, messages: try chatMessages(from: cache.messages))
     } catch {
         chatCacheLogger.warning(
             "Couldn't map the cached chat: \(ownerFacingErrorText(for: error), privacy: .public)"
