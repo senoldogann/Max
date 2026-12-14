@@ -157,8 +157,8 @@ def test_a_failed_terminal_write_is_retried_and_a_later_stop_finishes(
         launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
 
@@ -208,9 +208,9 @@ def test_stopping_a_queued_run_that_starts_at_the_same_moment(
         terminal: TryEndGate | None = None
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
-            third = launcher.interactive(chat.id, "third", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
+            third = launcher.interactive(chat.id, "third", None, ())
             assert first is not None and second is not None and third is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             terminal = TryEndGate(monkeypatch, second, 0)
@@ -311,7 +311,7 @@ def test_a_stop_arriving_while_close_waits_is_waited_for(
         closed = False
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await gate.wait_started()
             run_task = next(iter(launcher.tasks))

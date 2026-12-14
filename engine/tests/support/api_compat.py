@@ -240,6 +240,7 @@ def _schema(
         )
     differences = _r.enum(context, where, direction, base, head)
     differences += _r.scalar(where, base, head)
+    differences += _r.bounds(where, direction, base, head)
     differences += _object(context, where, direction, base, head, seen)
     differences += _additional(context, where, direction, base, head, seen)
     if "items" in base or "items" in head:
@@ -268,6 +269,9 @@ def _additional(
         return []
     if isinstance(base_ap, dict) and isinstance(head_ap, dict):
         return _schema(context, f"{where}{{}}", direction, base_ap, head_ap, seen)
+    refused = _r.additional_forbidden(where, direction, base, head)
+    if refused is not None:
+        return refused
     return _r.both("unclassified", "unclassified", f"{where}: additionalProperties changed")
 
 
