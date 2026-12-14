@@ -136,6 +136,7 @@ public func reportRouteTemplate(path: String) -> String {
         ["v1", "pairing", "pending", "{id}", "decision"],
         ["v1", "devices"], ["v1", "devices", "{id}"],
         ["v1", "reports", "{id}"],
+        ["v1", "media", "{id}"],
     ]
     // The template with the most literal segments wins, so
     // `v1/ideas/refresh` is itself and not an idea id.

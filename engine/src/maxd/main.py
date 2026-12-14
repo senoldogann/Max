@@ -57,6 +57,7 @@ from maxd.desktop.service import DesktopService
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import DiagnosticsSink
 from maxd.json_logging import configure_logging
+from maxd.media.pictures import CardPictures
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
 from maxd.notify.service import build_notifier
@@ -218,7 +219,7 @@ def tool_registry(
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(WatchVideoTools.on_this_mac(gate).registry())
         .combined(GenerateImage.on_this_mac(settings).registry())
-        .combined(PresentItems().registry())
+        .combined(PresentItems(CardPictures.on_this_mac(settings)).registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())

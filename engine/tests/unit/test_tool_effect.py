@@ -22,7 +22,6 @@ from maxd.agent.tool_effect import tool_effect
         "memory_recall",
         "calendar_events",
         "reminders_list",
-        "present_items",
     ],
 )
 def test_read_only_tools(name: str) -> None:
@@ -33,6 +32,8 @@ def test_read_only_tools(name: str) -> None:
     "name",
     [
         "browser_navigate",
+        # Fetches each card's page and picture since task 626.
+        "present_items",
         "browser_act",
         "browser_upload",
         "desktop_act",

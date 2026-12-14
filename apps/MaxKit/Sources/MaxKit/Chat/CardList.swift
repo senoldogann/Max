@@ -12,13 +12,20 @@ public struct RichCard: Identifiable, Hashable, Sendable {
     public let subtitle: String
     public let price: String
     public let url: URL
+    /// The engine media id of the card's fetched picture, or nil when
+    /// the card draws its letter tile.
+    public let imageID: String?
 
-    public init(id: String, title: String, subtitle: String, price: String, url: URL) {
+    public init(
+        id: String, title: String, subtitle: String, price: String, url: URL,
+        imageID: String? = nil
+    ) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.price = price
         self.url = url
+        self.imageID = imageID
     }
 
     /// The letter tile a card without an image draws.
@@ -60,7 +67,8 @@ func cardLists(from message: MessageOut) -> [CardList] {
                 title: card.title,
                 subtitle: card.subtitle,
                 price: card.price,
-                url: url
+                url: url,
+                imageID: cardImageID(card.image)
             )
         }
         return rich.isEmpty ? nil : CardList(id: item.id, fallback: item.fallback, cards: rich)
@@ -86,4 +94,14 @@ func textWithoutItemFallback(_ text: String, fallbacks: [String]) -> String {
         return String(text.dropLast(lines.count + 2))
     }
     return text
+}
+
+/// The media id a card's image names, or nil when it names none this
+/// build can load: only the `media` kind, and an id with no path,
+/// query or whitespace in it, since the id goes into a request path.
+func cardImageID(_ image: CardImageOut?) -> String? {
+    guard let image, image.kind == "media", !image.id.isEmpty,
+        image.id.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" })
+    else { return nil }
+    return image.id
 }

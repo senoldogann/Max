@@ -13,7 +13,6 @@ from typing import Literal
 type ToolEffect = Literal["read_only", "outward"]
 
 #: Calls that change nothing outside the run, so repeating them is safe.
-#: ``present_items`` only puts cards in the reply itself.
 READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
         "web_search",
@@ -26,7 +25,6 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
         "memory_recall",
         "calendar_events",
         "reminders_list",
-        "present_items",
     }
 )
 
@@ -39,6 +37,9 @@ OUTWARD_TOOLS: frozenset[str] = frozenset(
     {
         "browser_navigate",
         "web_fetch",
+        # ``present_items`` fetches each card's page and picture over
+        # plain HTTP (task 626), so it is outward like ``web_fetch``.
+        "present_items",
         "browser_check",
         "browser_act",
         "browser_upload",

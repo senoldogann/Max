@@ -130,22 +130,55 @@ public struct ConversationChangeOut: Codable, Equatable, Sendable {
     }
 }
 
-/// One message, as returned by the message routes.
-///
-/// `failure` is set on the owner's message when its run ended in error before
-/// an assistant message was stored.
+/// A card's picture as the engine stored it: the media id the app
+/// loads through `GET /v1/media/{media_id}`, never a third-party
+/// address (docs/rich-replies.md, task 626). `kind` stays a plain
+/// string so a kind this build does not know decodes and draws the
+/// letter tile instead of failing the message.
+public struct CardImageOut: Codable, Equatable, Sendable {
+    public var kind: String
+    public var id: String
+
+    public init(kind: String, id: String) {
+        self.kind = kind
+        self.id = id
+    }
+}
+
 /// One result card on a rich reply (docs/rich-replies.md).
 public struct CardOut: Codable, Equatable, Sendable {
     public var title: String
     public var subtitle: String
     public var price: String
     public var url: String
+    /// The card's fetched picture, or nil when none could be had; an
+    /// older engine sends no field at all. Open and optional: a
+    /// malformed image degrades to the letter tile, never to a failed
+    /// transcript.
+    public var image: CardImageOut?
 
-    public init(title: String, subtitle: String, price: String, url: String) {
+    public init(
+        title: String, subtitle: String, price: String, url: String,
+        image: CardImageOut? = nil
+    ) {
         self.title = title
         self.subtitle = subtitle
         self.price = price
         self.url = url
+        self.image = image
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case title, subtitle, price, url, image
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decode(String.self, forKey: .title)
+        subtitle = try container.decode(String.self, forKey: .subtitle)
+        price = try container.decode(String.self, forKey: .price)
+        url = try container.decode(String.self, forKey: .url)
+        image = try? container.decodeIfPresent(CardImageOut.self, forKey: .image)
     }
 }
 
@@ -201,6 +234,10 @@ public struct SkillProposalReferenceOut: Codable, Equatable, Sendable {
     }
 }
 
+/// One message, as returned by the message routes.
+///
+/// `failure` is set on the owner's message when its run ended in error before
+/// an assistant message was stored.
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -390,6 +427,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// stop, discard and save posts. Listed only when the engine enables
     /// teaching, so the panel and every request wait for it (PR #530).
     case browserTeach = "browser_teach"
+    /// A card's fetched picture: `GET /v1/media/{media_id}`. The app
+    /// asks for a picture only when the engine lists it, so a card
+    /// from a newer engine draws its letter tile on an older one
+    /// (task 626).
+    case cardMedia = "card_media"
 }
 
 /// The engine health check.

@@ -274,6 +274,7 @@ public struct ChatScreen: View {
     private func messageBubble(_ message: ChatMessage) -> some View {
         let bubble = MessageBubble(
             message,
+            cardImages: session.cardImages,
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),

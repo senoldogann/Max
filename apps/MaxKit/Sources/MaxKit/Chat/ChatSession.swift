@@ -72,6 +72,9 @@ public final class ChatSession {
     public internal(set) var pendingCardScrollRequests = 0
 
     let client: MaxClient
+    /// The card pictures of this session's replies, loaded through
+    /// its client once the engine lists `card_media` (task 626).
+    public let cardImages: CardImageLoader
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
     var proofFlow: DeviceProofFlow
@@ -276,6 +279,7 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
+        self.cardImages = CardImageLoader(client: client)
         self.dictation = dictation
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker

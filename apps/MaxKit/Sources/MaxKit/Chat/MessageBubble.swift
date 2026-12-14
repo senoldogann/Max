@@ -24,6 +24,8 @@ public struct MessageBubble: View {
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
     private let message: ChatMessage
+    /// Where card pictures load from, or nil in previews.
+    private let cardImages: CardImageLoader?
     private let popsIn: Bool
     /// Characters of reply text that fit one screen of the chat area;
     /// only a reply longer than this splits.
@@ -39,6 +41,7 @@ public struct MessageBubble: View {
 
     public init(
         _ message: ChatMessage,
+        cardImages: CardImageLoader? = nil,
         popsIn: Bool = false,
         partBudget: Int = 600,
         numberedQuestionID: String? = nil,
@@ -47,6 +50,7 @@ public struct MessageBubble: View {
         onPartRevealed: @escaping (Int) -> Void = { _ in }
     ) {
         self.message = message
+        self.cardImages = cardImages
         self.popsIn = popsIn
         self.partBudget = partBudget
         self.numberedQuestionID = numberedQuestionID
@@ -133,7 +137,7 @@ public struct MessageBubble: View {
             }
             if isLast {
                 ForEach(message.cardLists) { list in
-                    CardsBlock(list)
+                    CardsBlock(list, images: cardImages)
                 }
                 ForEach(message.questions) { question in
                     QuestionBlock(
@@ -232,7 +236,8 @@ extension MessageBubble: Equatable {
     /// closures on every body, and what they do depends only on the
     /// message's id.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
-        lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
+        lhs.message == rhs.message && lhs.cardImages === rhs.cardImages
+            && lhs.popsIn == rhs.popsIn
             && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID
     }

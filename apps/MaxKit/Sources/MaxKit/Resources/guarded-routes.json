@@ -28,6 +28,10 @@
     "capability": "browser_teach"
   },
   {
+    "route": "GET /v1/media/{media_id}",
+    "capability": "card_media"
+  },
+  {
     "route": "POST /v1/runs/{run_id}/resume",
     "capability": "run_resume"
   }
