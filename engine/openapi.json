@@ -4876,6 +4876,16 @@
               }
             ],
             "title": "Kind"
+          },
+          "skill_proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkillProposalCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -6277,6 +6287,23 @@
         ],
         "title": "SettingsPutOut",
         "description": "The saved file. The engine stops after this response and starts again."
+      },
+      "SkillProposalCard": {
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Proposal Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "proposal_id"
+        ],
+        "title": "SkillProposalCard",
+        "description": "Pending review reference, independent of the legacy reply items envelope.\n\nThe dedicated owner-device review route resolves this id to exact plain\ntext and digest. No model-supplied content is part of the chat projection."
       },
       "StartedEvent": {
         "properties": {
