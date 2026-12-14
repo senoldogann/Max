@@ -110,7 +110,10 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
     whole row, size included, where the stored rows are cut. A drop on a
     drop zone (task 504) adds a Control row naming the zone and reads
     "drop": for a file input the input is implied by the site, for a drop
-    area the owner must see where the files go.
+    area the owner must see where the files go. A file the run
+    downloaded also names where it came from (task 398), one row per
+    distinct origin, so the owner sees both sites when they differ; an
+    origin Max does not know reads as unknown, never as the Site row.
     """
     host = punycode_host(target.url)
     return ApprovalPresentation(
@@ -121,6 +124,10 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
             # The origin, not the bare host: scheme and a non-default port
             # are part of which site receives the file (task 327).
             _row("Site", site_origin(target.url)),
+            *(
+                _row("Downloaded from", clean_label(source, 300) if source else "unknown site")
+                for source in target.downloaded_from
+            ),
             _row("Action", "drop" if target.drop_target else "upload"),
             _row(
                 "Control",

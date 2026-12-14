@@ -31,6 +31,10 @@ class ToolTarget:
     #: only; the removed lines are kept out of the change it shows, so
     #: the forgotten text never lands in approvals.target_json.
     forgotten: tuple[str, ...] = ()
+    #: For a browser_upload of files the run downloaded: the origin
+    #: each file came from, distinct, in file order. ``None``
+    #: is a download whose origin Max does not know (task 398).
+    downloaded_from: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
