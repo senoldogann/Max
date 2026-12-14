@@ -368,3 +368,26 @@ def test_a_baseline_file_nested_too_deep_fails_as_not_json(
     with pytest.raises(AssertionError, match="is not JSON") as raised:
         _ = _b.baseline(tag)
     assert isinstance(raised.value.__cause__, RecursionError)
+
+
+def test_run_artifact_route_is_optional_only_with_its_discovery_guard() -> None:
+    """Task 452: the API-3 addition must not require the route on older engines."""
+    head: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text(encoding="utf-8"))
+    schema = _obj(head)
+    baseline = copy.deepcopy(schema)
+    route = "/v1/runs/{run_id}/artifacts/{artifact_id}"
+    capability = "run_artifacts"
+    del _obj(baseline["paths"])[route]
+    del _properties(_component(baseline, "VersionOut"))[capability]
+    baseline_api = api_version_of(schema)
+    assert baseline_api is not None
+    assert _gate_failures(baseline, baseline_api, schema, frozenset()) == []
+
+    no_flag = copy.deepcopy(schema)
+    del _properties(_component(no_flag, "VersionOut"))[capability]
+    no_guard = copy.deepcopy(schema)
+    operation = _obj(_obj(_obj(no_guard["paths"])[route])["get"])
+    del operation["x-max-requires-capability"]
+    for incompatible in (no_flag, no_guard):
+        red = _gate_failures(baseline, baseline_api, incompatible, frozenset())
+        assert any("route added" in failure for failure in red), red

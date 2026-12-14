@@ -31,6 +31,7 @@ from maxd.api.responses import (
     StoppedRunsOut,
     VersionOut,
 )
+from maxd.api.run_artifacts import register_run_artifacts
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.api.settings import RestartSignal, register_settings
@@ -177,6 +178,7 @@ def _version_router(settings: Settings) -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
+            run_artifacts=True,
         )
 
     return versioned
@@ -202,6 +204,7 @@ def register_routes(
 
     register_conversations(protected, parts.conversation_store, parts.run_store)
     _register_message_route(protected, parts.launcher)
+    register_run_artifacts(protected, settings)
     register_run_events(protected, parts.run_store, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)

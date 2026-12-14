@@ -120,6 +120,8 @@ class VersionOut(BaseModel):
     engine_build: str | None
     chat_queue: bool
     push_available: bool = False
+    #: Missing or false on an API-3 engine without the optional artifact route.
+    run_artifacts: bool = False
 
 
 class HealthOut(BaseModel):

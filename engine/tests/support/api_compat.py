@@ -20,7 +20,9 @@ here): a changed meaning with the same type (``timed_out`` gaining
 chat/tidy/text-job timeouts), the live socket (``/v1/live`` is not
 in openapi.json; task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
-and omitted versus null.
+and omitted versus null. The run-artifact route is optional:
+the classifier checks its version discovery wire declaration, not whether a
+future app really checks that flag before using it.
 
 An untagged union becoming a discriminated one is visible but
 over-strict: it reports unclassified until a rule exists. Only
@@ -71,12 +73,45 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                differences += _r.both("compatible", "breaking", f"{route}: route added")
+                operation = _s.obj(head_ops[method])
+                optional = _optional_addition(route, operation, baseline, head)
+                differences += _r.both(
+                    "compatible", "compatible" if optional else "breaking", f"{route}: route added"
+                )
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])
                 )
     return differences
+
+
+def _version_response(schema: JsonObject) -> JsonObject:
+    version_path = _s.obj(_s.obj(schema.get("paths")).get("/v1/version"))
+    responses = _s.obj(_s.obj(version_path.get("get")).get("responses"))
+    body = _s.response_schema(responses.get("200"))
+    return _s.obj(_s.deep_resolve(body or {}, _s.schemas(schema), frozenset()))
+
+
+def _optional_addition(
+    route: str, operation: JsonObject, baseline: JsonObject, head: JsonObject
+) -> bool:
+    # Task 452 only: no shipped app requires this action. Future callers must
+    # skip it when an older engine does not advertise support.
+    capability = "run_artifacts"
+    if (
+        route != "GET /v1/runs/{run_id}/artifacts/{artifact_id}"
+        or operation.get("x-max-requires-capability") != capability
+    ):
+        return False
+    old = _version_response(baseline)
+    new = _version_response(head)
+    flag = _s.obj(_s.obj(new.get("properties")).get(capability))
+    return (
+        capability not in _s.obj(old.get("properties"))
+        and capability not in _s.arr(new.get("required"))
+        and flag.get("type") == "boolean"
+        and flag.get("default") is False
+    )
 
 
 def api_version_of(schema: JsonObject) -> int | None:

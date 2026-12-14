@@ -28,6 +28,9 @@ CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(recei
 -- index problem_reports_status_received on problem_reports
 CREATE INDEX problem_reports_status_received ON problem_reports(status, received_at);
 
+-- index run_artifacts_run_id on run_artifacts
+CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+
 -- index run_events_run_id on run_events
 CREATE INDEX run_events_run_id ON run_events(run_id, id);
 
@@ -59,6 +62,9 @@ CREATE INDEX schedules_goal_id ON schedules(goal_id);
 -- (implicit);
 
 -- index sqlite_autoindex_problem_reports_1 on problem_reports
+-- (implicit);
+
+-- index sqlite_autoindex_run_artifacts_1 on run_artifacts
 -- (implicit);
 
 -- index sqlite_autoindex_runs_1 on runs
@@ -192,6 +198,15 @@ CREATE TABLE problem_reports (
         screenshot_bytes INTEGER NOT NULL CHECK (screenshot_bytes BETWEEN 0 AND 4194304),
         has_screenshot INTEGER NOT NULL CHECK (has_screenshot = (screenshot_bytes > 0)),
         CHECK (status = 'open' OR has_screenshot = 0)
+    );
+
+-- table run_artifacts on run_artifacts
+CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
     );
 
 -- table run_events on run_events

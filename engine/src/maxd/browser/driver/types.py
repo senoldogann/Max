@@ -128,6 +128,8 @@ class BrowserConfig:
     engine_ports: frozenset[int] = frozenset()
     #: The largest download a run keeps; a larger one is cancelled.
     max_download_bytes: int = MAX_DOWNLOAD_BYTES
+    #: Register a completed download for the device API, when the engine owns the run.
+    publish_download: Callable[[str, str], str | None] | None = None
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
@@ -137,11 +139,15 @@ class BrowserConfig:
         a Chrome window would cover the app the UI tests drive (the Mac live
         panel starts the browser as soon as it opens).
         """
+        # Load the store here: the driver owns the callback, not the database.
+        from maxd.store.run_artifacts import ArtifactStore
+
         return cls(
             profile_dir=settings.chrome_profile_dir,
             headless=settings.test_mode,
             runs_dir=settings.runs_dir,
             engine_ports=frozenset({settings.port, settings.tailnet_port}),
+            publish_download=ArtifactStore(settings).publish_download,
         )
 
 

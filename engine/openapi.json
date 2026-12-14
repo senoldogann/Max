@@ -399,6 +399,62 @@
         }
       }
     },
+    "/v1/runs/{run_id}/artifacts/{artifact_id}": {
+      "get": {
+        "summary": "Get Run Artifact",
+        "operationId": "get_run_artifact_v1_runs__run_id__artifacts__artifact_id__get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Completed run artifact",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run or artifact not found"
+          },
+          "429": {
+            "description": "Too many active file downloads"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-requires-capability": "run_artifacts"
+      }
+    },
     "/v1/runs/{run_id}/events": {
       "get": {
         "summary": "Run Events",
@@ -5014,6 +5070,11 @@
           "push_available": {
             "type": "boolean",
             "title": "Push Available",
+            "default": false
+          },
+          "run_artifacts": {
+            "type": "boolean",
+            "title": "Run Artifacts",
             "default": false
           }
         },
