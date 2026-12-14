@@ -113,7 +113,7 @@ def test_make_plain_text_sheet_is_listed_first_and_cancel_keeps_the_document(
     pid = _open_own_textedit(document)
 
     async def scenario() -> None:
-        service = DesktopService(MacDriver(tmp_path / "data"))
+        service = DesktopService(MacDriver(tmp_path / "data"), monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             await _look_until(tools, marker)
