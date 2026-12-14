@@ -46,6 +46,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_network": "browsed_web",
     "browser_extract": "browsed_web",
     "web_fetch": "browsed_web",
+    # Reading a video's captions is reading the web, like web_fetch.
+    "watch_video": "browsed_web",
     "desktop_look": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
@@ -71,6 +73,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "ask_owner": "replied",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
+    # A drawn picture is attached to the reply itself, like a card.
+    "generate_image": "replied",
 }
 
 
