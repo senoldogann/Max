@@ -21,7 +21,7 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.approvals.types import DecidedCredentialKind
-from maxd.providers.base import event_to_dict
+from maxd.providers.events import event_to_dict
 from maxd.secret_requests.types import (
     SecretRequest,
     SecretRequested,

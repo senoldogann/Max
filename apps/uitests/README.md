@@ -34,17 +34,20 @@ mutate engine state:
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
-4. The permissions phase per platform:
+4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
+   platform: one ~1,800-character reply, counted as two or three part bubbles by
+   accessibility identifier (task 575).
+5. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the
    test expects revision 1 before it tightens Send to Block.
-5. The pairing phase (see below).
-6. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+6. The pairing phase (see below).
+7. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the offline test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache, where the
    existing chat's composer stays writable.
-7. The Mac live-offline phase: one test
+8. The Mac live-offline phase: one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -54,14 +57,14 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: the first
    invocation's app quits when the session ends, so no attach test can
    join it.
-8. The Mac stopped phase: no
+9. The Mac stopped phase: no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
-9. Last, the recover phases: one test per platform
+10. Last, the recover phases: one test per platform
    (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
    on the chat fixture. The test sends one turn, types a draft,
    signals the kill and waits for the not-reachable line, sends the
@@ -69,8 +72,8 @@ mutate engine state:
    the script restarts maxd on the same data directory and port;
    the same test then asserts within 10 s that the line is gone and
    the queued message went out against the restarted maxd. Both
-   signals go through the one listener (`run_two_signal_test`), which serves one POST per expected name
-   on 127.0.0.1:8772.
+   signals go through the one listener (`run_two_signal_test`), which
+   serves one POST per expected name on 127.0.0.1:8772.
 
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
@@ -242,6 +245,12 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, which
   pins the mode for that launch over the stored settings, and reaches the
   composer. It does not screenshot-verify the palette.
+- `testInspectorToggleStaysAtTheTrailingEdge` — the floating panel toggle
+  (`inspector-show` / `inspector-hide`) sits right of the window's midpoint
+  with the panel closed and open, the panel opens and closes through it,
+  and the one Settings entry (`rail-settings`) sits at the foot of the
+  rail (task 534). The Settings flows below open the window from that
+  rail icon (`E2EHarness.openSettings`).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line
@@ -371,6 +380,18 @@ phase in `run-ui-tests.sh`, against a fresh maxd started with
 expired-code flow to seconds. The tests read the same values from the
 test process environment (`TEST_RUNNER_MAX_PAIRING_CODE_SECONDS` and
 `TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS`), defaulting to 10 and 30.
+
+Mac engine settings (`MaxMacEngineSettingsUITests`, in its own file in `mac/`,
+guarded by `MAX_E2E_PAIRING=1` as well):
+
+- `testEngineSettingsDraftStates` — Settings → Devices → Pair an iPhone shows
+the Tailscale setup text (`pairing-needs-tailscale`); Settings → Engine shows
+the address and port fields (`engine-public-url`, `engine-tailnet-port`);
+the port 443 shows its reason (`engine-draft-problem`) and keeps Save off; a
+valid `ts.net` address and a free port turn Save on; Revert
+(`engine-revert`) turns it off again. Nothing is saved: the engine stops after
+`PUT /v1/settings` and the script does not start the phase's maxd again, so the
+restart itself is covered by the engine's own tests, not here.
 
 iOS (`MaxIOSUITests`, sources in `ios/`):
 

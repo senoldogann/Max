@@ -69,7 +69,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   poll after launch are taken as already read, so a launch never replays yesterday's runs, and nothing is posted
   while Max's main window is key. Permission is asked on the first notification, never at launch.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
-  background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
+  background agent, grants, the dictation model and the iPhone access step that writes the tailnet address and
+  port; pairing from a sheet in Devices. There is no cookie import in the
   app (see the Browser bullet). Dictation as on iOS.
 - **Revising a message:** both apps use the shared chat timeline, so the message menu is one: a long press on
   the phone and a right click on the Mac offer "Edit" and "Ask again" on the owner's message, and "Ask again" on
@@ -110,6 +111,24 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `MAX_PUBLIC_URL` supplies the advertised pairing URL when configured. MagicDNS and HTTPS certificates
   are needed and the tailnet name appears in public certificate logs. Ports 443 and 10000 belong to
   another app and are never touched; Funnel stays off.
+- **Tailnet access step.** The Mac reads its own tailnet name and forwards the port maxd listens on
+  (`MAX_TAILNET_PORT`, 8771 by default) with `tailscale serve`, so a paired iPhone reaches Max at
+  `https://<mac>.<tailnet>.ts.net:<port>`. The step is in the welcome window and in Settings → Engine;
+  both write `public_url` and `tailnet_port` through `PUT /v1/settings`, and the engine stops and
+  starts again with the values, which the pane waits out.
+  - **Detection is the CLI, not a setting.** The app runs `tailscale status --json` from the app's own
+    copy at `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, else `tailscale` on `PATH` (the
+    App Store build ships no CLI there). `Self.DNSName` gives the tailnet name and `BackendState`
+    says whether the tunnel is up. A state other than `Running`, or no CLI at all, means Tailscale is
+    off or not installed: the pairing sheet says so, and Max never falls back to a public address, a
+    tunnel of its own, or port 443.
+  - **The forward is one command:** `tailscale serve --bg --https=<port> http://127.0.0.1:<tailnet port>`.
+    `--bg` keeps the rule after the command ends, `tailscale serve status` reads it back, and
+    `tailscale serve reset` removes it. The port in the address the owner reads is the same port the
+    forward names and the same port maxd binds, so the three are never edited apart.
+  - 443 and 10000 belong to another app, so neither is served nor bound. 8770 is the Mac app's own
+    loopback listener and is never a serve port. Funnel stays off, so the service is reachable on the
+    tailnet only.
 
 ### Mac app at login
 

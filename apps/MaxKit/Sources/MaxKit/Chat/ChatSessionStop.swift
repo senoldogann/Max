@@ -12,7 +12,7 @@ extension ChatSession {
     static let stopFirstBackoff: Duration = .milliseconds(400)
 
     /// The run this chat is following, or nil when no reply is running.
-    var runningRunID: String? {
+    public var runningRunID: String? {
         guard transcript.isRunning, let owner = transcript.runOwnerMessageID else { return nil }
         return transcript.messages.first(where: { $0.id == owner })?.runID
     }

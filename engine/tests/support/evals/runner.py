@@ -40,7 +40,7 @@ from maxd.providers.base import (
     Error,
     McpConnection,
     Provider,
-    StreamEvent,
+    ProviderEvent,
     ToolCall,
 )
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -115,11 +115,14 @@ def eval_provider(environ: dict[str, str], cwd: Path, mode: PromptMode) -> Provi
 
 
 def append_command(
-    executable: Path, prompt_file: Path, mcp_url: str | None, built_in_tools: Sequence[str]
+    executable: Path,
+    prompt_file: Path,
+    mcp_url: str | None,
+    built_in_tools: Sequence[str],
 ) -> list[str]:
     """The product's CLI invocation with Max's prompt appended to Claude Code's
     own system prompt instead of replacing it; everything else is identical."""
-    command = build_command(executable, prompt_file, mcp_url, built_in_tools, CLI_DEFAULT)
+    command = build_command(executable, prompt_file, mcp_url, built_in_tools, CLI_DEFAULT, False)
     return [
         "--append-system-prompt-file" if part == "--system-prompt-file" else part
         for part in command
@@ -141,7 +144,7 @@ class AppendPromptProvider:
         system_prompt: str,
         mcp: McpConnection | None,
         choice: ModelChoice,
-    ) -> AsyncIterator[StreamEvent]:
+    ) -> AsyncIterator[ProviderEvent]:
         handle, name = tempfile.mkstemp(dir=self._cwd, prefix="eval-prompt-", suffix=".md")
         prompt_file = Path(name)
         try:
@@ -189,7 +192,7 @@ def _append_child_env(mcp: McpConnection | None) -> dict[str, str]:
 
 async def _append_events(
     process: asyncio.subprocess.Process, prompt: str
-) -> AsyncGenerator[StreamEvent]:
+) -> AsyncGenerator[ProviderEvent]:
     stdin, stdout = process.stdin, process.stdout
     if stdin is None or stdout is None:
         raise RuntimeError("claude subprocess was started without pipes")
@@ -230,10 +233,10 @@ async def _served(listener: socket.socket, mcp: LocalMcp) -> AsyncGenerator[None
         await task
 
 
-async def _first_call(events: AsyncIterator[StreamEvent]) -> tuple[ToolCall, ...]:
+async def _first_call(events: AsyncIterator[ProviderEvent]) -> tuple[ToolCall, ...]:
     """The stream's first tool call, read until it arrives or the run ends."""
-    cleanup: AbstractAsyncContextManager[AsyncIterator[StreamEvent]] = (
-        aclosing(cast(AsyncGenerator[StreamEvent], events))
+    cleanup: AbstractAsyncContextManager[AsyncIterator[ProviderEvent]] = (
+        aclosing(cast(AsyncGenerator[ProviderEvent], events))
         if isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )

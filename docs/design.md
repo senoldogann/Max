@@ -48,6 +48,8 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
 | `destructiveText` | `#C8333A` | `#FF6369` | destructive words the owner reads, such as "Unpair this iPhone" (4.5:1 on grouped cards) |
 | `scrim` | black at 16% | black at 50% | the dim over the live screen while the drawer is open (`Shadow.scrimOpacityLight` / `Dark`) |
+| `pictureControl` | black at 45% | same | the circle behind the expand and close controls on a live picture (`Shadow.pictureControlOpacity`) |
+| `pictureBarScrim` | black at 60% | same | the dim under the full-screen viewer's top and bottom bars (`Shadow.pictureBarScrimOpacity`) |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
@@ -156,7 +158,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Profile segments: `list` (activity), `shield-check` (approvals), `monitor` (live view), `clock-3` (schedules),
     `fingerprint` (soul and memory).
   - Activity rows: `message-circle` (chat), `clock-3` (scheduled work), `circle-alert` (failed and
-    interrupted runs). On the Mac, Activity is its own sidebar row with the `list` icon.
+    interrupted runs). On the Mac, Activity is its own rail icon (`list`).
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
     Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
     schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
@@ -191,9 +193,17 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the layout, and is capped at 240 pt with the middle truncated. Tapping the avatar or the context circle opens the
   profile; without a live connection the context circle hides and the avatar is not a button. Once the Mac rejects
   the iPhone's token, the whole screen is the avatar with "Bağlı değil" and the pair-again state: no tabs, menu or
-  profile. On the Mac the line sits under the sidebar avatar instead, until the Mac redesign places it for good.
+  profile. On the Mac the line sits in the status pill over the chat (`docs/mac-design.md`).
 - **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
-  right-aligned `userBubble` bubbles. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
+  right-aligned `userBubble` bubbles. A reply that fits one screen of the chat area stays one bubble;
+  only a longer reply shows as two or three bubbles 4 pt apart (separate messages sit 12 pt apart),
+  each part about one screen, arriving one after another behind the typing dots with the new part's
+  top scrolled to the top of the visible area; history and Reduce Motion show every part at once, and
+  the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
+  centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
+  ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
+  ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
+  home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
@@ -253,8 +263,12 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 - **Goals:** `screenTitle`; sections "Tracking" (green dot) and "Goals" (blue dot), titles in `textPrimary`;
   rows = square checkbox (24 pt, radius 6, 1.5 pt stroke) + `rowTitle` + `rowSubtitle` + trailing `ellipsis-vertical`
   (20 pt, `textSecondary`); the checkbox and the menu each answer to a 44 pt square without moving off the margins.
-  Done goals sit in a collapsed "Completed · n" section whose header row opens it, with a `chevron-right` that turns
-  90° when open. A divider closes every section. "Create a goal" lists 56 pt category rows: the category glyph in
+  The menu can discuss the goal in Chat (an editable, unsent title and progress draft appended to existing
+  text), mark it done or undo completion, add a subgoal, edit it, or delete it. A subgoal can be detached
+  without deleting it. Subgoals are indented under parents, preserving order among siblings. A completed
+  parent with unfinished descendants stays visible until the whole branch is done. Completed branches sit
+  in a collapsed "Completed · n" section with a `chevron-right` that turns 90° when open.
+  A divider closes every section. "Create a goal" lists 56 pt category rows: the category glyph in
   `textSecondary`, the label in `body`, a trailing `plus`. The create and edit sheet is a medium sheet: the title
   field and a muted card with the category menu and the tracking switch, then Cancel and Save as equal capsules.
 - **Ideas / Feed:** `screenTitle`; rows = 56 pt illustration + `rowTitle` (two lines max) + `rowSubtitle`
@@ -280,7 +294,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
   engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
-  at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
+  at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
+  picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's
+  name and a close circle at the top, its Live age and the zoom readout at the bottom (the fit hint until the
+  owner zooms, then the percent of the frame's own pixels), pinch to zoom, drag to pan, and a double tap between
+  fit and 100%. Schedules
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
   a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
@@ -343,22 +361,37 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 
 ## macOS
 
-Same color tokens and text styles; Mac conventions for size and controls. `NavigationSplitView` with the
-destinations (Chat, Activity, Feed, Ideas, Goals, Schedules) and the side chats in the sidebar, the chat in the
-detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in an `.inspector`.
+Same color tokens and text styles; Mac conventions for size and controls. The frame is
+`docs/mac-design.md`: an 84 pt icon rail (avatar with connection dot and approvals badge;
+Chat, Search, Feed, Ideas, Goals, Activity, Schedules, then New chat; Settings and the menu
+at the foot), the selected destination's column beside it, and the inspector panel (Activity, Approvals,
+Live view, Soul and Memory) at the right.
 
-- **Window:** the toolbar has no title and no background on every destination; each page carries its own
-  `screenTitle` and scrolls under the toolbar's buttons with the soft edge. The chat and every page sit in one
-  centered reading column at most 720 pt wide (`readableColumn()`), the composer's edges level with the bubbles.
-- **Sidebar:** avatar at 70% of the Appearance size with the name pill and status line under it; destination rows
-  32 pt tall with an 18 pt `textPrimary` glyph, ⌘1 to ⌘6; a "Search chats" field (28 pt, `surfaceMuted`,
-  radius 8, clear button); every chat newest first, the open one included. Selection is one quiet `surfaceMuted`
-  rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
-  starts at the same inset. A chat row's context menu renames it or deletes it ("Delete chat…"), and ⌫ asks the
-  same only while that row has keyboard focus, never while typing in search or the composer; deleting the open
-  chat opens the newest remaining chat, or a new one.
-- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
-  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
+- **Window:** no toolbar and no title text; the traffic lights sit in the rail's top area.
+  The chat sits in a centered column at most 720 pt wide (`readableColumn()`), the composer's
+  edges level with the bubbles, with a floating "Chats" pill top-left and the status pill
+  top-right. Pages carry their own `screenTitle` until the page frame (step 5) lands.
+- **Rail:** 24 pt `textPrimary` glyphs, no labels, tooltips and accessibility labels with the
+  destination names, ⌘1 to ⌘6 in rail order, ⌘K search, ⌘N new chat. The selected icon sits
+  on a soft `surfaceMuted` circle (44 pt), never the accent. Search and the "Chats" pill open
+  the chat list panel: a 340 pt popover with the "Search chats" field (28 pt, `surfaceMuted`,
+  radius 8, clear button), every chat newest first with preview and relative time, the open
+  one selected, and New chat pinned at the foot. A chat row's context menu renames it or
+  deletes it ("Delete chat…"), and ⌫ asks the same only while that row has keyboard focus,
+  never while typing in search or the composer; deleting the open chat opens the newest
+  remaining chat, or a new one. Settings is the one entry at the foot of the rail, below the
+  destinations: the `settings` glyph at the rail's metrics, opening the Settings window.
+- **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
+  connection state), then Activity, Approvals, Live view and Soul and Memory as an icon
+  capsule bar on `background`, the choice remembered per window. Wide windows push the
+  column; below ~900 pt it overlays with a scrim; a close `x` sits top-right and `Esc`
+  closes it. One floating toggle (`panel-right`) at the trailing edge of the chat column
+  sits beside the panel it opens in both its states — next to the status pill while the
+  panel is closed, alone while it is open. The rail avatar (⌘I), the status pill and the
+  menu bar toggle it too; the avatar's badge counts waiting approvals on the pages where
+  the status pill is not visible, the Approvals segment badges the ones whose chat card is
+  not on screen, and opening it while approvals wait shows them. While the panel is open
+  the status pill and the avatar's dot and badge stand down: the header is the one place.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.
