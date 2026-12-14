@@ -42,9 +42,14 @@
   connection that does not hold the run is refused with `{"error":…}`; success is silent. Nothing typed is
   stored or logged: a hold keeps counts only (clicks, scrolls, whether anything was typed), named in the
   hand-back log line, and buttons a press left down are let go when the hold ends, by hand-back or by the
-  connection closing. MaxKit carries the encoder and client sends (`LiveInputEvent`, `LiveClient.takeControl`
-  / `handBack` / `sendInput`) for the Mac and iPhone live views; the gesture and keyboard capture in the app
-  views themselves is not wired yet, so there is still no take-control button on the phone or the Mac.
+  connection closing. The Mac and iPhone live views wire the capture in (`LiveInputCaptureView` over the
+  picture, `LiveControlControls` under it): where a run is in context (the chat card and sheet, the Mac
+  inspector's Live panel) and the engine lists the feature, "Take control" and "Finish this step yourself"
+  (`finish_step`) show; while the engine answers the owner holds that run, Mac pointer, scroll wheel and
+  keyboard and iPhone tap, one-finger drag, two-finger scroll and a keyboard field send input batches, and
+  "Hand back" returns the run. Input at any other time is dropped in the app, never sent. A refused batch
+  (the page cannot take input right now) is worded under the picture and the stream stays live. The
+  profile preview names no run, so it shows no controls.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.

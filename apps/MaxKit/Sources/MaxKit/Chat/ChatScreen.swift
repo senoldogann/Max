@@ -99,6 +99,13 @@ public struct ChatScreen: View {
                 _ = await session.makeLiveBrowserModel()
             }
         }
+        // The live view's controls act on the run this chat follows;
+        // keep the shared model naming it as runs start and end.
+        .task(id: session.runningRunID) {
+            if let model = session.liveBrowserModel {
+                session.syncLiveControl(to: model)
+            }
+        }
         .sheet(isPresented: $showingBrowserSheet) {
             if let model = session.liveBrowserModel {
                 ChatBrowserSheet(model: model)

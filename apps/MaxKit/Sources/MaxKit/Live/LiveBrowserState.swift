@@ -26,6 +26,8 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     /// until a take-control or hand-back is answered. The owner holding
     /// the run is what lets the view send input into the page.
     public var holder: LiveRunHolder?
+    /// The run that answer named; input travels only for that run.
+    public var holderRunID: String?
 
     public init() {}
 
@@ -50,8 +52,12 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
             streamEnded = false
         case .browserIdle(let idle):
             isIdle = idle
-        case .control(let holder, _):
+        case .control(let holder, let runID):
             self.holder = holder
+            holderRunID = runID
+        case .inputRefused:
+            // The model words the refusal; the picture state is unchanged.
+            break
         }
     }
 
@@ -59,6 +65,10 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     /// on screen is the last one and must not read as live.
     public mutating func applyStreamEnded() {
         streamEnded = true
+        // The connection closing hands every held run back, so the view
+        // no longer holds anything once its stream is over.
+        holder = nil
+        holderRunID = nil
     }
 }
 

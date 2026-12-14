@@ -56,6 +56,10 @@ public enum LiveStreamEvent: Sendable, Equatable {
     case frame(LiveFrame)
     case browserIdle(Bool)
     case control(holder: LiveRunHolder, runID: String)
+    /// The engine refused one input batch (the run is not held by this
+    /// connection, or its page cannot take input right now). The stream
+    /// stays open; only that batch went nowhere.
+    case inputRefused
 }
 
 private struct TokenMessage: Encodable {
@@ -257,6 +261,8 @@ public actor LiveClient {
                     continuation.yield(.browserIdle(idle))
                 } else if let control = Self.controlState(from: text) {
                     continuation.yield(control)
+                } else if Self.isInputRefusal(text) {
+                    continuation.yield(.inputRefused)
                 } else {
                     try handleTextMessage(text)
                 }
@@ -304,6 +310,19 @@ public actor LiveClient {
             let message = try? JSONDecoder().decode(ControlMessage.self, from: data)
         else { return nil }
         return .control(holder: message.control, runID: message.runID)
+    }
+
+    /// Whether a text message is the engine refusing one input batch.
+    /// That refusal is not a stream failure: the engine keeps the
+    /// connection open and echoes no input, so the view words it and
+    /// the picture stays live.
+    static func isInputRefusal(_ text: String) -> Bool {
+        guard let data = text.data(using: .utf8),
+            let message = try? JSONDecoder().decode(ErrorMessage.self, from: data),
+            message.code == nil
+        else { return false }
+        return message.error == "the run is not held by this connection"
+            || message.error == "the held page cannot take input right now"
     }
 
     private func handleTextMessage(_ text: String) throws {
