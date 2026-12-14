@@ -1,13 +1,19 @@
-"""Bounded shutdown steps for the Chrome session (task 198)."""
+"""Bounded shutdown steps for the Chrome session (tasks 198, 554)."""
 
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 
+from playwright.async_api import Browser, BrowserContext, Page, Playwright
 from playwright.async_api import Error as PlaywrightError
 
 logger = logging.getLogger(__name__)
+
+#: Shutdown budgets (task 198): each step is bounded, so a wedged Chrome
+#: cannot hold maxd's exit hostage (clean close: 0.8-2.8 s).
+CONTEXT_CLOSE_TIMEOUT_S = 5.0
+DRIVER_STOP_TIMEOUT_S = 1.0
 
 
 async def bounded_step(step: str, work: Awaitable[None], timeout: float) -> None:
@@ -35,3 +41,25 @@ async def bounded_step(step: str, work: Awaitable[None], timeout: float) -> None
                 "duration_ms": round((time.monotonic() - started) * 1000, 3),
             },
         )
+
+
+async def close_chrome(
+    browser: Browser | None,
+    context: BrowserContext | None,
+    playwright: Playwright | None,
+    owned_pages: tuple[Page, ...],
+    close_pages: Callable[[tuple[Page, ...]], Awaitable[None]],
+) -> None:
+    """Let go of one Chrome, bounded at every step.
+
+    Owner mode (``browser`` set, task 554): close only the tabs Max opened,
+    then detach — the owner's Chrome and its other tabs stay open. Own mode:
+    the context close takes every page with it. The driver stops either way.
+    """
+    if browser is not None:
+        await bounded_step("owned_tabs_close", close_pages(owned_pages), CONTEXT_CLOSE_TIMEOUT_S)
+        await bounded_step("browser_detach", browser.close(), CONTEXT_CLOSE_TIMEOUT_S)
+    elif context is not None:
+        await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_S)
+    if playwright is not None:
+        await bounded_step("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_S)

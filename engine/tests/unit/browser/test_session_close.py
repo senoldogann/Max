@@ -7,7 +7,7 @@ from typing import cast
 import pytest
 from playwright.async_api import BrowserContext, Page, Playwright
 
-from maxd.browser.driver import session as session_module
+from maxd.browser.driver import shutdown as shutdown_module
 from maxd.browser.driver.session import ChromeSession
 from maxd.browser.driver.types import BrowserConfig
 from support.virtual_clock import run_on_virtual_clock
@@ -77,7 +77,7 @@ def test_close_gives_up_on_a_wedged_context_and_still_stops_driver(tmp_path: Pat
     context, playwright = _FakeContext(hang=True), _FakePlaywright()
     session = _session(tmp_path, context, playwright)
     took = run_on_virtual_clock(_close_duration(session))
-    assert took == pytest.approx(session_module.CONTEXT_CLOSE_TIMEOUT_SECONDS)
+    assert took == pytest.approx(shutdown_module.CONTEXT_CLOSE_TIMEOUT_S)
     assert playwright.stopped
 
 
@@ -85,5 +85,5 @@ def test_close_gives_up_on_a_wedged_driver_stop(tmp_path: Path) -> None:
     context, playwright = _FakeContext(), _FakePlaywright(hang=True)
     session = _session(tmp_path, context, playwright)
     took = run_on_virtual_clock(_close_duration(session))
-    assert took == pytest.approx(session_module.DRIVER_STOP_TIMEOUT_SECONDS)
+    assert took == pytest.approx(shutdown_module.DRIVER_STOP_TIMEOUT_S)
     assert context.closed

@@ -1,9 +1,18 @@
-"""One browser profile for Max tools and the live view, one tab per run."""
+"""Browser sessions for Max tools and the live view, one tab per run.
+
+One session per browser mode (task 554): Max's own Chrome by default, or
+the owner's already open Chrome. The pool makes the other mode's session on
+first use, so switching modes needs no restart; a run keeps the session its
+view was made on, and new runs work in the newly chosen Chrome.
+"""
 
 import asyncio
+import dataclasses
 import logging
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.modes import MODE_OWNER, BrowserMode, ModeStore
+from maxd.browser.pool import SessionFactory, SessionPool
 from maxd.browser.view import BrowserView
 from maxd.live.handoff import OwnerControl
 
@@ -26,10 +35,20 @@ class BrowserService:
         config: BrowserConfig,
         session: ChromeSession | None,
         handoff_keep_seconds: float,
+        mode_store: ModeStore | None = None,
+        session_factory: SessionFactory | None = None,
     ) -> None:
         self._lifecycle = asyncio.Lock()
         self._run_locks: dict[str, asyncio.Lock] = {}
-        self._session = session if session is not None else ChromeSession(config)
+        self._config = config
+        self._mode: BrowserMode = config.mode
+        self._mode_store = mode_store
+
+        def default_factory(mode: BrowserMode) -> ChromeSession:
+            return ChromeSession(dataclasses.replace(config, mode=mode))
+
+        factory: SessionFactory = session_factory or default_factory
+        self._pool = SessionPool(factory, first=session, first_mode=config.mode)
         self._views: dict[str, BrowserView] = {}
         self._keep: dict[str, asyncio.Task[None]] = {}
         self._held: set[str] = set()
@@ -41,6 +60,31 @@ class BrowserService:
         #: live route and the run's tools share this service, and a run's end
         #: reaches it through ``close_run``.
         self.owner_control = OwnerControl()
+
+    @property
+    def mode(self) -> BrowserMode:
+        """The Chrome new browser work goes to: Max's own or the owner's."""
+        return self._mode
+
+    async def set_mode(self, mode: BrowserMode) -> BrowserMode:
+        """Work in ``mode``'s Chrome from now on, and remember the choice.
+
+        No restart: the pool holds one session per mode and makes the other
+        on first use. Switching to the owner's Chrome attaches at once, so
+        the owner clicks Allow now and a Chrome that cannot be attached to
+        fails here, leaving the mode as it was. Runs already at work keep
+        the session (and tab) they started on.
+        """
+        async with self._lifecycle:
+            if self._closed:
+                raise RuntimeError("Max browser service is closed")
+            if mode == MODE_OWNER and mode != self._mode:
+                await self._pool.session_for(mode).start()
+            if self._mode_store is not None:
+                await asyncio.to_thread(self._mode_store.write, mode)
+            self._mode = mode
+            logger.info("browser_mode_switched", extra={"mode": mode})
+            return self._mode
 
     def actions(self, run_id: str) -> asyncio.Lock:
         """The lock for this run's page work.
@@ -56,17 +100,23 @@ class BrowserService:
         return lock
 
     async def session(self) -> ChromeSession:
+        """The current mode's session, started; the live view follows it."""
         async with self._lifecycle:
             if self._closed:
                 raise RuntimeError("Max browser service is closed")
-            await self._session.start()
-            return self._session
+            session = self._pool.session_for(self._mode)
+            await session.start()
+            return session
 
     def view(self, run_id: str) -> BrowserView:
-        """The calling run's own view; never another run's."""
+        """The calling run's own view; never another run's.
+
+        A new run's view binds to the current mode's session; a run already
+        at work keeps its session across a mode switch.
+        """
         view = self._views.get(run_id)
         if view is None:
-            view = BrowserView(self._session, run_id)
+            view = BrowserView(self._pool.session_for(self._mode), run_id)
             self._views[run_id] = view
         return view
 
@@ -76,8 +126,8 @@ class BrowserService:
         return len(self._keep)
 
     def has_tab(self, run_id: str) -> bool:
-        """Whether this run still owns a tab."""
-        return self._session.has_page(run_id)
+        """Whether this run still owns a tab, in either mode's session."""
+        return any(session.has_page(run_id) for session in self._pool.made())
 
     def hold_for_owner(self, run_id: str) -> None:
         """Keep the run's tab after it ends: the owner has to finish something there.
@@ -106,7 +156,12 @@ class BrowserService:
             self._keep[run_id] = asyncio.create_task(self._expire(run_id))
             return
         self._forget_run(run_id)
-        await self._session.close_page(run_id)
+        await self._close_pages(run_id)
+
+    async def _close_pages(self, run_id: str) -> None:
+        """Close the run's tab in whichever mode's session holds it."""
+        for session in self._pool.made():
+            await session.close_page(run_id)
 
     async def _expire(self, run_id: str) -> None:
         try:
@@ -119,7 +174,7 @@ class BrowserService:
         if self._closed:
             return
         self._forget_run(run_id)
-        await self._session.close_page(run_id)
+        await self._close_pages(run_id)
 
     def _forget_run(self, run_id: str) -> None:
         self._views.pop(run_id, None)
@@ -139,7 +194,7 @@ class BrowserService:
                 self._held.clear()
                 self._views.clear()
                 self._run_locks.clear()
-                await self._session.close()
+                await self._pool.close()
         except TimeoutError:
             self._closed = True
             logger.warning(

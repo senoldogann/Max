@@ -1,8 +1,21 @@
-"""Launch Chrome on Max's persistent profile: the one launch call ChromeSession makes."""
+"""Launch Max's Chrome, or attach to the owner's: the calls ChromeSession makes."""
 
-from playwright.async_api import BrowserContext, Playwright, async_playwright
+import asyncio
+from dataclasses import dataclass
 
+from playwright.async_api import Browser, BrowserContext, Page, Playwright, async_playwright
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeoutError
+
+from maxd.browser.driver.attach import (
+    INSPECT_PAGE,
+    AttachError,
+    endpoint_url,
+    read_debug_endpoint,
+    redact_endpoint,
+)
 from maxd.browser.driver.types import BrowserConfig
+from maxd.browser.modes import MODE_OWNER
 
 
 def ignored_default_args(channel: str | None) -> list[str]:
@@ -50,3 +63,74 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
         await playwright.stop()
         raise
     return playwright, context
+
+
+async def attach_context(config: BrowserConfig) -> tuple[Playwright, Browser, BrowserContext]:
+    """Attach to the owner's already open Chrome over DevToolsActivePort.
+
+    Ported from Dot's session attach at c72dfdb3e (task 554). Chrome asks
+    the owner to click Allow; the connection waits ``attach_timeout_ms``
+    for the answer. The returned context is the owner's own: its existing
+    tabs are the owner's, never a run's (ChromeSession hands out no spare
+    page in this mode), and closing means detaching, not closing Chrome.
+    The endpoint path is a capability and is redacted from every error.
+    """
+    endpoint = await asyncio.to_thread(read_debug_endpoint, config.owner_data_dir)
+    playwright = await async_playwright().start()
+    try:
+        browser = await playwright.chromium.connect_over_cdp(
+            endpoint_url(endpoint),
+            timeout=config.attach_timeout_ms,
+            # Chrome runs on this Mac, and Playwright must not put its own
+            # emulation or download handling on it.
+            is_local=True,
+            no_defaults=True,
+        )
+    except PlaywrightError as error:
+        await playwright.stop()
+        waited = (
+            f" (no answer within {config.attach_timeout_ms // 1000} s)"
+            if isinstance(error, PlaywrightTimeoutError)
+            else ""
+        )
+        raise AttachError(
+            "Chrome did not accept the connection"
+            + waited
+            + "; keep a Chrome window open, click Allow when Chrome asks, "
+            + f"and check that remote debugging is on ({INSPECT_PAGE}): "
+            + redact_endpoint(str(error))
+        ) from error
+    except BaseException:
+        await playwright.stop()
+        raise
+    if not browser.contexts:
+        await browser.close()
+        await playwright.stop()
+        raise AttachError("Chrome has no browser context to open tabs in")
+    return playwright, browser, browser.contexts[0]
+
+
+@dataclass(frozen=True, slots=True)
+class OpenedContext:
+    """A started Chrome: its driver, context, and any spare page.
+
+    ``browser`` is set only in owner mode, where closing it detaches.
+    ``startup_page`` is the blank page Max's own Chrome opens by itself,
+    handed to the first run; in owner mode it is always ``None``, because
+    every existing tab is the owner's (task 554).
+    """
+
+    playwright: Playwright
+    browser: Browser | None
+    context: BrowserContext
+    startup_page: Page | None
+
+
+async def open_context(config: BrowserConfig) -> OpenedContext:
+    """Start the Chrome ``config.mode`` names: launch own, attach to owner's."""
+    if config.mode == MODE_OWNER:
+        playwright, browser, context = await attach_context(config)
+        return OpenedContext(playwright, browser, context, None)
+    playwright, context = await launch_context(config)
+    startup = context.pages[0] if context.pages else None
+    return OpenedContext(playwright, None, context, startup)

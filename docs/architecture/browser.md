@@ -6,9 +6,20 @@
   `--use-mock-keychain` and `--password-store=basic` switches, so the profile's cookies are not encrypted
   with the public mock key and copied owner cookies decrypt under the shared key. A cookie
   import adapter exists (`browser/profile/import_cookies.py`: it copies the owner's Chrome cookie files while
-  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. Max
-  does not attach to the owner's running Chrome: runs stay in Max's own profile, one tab per run under the
-  one profile lock. Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
+  Chrome is quit), but nothing calls it: no route, CLI or app entry, and onboarding does not offer it. The
+  browser mode (task 554, ported from Dot's `attach.py`, `modes.py` and `pool.py` at `c72dfdb3e`) chooses
+  which Chrome runs work in: Max's own (the default) or the owner's already open Chrome, attached over
+  `DevToolsActivePort` (Chrome 144+, remote debugging switched on at `chrome://inspect/#remote-debugging`,
+  the owner clicks Allow when Max connects; the endpoint path is a capability and is never logged). The
+  choice lives in `<data_dir>/browser-mode.json`, survives a restart, and is read and switched on the
+  Mac-only `GET`/`PUT /v1/browser/mode` route (API stays 3); switching needs no restart because the pool
+  holds one session per mode, made on first use, and a run already at work keeps the session it started
+  on. Switching to the owner's Chrome attaches at once, so a Chrome that is closed or does not allow
+  remote debugging refuses the switch and the mode stays as it was. In the owner's Chrome Max works only
+  in tabs it opened itself (background tabs, one per run): no existing tab is handed to a run, popups are
+  adopted only from a run's own tab, and closing detaches — closing only Max's tabs — instead of closing
+  Chrome. Every step still goes through the gate, and the gate's site rules apply in both modes.
+  Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,
   through the same gate as a look; only the refs it shows become actable. `browser_act` runs up to 10 steps and returns
@@ -86,7 +97,7 @@
   refuses, saying macOS may be waiting for the owner to allow access, and at most that one thread can be
   stuck. Path checks compare paths folded for case and Unicode normalisation and the path as the disk
   spells it, because the owner's disk is case-insensitive and stores names decomposed. Chat attachments do not exist in the
-  engine yet. The tools and live view share one session and profile, but every run
+  engine yet. The tools and live view share the current mode's session, but every run
   owns its own tab: it opens on the run's first browser action, behind the tab in front (created over CDP
   with `background`, so a run starting does not take the owner's tab or bring Chrome forward), every tool acts only on that
   tab and its own view and refs, and it closes when the run ends. When no Chrome window exists, creating the

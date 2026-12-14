@@ -1,16 +1,18 @@
-"""ChromeSession: one persistent Chrome profile, one tab per run, serialized actions.
+"""ChromeSession: one Chrome, one tab per run, serialized actions.
 
-Two chats browsing at once each get their own tab from the same context, and
-a run can only reach the tabs it owns. A tab the run's own action opens
-becomes its current tab (see ``RunPages``). Actions stay serialized on one
-lock: one browser, one profile. No clipboard access: text is one input event.
+Two chats browsing at once each get their own tab from the same context,
+and a run can only reach the tabs it owns (see ``RunPages``). Actions stay
+serialized on one lock. No clipboard access: text is one input event.
+
+In ``owner`` mode (task 554) Max works only in tabs it opened itself in
+the owner's Chrome, and closing detaches instead of closing Chrome.
 """
 
 import asyncio
 from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 
-from playwright.async_api import BrowserContext, CDPSession, Page, Playwright
+from playwright.async_api import Browser, BrowserContext, CDPSession, Page, Playwright
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
@@ -21,12 +23,12 @@ from maxd.browser.driver.check_logic import CheckOutcome, Reading
 from maxd.browser.driver.check_scan import find_checks
 from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
-from maxd.browser.driver.launch import launch_context
+from maxd.browser.driver.launch import open_context
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import close_pages, open_background_page, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
-from maxd.browser.driver.shutdown import bounded_step
+from maxd.browser.driver.shutdown import close_chrome
 from maxd.browser.driver.types import (
     ActResult,
     BrowserConfig,
@@ -38,19 +40,15 @@ from maxd.browser.driver.types import (
     Step,
 )
 from maxd.browser.failures import closed_page_result
+from maxd.browser.modes import BrowserMode
 from maxd.local_network import is_engine_url
-
-#: Shutdown budget (task 198): context close and driver stop are each bounded,
-#: so a wedged Chrome cannot hold maxd's exit hostage (clean close: 0.8-2.8 s).
-CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
-DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
 
 class ChromeSession:
-    """A Playwright persistent context on a given profile directory.
+    """One Chrome in one mode: Max's own profile, or the owner's Chrome.
 
-    Playwright drives Chrome over the pipe, so no remote debugging port is
-    opened. A run's tabs open on its first browser action and close at its end.
+    Own mode drives Chrome over the pipe; owner mode attaches over
+    DevToolsActivePort (task 554). Tabs open on first use, close at run end.
     """
 
     def __init__(self, config: BrowserConfig) -> None:
@@ -58,8 +56,9 @@ class ChromeSession:
         self._lock = asyncio.Lock()
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
-        # The page a persistent context opens by itself is handed to the
-        # first run that needs one, so no blank ownerless tab is left.
+        # Attached browser in owner mode (closing detaches); the startup
+        # page of Max's own Chrome, handed to the first run that needs one.
+        self._browser: Browser | None = None
         self._startup_page: Page | None = None
         self._crashed: list[Page] = []
         self._pages: RunPages[Page] = RunPages(self._is_dead)
@@ -97,6 +96,10 @@ class ChromeSession:
         return None
 
     @property
+    def mode(self) -> BrowserMode:
+        return self._config.mode
+
+    @property
     def engine_ports(self) -> frozenset[int]:
         """maxd's own ports, which the browser never opens on a local host."""
         return self._config.engine_ports
@@ -130,13 +133,13 @@ class ChromeSession:
         if self._context is not None and self._browser_up():
             return
         await self._close()
-        playwright, context = await launch_context(self._config)
-        startup = context.pages[0] if context.pages else None
-        self._playwright = playwright
-        self._context = context
-        self._startup_page = startup
-        if startup is not None:
-            startup.on("crash", self._mark_crashed)
+        opened = await open_context(self._config)
+        self._playwright = opened.playwright
+        self._browser = opened.browser
+        self._context = opened.context
+        self._startup_page = opened.startup_page
+        if opened.startup_page is not None:
+            opened.startup_page.on("crash", self._mark_crashed)
 
     def _browser_up(self) -> bool:
         context = self._context
@@ -178,20 +181,17 @@ class ChromeSession:
             await self._close()
 
     async def _close(self) -> None:
-        context, playwright = self._context, self._playwright
-        self._pages.clear()
+        context, playwright, browser = self._context, self._playwright, self._browser
+        owned = self._pages.clear()
         self._startup_page = None
         self._context = None
         self._playwright = None
+        self._browser = None
         self._issued_refs = {}
         self._crashed = []
         self._events = PageEvents(self._on_popup)
         self._files.clear()
-        # The context close takes every page with it, so no per-tab round trips.
-        if context is not None:
-            await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
-        if playwright is not None:
-            await bounded_step("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_SECONDS)
+        await close_chrome(browser, context, playwright, owned, close_pages)
 
     async def close_page(self, run_id: str) -> None:
         """Close the run's own tab, if it still has one."""

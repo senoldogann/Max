@@ -19,6 +19,7 @@ from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
+from maxd.browser.modes import ModeStore
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.keep_awake import system_keep_awake
 from maxd.desktop.screen import require_desktop_ready
@@ -54,7 +55,12 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     device-token dependency always applies. ``provider`` is the model
     provider for runs, or ``None`` when none is configured yet.
     """
-    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
+    browser = BrowserService(
+        BrowserConfig.from_settings(settings),
+        None,
+        HANDOFF_KEEP_SECONDS,
+        mode_store=ModeStore.in_data_dir(settings.data_dir),
+    )
     return _create_app(settings, provider, browser, None, None, None)
 
 
@@ -229,6 +235,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        browser,
         browser.owner_control,
     )
 

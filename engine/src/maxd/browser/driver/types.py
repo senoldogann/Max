@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import ClassVar, Literal, Self
 
 from maxd.browser.driver.files_logic import MAX_DOWNLOAD_BYTES
+from maxd.browser.modes import MODE_OWN, BrowserMode, ModeStore, default_owner_chrome_dir
 from maxd.settings import Settings
 
 StepAction = Literal[
@@ -128,20 +129,35 @@ class BrowserConfig:
     engine_ports: frozenset[int] = frozenset()
     #: The largest download a run keeps; a larger one is cancelled.
     max_download_bytes: int = MAX_DOWNLOAD_BYTES
+    #: Which Chrome this session works in (task 554): Max's own, or the
+    #: owner's already open Chrome attached over DevToolsActivePort.
+    mode: BrowserMode = MODE_OWN
+    #: The owner's Chrome user data directory, read in ``owner`` mode for
+    #: its DevToolsActivePort file; ``None`` means the macOS default.
+    owner_chrome_dir: Path | None = None
+    #: How long attaching waits for the owner to click Allow in Chrome.
+    attach_timeout_ms: int = 60_000
+
+    @property
+    def owner_data_dir(self) -> Path:
+        """The owner's Chrome data directory this session would attach to."""
+        return self.owner_chrome_dir or default_owner_chrome_dir(Path.home())
 
     @classmethod
     def from_settings(cls, settings: Settings) -> Self:
-        """Branded Chrome on the Max profile.
+        """Branded Chrome on the Max profile, in the saved browser mode.
 
         Headed, so the owner sees what Max does; headless in test mode, where
         a Chrome window would cover the app the UI tests drive (the Mac live
-        panel starts the browser as soon as it opens).
+        panel starts the browser as soon as it opens). The mode comes from
+        the persisted mode file, so a restart keeps the owner's choice.
         """
         return cls(
             profile_dir=settings.chrome_profile_dir,
             headless=settings.test_mode,
             runs_dir=settings.runs_dir,
             engine_ports=frozenset({settings.port, settings.tailnet_port}),
+            mode=ModeStore.in_data_dir(settings.data_dir).read(),
         )
 
 

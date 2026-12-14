@@ -1974,6 +1974,60 @@
         }
       }
     },
+    "/v1/browser/mode": {
+      "get": {
+        "summary": "Get Browser Mode",
+        "operationId": "get_browser_mode_v1_browser_mode_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserModeOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Put Browser Mode",
+        "operationId": "put_browser_mode_v1_browser_mode_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BrowserModeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowserModeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/pairing/exchange": {
       "post": {
         "summary": "Exchange",
@@ -2735,6 +2789,43 @@
           "status"
         ],
         "title": "AutomationPermission"
+      },
+      "BrowserModeBody": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "own",
+              "owner"
+            ],
+            "title": "Mode"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "BrowserModeBody",
+        "description": "The mode to switch to: Max's own Chrome, or the owner's open Chrome."
+      },
+      "BrowserModeOut": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "own",
+              "owner"
+            ],
+            "title": "Mode"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "BrowserModeOut",
+        "description": "The Chrome new browser work goes to."
       },
       "Card": {
         "properties": {

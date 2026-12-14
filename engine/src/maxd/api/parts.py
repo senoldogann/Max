@@ -7,6 +7,7 @@ from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.service import BrowserService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.handoff import OwnerControl
@@ -38,5 +39,7 @@ class EngineParts:
     goals: GoalStore
     ideas: IdeaGeneration
     mcps: tuple[LocalMcp, ...]
+    #: The browser sessions and their mode (task 554).
+    browser: BrowserService
     #: Who holds control of each run; shared with the run's tools through the browser service.
     owner_control: OwnerControl

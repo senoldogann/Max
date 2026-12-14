@@ -10,6 +10,7 @@ from maxd.agent.local_time import system_zone
 from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
+from maxd.api.browser_mode import register_browser_mode
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
@@ -53,7 +54,7 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
 #: is listed, so adding such a route needs no API version bump.
-VERSION_FEATURES: tuple[str, ...] = ("message_edit",)
+VERSION_FEATURES: tuple[str, ...] = ("message_edit", "browser_mode")
 
 
 class MessageText(BaseModel):
@@ -287,5 +288,6 @@ def register_routes(
         surface.include_router(protected)
     register_local_pairing(app.router, parts.pairing, settings.public_url)
     register_settings(app.router, settings, parts.run_store, restart)
+    register_browser_mode(app.router, parts.browser)
     register_exchange(app.router, parts.pairing, False)
     register_exchange(tailnet.router, parts.pairing, True)

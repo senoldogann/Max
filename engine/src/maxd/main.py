@@ -37,6 +37,7 @@ from maxd.api.app import (
 from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
+from maxd.browser.modes import ModeStore
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
@@ -115,7 +116,12 @@ async def _serve(settings: Settings, app: FastAPI) -> None:
 async def _run_scripted(settings: Settings, config: ScriptedConfig) -> None:
     # Test mode only (settings refuse it otherwise): replay the script,
     # with approval steps asked through the real gate and broker.
-    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
+    browser = BrowserService(
+        BrowserConfig.from_settings(settings),
+        None,
+        HANDOFF_KEEP_SECONDS,
+        mode_store=ModeStore.in_data_dir(settings.data_dir),
+    )
     broker = ApprovalBroker(
         ApprovalStore(settings.database_path), settings.approval_timeout_seconds
     )
@@ -171,7 +177,12 @@ def tool_registry(
 
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
-    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
+    browser = BrowserService(
+        BrowserConfig.from_settings(settings),
+        None,
+        HANDOFF_KEEP_SECONDS,
+        mode_store=ModeStore.in_data_dir(settings.data_dir),
+    )
     desktop = DesktopService(MacDriver(settings.data_dir))
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     tokens = RunTokens()
