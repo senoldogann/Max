@@ -25,6 +25,10 @@ struct MacRootView: View {
     @State var highlightedApprovalID: String?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
+    /// The app's shared finished-run notifier; the root keeps its
+    /// visible chat current so a run about the open chat refreshes it
+    /// instead of bannering (task 229).
+    let runNotifier: RunNotifier
     /// Questions the quick-ask panel sent. The chat sends the waiting one
     /// as soon as it has a connected session.
     let quickAsk: PendingQuickAskStore
@@ -84,6 +88,8 @@ struct MacRootView: View {
                 openSideChat(request.conversationID, runID: request.runID)
             }
         }
+        .onAppear(perform: updateRunNotifierVisibleChat)
+        .onChange(of: visibleChatID) { _, _ in updateRunNotifierVisibleChat() }
         .modifier(MacScreenDiagnostics(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
         .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
@@ -125,6 +131,19 @@ struct MacRootView: View {
         .onContinueUserActivity(CSSearchableItemActionType) { activity in
             if let id = activity.maxSpotlightConversationID { openSideChat(id) }
         }
+    }
+
+    /// The chat on screen, for finished-run presentation (task 229):
+    /// the open conversation while the chat destination shows it. The
+    /// notifier itself checks the main window is key.
+    private var visibleChatID: String? {
+        selection == .chat ? connection.session?.openConversationID : nil
+    }
+
+    private func updateRunNotifierVisibleChat() {
+        runNotifier.visibleConversationID = visibleChatID
+        let session = connection.session
+        runNotifier.onRefreshOpenChat = { session?.refreshOpenChat() }
     }
 
     /// The "Chats" pill and the panel it opens, anchored under it.
@@ -399,6 +418,7 @@ struct MacRootView: View {
 #Preview {
     MacRootView(
         approvalNotifier: ApprovalNotifier(),
+        runNotifier: RunNotifier(),
         quickAsk: PendingQuickAskStore(),
         engineConnectionGeneration: 0,
         reportCenter: MacReportCenter(),
