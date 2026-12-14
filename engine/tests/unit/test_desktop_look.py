@@ -257,3 +257,43 @@ def test_expand_is_refused_without_a_skeleton_from_the_same_run() -> None:
             await service.close()
 
     asyncio.run(scenario())
+
+
+def test_a_ref_can_only_be_used_by_the_run_it_was_issued_to() -> None:
+    """Task 353, from the #319 review: DesktopService is shared by all runs,
+    so run B could act on a ref only run A was shown, as long as A looked
+    last. B is refused until it looks itself."""
+
+    async def scenario() -> None:
+        driver = DenseDriver()
+        service = DesktopService(driver, monotonic)
+        try:
+            tools = DesktopTools(service, FullAutoGate()).registry()
+            other = RunContext("other-run", "full_auto", None)
+            looked = await tools.call(_RUN, "desktop_look", {})
+            expanded = await tools.call(
+                _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
+            )
+            refresh = _region_ref(expanded.text, "Refresh")
+            refused = await tools.call(
+                other, "desktop_act", {"steps": [{"action": "click", "ref": refresh}]}
+            )
+            assert refused.is_error
+            assert "Look again and use a reference from the latest desktop view." in refused.text
+            assert driver.applied == []
+            # After its own look, the other run can act on the ref it was shown.
+            looked = await tools.call(other, "desktop_look", {})
+            expanded = await tools.call(
+                other, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
+            )
+            acted = await tools.call(
+                other,
+                "desktop_act",
+                {"steps": [{"action": "click", "ref": _region_ref(expanded.text, "Refresh")}]},
+            )
+            assert not acted.is_error
+            assert driver.applied[:1] == ["click"]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())

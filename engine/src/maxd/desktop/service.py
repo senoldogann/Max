@@ -1,4 +1,5 @@
-"""A single desktop worker and native refs tied to the last issued view."""
+"""A single desktop worker and native refs tied to the last issued view
+and to the run that view was issued to (task 353)."""
 
 import asyncio
 import re
@@ -145,7 +146,10 @@ class DesktopService:
         self._snapshot: Snapshot | None = None
         self._view: DesktopView | None = None
         self._refs = RefTable()
-        self._issued: set[str] = set()
+        # Each issued ref with the run it was issued to: the service is
+        # shared by all runs, so a ref only ever acts for its own run.
+        # None is the bench scripts, which look without a run.
+        self._issued: dict[str, str | None] = {}
         self._withdrawn: set[str] = set()
         self._recover_withdrawn = False
         self._expandable: set[str] = set()
@@ -258,7 +262,7 @@ class DesktopService:
             still_present = {f"a{node.ref}" for node in view.nodes}
             self._withdrawn = (set(withdrawn) & still_present) - presentation.issued
         self._snapshot, self._view = snapshot, view
-        self._issued = set(presentation.issued)
+        self._issued = dict.fromkeys(presentation.issued, run_id)
         self._expandable = set(presentation.expandable)
         self._regions_shown = (
             set(previous_regions | presentation.expandable)
@@ -300,13 +304,13 @@ class DesktopService:
         )
         if presentation is None:
             raise DesktopError("Expand a region reference from the latest skeleton view.")
-        self._issued = set(presentation.issued)
+        self._issued = dict.fromkeys(presentation.issued, run_id)
         self._expandable = set(presentation.expandable)
         self._regions_shown |= presentation.expandable
         self._withdrawn.difference_update(presentation.issued)
         return self._fenced(snapshot.app, presentation, view.truncated)
 
-    def resolve(self, step: Step) -> Target:
+    def resolve(self, step: Step, run_id: str | None) -> Target:
         if step.action in APP_STEPS and step.app is not None:
             return Target(step.app, step.action, None, None, self._epoch, None)
         snapshot, view = self._snapshot, self._view
@@ -315,7 +319,9 @@ class DesktopService:
         if step.action in WHOLE_APP_STEPS:
             name = step.path[-1] if step.path is not None else None
             return Target(snapshot.app, step.action, None, snapshot, self._epoch, name)
-        if step.ref not in self._issued:
+        # A ref issued to another run is refused exactly like a stale one:
+        # the caller was never shown that view (task 353).
+        if step.ref not in self._issued or self._issued[step.ref] != run_id:
             if step.ref in self._withdrawn:
                 self._recover_withdrawn = True
             raise DesktopError("Look again and use a reference from the latest desktop view.")
