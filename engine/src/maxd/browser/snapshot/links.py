@@ -5,9 +5,11 @@ the view's budget, as ref, text and absolute web address. A link these
 rules find hidden is left out and counted: one the snapshot marks
 ``aria-hidden`` (or inside such a subtree), one without a box or drawn at
 most one pixel wide or high (the clipped "visually hidden" pattern), one
-placed wholly before the page's start (``left: -9999px``) or wholly past
-where scrolling reaches, one fixed outside the viewport, or one inside a
-frame that is itself left out. Other ways a page hides a link (opacity,
+the page's script found no scroll reaches (``driver.link_reach``: wholly
+before the page's start, past where the page scrolls with no scrolling
+element around it, or fixed outside the viewport), or one inside a frame
+that is itself left out. Without that read, only a link wholly before the
+page's start (``left: -9999px``) counts as unreachable. Other ways a page hides a link (opacity,
 clip-path, a transparent colour, a cover) are not detected, so a listed
 link may still be invisible (review-523-r1). A link that exists on the
 page but outside the viewport is kept and marked, so the model knows to
@@ -52,16 +54,14 @@ class PageLinks:
 
 @dataclass(frozen=True, slots=True)
 class Viewport:
-    """The page's viewport and scroll; how far scrolling reaches (0: not read) and
-    the boxes of links fixed outside the viewport."""
+    """The page's viewport and scroll, and the boxes of the links the page's script
+    found no scroll reaches (None: not read)."""
 
     width: float
     height: float
     scroll_x: float
     scroll_y: float
-    reach_width: float = 0.0
-    reach_height: float = 0.0
-    stuck: tuple[Box, ...] = ()
+    unreachable: tuple[Box, ...] | None = None
 
 
 def _same_box(one: Box, other: Box) -> bool:
@@ -75,15 +75,12 @@ def _same_box(one: Box, other: Box) -> bool:
 
 
 def _unreachable(box: Box, page: Viewport) -> bool:
-    """Wholly before the page's start or past where scrolling reaches, or fixed off view."""
+    """One of the boxes the page's script found unreachable; without that read, wholly
+    before the page's start."""
+    if page.unreachable is not None:
+        return any(_same_box(box, far) for far in page.unreachable)
     left, top = box.x + page.scroll_x, box.y + page.scroll_y
-    return (
-        left + box.width <= 0
-        or top + box.height <= 0
-        or (page.reach_width > 0 and left >= page.reach_width)
-        or (page.reach_height > 0 and top >= page.reach_height)
-        or any(_same_box(box, stuck) for stuck in page.stuck)
-    )
+    return left + box.width <= 0 or top + box.height <= 0
 
 
 def _own_placement(

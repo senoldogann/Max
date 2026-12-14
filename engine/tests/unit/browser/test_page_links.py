@@ -110,23 +110,32 @@ def test_links_no_scroll_reaches_are_hidden() -> None:
   - /url: /below
 - link "Edge" [ref=e4] [box=1270,10,30,17]:
   - /url: /edge""")
-    page = Viewport(1280, 800, 0, 0, 1280, 3008, (Box(10, 1283, 40, 17),))
+    page = Viewport(1280, 800, 0, 0, (Box(100000, 10, 30, 17), Box(10, 1283, 40, 17)))
     found = page_links(lines, _URL, page, 10)
     assert [(link.ref, link.in_view) for link in found.links] == [
         ("e3", False),
         ("e4", True),
     ]
     assert found.hidden == 2
-    # Without the reach read (0), only the older rules apply.
+    # Without the reach read, only the older rules apply.
     assert page_links(lines, _URL, _VIEWPORT, 10).hidden == 0
+
+
+def test_the_script_decides_reach_over_the_page_scroll() -> None:
+    """found in review 523 r2: a link above the view inside a scrolled inner column sits
+    before the page's start in viewport terms, yet scrolling the column reaches it; once the
+    page's script has judged reach, only the boxes it names are hidden."""
+    lines = parse_snapshot("""- link "Top" [ref=e1] [box=0,-3000,30,17]:
+  - /url: /top""")
+    assert page_links(lines, _URL, Viewport(1280, 800, 0, 0, ()), 10).hidden == 0
+    assert page_links(lines, _URL, _VIEWPORT, 10).hidden == 1
 
 
 def test_the_reach_facts_reach_the_rendered_list() -> None:
     raw = replace(
         _raw("""- link "Far" [ref=e1] [box=5000,10,30,17]:
   - /url: /far"""),
-        reach_width=1280,
-        reach_height=800,
+        unreachable_links=((5000, 10, 30, 17),),
     )
     rendered = render_links(raw, 10, "n0nce")
     assert "Far" not in rendered.text and "# 1 hidden links left out" in rendered.text
@@ -136,8 +145,9 @@ def test_reach_facts_of_the_wrong_shape_add_nothing() -> None:
     """review-523-r1 MEDIUM: the reach read is page script output; a bad shape keeps the
     snapshot as read, so only the other hiding rules apply."""
     raw = _raw('- link "A" [ref=e1] [box=8,8,59,17]:\n  - /url: /a')
-    read = reach_from({"width": 1280, "height": 900, "stuck": [[1, 2, 3, 4]]}, raw)
-    assert (read.reach_width, read.reach_height, read.stuck_links) == (1280, 900, ((1, 2, 3, 4),))
-    for bad in (None, [], {"width": "1", "height": 2, "stuck": []}, {"width": 1, "height": 2}):
+    read = reach_from({"unreachable": [[1, 2, 3, 4]]}, raw)
+    assert read.unreachable_links == ((1, 2, 3, 4),)
+    bads: tuple[object, ...] = (None, [], {"unreachable": "1"}, {"width": 1, "height": 2})
+    for bad in bads:
         assert reach_from(bad, raw) == raw
-    assert reach_from({"width": 1, "height": 2, "stuck": [[1, 2, True, 4]]}, raw) == raw
+    assert reach_from({"unreachable": [[1, 2, True, 4]]}, raw) == raw

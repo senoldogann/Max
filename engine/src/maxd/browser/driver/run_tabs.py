@@ -165,7 +165,9 @@ class RunTabs(TabBookkeeping):
     ) -> bool:
         while True:
             moved.clear()
-            if leaves(page.url, await self._events.served_from(page)):
+            # The server first: it waits for a move to settle, then the URL is current.
+            served = await self._events.served_from(page)
+            if leaves(page.url, served):
                 return False
             if waiting.done():
                 waiting.result()

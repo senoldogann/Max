@@ -1,12 +1,15 @@
 """Where a page's links can be reached, for ``browser_links`` only (review-523-r1).
 
 An adapter: one evaluate in the main document, inside the same guarded
-read as the links' snapshot. It reports how far scrolling reaches (the
-viewport cannot scroll along an axis whose overflow is hidden or clipped,
-so there it reaches only what shows) and the boxes of links inside a
-``position: fixed`` subtree that lie wholly outside the viewport: such a
-link stays where it is whatever the scroll, so nobody ever sees it. A
-result of the wrong shape adds nothing; the other hiding rules still apply.
+read as the links' snapshot. It returns the boxes of the links (and frames)
+outside the viewport that no scroll reveals, judged one by one (review 523
+r2): one wholly before the page's start, or past where the page itself
+scrolls (along an axis whose overflow is hidden or clipped it reaches only
+what shows), unless an element around it scrolls, as the main column of an
+app does inside a clipped page; and one inside a ``position: fixed``
+subtree, which stays where it is whatever the page's scroll, unless an
+element inside that subtree scrolls. A result of the wrong shape adds
+nothing; the other hiding rules still apply.
 """
 
 import dataclasses
@@ -24,21 +27,42 @@ _REACH_SCRIPT = """() => {
     return own !== 'visible' || !document.body ? own : getComputedStyle(document.body)[axis];
   };
   const clipped = (axis) => ['hidden', 'clip'].includes(overflow(axis));
-  const stuck = [];
-  for (const link of document.querySelectorAll('a[href], area[href]')) {
+  const extent = document.scrollingElement || root;
+  const reachX = clipped('overflowX') ? scrollX + innerWidth : extent.scrollWidth;
+  const reachY = clipped('overflowY') ? scrollY + innerHeight : extent.scrollHeight;
+  const scrolls = new Map();
+  const scroller = (el) => {
+    if (!scrolls.has(el)) {
+      const style = getComputedStyle(el);
+      const can = (value) => value === 'auto' || value === 'scroll';
+      scrolls.set(el, (can(style.overflowY) && el.scrollHeight > el.clientHeight)
+        || (can(style.overflowX) && el.scrollWidth > el.clientWidth));
+    }
+    return scrolls.get(el);
+  };
+  const up = (el) => el.parentElement
+    || (el.parentNode instanceof ShadowRoot ? el.parentNode.host : null);
+  const scrolledUpTo = (link, last) => {
+    for (let el = up(link); el && el !== root && el !== document.body; el = up(el)) {
+      if (scroller(el)) return true;
+      if (el === last) return false;
+    }
+    return false;
+  };
+  const unreachable = [];
+  for (const link of document.querySelectorAll('a[href], area[href], iframe, frame')) {
     const r = link.getBoundingClientRect();
     if (r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight) continue;
     let top = link;
     while (top.offsetParent) top = top.offsetParent;
-    if (getComputedStyle(top).position !== 'fixed') continue;
-    stuck.push([r.x, r.y, r.width, r.height].map(Math.round));
+    const fixed = getComputedStyle(top).position === 'fixed';
+    const off = r.right + scrollX <= 0 || r.bottom + scrollY <= 0
+      || r.left + scrollX >= reachX || r.top + scrollY >= reachY;
+    if (fixed ? !scrolledUpTo(link, top) : off && !scrolledUpTo(link, null)) {
+      unreachable.push([r.x, r.y, r.width, r.height].map(Math.round));
+    }
   }
-  const extent = document.scrollingElement || root;
-  return {
-    width: clipped('overflowX') ? scrollX + innerWidth : extent.scrollWidth,
-    height: clipped('overflowY') ? scrollY + innerHeight : extent.scrollHeight,
-    stuck,
-  };
+  return { unreachable };
 }"""
 
 type _Box = tuple[int, int, int, int]
@@ -71,12 +95,10 @@ def reach_from(raw: object, snapshot: RawSnapshot) -> RawSnapshot:
     """``snapshot`` with the evaluate's reach facts, or unchanged when their shape is wrong."""
     if not isinstance(raw, dict):
         return snapshot
-    facts = cast(dict[str, object], raw)
-    width, height = _number(facts.get("width")), _number(facts.get("height"))
-    stuck = _boxes(facts.get("stuck"))
-    if width is None or height is None or stuck is None:
+    unreachable = _boxes(cast(dict[str, object], raw).get("unreachable"))
+    if unreachable is None:
         return snapshot
-    return dataclasses.replace(snapshot, reach_width=width, reach_height=height, stuck_links=stuck)
+    return dataclasses.replace(snapshot, unreachable_links=unreachable)
 
 
 async def with_link_reach(page: Page, snapshot: RawSnapshot) -> RawSnapshot:

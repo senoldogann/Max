@@ -232,9 +232,9 @@ def render_links(snapshot: RawSnapshot, limit: int, nonce: str) -> RenderedFind:
         snapshot.viewport_height,
         snapshot.scroll_x,
         snapshot.scroll_y,
-        snapshot.reach_width,
-        snapshot.reach_height,
-        tuple(Box(*box) for box in snapshot.stuck_links),
+        None
+        if snapshot.unreachable_links is None
+        else tuple(Box(*box) for box in snapshot.unreachable_links),
     )
     found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit)
     if not found.links:

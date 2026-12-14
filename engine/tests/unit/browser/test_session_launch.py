@@ -123,10 +123,10 @@ def test_bundled_chromium_keeps_the_mock_keychain() -> None:
 
 
 def test_back_forward_cache_stays_off() -> None:
-    """review-523-r1 NIT: a document restored from the back/forward cache brings no
-    response, so the server Max noted would be the page it left. Playwright's
-    ``--disable-features=...BackForwardCache`` default must stay, on every channel."""
+    """review-523-r1 NIT, found in review 523 r2: the pin checked ``--disable-features``,
+    but Playwright turns the back/forward cache off with ``--disable-back-forward-cache``.
+    A restored document brings no response, so going back would show a page with no
+    known server; that default must stay, on every channel."""
     for channel in (None, "chrome"):
-        assert not any(
-            "disable-features" in arg for arg in launch_module.ignored_default_args(channel)
-        )
+        ignored = launch_module.ignored_default_args(channel)
+        assert not any("back-forward-cache" in arg or "disable-features" in arg for arg in ignored)

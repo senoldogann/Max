@@ -17,9 +17,10 @@ def ignored_default_args(channel: str | None) -> list[str]:
     owner's Chrome (encrypted under the real key) cannot be read.
     The bundled Chromium (``channel`` is None, tests and CI) keeps them,
     so a test run never creates or reads an item in the login Keychain.
-    Playwright's ``--disable-features`` default stays: it keeps the
-    back/forward cache off, so a history move always brings a response and
-    the server Max notes for the page is the new one's (review-523-r1).
+    Playwright's ``--disable-back-forward-cache`` default stays: a history
+    move then always brings a response, so the page keeps a known server.
+    A restored page would read as local anyway, because a document that
+    commits without its response has no known server (review 523 r2).
     """
     if channel is None:
         return ["--enable-automation"]
