@@ -53,14 +53,19 @@ public struct ChatScreen: View {
     // Internal, not private: the sheet is presented from
     // `ChatScreen+Composer.swift`.
     @State var showingBrowserSheet = false
+    /// Whether an empty chat centres the mascot above its prompt. The
+    /// iPhone always does; the Mac stands it down while the inspector
+    /// header shows the large mascot instead (task 537).
+    private let showsEmptyChatMascot: Bool
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession) {
+    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
         self.session = session
+        self.showsEmptyChatMascot = showsEmptyChatMascot
     }
 
     public var body: some View {
@@ -106,8 +111,11 @@ public struct ChatScreen: View {
                 transcriptContent
             }
             .overlay {
-                if showsChatEmptyState(session.transcript) && !session.isReadOnly {
-                    ChatEmptyState(isLoading: session.isLoading)
+                if session.showsEmptyChat {
+                    ChatEmptyState(
+                        isLoading: session.isLoading,
+                        mascotSession: showsEmptyChatMascot ? session : nil
+                    )
                 }
             }
             // Inside the composer bar's safe area, so it floats just above the
@@ -514,10 +522,17 @@ public struct ChatScreen: View {
             let model = session.liveBrowserModel,
             let step = liveBrowserStepText(for: session.transcript, locale: locale)
         {
+            #if os(macOS)
+            LiveBrowserCard(model: model, stepText: step, managesStream: false) {
+                showingBrowserSheet = true
+            }
+            .id(ChatTimelineRow.ID.liveBrowserCard)
+            #else
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
             .id(ChatTimelineRow.ID.liveBrowserCard)
+            #endif
         }
     }
 

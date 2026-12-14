@@ -107,6 +107,8 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-update", "PATCH", "/v1/schedules/{schedule_id}", "Schedule", "json"),
     _route("schedule-approval-mode", "PATCH", "/v1/schedules/{schedule_id}", "Schedule", "json"),
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
+    _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),

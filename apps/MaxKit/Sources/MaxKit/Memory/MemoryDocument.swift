@@ -1,16 +1,49 @@
 import Foundation
 
-public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Codable {
+/// One memory document the engine serves. A file this build does not
+/// know decodes as `.unknown` with its raw value kept, so a newer
+/// engine's document still reads whole instead of failing the reply;
+/// the card shows the generic title for it. `allCases` stays the two
+/// documents this build lists.
+public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
     case soul
     case memory
+    case unknown(String)
+
+    public static let allCases: [MemoryDocumentFile] = [.soul, .memory]
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "soul": self = .soul
+        case "memory": self = .memory
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The wire value, so an unknown file round-trips unchanged.
+    public var rawValue: String {
+        switch self {
+        case .soul: return "soul"
+        case .memory: return "memory"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    /// Whether the engine sent a file this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 
     public var id: String { rawValue }
 
-    /// The row title: "Soul" or "Memory".
+    /// The row title: "Soul", "Memory", or the generic title for a
+    /// file from a newer engine.
     public var title: String {
         switch self {
         case .soul: return String(localized: "Soul", bundle: .module)
         case .memory: return String(localized: "Memory", bundle: .module)
+        case .unknown: return String(localized: "Unknown", bundle: .module)
         }
     }
 
@@ -24,6 +57,11 @@ public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Co
         case .memory:
             return String(
                 localized: "What Max remembers about you. Max keeps it under its size budget.",
+                bundle: .module
+            )
+        case .unknown:
+            return String(
+                localized: "A memory file this version of Max does not know yet.",
                 bundle: .module
             )
         }

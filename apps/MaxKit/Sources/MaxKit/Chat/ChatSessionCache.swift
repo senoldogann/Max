@@ -5,17 +5,15 @@ extension ChatSession {
     /// written does not break the chat: the next start simply has no cache.
     ///
     /// Only the snapshot is taken here, on the main actor. Mapping, encoding
-    /// and the file write run off it, each write after the one before, so the
-    /// newest transcript is the one left on disk.
+    /// and the file write run off it in cache-file order, including during
+    /// handover when both sessions still share the cache.
     func writeCache() {
         guard !isShutDown, let cacheStore, let conversationID else { return }
         let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
         let messages = transcript.messages.filter { !unaccepted.contains($0.id) }
         let savedAt = Date.now
         let scope = client.pendingChatScope()
-        let previous = cacheWrite
-        cacheWrite = Task.detached(priority: .utility) {
-            await previous?.value
+        cacheWrite = cacheStore.enqueueMutation {
             saveChatCache(
                 chatCache(of: messages, scope: scope, conversationID: conversationID, savedAt: savedAt),
                 to: cacheStore
@@ -38,13 +36,11 @@ extension ChatSession {
 extension ChatSession {
     /// Drops the deleted chat from the cache, so the next unreachable start
     /// never paints it. Only a cache holding that chat goes; another
-    /// chat's cache stays. The removal queues behind the last cache write,
-    /// so a write already in flight cannot bring the deleted chat back.
+    /// chat's cache stays. The removal follows earlier writes and precedes
+    /// later writes to the same cache, even from a replacement session.
     func forgetCachedConversation(id: String) {
         guard let cacheStore else { return }
-        let previous = cacheWrite
-        cacheWrite = Task.detached(priority: .utility) {
-            await previous?.value
+        cacheWrite = cacheStore.enqueueMutation {
             removeCachedConversation(id: id, from: cacheStore)
         }
     }

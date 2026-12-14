@@ -32,17 +32,31 @@ extension ChatSession {
         defer { endLoading(ticket) }
         await loadPendingPosts()
         let startsNew = takeStartOnNewConversation() || recoverUnheldText()
+        // The chat the replaced session had open, unless this start opens a
+        // new chat: one start takes it.
+        let carried = takeCarriedConversationID()
+        let opensCarried = startsNew ? nil : carried
         // On a new chat from here, whatever the start's outcome: a start
         // that ends read-only or failed still hands a new chat over.
         if startsNew { landedOnNewConversation = true }
-        // A new chat paints and opens nothing cached.
-        let cache = startsNew ? LoadedChatCache(load: .none, messages: nil) : await readChatCache()
+        // A new chat paints and opens nothing cached, and neither does a
+        // chat the old session had open: the cache may hold another chat.
+        let cache =
+            startsNew || opensCarried != nil
+            ? LoadedChatCache(load: .none, messages: nil) : await readChatCache()
         if applies(ticket) {
             paintCachedHistory(cache)
         }
-        let round = startsNew
-            ? await fetchNewChatStart(calls: .live(client))
-            : await fetchChatStart(cachedConversationID: cache.load.conversationID, calls: .live(client))
+        let round: ChatStartRound
+        if startsNew {
+            round = await fetchNewChatStart(calls: .live(client))
+        } else if let opensCarried {
+            round = await fetchCarriedChatStart(id: opensCarried, calls: .live(client))
+        } else {
+            round = await fetchChatStart(
+                cachedConversationID: cache.load.conversationID, calls: .live(client)
+            )
+        }
         if applies(ticket), case .success(let info) = round.server {
             guard updateSide(compatibility(server: info, client: .current)) == nil else {
                 return round.server
@@ -74,6 +88,15 @@ extension ChatSession {
             connection = .connected(try chatMessages(from: opened?.messages ?? []))
         } catch {
             opened = nil
+            if let opensCarried, case .failure(let opening) = round.opened,
+                case .gone = chatLoadFailure(for: opening) {
+                // The chat the owner was reading is gone: leave it as any
+                // deleted chat is left, with its notice and, when it holds
+                // unsent text, that text in the composer of a new chat.
+                conversationID = opensCarried
+                await leaveDeletedChat(id: opensCarried)
+                return round.server
+            }
             connection = isConnectionError(error)
                 ? .unreachable(
                     error: ownerFacingErrorText(for: error),

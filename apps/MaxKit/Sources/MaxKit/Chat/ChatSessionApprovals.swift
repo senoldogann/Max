@@ -35,6 +35,7 @@ extension ChatSession {
                 }
             )
             removeApprovalDecisionFailureNotice(approvalID: id)
+            removeQueuedApprovalDecision(approvalID: id)
             transcript = decidedApproval(decided, in: transcript)
         } catch {
             transcript = failingApprovalDecision(

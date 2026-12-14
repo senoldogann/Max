@@ -11,7 +11,7 @@ extension MaxTheme.Spacing {
     /// The selected rail icon's soft circle.
     public static let railSelectionSize: CGFloat = 44
     /// The Mac avatar in the rail, capped whatever Appearance asks for.
-    public static let railAvatarSize: CGFloat = 48
+    public static let railAvatarSize: CGFloat = 56
     /// The centered Mac chat column: transcript and composer.
     public static let chatColumnWidth: CGFloat = 720
     /// The centered Mac content-page column.

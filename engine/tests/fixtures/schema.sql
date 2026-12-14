@@ -1,3 +1,4 @@
+-- user_version 30
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -315,6 +316,13 @@ CREATE TABLE saved_skills (
     revision INTEGER NOT NULL CHECK (revision >= 1),
     retired_at REAL
 );
+
+-- table scheduler_state on scheduler_state
+CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
 
 -- table schedules on schedules
 CREATE TABLE schedules (

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.auth import require_api_version, require_device_token, require_local_device
+from maxd.schedules.hold import SchedulerHoldIn, SchedulerHoldOut
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
@@ -209,10 +210,27 @@ def register_schedules(
     clock: Clock,
     configured_provider: EngineProviderName,
     owner_zone: Callable[[], str],
+    on_hold_release: Callable[[], None] | None = None,
 ) -> None:
     @router.get("/v1/schedules")
     def list_schedules(filters: Annotated[ScheduleFilter, Query()]) -> list[ScheduleOut]:
         return [_out(schedule, configured_provider) for schedule in store.list(filters.goal_id)]
+
+    # The hold routes come before /v1/schedules/{schedule_id}: "hold"
+    # would otherwise read as a schedule id.
+    @router.get("/v1/schedules/hold")
+    def get_scheduler_hold() -> SchedulerHoldOut:
+        return store.scheduler_hold()
+
+    @router.put("/v1/schedules/hold")
+    async def set_scheduler_hold(body: SchedulerHoldIn) -> SchedulerHoldOut:
+        result = await _change(changed, lambda: store.set_scheduler_hold(body.paused))
+        if not result.paused and on_hold_release is not None:
+            # Releasing the hold resumes what it held back: schedules that
+            # waited their turn, and scheduled runs already queued in a home
+            # chat (review 400, item 1).
+            on_hold_release()
+        return result
 
     @router.post("/v1/schedules", status_code=201)
     async def create_schedule(

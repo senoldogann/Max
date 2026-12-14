@@ -67,6 +67,28 @@ public func fetchNewChatStart(calls: ChatOpeningCalls) async -> ChatStartRound {
     ChatStartRound(server: await capturedResult { try await calls.serverInfo() }, opened: .success(nil))
 }
 
+/// A start that opens the chat the replaced session had open, in one
+/// parallel round with the version check: the owner stays where they were
+/// instead of moving to the newest chat (task 379, item 1). A chat maxd no
+/// longer has answers 404 on the opening, and the start leaves it the way
+/// the deleted-chat path does.
+public func fetchCarriedChatStart(
+    id: String, calls: ChatOpeningCalls
+) async -> ChatStartRound {
+    async let server = capturedResult { try await calls.serverInfo() }
+    async let opened: Result<OpenedConversation?, any Error> = capturedResult {
+        async let messages = calls.messages(id)
+        async let conversation = capturedResult { try await calls.conversation(id) }
+        let stored = try await messages
+        let mode = try? await conversation.get()
+        return OpenedConversation(
+            id: id, messages: stored,
+            approvalMode: mode.flatMap { conversationApprovalMode($0) }
+        )
+    }
+    return ChatStartRound(server: await server, opened: await opened)
+}
+
 /// The owner's newest chat with its messages, or nil when there is none.
 /// The list and the cached conversation's messages are fetched together.
 private func fetchMainChat(
