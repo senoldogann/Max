@@ -2,15 +2,27 @@
 
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
+from maxd.desktop.apps import AppInfo
 from maxd.desktop.ax import AX, attribute, read_node
+from maxd.desktop.focus import max_pids, targets_max
 from maxd.desktop.opening import checked_sleep
-from maxd.desktop.service import ACTION_STOPPED, DesktopError
+from maxd.desktop.protected import PROTECTED_INPUT_DENIED, input_refused
+from maxd.desktop.service import (
+    ACTION_STOPPED,
+    MAX_BUNDLE_IDS,
+    SELF_CONTROL_DENIED,
+    DesktopError,
+)
 from maxd.desktop.view import AxNode
+from maxd.desktop.windows import DIALOG_SUBROLE, SHEET_ROLE, dialog_windows
 
-_MODAL_ROLES = frozenset({"AXSheet", "AXDialog"})
-_MODAL_SUBROLES = frozenset({"AXDialog", "AXSystemDialog", "AXFloatingWindow"})
+_UNSAFE_SUBROLES = frozenset({"AXSystemDialog", "AXFloatingWindow"})
+SYSTEM_DIALOG_REFUSAL = "Handle the Mac dialog yourself before continuing."
+SHEET_OPEN = "A dialog is open in this Mac app. Look again and answer it first."
+_ANCESTOR_LIMIT = 25
 _FOCUS_POLLS = 5
 _FOCUS_POLL_S = 0.02
 
@@ -41,29 +53,79 @@ def _focused_window(ax: AX, root: object, live: Callable[[], bool]) -> object:
     raise DesktopError("No focused window is available in this Mac app. Look again.")
 
 
-def guard_control(
-    ax: AX, root: object, element: object, expected: AxNode, live: Callable[[], bool]
-) -> AxNode:
-    window = _focused_window(ax, root, live)
+def _require_no_secure_focus(ax: AX, root: object) -> None:
     focused = attribute(ax, root, "AXFocusedUIElement")
     if focused is not None and attribute(ax, focused, "AXSubrole") == "AXSecureTextField":
         raise DesktopError("Mac desktop control is unavailable while a secure field is focused.")
-    if attribute(ax, window, "AXSubrole") in _MODAL_SUBROLES:
-        raise DesktopError("Handle the Mac dialog yourself before continuing.")
+
+
+def _has_sheet(ax: AX, window: object) -> bool:
+    status, children = ax.AXUIElementCopyAttributeValues(window, "AXChildren", 0, 200, None)
+    if status != 0 or children is None:
+        return False
+    return any(attribute(ax, child, "AXRole") == SHEET_ROLE for child in children)
+
+
+def _ancestors(ax: AX, element: object) -> tuple[tuple[object, ...], bool]:
+    """``element`` and its ancestors up to its window, and whether a sheet or dialog holds it."""
+    chain: list[object] = []
     here: object | None = element
-    for _ in range(25):
+    in_modal = False
+    for _ in range(_ANCESTOR_LIMIT):
         if here is None:
             break
-        if (
-            attribute(ax, here, "AXRole") in _MODAL_ROLES
-            or attribute(ax, here, "AXSubrole") in _MODAL_SUBROLES
-        ):
-            raise DesktopError("Handle the Mac dialog yourself before continuing.")
-        if here == window:
+        chain.append(here)
+        role, subrole = attribute(ax, here, "AXRole"), attribute(ax, here, "AXSubrole")
+        if subrole in _UNSAFE_SUBROLES:
+            raise DesktopError(SYSTEM_DIALOG_REFUSAL)
+        if role in (SHEET_ROLE, DIALOG_SUBROLE) or subrole == DIALOG_SUBROLE:
+            in_modal = True
+        if role in ("AXWindow", DIALOG_SUBROLE):
             break
         here = attribute(ax, here, "AXParent")
-    if here != window:
+    return tuple(chain), in_modal
+
+
+def _require_live(live: Callable[[], bool]) -> None:
+    if not live():
+        raise DesktopError(ACTION_STOPPED)
+
+
+def _input_window(ax: AX, root: object, live: Callable[[], bool]) -> object:
+    _require_live(live)
+    window = _focused_window(ax, root, live)
+    _require_no_secure_focus(ax, root)
+    if attribute(ax, window, "AXSubrole") in _UNSAFE_SUBROLES:
+        raise DesktopError(SYSTEM_DIALOG_REFUSAL)
+    return window
+
+
+def guard_app_input(ax: AX, root: object, live: Callable[[], bool]) -> None:
+    """Whole-app input must not run while a dialog holds the focused window."""
+    window = _input_window(ax, root, live)
+    if (
+        attribute(ax, window, "AXRole") in (SHEET_ROLE, DIALOG_SUBROLE)
+        or attribute(ax, window, "AXSubrole") == DIALOG_SUBROLE
+        or _has_sheet(ax, window)
+        or dialog_windows(ax, root, window)
+    ):
+        raise DesktopError(SHEET_OPEN)
+    _require_live(live)
+
+
+def guard_control(
+    ax: AX, root: object, element: object, expected: AxNode, live: Callable[[], bool]
+) -> AxNode:
+    """Read the live target, including an app-owned sheet or dialog, before input."""
+    window = _input_window(ax, root, live)
+    chain, in_modal = _ancestors(ax, element)
+    top = chain[-1] if chain else None
+    if top is None or (
+        window not in chain and (not in_modal or top not in dialog_windows(ax, root, window))
+    ):
         raise DesktopError("This Mac control is no longer in the focused window.")
+    if not in_modal and (_has_sheet(ax, top) or dialog_windows(ax, root, window)):
+        raise DesktopError(SHEET_OPEN)
     node = read_node(ax, element, expected.key, False)
     if (
         node.secure()
@@ -71,4 +133,21 @@ def guard_control(
         or (node.subrole, node.frame) != (expected.subrole, expected.frame)
     ):
         raise DesktopError(DESKTOP_TARGET_CHANGED)
+    _require_live(live)
     return node
+
+
+def require_not_max(front: AppInfo | None, target: AppInfo) -> None:
+    """Refuse Max itself by both bundle ID and the live front app's pid."""
+    fronts = [] if front is None else [(front.bundle_id, front.pid)]
+    own_pids = max_pids(fronts, MAX_BUNDLE_IDS)
+    if targets_max(target.bundle_id, target.pid, MAX_BUNDLE_IDS, own_pids):
+        raise DesktopError(SELF_CONTROL_DENIED)
+
+
+def require_not_protected(ax: AX, root: object, bundle: str, home: Path, data_dir: Path) -> None:
+    """A document swapped in after approval still cannot receive protected input."""
+    window = attribute(ax, root, "AXFocusedWindow")
+    document = attribute(ax, window, "AXDocument") if window is not None else None
+    if input_refused(bundle, document, home, data_dir):
+        raise DesktopError(PROTECTED_INPUT_DENIED)

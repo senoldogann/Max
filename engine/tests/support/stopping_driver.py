@@ -22,6 +22,9 @@ class StoppingDriver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def resolve_open(self, app: str) -> ResolvedApp:
         return ResolvedApp(app, app)
 
@@ -39,6 +42,11 @@ class StoppingDriver:
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
         return None
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
