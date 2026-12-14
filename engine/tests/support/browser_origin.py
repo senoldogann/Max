@@ -3,6 +3,9 @@
 The same pages on two ports, so two origins: site A serves the
 statement (directly, by redirect, and in a cross-origin iframe's
 ``blob:`` and ``data:`` links) whichever site's page the run is on.
+Site A's opener page also opens a popup on site B's plain page and,
+once that page says it is ready, navigates the popup to a ``data:``
+download: the file is A's doing while the popup still shows B.
 Shared by ``test_browser_upload_origin.py`` and
 ``test_browser_upload_provenance.py``, split out so each topic file
 stays under the 400-line limit.
@@ -38,12 +41,41 @@ _FRAME = """<!doctype html><title>Frame</title>
 <a id="blob" download="blob.csv">Get blob</a>
 <a href="data:text/csv,day%2Csteps" download="data.csv">Get data</a>
 <script>blob.href = URL.createObjectURL(new Blob(["day,steps"], {type: "text/csv"}))</script>"""
+#: Site B's plain page, the popup's landing page: no frame of another
+#: origin, so at the download the popup is site B through and
+#: through. It tells its opener it is ready, which is the opener's
+#: cue to navigate it to the ``data:`` download.
+_PLAIN = """<!doctype html><title>Plain</title>
+<label>Attachment <input type="file" id="attachment" multiple
+  onchange="chosen.textContent = [...this.files].map((f) => f.name + ':' + f.size).join(',')">
+</label>
+<div id="chosen">nothing chosen</div>
+<script>if (opener) opener.postMessage("ready", "*")</script>"""
+#: Site A's opener page: the click opens the popup on site B, and
+#: site B's ready message makes this page -- site A -- navigate the
+#: popup to a ``data:`` download. ``__POPUP_ORIGIN__`` is site B.
+_OPENER = """<!doctype html><title>Opener</title>
+<a href="#" id="open">Open popup</a>
+<script>
+let popup;
+addEventListener("message", (event) => {
+  if (event.origin === "__POPUP_ORIGIN__" && event.data === "ready" && popup) {
+    popup.location = "data:application/octet-stream,day%2Csteps";
+  }
+});
+document.getElementById("open").onclick = () => {
+  popup = window.open("__POPUP_ORIGIN__/plain.html");
+  return false;
+};
+</script>"""
 
 
 class _Site(BaseHTTPRequestHandler):
     #: Both sites' Get statement link points here: site A serves the
     #: file whichever site's page the run clicked it on.
     statement_origin = ""
+    #: The opener page's popup lands here: site B.
+    popup_origin = ""
 
     def do_GET(self) -> None:
         if self.path == "/redirect.csv":
@@ -59,6 +91,11 @@ class _Site(BaseHTTPRequestHandler):
             body, kind, disposition = b"note\n", "text/csv", 'attachment; filename="note.csv"'
         elif self.path == "/frame.html":
             body, kind, disposition = _FRAME.encode(), "text/html", None
+        elif self.path == "/plain.html":
+            body, kind, disposition = _PLAIN.encode(), "text/html", None
+        elif self.path == "/opener.html":
+            opener = _OPENER.replace("__POPUP_ORIGIN__", type(self).popup_origin)
+            body, kind, disposition = opener.encode(), "text/html", None
         else:
             page = _PAGE.format(statement_origin=type(self).statement_origin)
             body, kind, disposition = page.encode(), "text/html", None
@@ -79,6 +116,7 @@ def serve_pair() -> Generator[tuple[str, str]]:
     """Two sites: the same pages on two ports, so two origins."""
     servers = [ThreadingHTTPServer(("127.0.0.1", 0), _Site) for _ in range(2)]
     _Site.statement_origin = f"http://127.0.0.1:{servers[0].server_address[1]}"
+    _Site.popup_origin = f"http://127.0.0.1:{servers[1].server_address[1]}"
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     try:

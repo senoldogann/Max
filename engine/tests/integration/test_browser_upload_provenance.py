@@ -7,7 +7,10 @@ site B's page, counted as site B's and could be uploaded back to B
 with no card; and it keyed the origin by file name alone, so a
 download renamed over another download's name inherited that name's
 origin. A ``blob:`` download is credited to the origin inside its
-URL, a ``data:`` one to no site, and the record is trusted only for
+URL, a ``data:`` one to no site ever -- not even when every frame in
+the tab is one site's, because another window can navigate an
+adopted popup to a ``data:`` download while the popup still shows
+that site -- and the record is trusted only for
 the file identity (device and inode) it was recorded for. A download
 URL that redirects to another site is credited to the site that
 served the file. Split from ``test_browser_upload_origin.py`` for
@@ -194,6 +197,62 @@ def test_a_download_renamed_over_another_name_asks_as_unknown(tmp_path: Path) ->
                 assert rows["Site"] == site_b
                 assert rows["Downloaded from"] == "unknown site"
                 assert rows["Files"] == "note.csv"
+                assert (
+                    fixture.broker.decide(approval.id, False, fixture.device_id, None) is not None
+                )
+                assert (await asking).is_error
+                assert await _chosen(service, full_auto) == "nothing chosen"
+            finally:
+                await service.close()
+
+    asyncio.run(run())
+
+
+def test_a_data_download_from_another_window_asks_as_unknown(
+    tmp_path: Path,
+) -> None:
+    """Task 398 security re-check: site A opens a popup on site B's
+    plain page and, once it is ready, navigates the adopted popup
+    to a data: download. At the download event the popup's URL and
+    every frame in it are site B's, so crediting a data: download
+    to a same-origin top page recorded site A's file as site B's,
+    and uploading it to B went with no card. A data: download names
+    no site, whoever made it: uploading it to B asks as unknown.
+    This is the true browser-level repro, not a model of it: the
+    opener really is another window, and B's ready message, not a
+    timer, is what makes A navigate the popup."""
+
+    async def run() -> None:
+        fixture = PolicyFixture(tmp_path, 10)
+        service = make_service(tmp_path)
+        tools = BrowserTools(service, fixture.gate)
+        files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
+        with _serve_pair() as (site_a, site_b):
+            try:
+                full_auto = fixture.run("full_auto")
+                navigated = await tools.navigate(full_auto, {"url": site_a + "/opener.html"})
+                assert not navigated.is_error, navigated.text
+                looked = await tools.look(full_auto, {})
+                assert not looked.is_error, looked.text
+                acted = await tools.act(
+                    full_auto,
+                    {"steps": [{"action": "click", "ref": ref(looked.text, "link", "Open popup")}]},
+                )
+                assert not acted.is_error, acted.text
+                # The download may land during the act or just after
+                # it; its notice is read from whichever view has it.
+                async with asyncio.timeout(5):
+                    while 'downloaded a file: "download"' not in acted.text:
+                        acted = await tools.look(full_auto, {})
+                        if 'downloaded a file: "download"' not in acted.text:
+                            await asyncio.sleep(0.05)
+                asking = await _start_upload(files, tools, full_auto, site_b, "download")
+                approval = await _expect_ask(fixture, asking)
+                assert await _chosen(service, full_auto) == "nothing chosen"
+                rows = {row.label: row.value for row in approval.details}
+                assert rows["Site"] == site_b
+                assert rows["Downloaded from"] == "unknown site"
+                assert rows["Files"] == "download"
                 assert (
                     fixture.broker.decide(approval.id, False, fixture.device_id, None) is not None
                 )
