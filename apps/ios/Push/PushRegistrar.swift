@@ -13,8 +13,9 @@ import os
 /// connection the root view shows a short explanation row, and only its
 /// button raises the system prompt. Every usable connection calls `start`,
 /// which sends the hex token to maxd; it goes again whenever iOS hands over
-/// a new one. The APPROVAL category's Allow and Deny actions decide the
-/// approval in the background (`PushRegistrar+Responses.swift`); tapping
+/// a new one. The APPROVAL category's Allow and Deny actions, and the
+/// APPROVAL_DENY_ONLY category's Deny action, decide the approval in the
+/// background (`PushRegistrar+Responses.swift`); tapping
 /// the body asks the root view to open the matching screen.
 @MainActor
 @Observable
@@ -59,6 +60,11 @@ final class PushRegistrar: NSObject {
 
     /// The category maxd puts in `aps.category` for an approval push.
     static let categoryID = "APPROVAL"
+    /// The category maxd puts in `aps.category` instead when the approval
+    /// covers a category the oldest supported app cannot describe
+    /// (docs/architecture/agent.md): Deny only, so the lock screen never
+    /// offers Allow for it. Its Deny is the same action as APPROVAL's.
+    static let denyOnlyCategoryID = "APPROVAL_DENY_ONLY"
     static let allowActionID = "APPROVAL_ALLOW"
     static let denyActionID = "APPROVAL_DENY"
     /// The category of the local notification saying an Allow or Deny from
@@ -84,8 +90,8 @@ final class PushRegistrar: NSObject {
         center.setNotificationCategories(Self.categories())
     }
 
-    /// The approval category with its Allow and Deny actions, and the
-    /// category of the failure notice. With previews hidden on the lock
+    /// The approval category with its Allow and Deny actions, the
+    /// Deny-only approval category, and the category of the failure notice. With previews hidden on the lock
     /// screen, each shows its fixed title and a placeholder instead of the
     /// body, which carries what Max wants to do.
     private static func categories() -> Set<UNNotificationCategory> {
@@ -105,6 +111,13 @@ final class PushRegistrar: NSObject {
         let approval = UNNotificationCategory(
             identifier: categoryID,
             actions: [allow, deny],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
+        let denyOnly = UNNotificationCategory(
+            identifier: denyOnlyCategoryID,
+            actions: [deny],
             intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
             options: [.hiddenPreviewsShowTitle]
@@ -134,7 +147,7 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        return [approval, failed, finishedCategory, blockedCategory]
+        return [approval, denyOnly, failed, finishedCategory, blockedCategory]
     }
 
     /// The usable connection to decide approvals and store the token
