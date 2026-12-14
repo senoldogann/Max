@@ -307,7 +307,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
   with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
   title says that no schedule will start and that tasks already running keep going, and the row is not
-  drawn at all while the engine does not answer the hold route. With none, a muted clock circle, one
+  drawn at all while the engine does not list `scheduler_hold` in its version features. With none, a muted clock circle, one
   sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
   Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
   truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
