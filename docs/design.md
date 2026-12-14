@@ -183,7 +183,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the iPhone's token, the whole screen is the avatar with "Bağlı değil" and the pair-again state: no tabs, menu or
   profile. On the Mac the line sits under the sidebar avatar instead, until the Mac redesign places it for good.
 - **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
-  right-aligned `userBubble` bubbles. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
+  right-aligned `userBubble` bubbles. A long assistant reply shows as two or three bubbles 4 pt apart
+  (separate messages sit 12 pt apart), arriving one after another behind the typing dots; history and
+  Reduce Motion show every part at once, and the menu and VoiceOver act on the whole message. Time
+  separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne

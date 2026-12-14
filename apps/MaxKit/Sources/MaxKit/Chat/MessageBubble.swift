@@ -6,12 +6,18 @@ import SwiftUI
 /// messages sit on the right in the chat theme's bubble color. See `docs/design.md`,
 /// "Screens and components → Chat".
 ///
-/// A reply that just completed pops in whole: scale and opacity on a short
-/// spring, opacity only under Reduce Motion. History never pops.
+/// A long assistant reply shows as two or three bubbles, one after
+/// another (`ReplyBubbleSplitter`); the stored message stays one, the menu
+/// and VoiceOver act on the whole, and the parts sit 4 pt apart where
+/// separate messages sit 12 pt apart. A reply that just completed pops in
+/// part by part, the typing dots standing in for each part still to come;
+/// history and Reduce Motion show every part at once.
 public struct MessageBubble: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var popped = false
+    /// How many parts a live arrival has shown so far.
+    @State private var visibleParts = 1
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
@@ -44,37 +50,86 @@ public struct MessageBubble: View {
         !message.cardLists.isEmpty || !message.questions.isEmpty
     }
 
+    /// The reply's display parts; the owner's messages never split.
+    private var parts: [String] {
+        message.role.isOwner ? [message.text] : ReplyBubbleSplitter.split(message.text)
+    }
+
+    /// Parts on screen now: all of them, except during a live arrival,
+    /// where each further part waits for its typing dots.
+    private var shownParts: Int {
+        popsIn && !reduceMotion ? min(visibleParts, parts.count) : parts.count
+    }
+
     public var body: some View {
         ChatBubbleLane(trailing: message.role.isOwner, fullWidth: hasItems) {
-            bubble
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
+                    partBubble(part, index: index)
+                }
+                if shownParts < parts.count {
+                    TypingDots(showsLane: false)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(Text(localized("Max is typing")))
+                }
+            }
         }
         .scaleEffect(popsIn && !popped && !reduceMotion ? 0.85 : 1)
         .opacity(popsIn && !popped ? 0 : 1)
         .onAppear {
             guard popsIn, !popped else { return }
             withAnimation(.spring(duration: 0.35)) { popped = true }
-            onPopped()
+        }
+        .task(id: message.id) { await revealParts() }
+        .onDisappear {
+            // Leaving mid-arrival ends it: coming back is history, and
+            // history shows every part at once.
+            if popsIn, shownParts < parts.count { onPopped() }
         }
         // A card and an option are their own buttons, so a bubble that carries
-        // items keeps its children separate; a text-only bubble still reads as
-        // one element.
-        .accessibilityElement(children: hasItems ? .contain : .combine)
+        // items keeps its children separate; the text parts are their own
+        // elements either way, the first carrying the whole spoken message.
+        .accessibilityElement(children: .contain)
     }
 
-    private var bubble: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if !message.text.isEmpty {
-                content.accessibilityLabel(spokenText)
+    /// Shows the parts of a just-completed reply one after another, the
+    /// dots standing in for each part still to come, then reports the
+    /// arrival done so the screen stops treating it as live. History
+    /// (not `popsIn`) and Reduce Motion show everything at once.
+    private func revealParts() async {
+        guard popsIn else { return }
+        if reduceMotion || parts.count < 2 {
+            onPopped()
+            return
+        }
+        while visibleParts < parts.count {
+            let next = parts[visibleParts]
+            try? await Task.sleep(for: ReplyBubbleSplitter.revealDelay(forPartOfLength: next.count))
+            if Task.isCancelled { return }
+            withAnimation(.spring(duration: 0.35)) { visibleParts += 1 }
+        }
+        onPopped()
+    }
+
+    /// One part's bubble. Cards and questions ride in the last part, so
+    /// they arrive with the end of the reply they belong to.
+    private func partBubble(_ part: String, index: Int) -> some View {
+        let isLast = index == parts.count - 1
+        return VStack(alignment: .leading, spacing: 10) {
+            if !part.isEmpty {
+                content(part)
             }
-            ForEach(message.cardLists) { list in
-                CardsBlock(list)
-            }
-            ForEach(message.questions) { question in
-                QuestionBlock(
-                    question,
-                    showsNumberHints: question.id == numberedQuestionID
-                ) { option in
-                    onChooseQuestion(question, option)
+            if isLast {
+                ForEach(message.cardLists) { list in
+                    CardsBlock(list)
+                }
+                ForEach(message.questions) { question in
+                    QuestionBlock(
+                        question,
+                        showsNumberHints: question.id == numberedQuestionID
+                    ) { option in
+                        onChooseQuestion(question, option)
+                    }
                 }
             }
         }
@@ -89,6 +144,12 @@ public struct MessageBubble: View {
             backgroundColor,
             in: RoundedRectangle(cornerRadius: MaxTheme.Radius.bubble, style: .continuous)
         )
+        // VoiceOver reads the parts as one message: the first part carries
+        // the whole spoken text and the rest say nothing. The identifier
+        // lets a UI test count the parts without reading words.
+        .accessibilityElement(children: hasItems && isLast ? .contain : .ignore)
+        .accessibilityLabel(index == 0 ? spokenText : "")
+        .accessibilityIdentifier(message.role.isOwner ? "" : "chat-message-part")
     }
 
     /// Assistant bubbles render Markdown blocks: lists, tasks, quotes,
@@ -96,10 +157,10 @@ public struct MessageBubble: View {
     /// reply never outgrows its text. The owner's stay a single run of
     /// inline text.
     @ViewBuilder
-    private var content: some View {
+    private func content(_ part: String) -> some View {
         if message.role.isOwner {
             MarkdownBlocksView(
-                content: message.text,
+                content: part,
                 lists: false,
                 foreground: foregroundColor,
                 codeForeground: nil,
@@ -107,7 +168,7 @@ public struct MessageBubble: View {
             )
         } else {
             MarkdownBlocksView(
-                content: message.text,
+                content: part,
                 headingScale: .bubble,
                 foreground: foregroundColor,
                 // The code face marks inline code; textSecondary would miss
