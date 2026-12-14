@@ -1,6 +1,6 @@
 {
   "name": "browser_extension_remove",
-  "description": "Remove an extension browser_extension_load loaded; it is not loaded again.",
+  "description": "Remove an extension browser_extension_load loaded. It stays active until Max's browser restarts and is not loaded again.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {

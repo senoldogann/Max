@@ -120,8 +120,8 @@ class BrowserExtensionTools:
                 (
                     _spec(
                         "browser_extension_remove",
-                        "Remove an extension browser_extension_load loaded; it is not loaded "
-                        "again.",
+                        "Remove an extension browser_extension_load loaded. It stays active "
+                        "until Max's browser restarts and is not loaded again.",
                         _Remove,
                     ),
                     self.remove,
