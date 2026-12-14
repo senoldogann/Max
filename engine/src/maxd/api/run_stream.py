@@ -50,9 +50,12 @@ from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
-from maxd.tool_steps import utc_now_iso, web_search_step
+from maxd.tool_steps import stream_step, utc_now_iso
 
 logger = logging.getLogger(__name__)
+
+#: The CLI's own tools, as its parser names them, whose steps come from the stream.
+STREAM_STEP_TOOLS = frozenset({"web_search", "subagent"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,7 +150,7 @@ def owner_prompt(
 def keep_event(event: StreamEvent) -> StreamEvent | None:
     """Preserve tool identity, but never journal newly supplied replay field values."""
     if isinstance(event, ToolCall) and event.name == "browser_action_run":
-        return ToolCall(event.id, event.name)
+        return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
 
 
@@ -282,6 +285,10 @@ async def stream_run(
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
+                if isinstance(event, ToolCall):
+                    # Before anything awaits: the MCP call this names may
+                    # already be running, and its step reads the agent here.
+                    run.activity.note_call_agent(event.id, event.agent, event.depth)
                 kept = plan.keep(event)
                 if isinstance(kept, ToolCall):
                     # The digest records the kept call, so a redacted
@@ -291,11 +298,15 @@ async def stream_run(
                 if kept is None:
                     continue
                 await persist_event(store, run.run_id, kept)
-                if isinstance(kept, ToolCall) and kept.name == "web_search":
-                    # The CLI's own search never reaches the MCP server, so
-                    # its step is built here from the stream's tool call:
-                    # outcome unknown, no duration, never the query.
-                    await persist_event(store, run.run_id, web_search_step(kept.id, utc_now_iso()))
+                if isinstance(kept, ToolCall) and kept.name in STREAM_STEP_TOOLS:
+                    # The CLI's own search and a sub-agent start never reach
+                    # the MCP server, so their step is built here from the
+                    # stream's tool call: outcome unknown, no duration, never
+                    # the query or the sub-agent's instructions.
+                    step = stream_step(
+                        kept.id, kept.name, utc_now_iso(), agent=kept.agent, depth=kept.depth
+                    )
+                    await persist_event(store, run.run_id, step)
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"

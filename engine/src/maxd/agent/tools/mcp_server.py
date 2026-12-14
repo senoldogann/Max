@@ -30,6 +30,8 @@ logger = logging.getLogger(__name__)
 MCP_PATH = "/mcp"
 MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
+#: The ``_meta`` key Claude Code puts the call's ``tool_use`` id under.
+PROVIDER_CALL_ID_META = "claudecode/toolUseId"
 #: Tools whose full definition loads into the prompt at run start (task 343):
 #: the browser and memory tools, asking and presenting to the owner, and
 #: looking at the Mac. Every other served tool stays deferred behind the CLI's
@@ -100,7 +102,9 @@ class LocalMcp:
                     ],
                     isError=True,
                 )
-            result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments))
+            result = await dispatch_tool(
+                run, registry, name, cast(JsonObject, arguments), _provider_call_id()
+            )
             content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
             content.extend(
                 types.ImageContent(
@@ -114,6 +118,18 @@ class LocalMcp:
             if note is not None:
                 content.append(types.TextContent(type="text", text=note))
             return types.CallToolResult(content=content, isError=result.is_error)
+
+        def _provider_call_id() -> str | None:
+            """The CLI's id for this call, from the request's ``_meta`` (task 547).
+
+            Claude Code sends ``claudecode/toolUseId``: the ``tool_use`` id the
+            stream shows, which is how a sub-agent's call is told from the main
+            agent's. A client that sends none leaves the call on the main agent.
+            """
+            meta = server.request_context.meta
+            extra = meta.model_extra if meta is not None else None
+            value = extra.get(PROVIDER_CALL_ID_META) if extra is not None else None
+            return value if isinstance(value, str) and 0 < len(value) <= 200 else None
 
         self.sessions = StreamableHTTPSessionManager(
             app=server,

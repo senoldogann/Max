@@ -1,12 +1,13 @@
 """Authorization data fixed when a run starts."""
 
+import asyncio
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from threading import Lock
 
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
-from maxd.tool_steps import ToolStepEvent
+from maxd.tool_steps import ToolStepEvent, step_call_id
 from maxd.vault.redaction import redact_text
 
 
@@ -38,6 +39,10 @@ class RunActivity:
     step_sink: Callable[[ToolStepEvent], None] | None = field(
         default=None, compare=False, repr=False
     )
+    #: The agent (index, depth) that made each provider call, by the
+    #: provider's call id (task 547). The run's stream fills it as tool
+    #: calls arrive; a step a call records reads its agent from here.
+    _call_agents: dict[str, tuple[int, int]] = field(default_factory=dict[str, tuple[int, int]])
     _in_flight: int = 0
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
@@ -57,9 +62,43 @@ class RunActivity:
             self._in_flight = max(0, self._in_flight - 1)
 
     def record_step(self, step: ToolStepEvent) -> None:
-        """Persist one tool step, when the executor wired a sink."""
-        if self.step_sink is not None:
-            self.step_sink(step)
+        """Persist one tool step, when the executor wired a sink.
+
+        A step made inside a call whose provider id names a sub-agent's
+        call is stamped with that agent (task 547); every other step keeps
+        the main agent.
+        """
+        if self.step_sink is None:
+            return
+        call_id = step_call_id()
+        agent = self.agent_of(call_id) if call_id is not None else None
+        if agent is not None and agent != (step.agent, step.depth):
+            step = replace(step, agent=agent[0], depth=agent[1])
+        self.step_sink(step)
+
+    def note_call_agent(self, call_id: str, agent: int, depth: int) -> None:
+        """Remember which agent made the provider call ``call_id``."""
+        with self._lock:
+            self._call_agents[call_id] = (agent, depth)
+
+    def agent_of(self, call_id: str) -> tuple[int, int] | None:
+        """The (index, depth) of the agent that made ``call_id``, once the stream named it."""
+        with self._lock:
+            return self._call_agents.get(call_id)
+
+    async def wait_for_call(self, call_id: str, limit_seconds: float) -> None:
+        """Give the stream up to ``limit_seconds`` to name the agent of ``call_id``.
+
+        The CLI writes a call's line before it calls the tool, so the stream
+        has named it by the time a call ends; this only covers a reader that
+        is a line behind. A call the stream never names keeps the main agent.
+        """
+        try:
+            async with asyncio.timeout(limit_seconds):
+                while self.agent_of(call_id) is None:
+                    await asyncio.sleep(0.005)
+        except TimeoutError:
+            return
 
     def add(self, item: MessageItem) -> None:
         with self._lock:

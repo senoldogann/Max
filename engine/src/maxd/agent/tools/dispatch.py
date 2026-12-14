@@ -15,13 +15,23 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
 from maxd.tool_step_targets import TOOL_STEP_TOOLS, call_step
-from maxd.tool_steps import call_outcome, clear_step_refusal, take_step_refusal, utc_now_iso
+from maxd.tool_steps import (
+    call_outcome,
+    clear_step_refusal,
+    note_step_call,
+    take_step_refusal,
+    utc_now_iso,
+)
 
 logger = logging.getLogger(__name__)
 
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+#: How long a finished call waits for the stream to name the agent that made
+#: it (task 547). The CLI writes the call's line before calling, so this is
+#: normally zero; it only covers a stream reader that is a line behind.
+_AGENT_WAIT_SECONDS = 0.25
 
 
 def _sink_step(
@@ -83,14 +93,21 @@ def _record_step(
 
 
 async def dispatch_tool(
-    run: RunContext, registry: ToolRegistry, name: str, arguments: JsonObject
+    run: RunContext,
+    registry: ToolRegistry,
+    name: str,
+    arguments: JsonObject,
+    call_id: str | None = None,
 ) -> ToolResult:
+    """Run one call; ``call_id`` is the provider's id for it, when the client sent one,
+    so its steps name the agent (main or sub-agent) that made it (task 547)."""
     # Count this call so an item tool can tell whether another tool is
     # still running in the same model step (the drawn-too-early rule).
     alongside = run.activity.begin()
     started = perf_counter()
     started_at = utc_now_iso()
     clear_step_refusal()
+    note_step_call(call_id)
     result = ToolResult("", True)
     cancelled = False
     try:
@@ -106,4 +123,6 @@ async def dispatch_tool(
     finally:
         run.activity.end()
         _sink_step(run.run_id, registry, name, result, started)
+        if call_id is not None and not cancelled and run.activity.agent_of(call_id) is None:
+            await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
         _record_step(run, registry, name, arguments, result, started_at, started, cancelled)

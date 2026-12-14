@@ -39,6 +39,8 @@ _LOG = logging.getLogger(__name__)
 #: a SOUL.md write is a ``soul_write``, not a memory write.
 TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "web_search": "web_search",
+    # The CLI's sub-agent start (task 547), named by its parser like the search.
+    "subagent": "subagent_start",
     "browser_navigate": "page_open",
     "browser_look": "page_read",
     "browser_find": "page_search",
