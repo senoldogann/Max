@@ -165,12 +165,23 @@ def test_blocked_memory_write_leaves_the_file_unchanged(tmp_path: Path) -> None:
         files.ensure_seeded()
         before = (tmp_path / "MEMORY.md").read_bytes()
         fixture.set_policy("memory", "block")
-        tools = MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry()
-        revision = files.snapshot("memory").revision
+        tools = MemoryTools(
+            files, fixture.gate, tmp_path / "memory-backups", tmp_path / "maxd.sqlite3"
+        ).registry()
         result = await tools.call(
             fixture.run("full_auto"),
-            "memory_write",
-            {"file": "memory", "revision": revision, "content": "new\n"},
+            "memory_edit",
+            {
+                "ops": [
+                    {
+                        "kind": "add",
+                        "section": "Preferences",
+                        "key": "tea",
+                        "text": "Likes tea.",
+                        "source": "said",
+                    }
+                ]
+            },
         )
         assert result.is_error and "Blocked by permissions: memory" in result.text
         assert (tmp_path / "MEMORY.md").read_bytes() == before
@@ -260,7 +271,10 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
             BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
         )
         registry = MemoryTools(
-            MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR), fixture.gate, tmp_path / "memory-backups"
+            MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR),
+            fixture.gate,
+            tmp_path / "memory-backups",
+            tmp_path / "maxd.sqlite3",
         ).registry()
         mcp = LocalMcp(browser, registry, fixture.tokens)
         app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)
@@ -371,7 +385,11 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
             BrowserTools(browser, fixture.gate)
             .registry()
             .combined(DesktopTools(service, fixture.gate).registry())
-            .combined(MemoryTools(files, fixture.gate, tmp_path / "memory-backups").registry())
+            .combined(
+                MemoryTools(
+                    files, fixture.gate, tmp_path / "memory-backups", tmp_path / "maxd.sqlite3"
+                ).registry()
+            )
         )
         mcp = LocalMcp(browser, registry, fixture.tokens)
         app = create_app_with_approvals(fixture.settings, _Provider(), mcp, fixture.broker)

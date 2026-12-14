@@ -7,6 +7,7 @@ from collections.abc import Callable, ValuesView
 from dataclasses import replace
 from datetime import datetime
 from functools import partial
+from typing import Literal
 
 from maxd.agent.history import HistoryTurn, build_history
 from maxd.agent.local_time import system_zone
@@ -44,23 +45,27 @@ from maxd.api.run_stop import RunStopper
 from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
 from maxd.api.scheduled_launch import scheduled_claim
-from maxd.api.scheduled_queue import ScheduledQueue
+from maxd.api.scheduled_queue import HookCall, QueueItem, ScheduledQueue
 from maxd.api.scheduled_retry import ScheduledRetry
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
+from maxd.desktop.service import DesktopError
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
 from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
+from maxd.providers.user_input import skill_user_input
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
+from maxd.schedules.hooks import HOOK_APPROVAL_MODE, hook_run_text
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Message, Run, RunStore
 from maxd.store.chat_queue import (
-    accept_chat_message,
+    SkillInvocation,
+    admit_chat_message,
     claim_next_chat_message,
     current_chat_text,
     finish_chat_message,
@@ -76,6 +81,7 @@ from maxd.store.run_resume import (
     provider_supports_resume,
     resume_note_for,
 )
+from maxd.store.skills import Skill, SkillStore
 
 logger = logging.getLogger(__name__)
 
@@ -146,7 +152,7 @@ class RunLauncher:
         self._watchdogs = RunWatchdogs(limits, self._end)
         self._scheduled = ScheduledQueue(
             limits.scheduled_concurrency,
-            self._launch_scheduled,
+            self._launch_queued,
             self._paused,
             self._scheduler_held,
         )
@@ -159,6 +165,7 @@ class RunLauncher:
             self._paused,
             now,
         )
+        self.skills_enabled = False  # Only an explicit test harness may opt in.
         self._closing = False
         self._stopping_all = 0
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
@@ -548,6 +555,7 @@ class RunLauncher:
         chat_mode: ApprovalMode | None,
         scheduled: bool,
         choice: ModelChoice,
+        frame: Literal["chat", "scheduled", "hook"] | None = None,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
         base = (
@@ -562,7 +570,7 @@ class RunLauncher:
             self._now,
             zone,
             history,
-            scheduled,
+            frame or ("scheduled" if scheduled else "chat"),
         )
         return RunPlan(
             prompt,
@@ -655,18 +663,24 @@ class RunLauncher:
         conversation_id: str,
         text: str,
         message_id: str | None,
-        attachment_ids: tuple[str, ...],
+        attachment_ids: tuple[str, ...] = (),
+        *,
+        skill: SkillInvocation | None = None,
+        literal: bool = False,
     ) -> str | None:
         self.refuse_when_closing()
-        run_id = accept_chat_message(
+        admission = admit_chat_message(
             self.settings.database_path,
             conversation_id,
             text,
             self.settings.provider,
             message_id,
             attachment_ids,
+            skill=skill,
         )
-        if run_id is not None:
+        if admission is None:
+            return None
+        if admission.created or (skill is None and not literal):
             # The owner's message, sent after stop everything has
             # finished, un-holds the chat it held back, even while its
             # failed start's end write is still retrying: that retry
@@ -675,7 +689,7 @@ class RunLauncher:
             # Only an owner message releases.
             self.advances.release(conversation_id)
             self._dispatch(conversation_id)
-        return run_id
+        return admission.run_id
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
         """Cut the chat back to one message and start the run that answers it.
@@ -849,12 +863,18 @@ class RunLauncher:
                 False,
             )
         )
+        skill = SkillStore(self.settings.database_path).invocation_skill(run.id)
+        if skill is not None and self.settings.provider != "opencode-go":
+            history, skill_failure = self._skill_history(skill, history)
+            failure = skill_failure or failure
         if self.settings.provider == "opencode-go":
             # Go gets only the current message, never the history built
             # above (steered corrections included): a follow-up restates
             # what it needs (task 374).
             current = current_chat_text(self.settings.database_path, run)
-            if current is None:
+            if skill is not None:
+                failure = StartFailure("Skill is not available on this provider.", False)
+            elif current is None:
                 failure = StartFailure("No current Go chat message was found.", False)
             prompt = PublicGoPrompt(
                 current or "",
@@ -878,7 +898,27 @@ class RunLauncher:
             )
             if note is not None:
                 plan = _with_resume_note(plan, note)
+        if skill is not None and isinstance(plan.access, RunToolAccess):
+            # Provider-native search is not an engine-mediated action.
+            plan = replace(
+                plan,
+                access=replace(plan.access, web_search=False, private_diagnostics=True),
+                keep_tool_digest=False,
+            )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
+
+    def _skill_history(
+        self, skill: Skill, history: list[ChatMessage]
+    ) -> tuple[list[ChatMessage], StartFailure | None]:
+        if not self.skills_enabled or skill.instructions is None:
+            return history, StartFailure("Skill is not available on this engine.", False)
+        visible = history[-1].text
+        prefix = "/" + skill.slug
+        if visible != prefix and not visible.startswith(prefix + " "):
+            raise ValueError("Skill invocation text does not match the stored revision.")
+        words = visible[len(prefix) + 1 :]
+        history[-1] = replace(history[-1], text=skill_user_input(skill.instructions, words))
+        return history, None
 
     def _start_claimed_schedule(self, run: Run) -> None:
         """Spawn a scheduled run claimed from its home chat's queue.
@@ -1057,6 +1097,90 @@ class RunLauncher:
         self._scheduled.track(run.id, due)
         self.advances.advance(run.conversation_id)
         return run.id
+
+    def hook(self, schedule_id: str, payload: str) -> HookCall:
+        """Start a schedule now for an admitted signed hook call.
+
+        The call shares the scheduled concurrency queue with due
+        slots, so it waits behind them instead of jumping the cap,
+        and waits out the scheduler hold with them. It claims no
+        slot: the schedule's own timing is untouched. Raises
+        ``EngineClosing`` once shutdown has begun, before anything
+        is queued.
+        """
+        self.refuse_when_closing()
+        call = HookCall(schedule_id, payload)
+        self._scheduled.offer(call)
+        return call
+
+    def _launch_queued(self, item: QueueItem) -> str | None:
+        if isinstance(item, HookCall):
+            return self._launch_hook(item)
+        return self._launch_scheduled(item)
+
+    def _launch_hook(self, call: HookCall) -> str | None:
+        """Launch one hook call from the schedule as it stands now.
+
+        The route already checked the schedule when the call was
+        admitted; a call that waited is checked again here, so one
+        queued while the owner paused, deleted or re-pinned the
+        schedule is dropped and logged instead of starting. The
+        stored turn is the schedule's current prompt plus the fenced
+        payload, in a fresh chat of its own (never the home chat:
+        the payload is untrusted) at Ask Risky whatever the
+        schedule's mode, and the provider prompt carries
+        the hook frame. The concurrency place is reserved once the
+        run row is stored, in the same synchronous step, so an
+        instantly-ending run cannot leak it.
+        """
+        schedule = ScheduleStore(self.settings.database_path).get(call.schedule_id)
+        if schedule is None or not schedule.enabled or self._blocked(schedule):
+            call.outcome = "dropped"
+            logger.info("hook_dropped", extra={"schedule_id": call.schedule_id})
+            return None
+        text = hook_run_text(schedule.prompt, call.payload)
+        # Never the schedule's mode: see HOOK_APPROVAL_MODE.
+        message = MessageRun(None, text, schedule.provider, HOOK_APPROVAL_MODE, None, schedule)
+        failure = self._desktop_failure(schedule)
+        plan: Callable[[list[ChatMessage]], RunPlan]
+        if self.settings.provider == "opencode-go":
+            # Go gets only the hook turn and no tools, as a claimed
+            # scheduled run does (task 374).
+            go_plan = RunPlan(
+                PublicGoPrompt(text, with_tools=False, attachments=()),
+                None,
+                keep_event,
+                self._choice(schedule),
+            )
+            plan = lambda _history: go_plan  # noqa: E731
+        else:
+            plan = partial(
+                self._chat_plan,
+                partial(str, schedule.timezone),
+                chat_mode=None,
+                scheduled=False,
+                choice=self._choice(schedule),
+                frame="hook",
+            )
+        started = self._start(message, failure, plan, True, "scheduled")
+        if started is None:
+            call.outcome = "dropped"
+            logger.info("hook_dropped", extra={"schedule_id": call.schedule_id})
+            return None
+        self._scheduled.track(started[0], schedule_id=call.schedule_id)
+        call.outcome = "started"
+        call.run_id = started[0]
+        run = RunStore(self.settings.database_path).get_run(started[0])
+        call.conversation_id = run.conversation_id if run is not None else None
+        return started[0]
+
+    def _desktop_failure(self, schedule: ScheduleOut) -> StartFailure | None:
+        if schedule.needs_desktop:
+            try:
+                self._desktop_ready()
+            except DesktopError as error:
+                return StartFailure(str(error), True)
+        return None
 
     def begin_closing(self) -> None:
         """Refuse new work from now on; running work is untouched.

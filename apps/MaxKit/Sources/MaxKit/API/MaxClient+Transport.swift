@@ -54,8 +54,10 @@ extension MaxClient {
 
     /// A call whose answer has no body to decode, such as a 204 delete.
     /// The status is checked exactly as for a decoding call.
-    func performVoid(_ method: Method, path: String) async throws {
-        let request = try authorizedRequest(method: method, path: path, query: [])
+    func performVoid(
+        _ method: Method, path: String, query: [URLQueryItem] = []
+    ) async throws {
+        let request = try authorizedRequest(method: method, path: path, query: query)
         _ = try await send(request, path: path)
     }
 

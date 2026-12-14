@@ -81,6 +81,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
     "memory_append": "memory_write",
+    "memory_edit": "memory_write",
     "goal_list": "goal_read",
     "goal_create": "goal_write",
     "goal_update_progress": "goal_write",
@@ -214,7 +215,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
                 if isinstance(file, str)
                 else None
             )
-        case "memory_append":
+        case "memory_append" | "memory_edit":
             return "MEMORY.md"
         case _:
             return None

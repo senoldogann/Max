@@ -13,9 +13,11 @@ from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.handoff import OwnerControl
 from maxd.memory import MemoryFiles
+from maxd.memory.writer import MemoryWriter
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.run_watchers import RunWatchers
+from maxd.schedules.hook_secrets import HookSecretStore
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
@@ -30,10 +32,12 @@ class EngineParts:
     live_hub: BrowserLiveHub
     desktop: DesktopLiveHub
     files: MemoryFiles
+    memory_writer: MemoryWriter
     token_store: DeviceTokenStore
     conversation_store: ConversationStore
     run_store: RunStore
     schedules: ScheduleStore
+    hook_secrets: HookSecretStore
     schedules_changed: asyncio.Event
     clock: SystemClock
     pairing: Pairing
