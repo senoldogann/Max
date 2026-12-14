@@ -29,6 +29,23 @@ class ReportOutboxTestCase: XCTestCase {
         try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
     }
 
+    /// Lets the outbox act until the condition holds, or fails the test
+    /// once the hang guard passes. For state that moves because a held
+    /// answer was delivered on another thread: no sleeps.
+    func until(
+        _ description: String, _ condition: @Sendable () async -> Bool,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        let deadline = ContinuousClock.now.advanced(by: HeldRequests.hangGuard)
+        while !(await condition()) {
+            if ContinuousClock.now > deadline {
+                XCTFail("Never reached: \(description)", file: file, line: line)
+                return
+            }
+            await Task.yield()
+        }
+    }
+
     func makeClient() -> MaxClient {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [ReportEngine.self]
