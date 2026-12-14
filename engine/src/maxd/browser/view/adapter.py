@@ -30,7 +30,7 @@ from maxd.browser.driver import (
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.replay_locator import Locator, locator_index, locator_key
-from maxd.browser.snapshot import fence_untrusted, parse_snapshot
+from maxd.browser.snapshot import SnapshotLine, fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.readers import (
     render_answer,
@@ -88,6 +88,11 @@ class BrowserView(UploadsView):
         # against this URL, while the diff base stays unset.
         self._find_url: str | None = None
         self._visible_refs: dict[str, ElementRef] = {}
+        # The latest raw snapshot's lines and viewport, for the ref marks a
+        # whole-tab screenshot carries (task 559); dropped with the refs.
+        self._mark_lines: tuple[SnapshotLine, ...] = ()
+        self._mark_viewport: tuple[int, int] = (0, 0)
+        self._mark_url = ""
         # Whether the gate judged the issued page as a local-network page.
         self._issued_local = False
         self._epoch = 0
@@ -115,6 +120,9 @@ class BrowserView(UploadsView):
         self._previous = None
         self._find_url = None
         self._visible_refs = {}
+        self._mark_lines = ()
+        self._mark_viewport = (0, 0)
+        self._mark_url = ""
         self._replay_refs = {}
         self._issued_local = False
 
@@ -173,6 +181,11 @@ class BrowserView(UploadsView):
         """Press the human check in front of this run's page (see ChromeSession.check)."""
         return await self._session.check(self._run_id, timeout_s, authorized, live)
 
+    def _remember_marks(self, snapshot: RawSnapshot) -> None:
+        self._mark_lines = parse_snapshot(snapshot.text)
+        self._mark_viewport = (snapshot.viewport_width, snapshot.viewport_height)
+        self._mark_url = snapshot.url
+
     def _remember(self, rendered: RenderedView, local: bool) -> None:
         self._previous = rendered.previous
         self._find_url = None
@@ -229,6 +242,7 @@ class BrowserView(UploadsView):
         snapshot = await self._approved_snapshot(approved)
         notes = self._notes(snapshot.url)
         found = render_find(snapshot, text, secrets.token_hex(8))
+        self._remember_marks(snapshot)
         self._replay_refs = locator_index(snapshot.text) if self.track_replay else {}
         if self._previous is None and self._find_url != snapshot.url:
             # Without a view the refs answer for the page the finds read; one
@@ -368,6 +382,7 @@ class BrowserView(UploadsView):
             return notes + refused + "\n" + fence_untrusted(snapshot.url, "# not read", nonce)
         rendered: RenderedView = render_view(snapshot, previous, nonce)
         self._remember(rendered, page_is_local(snapshot))
+        self._remember_marks(snapshot)
         self._replay_refs = locator_index(snapshot.text) if self.track_replay else {}
         return notes + rendered.text
 

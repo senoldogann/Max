@@ -1,0 +1,26 @@
+{
+  "name": "present_page",
+  "description": "Show a page from the Max workspace whole inside the reply: give its path relative to the workspace. The files it names beside it (style sheets, scripts, pictures) are written into it, and it is shown sandboxed, loading nothing from the network or this Mac. A page outside the workspace is refused.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Path",
+        "type": "string"
+      },
+      "title": {
+        "default": "",
+        "maxLength": 120,
+        "title": "Title",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "title": "_PresentPage",
+    "type": "object"
+  }
+}
