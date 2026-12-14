@@ -13,9 +13,6 @@ saw is withheld (task 203).
 
 import secrets
 from collections.abc import Callable, Sequence
-from pathlib import Path
-
-from playwright.async_api import ElementHandle, FileChooser, FilePayload
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
@@ -28,12 +25,10 @@ from maxd.browser.driver import (
     Reading,
     Step,
     StepResult,
-    UploadRefusal,
     parse_snapshot_refs,
 )
-from maxd.browser.driver.inputs import InputFrame
 from maxd.browser.driver.read import ApprovedRead
-from maxd.browser.driver.types import RawSnapshot, Screenshot
+from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.readers import (
@@ -43,6 +38,7 @@ from maxd.browser.view.readers import (
     render_records,
 )
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
+from maxd.browser.view.uploads import UploadsView
 from maxd.browser.view.verify import page_state, render_verification, wants_check
 from maxd.local_network import is_local_address, is_local_url
 
@@ -80,7 +76,7 @@ def _outcome_line(result: StepResult) -> str:
     )
 
 
-class BrowserView:
+class BrowserView(UploadsView):
     """The model-facing browser: navigate, look, find, and act for a settled diff."""
 
     def __init__(self, session: ChromeSession, run_id: str) -> None:
@@ -183,76 +179,6 @@ class BrowserView:
             return self._notes(url) + _DOWNLOADED
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
-
-    async def screenshot(
-        self, element: tuple[str, ElementRef] | None, approved: ApprovedRead
-    ) -> Screenshot:
-        """A PNG of the run's current tab, or of one element of its latest view (a ref and
-        what the view issued for it), saved in the run's folder; it never opens a tab."""
-        files = self._session.files
-        if element is None:
-            png = await self._session.approved_image(self._run_id, approved, files.screenshot)
-        else:
-            ref, issued = element
-            png = await self._session.approved_image(
-                self._run_id, approved, lambda page: files.element_screenshot(page, ref, issued)
-            )
-        return Screenshot(png, files.save_screenshot(self._run_id, png))
-
-    def downloads_dir(self) -> Path:
-        """Where this run's downloads land; it may not exist yet."""
-        return self._session.files.downloads_dir(self._run_id)
-
-    def chooser(self) -> FileChooser | None:
-        """The file chooser a page of this run opened and nobody answered yet."""
-        return self._session.files.chooser(self._run_id)
-
-    async def input_frame(self, ref: str, issued: ElementRef) -> InputFrame:
-        """The frame holding the input ``ref`` names (task 327)."""
-        files = self._session.files
-        return await self._session.on_page(
-            self._run_id, lambda page: files.input_frame(page, ref, issued)
-        )
-
-    async def chooser_frame(self, chooser: FileChooser) -> InputFrame:
-        """The frame holding the input that opened ``chooser`` (task 327)."""
-        return await self._session.files.chooser_frame(chooser)
-
-    async def upload(
-        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
-    ) -> None:
-        """Answer ``chooser`` with ``files``, if it is still on the run's current tab.
-
-        The files are buffers the tool read after the gate, never paths.
-        """
-        run_files = self._session.files
-        await self._session.on_page(
-            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page, refusal)
-        )
-
-    async def handle_frame_url(self, handle: ElementHandle) -> str:
-        """The URL of the frame holding the captured input handle now (task 327)."""
-        return await self._session.files.handle_frame_url(handle)
-
-    async def dispose_handle(self, handle: ElementHandle) -> None:
-        """Release the captured input handle when the upload call ends."""
-        await self._session.files.dispose_handle(handle)
-
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless the handle is a file input; return its ``multiple``."""
-        return await self._session.files.check_file_input(handle, ref)
-
-    async def fill_file_input(
-        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
-    ) -> None:
-        """Give ``files`` to the captured file input handle; no chooser opens.
-
-        The handle is the one capture took before the gate (task 327
-        round 5); no ref is resolved again after it, and no session lock
-        is taken between the recheck and the fill. The files are buffers
-        the tool read after the gate, never paths.
-        """
-        await self._session.files.fill_file_input(handle, files, refusal)
 
     async def look(self) -> str:
         url = await self.current_url()

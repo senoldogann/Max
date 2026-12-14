@@ -124,7 +124,7 @@ class _Setup:
         from maxd.agent.run_context import RunContext
 
         result = await self.memory.memory_write(
-            RunContext("owner", "full_auto", None),
+            RunContext("owner", "full_auto", None, "fixture-chat"),
             {
                 "file": "memory",
                 "revision": self.files.snapshot("memory").revision,

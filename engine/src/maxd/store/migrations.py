@@ -366,7 +366,40 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE schedules ADD COLUMN effort TEXT
         CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high'));
     """,
-    # Migration 23 (task 576): secret cards the owner answers in chat.
+    # Migration 23 (task 565): a conversation's kind is stored, set at
+    # creation, instead of deriving its origin from its runs. Backfill:
+    # engine where title_kind names an engine job, schedule where the old
+    # derivation (a run with a schedule_id) said scheduled, chat
+    # otherwise. The default keeps older writers that name no kind
+    # creating owner chats; every current writer sets it explicitly.
+    """
+    ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine'));
+    UPDATE conversations SET kind = CASE
+        WHEN title_kind IN ('ideas', 'memory_tidy') THEN 'engine'
+        WHEN EXISTS (SELECT 1 FROM runs r
+            WHERE r.conversation_id = conversations.id
+            AND r.schedule_id IS NOT NULL) THEN 'schedule'
+        ELSE 'chat' END;
+    CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+    """,
+    # Migration 24 (task 566): every schedule runs in one home chat.
+    # ``schedules.conversation_id`` points at it; deleting the home
+    # chat nulls the pointer (ON DELETE SET NULL) and the next run
+    # creates a fresh dedicated chat. Existing schedules keep NULL
+    # (no backfill) and get a dedicated home on their next run. A
+    # scheduled run's user turn is stored with kind
+    # 'scheduled_event' so history bounding and the API can tell it
+    # from an owner turn without a join; every other message keeps
+    # NULL.
+    """
+    ALTER TABLE schedules ADD COLUMN conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    ALTER TABLE messages ADD COLUMN kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event');
+    """,
+    # Migration 25 (task 576): secret cards the owner answers in chat.
     # The row holds only what the card may show and how it ended; there
     # is no value column, because the typed secret goes from the app
     # to the vault seam and is never stored, evented or logged by the

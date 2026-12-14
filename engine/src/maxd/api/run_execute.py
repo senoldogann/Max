@@ -314,7 +314,7 @@ async def execute_run(
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")

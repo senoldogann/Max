@@ -129,6 +129,10 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     itself reaches the gate as ``upload_run_file``, never ``upload``."""
     if tool == "memory_write" and target.name == "soul":
         return True
+    # Loading an extension is code that sees every page and every sign-in and is
+    # loaded again at each start (task 560): both cards are asked in every mode.
+    if tool == "browser_extension_load" and target.action in ("install", "persistence"):
+        return True
     return tool == "browser_upload" and target.action == "upload"
 
 

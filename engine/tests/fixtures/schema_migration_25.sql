@@ -7,6 +7,10 @@ CREATE INDEX approvals_run_status ON approvals(run_id, status);
 -- index approvals_status_created on approvals
 CREATE INDEX approvals_status_created ON approvals(status, created_at);
 
+-- index conversations_kind_title_kind on conversations
+CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
         ON messages(conversation_id, created_at, id);
@@ -121,7 +125,8 @@ CREATE TABLE conversations (
         created_at TEXT NOT NULL
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
-        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT);
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine')));
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -151,7 +156,8 @@ CREATE TABLE messages (
         role TEXT NOT NULL,
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
-    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER);
+    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event'));
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (
@@ -242,7 +248,8 @@ CREATE TABLE schedules (
         created_at TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0
         CHECK (consecutive_failures >= 0), model TEXT
         CHECK (model IS NULL OR length(model) <= 100), effort TEXT
-        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')),
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
             OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)

@@ -34,11 +34,11 @@ from maxd.api.run_limits import RunKind, RunLimits
 from maxd.api.run_stop import RunStopper
 from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
+from maxd.api.scheduled_launch import scheduled_claim
 from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
-from maxd.desktop.service import DesktopError
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
 from maxd.model_choice import ModelChoice, resolve_choice
@@ -204,9 +204,17 @@ class RunLauncher:
 
         The finalization is owned by the stopper, not by this caller, so
         cancelling the Stop request cannot abandon the run half-stopped;
-        see ``run_stop`` for the joined-caller outcome.
+        see ``run_stop`` for the joined-caller outcome. A scheduled run
+        stopped while queued in its home chat has no task whose done
+        callback frees its scheduled-concurrency slot, so free it here;
+        a running one's slot frees in ``_task_done`` as before.
         """
-        return await self._stopper.end(run_id, event)
+        outcome = await self._stopper.end(run_id, event)
+        if outcome == "stopped" and run_id not in self._run_tasks:
+            run = RunStore(self.settings.database_path).get_run(run_id)
+            if run is not None and run.schedule_id is not None:
+                self._scheduled.ended(run_id)
+        return outcome
 
     async def _timed_out_schedule(self, run: Run, event: Error) -> None:
         """Feed a scheduled run's timeout to its failure streak and push.
@@ -404,14 +412,16 @@ class RunLauncher:
         return resolve_choice(self.settings.claude_choice, schedule.model, schedule.effort)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
-        """Start the memory tidy run on its own conversation and its own tool endpoint.
+        """Start the memory tidy run in the tidy conversation, on its own tool endpoint.
 
-        A fresh conversation keeps earlier assistant turns from becoming instructions; the
-        run sees only the snapshot and records no memory text in its events or reply.
+        The conversation is the one engine conversation every tidy pass
+        reuses, out of the chat list; the run's prompt is built from the
+        snapshot alone, so earlier passes never become instructions, and
+        it records no memory text in its events or reply.
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
         self.refuse_when_closing()
-        conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
+        conversation = ConversationStore(self.settings.database_path).engine_conversation(
             TITLE, "memory_tidy"
         )
         message = MessageRun(conversation.id, PROMPT, self.settings.provider, "full_auto", None)
@@ -439,7 +449,7 @@ class RunLauncher:
         self.refuse_when_closing()
         if self.provider is None:
             return None
-        chat = ConversationStore(self.settings.database_path).create_engine_conversation(
+        chat = ConversationStore(self.settings.database_path).engine_conversation(
             job.title, job.title_kind
         )
         message = MessageRun(chat.id, job.title, self.settings.provider, "ask_risky", None)
@@ -535,12 +545,29 @@ class RunLauncher:
             raise QueuedStartFailed from error
 
     def _end_failed_start(self, run_id: str) -> None:
-        _ = RunStore(self.settings.database_path).try_interrupt_run(
-            run_id, "maxd could not start this reply"
+        store = RunStore(self.settings.database_path)
+        run = store.get_run(run_id)
+        message = (
+            "maxd could not start this run"
+            if run is not None and run.schedule_id is not None
+            else "maxd could not start this reply"
         )
+        _ = store.try_interrupt_run(run_id, message)
+        # The termination has committed (or a stop committed it first):
+        # free the scheduled-concurrency place the run reserved when
+        # its row was stored, so later schedules are not stranded
+        # behind a start that already failed. This runs on the
+        # end-write retry too, and only once the write lands: a store
+        # error above propagates before the place is freed. An owner
+        # run holds no place, so ``ended`` is a no-op for it.
+        self._scheduled.ended(run_id)
 
     def _start_queued_chat(self, run: Run) -> None:
+        if run.schedule_id is not None:
+            self._start_claimed_schedule(run)
+            return
         history: list[ChatMessage] = []
+        reached = False
         for message in ConversationStore(self.settings.database_path).list_messages(
             run.conversation_id
         ):
@@ -548,9 +575,15 @@ class RunLauncher:
             # owner, not a prompt the provider should execute in a later turn.
             if message.run_id is not None and not message.run_started:
                 continue
+            # Past this run's own message, only the corrections that
+            # steered into it belong to its input (a regenerated reply
+            # carries them, task 566 re-check): they sit between the
+            # question and its answer, and a later queued turn stays out.
+            if reached and message.steered_into != run.id:
+                break
             history.append(ChatMessage(message.role, message.text))
             if message.run_id == run.id and message.role == "user":
-                break
+                reached = True
         failure = (
             None
             if run.provider == self.settings.provider
@@ -563,6 +596,27 @@ class RunLauncher:
             system_zone, history, run.approval_mode, False, self.settings.claude_choice
         )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
+
+    def _start_claimed_schedule(self, run: Run) -> None:
+        """Spawn a scheduled run claimed from its home chat's queue.
+
+        The plan, timezone and desktop/provider start failure are
+        decided at claim time (``scheduled_launch``); the finalize,
+        failure streak and push are the scheduled ones, exactly as
+        when the slot spawned directly. The run holds its
+        scheduled-concurrency slot from when its row was stored
+        until it ends, queue wait included.
+        """
+        claim = scheduled_claim(
+            self.settings.database_path,
+            run,
+            self.settings.provider,
+            self._desktop_ready,
+            self._chat_plan,
+            self._choice,
+        )
+        self._scheduled.track(run.id)
+        self._spawn(run, claim.plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:
         self._resume_queue_except(frozenset(), 1)
@@ -587,15 +641,6 @@ class RunLauncher:
                     self.advances.advance(chat)
         finally:
             self._scheduled.drain()
-
-    def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
-        schedule = due.schedule
-        if schedule.needs_desktop:
-            try:
-                self._desktop_ready()
-            except DesktopError as error:
-                return StartFailure(str(error), True)
-        return None
 
     def scheduled(self, due: DueSlot) -> None:
         """Fire one due slot, unless its provider is not the configured one.
@@ -642,24 +687,28 @@ class RunLauncher:
                 )
             return None
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        # The owner can open a scheduled run, so its pushes go out. Its context
-        # block reads the time in the schedule's zone, the one its cron uses,
-        # and its provider prompt carries the firing frame. Its model and
-        # effort override the settings when the schedule names them.
-        plan = partial(
-            self._chat_plan,
-            partial(str, schedule.timezone),
-            chat_mode=None,
-            scheduled=True,
-            choice=self._choice(schedule),
-        )
-        started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
-        if started is None:
+        # Store the queued row in the home chat, then advance that
+        # chat: the run claims at once when the chat is idle and
+        # waits behind an owner run otherwise. A store failure here
+        # leaves the slot unconsumed (the claim transaction rolled
+        # back), so the next tick retries; a failure after the claim
+        # goes through the chat queue's failed-start ending. The
+        # claim reads the schedule as it stands then (timezone,
+        # desktop need, model and effort) in scheduled_claim.
+        run = enqueue(self.settings.database_path, message)
+        if run is None:
             # Edited or deleted between the scheduler's snapshot and the
             # claim; the slot is not consumed and the next tick retries.
             logger.info("schedule_claim_skipped", extra={"schedule_id": schedule.id})
             return None
-        return started[0]
+        # Reserve the concurrency place once, now the row is durable
+        # and before advancing the chat: the advance may claim the run
+        # and fail its start, ending it and freeing the place, all
+        # before this returns, so registering the returned id in the
+        # queue would leak that place until restart.
+        self._scheduled.track(run.id)
+        self.advances.advance(run.conversation_id)
+        return run.id
 
     def begin_closing(self) -> None:
         """Refuse new work from now on; running work is untouched.

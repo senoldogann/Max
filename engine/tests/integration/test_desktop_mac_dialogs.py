@@ -40,7 +40,7 @@ pytestmark = [
 ]
 
 _BUNDLE = "com.apple.TextEdit"
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 def _textedit_pids() -> set[int]:

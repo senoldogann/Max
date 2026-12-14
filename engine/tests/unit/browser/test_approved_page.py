@@ -18,7 +18,7 @@ from maxd.browser.service import BrowserService
 from maxd.json_types import JsonObject
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 _ID = _RUN.run_id
 _PUBLIC = "https://shop.example/"
 

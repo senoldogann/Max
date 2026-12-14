@@ -21,7 +21,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from support.gates import FullAutoGate
 
-RUN = RunContext("fixture", "full_auto", None)
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 PAGE = """<!doctype html><title>Upload</title>

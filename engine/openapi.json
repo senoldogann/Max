@@ -4226,6 +4226,18 @@
               }
             ],
             "title": "Items"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "scheduled_event"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
         "type": "object",
@@ -4976,6 +4988,17 @@
                 "type": "null"
               }
             ]
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
           }
         },
         "additionalProperties": false,
