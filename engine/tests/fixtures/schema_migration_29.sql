@@ -7,6 +7,23 @@ CREATE INDEX approvals_run_status ON approvals(run_id, status);
 -- index approvals_status_created on approvals
 CREATE INDEX approvals_status_created ON approvals(status, created_at);
 
+-- index attachment_admissions_device_window on attachment_admissions
+CREATE INDEX attachment_admissions_device_window
+        ON attachment_admissions(device_id, received_at);
+
+-- index attachment_admissions_expiry on attachment_admissions
+CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
+
+-- index attachments_conversation on attachments
+CREATE INDEX attachments_conversation ON attachments(conversation_id);
+
+-- index attachments_message on attachments
+CREATE INDEX attachments_message ON attachments(message_id);
+
+-- index attachments_unclaimed_created on attachments
+CREATE INDEX attachments_unclaimed_created
+        ON attachments(created_at) WHERE message_id IS NULL;
+
 -- index conversations_kind_title_kind on conversations
 CREATE INDEX conversations_kind_title_kind
         ON conversations(kind, title_kind, created_at, id);
@@ -66,6 +83,9 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
     WHERE status = 'pending';
 
 -- index sqlite_autoindex_approvals_1 on approvals
+-- (implicit);
+
+-- index sqlite_autoindex_attachments_1 on attachments
 -- (implicit);
 
 -- index sqlite_autoindex_conversations_1 on conversations
@@ -149,6 +169,31 @@ CREATE TABLE "approvals" (
     , decided_credential_kind TEXT
         CHECK (decided_credential_kind IN ('bearer', 'device_proof')));
 
+-- table attachment_admissions on attachment_admissions
+CREATE TABLE attachment_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+
+-- table attachments on attachments
+CREATE TABLE attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        message_id TEXT REFERENCES messages(id),
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text')),
+        name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 20971520),
+        sha256 TEXT NOT NULL,
+        width INTEGER CHECK (width IS NULL OR width > 0),
+        height INTEGER CHECK (height IS NULL OR height > 0),
+        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
+        created_at TEXT NOT NULL,
+        CHECK ((kind = 'image') = (width IS NOT NULL)),
+        CHECK ((kind = 'image') = (height IS NOT NULL)),
+        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
+    );
+
 -- table conversations on conversations
 CREATE TABLE conversations (
         id TEXT PRIMARY KEY,
@@ -157,7 +202,7 @@ CREATE TABLE conversations (
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
         CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
-        CHECK (kind IN ('chat', 'schedule', 'engine')));
+        CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT);
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -190,7 +235,7 @@ CREATE TABLE messages (
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
     , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'));
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT);
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (

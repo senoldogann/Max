@@ -11,7 +11,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from maxd.api.responses import ChatRunState, MessageFailureOut, MessageOut
+from maxd.api.responses import ChatRunState, MessageAttachmentOut, MessageFailureOut, MessageOut
+from maxd.attachments.records import AttachmentRecord
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
 from maxd.rich_items import SkillProposalCard, decode_items
@@ -114,10 +115,15 @@ def message_responses(
     conversation_store: ConversationStore,
     run_store: RunStore,
     conversation: Conversation,
+    attachments: Mapping[str, Sequence[AttachmentRecord]],
     *,
     pending_skills: Callable[[str], Mapping[str, str]] | None = None,
 ) -> list[MessageOut]:
-    """A conversation's messages with their run error and engine presentation hints."""
+    """A conversation's messages with their run error, files and presentation hints.
+
+    ``attachments`` groups a chat's claimed files by message id, so a message
+    is returned with the files it carried and every other message with none.
+    """
     messages = conversation_store.list_messages(conversation.id)
     failures = conversation_failures(messages, run_store, conversation.id)
     references: Mapping[str, str] = (
@@ -142,6 +148,17 @@ def message_responses(
             items_schema=message.items_schema if items else None,
             items=items,
             skill_proposal=_skill_card(message, references),
+            attachments=[
+                MessageAttachmentOut(
+                    id=record.id,
+                    kind=record.kind,
+                    name=record.name,
+                    byte_size=record.byte_size,
+                    width=record.width,
+                    height=record.height,
+                )
+                for record in attachments.get(message.id, ())
+            ],
             kind="scheduled_event" if message.kind == "scheduled_event" else None,
         )
         for position, message in enumerate(messages, start=1)

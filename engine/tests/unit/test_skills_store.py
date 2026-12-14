@@ -103,7 +103,7 @@ def test_source_chat_deletion_cascades_and_prevents_approval(store: SkillStore) 
     run = _make_run(store)
     proposal = store.propose(run, SLUG, TITLE, BODY)
     _finish(store, run)
-    assert delete_conversation(store.path, "chat") == "deleted"
+    assert delete_conversation(store.path, store.path.parent / "attachments", "chat") == "deleted"
     assert store.proposal(proposal.id) is None
     with pytest.raises(SkillError, match="skill_proposal_unavailable"):
         store.decide(proposal.id, proposal.digest, "approve")

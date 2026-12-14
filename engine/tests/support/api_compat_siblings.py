@@ -23,6 +23,12 @@ KNOWN_KEYS = {
     "default",
     "format",
     "discriminator",
+    # Bounds have their own rule (api_compat_rules.bounds): a request's
+    # length or count may widen as an additive feature arrives.
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
 }
 
 

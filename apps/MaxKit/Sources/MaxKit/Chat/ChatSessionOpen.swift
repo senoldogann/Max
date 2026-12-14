@@ -55,6 +55,12 @@ extension ChatSession {
             engineHasScheduleHomeChat = info.features.map {
                 $0.contains(EngineFeature.scheduleHomeChat.rawValue)
             }
+            engineHasLiveRemoteInput = info.features.map {
+                $0.contains(EngineFeature.liveRemoteInput.rawValue)
+            }
+            if let liveBrowserModel {
+                syncLiveControl(to: liveBrowserModel)
+            }
         }
         guard applies(ticket) else {
             dropStaleLoad("start", failure: staleStartFailure(round))

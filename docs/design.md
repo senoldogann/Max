@@ -48,6 +48,8 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
 | `destructiveText` | `#C8333A` | `#FF6369` | destructive words the owner reads, such as "Unpair this iPhone" (4.5:1 on grouped cards) |
 | `scrim` | black at 16% | black at 50% | the dim over the live screen while the drawer is open (`Shadow.scrimOpacityLight` / `Dark`) |
+| `pictureControl` | black at 45% | same | the circle behind the expand and close controls on a live picture (`Shadow.pictureControlOpacity`) |
+| `pictureBarScrim` | black at 60% | same | the dim under the full-screen viewer's top and bottom bars (`Shadow.pictureBarScrimOpacity`) |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
@@ -292,7 +294,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
   engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
-  at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
+  at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
+  picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's
+  name and a close circle at the top, its Live age and the zoom readout at the bottom (the fit hint until the
+  owner zooms, then the percent of the frame's own pixels), pinch to zoom, drag to pan, and a double tap between
+  fit and 100%. Schedules
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
   a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
@@ -358,8 +364,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
 Same color tokens and text styles; Mac conventions for size and controls. The frame is
 `docs/mac-design.md`: an 84 pt icon rail (avatar with connection dot and approvals badge;
 Chat, Search, Feed, Ideas, Goals, Activity, Schedules, then New chat; Settings and the menu
-at the foot), the selected destination's column beside it, and the chat's panels (Approvals,
-Live view, Soul and Memory) in an `.inspector`.
+at the foot), the selected destination's column beside it, and the inspector panel (Activity, Approvals,
+Live view, Soul and Memory) at the right.
 
 - **Window:** no toolbar and no title text; the traffic lights sit in the rail's top area.
   The chat sits in a centered column at most 720 pt wide (`readableColumn()`), the composer's
@@ -375,12 +381,17 @@ Live view, Soul and Memory) in an `.inspector`.
   never while typing in search or the composer; deleting the open chat opens the newest
   remaining chat, or a new one. Settings is the one entry at the foot of the rail, below the
   destinations: the `settings` glyph at the rail's metrics, opening the Settings window.
-- **Inspector:** one floating toggle (`panel-right`, ⌥⌘I) at the trailing edge of the chat
-  column, beside the panel it opens in both its states — next to the status pill while the
-  panel is closed, alone while it is open. The rail avatar and the status pill toggle it too;
-  the avatar's badge counts waiting approvals on the pages where the status pill is not
-  visible, and opening it while approvals wait shows them. The panel choice is an icon capsule
-  bar at the top of the inspector, on `background`.
+- **Inspector:** the 420 pt panel of `docs/mac-design.md` step 4 — header (avatar, name,
+  connection state), then Activity, Approvals, Live view and Soul and Memory as an icon
+  capsule bar on `background`, the choice remembered per window. Wide windows push the
+  column; below ~900 pt it overlays with a scrim; a close `x` sits top-right and `Esc`
+  closes it. One floating toggle (`panel-right`) at the trailing edge of the chat column
+  sits beside the panel it opens in both its states — next to the status pill while the
+  panel is closed, alone while it is open. The rail avatar (⌘I), the status pill and the
+  menu bar toggle it too; the avatar's badge counts waiting approvals on the pages where
+  the status pill is not visible, the Approvals segment badges the ones whose chat card is
+  not on screen, and opening it while approvals wait shows them. While the panel is open
+  the status pill and the avatar's dot and badge stand down: the header is the one place.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.

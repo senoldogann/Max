@@ -32,6 +32,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import ToolSpec
+from maxd.api.go_run import GO_CHAT_PROMPT, GO_PUBLIC_PROMPT
 from maxd.api.idea_generation import SYSTEM_PROMPT as IDEA_SYSTEM_PROMPT
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -56,7 +57,24 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: tools: after shortening both features' descriptions the run sends 40,228,
 #: and cutting the remaining 1,228 would drop guidance the owner relies on
 #: (never ask for a secret in chat; the extension persistence approval).
-SURFACE_CEILING_CHARS = 41_550
+#: 41,700 since the attachments branch (task 248, read_attachment) merged
+#: main's browser_action tools: the union sends 41,655, and neither side's
+#: guidance can be cut in a merge without dropping reviewed text.
+#: 41,900 since task 504's drop-zone upload (browser_upload's drop flag and
+#: when to use it) joined main's attachments: the run sends 41,883, and the
+#: flag's one-line description is what tells the model a drop zone is not a
+#: file input.
+#: 42,900 since task 559's present_page and ref-mark screenshot guidance
+#: joined main's drop-zone upload: the run sends 42,845, and cutting it would
+#: gut present_page's own description (workspace-only, sandboxed, nothing
+#: loaded from the network or this Mac).
+#: 43,100 since task 338's history-records line joined main's present_page and
+#: drop-zone guidance: the run sends 43,033, and the line is what tells the model
+#: that earlier tool results come back as digests it can rely on.
+#: 44,100 since task 310's fill_secret and vault_list joined main's history-records
+#: line, present_page and drop-zone upload: the run sends 44,075, and the two vault
+#: descriptions carry the never-see-the-value guidance the fill's safety rests on.
+SURFACE_CEILING_CHARS = 44_100
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"
@@ -73,6 +91,7 @@ class PromptPart:
     name: str
     text: str
     with_tools: bool
+    tool_names: frozenset[str] | None = None
 
 
 def fixed_system_prompt(base: str) -> str:
@@ -118,6 +137,8 @@ def prompt_parts() -> tuple[PromptPart, ...]:
             True,
         ),
         PromptPart("browser-search", fixed_system_prompt(base_system_prompt("opencode-go")), True),
+        PromptPart("opencode-go-chat", GO_CHAT_PROMPT, False),
+        PromptPart("opencode-go-public-read", GO_PUBLIC_PROMPT, True, frozenset({"web_fetch"})),
         PromptPart("tool-free", fixed_system_prompt(TOOL_FREE_BASE_PROMPT), False),
         PromptPart("scheduled-frame", scheduled, False),
         PromptPart(
@@ -157,8 +178,20 @@ def sent_characters(parts: Sequence[PromptPart], specs: Sequence[ToolSpec]) -> i
     schema when the run has tools. Alternative prompts are not summed; no run
     is sent two of them. Tool schemas count as rendered, the text a review
     reads, which is an upper bound on the compact form on the wire."""
-    tools = sum(len(tool_text(spec)) for spec in specs)
-    return max(len(part.text) + (tools if part.with_tools else 0) for part in parts)
+    tools = {spec.name: len(tool_text(spec)) for spec in specs}
+    return max(
+        len(part.text)
+        + (
+            sum(
+                size
+                for name, size in tools.items()
+                if part.tool_names is None or name in part.tool_names
+            )
+            if part.with_tools
+            else 0
+        )
+        for part in parts
+    )
 
 
 def surface_problems(

@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import datetime
 from functools import partial
 
+from maxd.agent.history import HistoryTurn, build_history
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import (
     PROMPT_VERSION,
@@ -16,6 +17,8 @@ from maxd.agent.prompt import (
     chat_working_prompt,
 )
 from maxd.api.chat_advance import ChatAdvances
+from maxd.api.chat_history import chat_history, current_chat_attachments
+from maxd.api.go_run import GoTools, PublicGoPrompt
 from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
@@ -50,17 +53,19 @@ from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
-from maxd.store import ConversationStore, Run, RunStore
+from maxd.store import ConversationStore, Message, Run, RunStore
 from maxd.store.chat_queue import (
     SkillInvocation,
     admit_chat_message,
     claim_next_chat_message,
+    current_chat_text,
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
-from maxd.store.skills import SkillStore
+from maxd.store.skills import Skill, SkillStore
 
 logger = logging.getLogger(__name__)
 
@@ -90,6 +95,8 @@ class RunLauncher:
         tabs: RunTabs | None,
         keep_awake: KeepAwake,
         secret_broker: SecretBroker | None = None,
+        *,
+        go_tools: GoTools | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -97,6 +104,7 @@ class RunLauncher:
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
+        self._go_tools = go_tools
         self._broker = broker
         self._secret_broker = secret_broker
         self._tabs = RunTabCloser(tabs)
@@ -395,12 +403,10 @@ class RunLauncher:
         if run is None:
             return None
         try:
-            history = [
-                ChatMessage(role=item.role, text=item.text)
-                for item in ConversationStore(self.settings.database_path).list_messages(
-                    run.conversation_id
-                )
-            ]
+            history = self._history(
+                run.conversation_id,
+                ConversationStore(self.settings.database_path).list_messages(run.conversation_id),
+            )
             return run.id, self._spawn(
                 run, plan(history), failure, owner_visible, finish_existing_run, kind
             )
@@ -441,7 +447,31 @@ class RunLauncher:
             history,
             scheduled,
         )
-        return RunPlan(prompt, self._access, keep_event, choice, prompt_version=PROMPT_VERSION)
+        return RunPlan(
+            prompt,
+            self._access,
+            keep_event,
+            choice,
+            prompt_version=PROMPT_VERSION,
+            keep_tool_digest=True,
+        )
+
+    def _history(self, conversation_id: str, messages: list[Message]) -> list[ChatMessage]:
+        """The history a run receives: stored turns with their tool digests,
+        older turns folded into the conversation's stored summary once the
+        budget passes (task 338). A fold is stored before the run starts,
+        so the next run reuses it instead of folding the same turns again.
+        """
+        path = self.settings.database_path
+        turns = [
+            HistoryTurn(message.id, message.role, message.text, message.tool_digest)
+            for message in messages
+        ]
+        summary, through = read_history_summary(path, conversation_id)
+        window = build_history(turns, summary, through)
+        if window.folded:
+            store_history_summary(path, conversation_id, window.summary, window.summary_through)
+        return window.messages
 
     def _choice(self, schedule: ScheduleOut | None) -> ModelChoice:
         """A scheduled run may pin its own model and effort; a chat follows the settings."""
@@ -485,7 +515,7 @@ class RunLauncher:
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
         self.refuse_when_closing()
-        if self.provider is None:
+        if self.provider is None or self.settings.provider == "opencode-go":
             return None
         chat = ConversationStore(self.settings.database_path).engine_conversation(
             job.title, job.title_kind
@@ -508,6 +538,7 @@ class RunLauncher:
         conversation_id: str,
         text: str,
         message_id: str | None,
+        attachment_ids: tuple[str, ...] = (),
         *,
         skill: SkillInvocation | None = None,
         literal: bool = False,
@@ -519,6 +550,7 @@ class RunLauncher:
             text,
             self.settings.provider,
             message_id,
+            attachment_ids,
             skill=skill,
         )
         if admission is None:
@@ -546,6 +578,7 @@ class RunLauncher:
         self.refuse_when_closing()
         run_id = revise_message(
             self.settings.database_path,
+            self.settings.attachments_dir,
             conversation_id,
             message_id,
             text,
@@ -685,24 +718,12 @@ class RunLauncher:
         if run.schedule_id is not None:
             self._start_claimed_schedule(run)
             return
-        history: list[ChatMessage] = []
-        reached = False
-        for message in ConversationStore(self.settings.database_path).list_messages(
-            run.conversation_id
-        ):
-            # A waiting message stopped before its turn is history for the
-            # owner, not a prompt the provider should execute in a later turn.
-            if message.run_id is not None and not message.run_started:
-                continue
-            # Past this run's own message, only the corrections that
-            # steered into it belong to its input (a regenerated reply
-            # carries them, task 566 re-check): they sit between the
-            # question and its answer, and a later queued turn stays out.
-            if reached and message.steered_into != run.id:
-                break
-            history.append(ChatMessage(message.role, message.text))
-            if message.run_id == run.id and message.role == "user":
-                reached = True
+        history = chat_history(
+            self.settings.database_path,
+            self.settings.attachments_dir,
+            run.conversation_id,
+            run.id,
+        )
         failure = (
             None
             if run.provider == self.settings.provider
@@ -712,25 +733,54 @@ class RunLauncher:
             )
         )
         skill = SkillStore(self.settings.database_path).invocation_skill(run.id)
-        if skill is not None:
-            if not self.skills_enabled or skill.instructions is None:
-                failure = StartFailure("Skill is not available on this engine.", False)
-            else:
-                visible = history[-1].text
-                prefix = "/" + skill.slug
-                if visible != prefix and not visible.startswith(prefix + " "):
-                    raise ValueError("Skill invocation text does not match the stored revision.")
-                words = visible[len(prefix) + 1 :]
-                history[-1] = ChatMessage("user", skill_user_input(skill.instructions, words))
-        plan = self._chat_plan(
-            system_zone, history, run.approval_mode, False, self.settings.claude_choice
-        )
-        if skill is not None and plan.access is not None:
+        if skill is not None and self.settings.provider != "opencode-go":
+            history, skill_failure = self._skill_history(skill, history)
+            failure = skill_failure or failure
+        if self.settings.provider == "opencode-go":
+            # Go gets only the current message, never the history built
+            # above (steered corrections included): a follow-up restates
+            # what it needs (task 374).
+            current = current_chat_text(self.settings.database_path, run)
+            if skill is not None:
+                failure = StartFailure("Skill is not available on this provider.", False)
+            elif current is None:
+                failure = StartFailure("No current Go chat message was found.", False)
+            prompt = PublicGoPrompt(
+                current or "",
+                with_tools=self._go_tools is not None,
+                attachments=current_chat_attachments(
+                    self.settings.database_path,
+                    self.settings.attachments_dir,
+                    run.conversation_id,
+                    run.id,
+                ),
+            )
+            plan = RunPlan(prompt, self._go_tools, keep_event, self.settings.claude_choice)
+        else:
+            plan = self._chat_plan(
+                system_zone, history, run.approval_mode, False, self.settings.claude_choice
+            )
+        if skill is not None and isinstance(plan.access, RunToolAccess):
             # Provider-native search is not an engine-mediated action.
             plan = replace(
-                plan, access=replace(plan.access, web_search=False, private_diagnostics=True)
+                plan,
+                access=replace(plan.access, web_search=False, private_diagnostics=True),
+                keep_tool_digest=False,
             )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
+
+    def _skill_history(
+        self, skill: Skill, history: list[ChatMessage]
+    ) -> tuple[list[ChatMessage], StartFailure | None]:
+        if not self.skills_enabled or skill.instructions is None:
+            return history, StartFailure("Skill is not available on this engine.", False)
+        visible = history[-1].text
+        prefix = "/" + skill.slug
+        if visible != prefix and not visible.startswith(prefix + " "):
+            raise ValueError("Skill invocation text does not match the stored revision.")
+        words = visible[len(prefix) + 1 :]
+        history[-1] = replace(history[-1], text=skill_user_input(skill.instructions, words))
+        return history, None
 
     def _start_claimed_schedule(self, run: Run) -> None:
         """Spawn a scheduled run claimed from its home chat's queue.
@@ -750,8 +800,28 @@ class RunLauncher:
             self._chat_plan,
             self._choice,
         )
+        plan = claim.plan
+        if self.settings.provider == "opencode-go":
+            # Go gets only the snapshotted schedule prompt and no tools
+            # (task 374); the claim's desktop/provider failure stands.
+            current = current_chat_text(self.settings.database_path, run)
+            plan = RunPlan(
+                PublicGoPrompt(
+                    current or "",
+                    with_tools=False,
+                    attachments=current_chat_attachments(
+                        self.settings.database_path,
+                        self.settings.attachments_dir,
+                        run.conversation_id,
+                        run.id,
+                    ),
+                ),
+                None,
+                keep_event,
+                claim.plan.choice,
+            )
         self._scheduled.track(run.id)
-        plan = replace(claim.plan, due=self._scheduled.take_due(run.id))
+        plan = replace(plan, due=self._scheduled.take_due(run.id))
         self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:

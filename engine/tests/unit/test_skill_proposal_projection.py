@@ -6,9 +6,9 @@ from pathlib import Path
 import pytest
 
 from maxd.api.messages import message_responses
-from maxd.api.run_execute import keep_event
+from maxd.api.run_stream import ToolLedger, keep_event
 from maxd.json_types import JsonObject
-from maxd.providers.base import Done, ToolCall
+from maxd.providers.base import Done, ToolCall, ToolResult
 from maxd.store import ConversationStore, RunStore, initialize_database
 from maxd.store.chat_queue import accept_chat_message, claim_next_chat_message, finish_chat_message
 
@@ -32,7 +32,7 @@ def test_skill_card_projection_is_optional_and_anchored_to_the_source_run(tmp_pa
         return {
             item.id: item.model_dump(mode="json")
             for item in message_responses(
-                ConversationStore(db), RunStore(db), chat, pending_skills=references
+                ConversationStore(db), RunStore(db), chat, {}, pending_skills=references
             )
         }
 
@@ -53,3 +53,16 @@ def test_skill_and_replay_tool_arguments_are_not_journaled(name: str) -> None:
     """The #419 merge with #412 must keep both event redaction paths."""
     event = ToolCall("tool-1", name, '{"value":"fixture-sensitive-value"}')
     assert keep_event(event) == ToolCall(event.id, event.name)
+
+
+def test_skill_proposal_result_does_not_enter_history_digest() -> None:
+    """The #419 / #445 merge must keep proposal text out of later prompt history."""
+    ledger = ToolLedger(True)
+    ledger.note_call(ToolCall("skill-1", "skill_propose"))
+    ledger.note_result(ToolResult("skill-1", "fixture-private-proposal"))
+    ledger.note_call(ToolCall("other-1", "browser_snapshot"))
+    ledger.note_result(ToolResult("other-1", "ordinary result"))
+    digest = ledger.digest()
+    assert digest is not None
+    assert "fixture-private-proposal" not in digest
+    assert "ordinary result" in digest

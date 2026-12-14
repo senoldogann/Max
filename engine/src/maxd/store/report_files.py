@@ -1,48 +1,17 @@
 """Private screenshot storage. Files are staged before, and published inside, the writer lock."""
 
 import os
-import sys
 import tempfile
 from collections.abc import Generator
 from contextlib import contextmanager
-from importlib import import_module
 from pathlib import Path
-from typing import Protocol, cast
 from uuid import UUID
+
+from maxd.private_data import private_directory
 
 #: A staged screenshot this old was left by a crashed writer; live writers
 #: hold theirs for at most one SQLite busy wait (seconds).
 ABANDONED_STAGE_SECONDS = 600
-
-
-class _URL(Protocol):
-    def setResourceValue_forKey_error_(
-        self, value: bool, key: str, error: None
-    ) -> tuple[bool, object]: ...
-
-
-class _URLFactory(Protocol):
-    def fileURLWithPath_(self, path: str) -> _URL: ...
-
-
-class _Foundation(Protocol):
-    NSURL: _URLFactory
-    NSURLIsExcludedFromBackupKey: str
-
-
-def _private_directory(root: Path) -> None:
-    if root.is_symlink():
-        raise OSError("Report screenshot directory must not be a symlink")
-    root.mkdir(mode=0o700, exist_ok=True)
-    root.chmod(0o700)
-    if sys.platform == "darwin":
-        foundation = cast(_Foundation, import_module("Foundation"))
-        url = foundation.NSURL.fileURLWithPath_(str(root))
-        excluded, _ = url.setResourceValue_forKey_error_(
-            True, foundation.NSURLIsExcludedFromBackupKey, None
-        )
-        if not excluded:
-            raise OSError("Could not exclude report screenshots from backups")
 
 
 @contextmanager
@@ -50,7 +19,7 @@ def stage_screenshot(root: Path, data: bytes | None) -> Generator[Path | None]:
     if data is None:
         yield None
         return
-    _private_directory(root)
+    private_directory(root, "report screenshot")
     handle, name = tempfile.mkstemp(prefix=".report-", suffix=".tmp", dir=root)
     path = Path(name)
     try:

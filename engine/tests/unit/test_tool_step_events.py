@@ -14,7 +14,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.api.responses import ToolStepEventOut, run_event_from_json
 from maxd.approvals.types import ApprovalResolution
 from maxd.json_types import JsonObject
-from maxd.providers.base import event_from_dict, event_to_dict
+from maxd.providers.events import event_from_dict, event_to_dict
 from maxd.tool_step_targets import (
     call_step,
     record_approval_step,

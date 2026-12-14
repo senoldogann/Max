@@ -286,7 +286,7 @@ destination at consent and before the first transfer, confirm compliance with
 [Google's Workspace user-data rules](https://developers.google.com/workspace/workspace-api-user-data-developer-policy),
 and keep tools unavailable unless the actual provider/profile meets those rules, including
 retention and no reuse for general model training. No connector tools register or dispatch
-for Claude API or any other provider. OpenCode Go is chat only for now. No silent fallback,
+for Claude API or any other provider. OpenCode Go has no connector access. No silent fallback,
 even for scheduled work. Neither tokens nor raw API responses go into the provider runtime's
 configuration. Send only the bounded projection needed for the owner's stated task. Do not
 forward text derived from connector results to a different provider through stored transcripts,

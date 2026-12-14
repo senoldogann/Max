@@ -12,7 +12,9 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.diagnostics.current import write_run_end
-from maxd.providers.base import Done, Error, event_to_dict
+from maxd.providers.base import Done, Error
+from maxd.providers.events import event_to_dict
+from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.run_wake import notify_run_changed
@@ -74,10 +76,13 @@ def accept_chat_message(
     text: str,
     provider: str,
     message_id: str | None,
+    attachment_ids: tuple[str, ...] = (),
     *,
     skill: SkillInvocation | None = None,
 ) -> str | None:
-    result = admit_chat_message(path, conversation_id, text, provider, message_id, skill=skill)
+    result = admit_chat_message(
+        path, conversation_id, text, provider, message_id, attachment_ids, skill=skill
+    )
     return result.run_id if result is not None else None
 
 
@@ -92,12 +97,23 @@ def _require_skill_chat(db: sqlite3.Connection, conversation_id: str) -> None:
         raise SkillError("skill_unavailable")
 
 
+def _claimed_attachment_ids(db: sqlite3.Connection, message_id: str) -> set[str]:
+    return {
+        item[0]
+        for item in cast(
+            "list[tuple[str]]",
+            db.execute("SELECT id FROM attachments WHERE message_id = ?", (message_id,)).fetchall(),
+        )
+    }
+
+
 def admit_chat_message(
     path: Path,
     conversation_id: str,
     text: str,
     provider: str,
     message_id: str | None,
+    attachment_ids: tuple[str, ...] = (),
     *,
     skill: SkillInvocation | None = None,
 ) -> ChatAdmission | None:
@@ -113,11 +129,14 @@ def admit_chat_message(
                 ).fetchone(),
             )
             if row is not None:
-                return ChatAdmission(
-                    _same_queue_request(db, row, conversation_id, text, skill), False
-                )
+                existing = _same_queue_request(db, row, conversation_id, text, skill)
+                if _claimed_attachment_ids(db, message_id) != set(attachment_ids):
+                    raise MessageIDConflict
+                return ChatAdmission(existing, False)
         if skill is not None:
             _require_skill_chat(db, conversation_id)
+        if attachment_ids:
+            unclaimed_rows(db, conversation_id, attachment_ids)
         stamp = datetime.now(UTC).isoformat()
         inserted = db.execute(
             "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
@@ -130,12 +149,14 @@ def admit_chat_message(
             selected = active_revision(db, skill.skill_id, skill.revision)
             pin_invocation(db, run_id, skill.skill_id, skill.revision, skill.digest(text))
             text = f"/{selected.slug} {text}" if text else f"/{selected.slug}"
+        stored_message_id = message_id or uuid4().hex
         folded, turkish = search_keys(text)
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
             " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
-            (message_id or uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
+            (stored_message_id, conversation_id, text, stamp, run_id, folded, turkish),
         )
+        claim_rows(db, stored_message_id, attachment_ids)
     return ChatAdmission(run_id, True)
 
 
@@ -192,6 +213,29 @@ def existing_message_run(
     if row is None or row[:3] != (conversation_id, text, "user"):
         return None
     return row[3]
+
+
+def current_chat_text(path: Path, run: Run) -> str | None:
+    """Read only the authenticated user message accepted for this run, not its transcript."""
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str] | None",
+            db.execute(
+                "SELECT text FROM messages WHERE run_id = ? AND conversation_id = ? AND role"
+                " = 'user'",
+                (run.id, run.conversation_id),
+            ).fetchone(),
+        )
+    return row[0] if row is not None else None
+
+
+def message_id_taken(path: Path, message_id: str | None) -> bool:
+    """Whether a message with this client id is already stored, in any chat."""
+    if message_id is None:
+        return False
+    with closing(connect(path)) as db:
+        row = db.execute("SELECT 1 FROM messages WHERE id = ?", (message_id,)).fetchone()
+    return row is not None
 
 
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
@@ -318,6 +362,7 @@ def finish_chat_message(
     reply: str,
     items_json: str | None = None,
     items_schema: int | None = None,
+    tool_digest: str | None = None,
 ) -> bool:
     """Commit the transcript, terminal event and status as one outcome."""
     data = event_to_dict(event)
@@ -334,8 +379,8 @@ def finish_chat_message(
             folded, turkish = search_keys(reply)
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr, items_json, items_schema)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                " search_text, search_text_tr, items_json, items_schema, tool_digest)"
+                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     uuid4().hex,
                     run.conversation_id,
@@ -346,6 +391,7 @@ def finish_chat_message(
                     turkish,
                     items_json,
                     items_schema,
+                    tool_digest,
                 ),
             )
         db.execute(

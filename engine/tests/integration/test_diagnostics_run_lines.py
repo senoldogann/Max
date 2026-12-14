@@ -138,7 +138,7 @@ def _run_with(
 
 
 def _chat(launcher: RunLauncher, conversation_id: str) -> str | None:
-    return launcher.interactive(conversation_id, "first", None)
+    return launcher.interactive(conversation_id, "first", None, ())
 
 
 def _text_job(launcher: RunLauncher, conversation_id: str) -> str | None:
@@ -209,7 +209,7 @@ def test_a_stopped_stream_writes_an_interrupted_provider_line(tmp_path: Path) ->
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             assert await launcher.stop(run_id) == "stopped"
@@ -265,8 +265,8 @@ def _two_messages(tmp_path: Path, act: _Act) -> _TwoEnded:
 
         async def scenario() -> tuple[str, str]:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None
             assert second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)

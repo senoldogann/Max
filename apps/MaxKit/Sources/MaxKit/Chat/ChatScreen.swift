@@ -22,6 +22,9 @@ public struct ChatScreen: View {
     @Environment(\.locale) var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
+    /// The inspector's Live segment shows the stream instead of the
+    /// card while it is open (decision 3319).
+    @Environment(\.maxLiveViewShownElsewhere) var liveViewShownElsewhere
     // The scroll state is internal, not private: the callbacks that write
     // it live in `ChatScreenScroll.swift`.
     /// What the scroll callbacks remember: where the owner reads, the
@@ -507,7 +510,7 @@ public struct ChatScreen: View {
     /// it is still going. Nothing when the run never browsed, or has ended.
     @ViewBuilder
     private var liveBrowserCard: some View {
-        if showsLiveBrowserCard(session.transcript),
+        if !liveViewShownElsewhere, showsLiveBrowserCard(session.transcript),
             let model = session.liveBrowserModel,
             let step = liveBrowserStepText(for: session.transcript, locale: locale)
         {

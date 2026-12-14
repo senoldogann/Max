@@ -1,4 +1,9 @@
-"""A run without tool access (OpenCode Go) is never told to use tools (task 204)."""
+"""A run without tool access is never told to use tools (task 204).
+
+Task 374 made OpenCode Go chats standalone public reads, so they no longer
+take the owner prompt at all; this pins the owner-prompt path a tool-less
+Claude run takes, which the red PR #381 suite showed still pointed at Go.
+"""
 
 import asyncio
 import re
@@ -42,7 +47,7 @@ class _Recorder:
 
 
 def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
-    settings = Settings(data_dir=tmp_path, provider="opencode-go")
+    settings = Settings(data_dir=tmp_path)
     MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
     RunStore(settings.database_path).initialize()
     provider = _Recorder()
@@ -61,7 +66,7 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
             disabled_keep_awake(),
         )
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None
+        assert launcher.interactive(chat.id, "Remember that I like tea.", None, ()) is not None
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not provider.prompts or launcher.tasks:
                 await asyncio.sleep(0.01)
@@ -93,4 +98,4 @@ def test_a_run_with_tools_keeps_the_tool_instructions(tmp_path: Path) -> None:
     )
     prompt = _chat_prompt(tmp_path, access)
     assert "memory_append" in prompt
-    assert "duckduckgo" in prompt
+    assert "WebSearch" in prompt

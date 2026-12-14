@@ -19,7 +19,16 @@ TIMEOUT_SECONDS = 30.0
 
 
 class ApiError(RuntimeError):
-    """The engine answered a request with an HTTP error, or never reached a wanted state."""
+    """The engine answered a request with an HTTP error, or never reached a wanted state.
+
+    ``status`` is the HTTP status when the engine answered one, so a
+    caller that tolerates a missing route can tell a 404 from a
+    broken engine without parsing the message.
+    """
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def http_json(method: str, url: str, body: JsonObject | None, headers: dict[str, str]) -> Json:
@@ -43,7 +52,7 @@ def http_status_json(
             status: int = response.status
     except urllib.error.HTTPError as error:
         detail = error.read().decode(errors="replace")[:300]
-        raise ApiError(f"{method} {url} -> {error.code}: {detail}") from error
+        raise ApiError(f"{method} {url} -> {error.code}: {detail}", status=error.code) from error
     return status, parse(raw.decode())
 
 

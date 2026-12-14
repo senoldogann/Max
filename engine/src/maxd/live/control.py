@@ -4,8 +4,11 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from pydantic import ValidationError
+
 from maxd.live.frames import StreamKind
 from maxd.live.handoff import Holder
+from maxd.live.remote_input import InputBatch
 
 #: One run id, as the engine mints them; a client may pick the page to watch.
 _RUN_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
@@ -39,26 +42,66 @@ class DesktopAck:
 class Control:
     """Hand control of one run to the owner, or back to the agent.
 
-    Sending taps is not part of it: the owner acts in the Mac's own window.
+    ``finish_step`` marks a take-over where the owner finishes the
+    current step themselves in the live view; handing back
+    then lets the run continue from the page as the owner left it.
     """
 
     holder: Holder
     run_id: str
+    finish_step: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Input:
+    """One batch of the owner's pointer, wheel and key events for a held
+    run's page, in the order they happened."""
+
+    run_id: str
+    batch: InputBatch
+
+
+def _run_id(fields: Mapping[str, object]) -> str | None:
+    run_id = fields.get("run_id")
+    if not isinstance(run_id, str) or _RUN_ID.fullmatch(run_id) is None:
+        return None
+    return run_id
 
 
 def _parse_handoff(fields: Mapping[str, object]) -> Control | str:
     holder = fields.get("control")
-    run_id = fields.get("run_id")
-    if set(fields) != {"control", "run_id"} or holder not in ("owner", "agent"):
+    finish_step = fields.get("finish_step", False)
+    if (
+        set(fields) not in ({"control", "run_id"}, {"control", "run_id", "finish_step"})
+        or holder not in ("owner", "agent")
+        or (finish_step is not True and finish_step is not False)
+        or (finish_step and holder != "owner")
+    ):
         return 'expected {"control": "owner" or "agent", "run_id": run id}'
-    if not isinstance(run_id, str) or _RUN_ID.fullmatch(run_id) is None:
+    run_id = _run_id(fields)
+    if run_id is None:
         return "run_id must be one run id"
-    return Control(Holder(holder), run_id)
+    return Control(Holder(holder), run_id, finish_step)
+
+
+def _parse_input(fields: Mapping[str, object]) -> Input | str:
+    # The error names no event and echoes nothing typed: a refused batch
+    # is refused whole, and only its shape is wrong.
+    if set(fields) != {"input", "run_id"}:
+        return 'expected {"input": [events], "run_id": run id}'
+    run_id = _run_id(fields)
+    if run_id is None:
+        return "run_id must be one run id"
+    try:
+        batch = InputBatch.model_validate({"events": fields["input"]})
+    except ValidationError:
+        return "input must be a batch of pointer, wheel and key events"
+    return Input(run_id, batch)
 
 
 def parse_control(
     fields: Mapping[str, object],
-) -> Watch | Stop | KeyFrame | DesktopAck | Control | str:
+) -> Watch | Stop | KeyFrame | DesktopAck | Control | Input | str:
     watch = fields.get("watch")
     stop = fields.get("stop") is True
     key = fields.get("request_key_frame") is True
@@ -66,8 +109,10 @@ def parse_control(
         return DesktopAck(fields["desktop_ack"] if len(fields) == 1 else None)
     if "control" in fields:
         return _parse_handoff(fields)
+    if "input" in fields:
+        return _parse_input(fields)
     if sum((watch is not None, stop, key)) != 1:
-        return "expected watch browser, watch desktop, request key frame, stop, or control"
+        return "expected watch browser, watch desktop, request key frame, stop, control, or input"
     if stop:
         return Stop()
     if key:
