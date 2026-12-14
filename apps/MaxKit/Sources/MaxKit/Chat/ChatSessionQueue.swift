@@ -8,7 +8,16 @@ extension ChatSession {
             return
         }
         let scope = await client.pendingChatScope()
+        let legacyScope = await client.legacyPendingChatScope()
         guard !loadedPendingPosts else { return }
+        do {
+            try migrateLegacyPendingChatScope(root: directory, legacyScope: legacyScope, currentScope: scope)
+        } catch {
+            // The files not moved yet stay where they are; the next launch tries again.
+            chatCacheLogger.warning(
+                "legacy_journal_move_failed error=\(String(describing: error), privacy: .public) legacy_scope=\(legacyScope, privacy: .public) scope=\(scope, privacy: .public)"
+            )
+        }
         let store = PendingChatStore(directory: directory.appendingPathComponent(scope, isDirectory: true))
         pendingStore = store
         do {
@@ -235,7 +244,7 @@ extension ChatSession {
     private func reloadAcceptedQueue(in id: String) async throws {
         let stored = try await client.messages(conversationID: id)
         guard conversationID == id, replyTask == nil else { return }
-        transcript.messages = try stored.map(chatMessage(from:))
+        transcript.messages = try chatMessages(from: stored)
         restorePendingBubbles()
     }
 
@@ -329,7 +338,7 @@ extension ChatSession {
             return
         }
         guard conversationID == id, replyGeneration == generation else { return }
-        guard let messages = try? stored.map(chatMessage(from:)), !messages.isEmpty else { return }
+        guard let messages = try? chatMessages(from: stored), !messages.isEmpty else { return }
         transcript.messages = messages
         restorePendingBubbles()
         writeCache()

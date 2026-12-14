@@ -1,0 +1,62 @@
+{
+  "name": "ask_owner",
+  "description": "Ask the owner one question with 2 to 4 numbered answers, so they answer with one tap. Ask only when the answers lead to different work; a question whose answers all lead to the same next step only costs the owner a tap. The question ends the reply: call it last and write no text after it.",
+  "input_schema": {
+    "$defs": {
+      "_OptionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 1,
+            "minLength": 1,
+            "pattern": "^[1-4]$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "description": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Description",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "_OptionIn",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "question": {
+        "maxLength": 200,
+        "minLength": 1,
+        "title": "Question",
+        "type": "string"
+      },
+      "options": {
+        "items": {
+          "$ref": "#/$defs/_OptionIn"
+        },
+        "maxItems": 4,
+        "minItems": 2,
+        "title": "Options",
+        "type": "array"
+      }
+    },
+    "required": [
+      "question",
+      "options"
+    ],
+    "title": "_AskOwner",
+    "type": "object"
+  }
+}
