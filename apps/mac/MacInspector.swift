@@ -35,7 +35,7 @@ struct MacInspector: View {
         switch panel {
         case .live:
             if isShown {
-                LivePanelView(browser: live, desktop: desktop, choice: .browser)
+                LivePanelView(browser: live, desktop: desktop, choice: .browser, teachClient: client)
                     .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                     .padding(.bottom, MaxTheme.Spacing.screenMargin)
             }

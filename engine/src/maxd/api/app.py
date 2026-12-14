@@ -19,7 +19,9 @@ from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.api.settings import RestartSignal
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
+from maxd.browser.replay_store import RecipeStore
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.browser.teach_service import TeachService
 from maxd.desktop.keep_awake import system_keep_awake
 from maxd.desktop.screen import require_desktop_ready
 from maxd.ideas.store import IdeaStore
@@ -258,6 +260,12 @@ def _build_parts(
         mcps,
         browser.owner_control,
         RunWatchers(),
+        TeachService(
+            browser.open_teach_tab,
+            RecipeStore(settings.data_dir / "browser-actions"),
+            engine_ports=browser.engine_ports,
+        ),
+        mcp is not None and settings.provider == "claude-subscription",
     )
 
 
@@ -286,6 +294,7 @@ def _build_surfaces(
             parts.ideas,
             parts.pairing,
             parts.desktop,
+            parts.teach,
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)

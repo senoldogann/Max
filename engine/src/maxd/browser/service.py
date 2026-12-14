@@ -3,6 +3,8 @@
 import asyncio
 import logging
 
+from playwright.async_api import CDPSession, Page
+
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.view import BrowserView
@@ -62,6 +64,11 @@ class BrowserService:
                 raise RuntimeError("Max browser service is closed")
             await self._session.start()
             return self._session
+
+    async def open_teach_tab(self) -> tuple[Page, CDPSession]:
+        """A lesson tab isn't registered with any run or the live-browser selector."""
+        session = await self.session()
+        return await session.new_teach_page()
 
     def view(self, run_id: str) -> BrowserView:
         """The calling run's own view; never another run's."""

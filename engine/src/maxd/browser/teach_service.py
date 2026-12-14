@@ -1,0 +1,149 @@
+"""Owner-only lesson lifetime and explicit publication to the existing recipe store."""
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Literal
+from uuid import uuid4
+
+from playwright.async_api import CDPSession, Page
+from pydantic import BaseModel
+
+from maxd.browser.replay_store import RecipeStore
+from maxd.browser.teach_recording import TeachDraft, TeachIssue, TeachPhase
+from maxd.browser.teach_tab import TeachTab
+
+LESSON_SECONDS = 600
+
+
+class TeachState(BaseModel):
+    phase: TeachPhase | None = None
+    lesson_id: str | None = None
+    steps: int = 0
+    issue: TeachIssue | None = None
+    review: tuple[Literal["click", "type", "scroll"], ...] = ()
+
+
+class TeachConflict(ValueError):
+    """The owner action no longer matches the state shown in the app."""
+
+
+@dataclass(slots=True)
+class _Lesson:
+    id: str
+    draft: TeachDraft
+    tab: TeachTab | None = None
+    timeout: asyncio.Task[None] | None = None
+    retiring: asyncio.Task[None] | None = None
+
+
+class TeachService:
+    def __init__(
+        self,
+        open_tab: Callable[[], Awaitable[tuple[Page, CDPSession]]],
+        recipes: RecipeStore,
+        engine_ports: frozenset[int] = frozenset(),
+        seconds: float = LESSON_SECONDS,
+    ) -> None:
+        self._open_tab = open_tab
+        self._recipes = recipes
+        self._seconds = seconds
+        self._engine_ports = engine_ports
+        self._active: _Lesson | None = None
+        self._lock = asyncio.Lock()
+
+    def state(self) -> TeachState:
+        active = self._active
+        if active is None:
+            return TeachState()
+        draft = active.draft
+        return TeachState(
+            phase=draft.phase,
+            lesson_id=active.id,
+            steps=draft.step_count,
+            issue=draft.issue,
+            review=draft.review_steps,
+        )
+
+    def _selected(self, lesson_id: str) -> _Lesson:
+        active = self._active
+        if active is None or active.id != lesson_id:
+            raise TeachConflict("This lesson is no longer current.")
+        return active
+
+    async def start(self) -> TeachState:
+        async with self._lock:
+            if self._active is not None:
+                raise TeachConflict("Finish or discard the current lesson first.")
+            async with asyncio.timeout(15):
+                page, cdp = await self._open_tab()
+                active = _Lesson(uuid4().hex, TeachDraft())
+                active.tab = TeachTab(
+                    page, cdp, active.draft, lambda: self._changed(active), self._engine_ports
+                )
+                self._active = active
+                try:
+                    await active.tab.start()
+                    await page.bring_to_front()
+                except BaseException:
+                    await self._clear(active)
+                    raise
+            active.timeout = asyncio.create_task(self._expire(active))
+            return self.state()
+
+    def _changed(self, active: _Lesson) -> None:
+        if active.draft.phase is TeachPhase.UNSUPPORTED and active.retiring is None:
+            active.retiring = asyncio.create_task(self._retire(active))
+
+    async def _retire(self, active: _Lesson) -> None:
+        async with self._lock:
+            if self._active is active:
+                await self._detach(active)
+
+    async def _detach(self, active: _Lesson) -> None:
+        tab, active.tab = active.tab, None
+        if tab is not None:
+            await tab.close()
+
+    async def stop(self, lesson_id: str) -> TeachState:
+        async with self._lock:
+            active = self._selected(lesson_id)
+            tab, active.tab = active.tab, None
+            if tab is not None:
+                await tab.finish()
+            active.draft.stop()
+            return self.state()
+
+    async def discard(self, lesson_id: str) -> TeachState:
+        async with self._lock:
+            await self._clear(self._selected(lesson_id))
+            return self.state()
+
+    async def save(self, lesson_id: str, name: str) -> TeachState:
+        async with self._lock:
+            active = self._selected(lesson_id)
+            recipe = active.draft.recipe
+            if recipe is None or active.draft.phase is not TeachPhase.REVIEW:
+                raise TeachConflict("Stop and review a supported lesson before saving.")
+            if not await asyncio.to_thread(self._recipes.create, name, recipe):
+                raise TeachConflict("A browser action with that name already exists.")
+            await self._clear(active)
+            return self.state()
+
+    async def _expire(self, active: _Lesson) -> None:
+        await asyncio.sleep(self._seconds)
+        async with self._lock:
+            if active is self._active:
+                await self._clear(active)
+
+    async def _clear(self, active: _Lesson) -> None:
+        self._active = None
+        for task in (active.timeout, active.retiring):
+            if task is not None and task is not asyncio.current_task():
+                task.cancel()
+        await self._detach(active)
+
+    async def close(self) -> None:
+        async with self._lock:
+            if self._active is not None:
+                await self._clear(self._active)

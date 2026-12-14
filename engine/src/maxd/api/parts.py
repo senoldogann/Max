@@ -7,6 +7,7 @@ from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.approvals.broker import ApprovalBroker
+from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.handoff import OwnerControl
@@ -45,3 +46,5 @@ class EngineParts:
     owner_control: OwnerControl
     #: Who holds each run's event stream; the push notifier reads it.
     run_watchers: RunWatchers
+    teach: TeachService
+    teach_enabled: bool

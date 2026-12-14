@@ -21,15 +21,18 @@ public enum LiveStreamChoice: String, CaseIterable, Identifiable, Sendable {
 public struct LivePanelView: View {
     private let browser: LiveViewModel
     private let desktop: DesktopLiveViewModel
+    private let teachClient: MaxClient?
     @State private var choice: LiveStreamChoice
 
     public init(
         browser: LiveViewModel,
         desktop: DesktopLiveViewModel,
-        choice: LiveStreamChoice
+        choice: LiveStreamChoice,
+        teachClient: MaxClient? = nil
     ) {
         self.browser = browser
         self.desktop = desktop
+        self.teachClient = teachClient
         self._choice = State(initialValue: choice)
     }
 
@@ -48,6 +51,9 @@ public struct LivePanelView: View {
             case .browser:
                 LiveBrowserView(model: browser)
                     .frame(maxWidth: .infinity)
+                if let teachClient {
+                    BrowserTeachView(client: teachClient)
+                }
             case .desktop:
                 LiveDesktopView(model: desktop)
             }

@@ -12,6 +12,7 @@ from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.browser.service import BrowserService
+from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.pairing.state import Pairing
@@ -52,11 +53,13 @@ def engine_lifespan(
     ideas: IdeaGeneration,
     pairing: Pairing,
     desktop: DesktopLiveHub,
+    teach: TeachService,
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
         async with AsyncExitStack() as stack:
             stack.push_async_callback(timed_step("browser", browser.close))
+            stack.push_async_callback(timed_step("browser_teach", teach.close))
             stack.push_async_callback(timed_step("live_browser", live.close))
             stack.push_async_callback(timed_step("live_desktop", desktop.close))
             for mcp in mcps:
