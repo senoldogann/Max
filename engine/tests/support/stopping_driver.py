@@ -40,7 +40,9 @@ class StoppingDriver:
         self.applied.append("restore_focus")
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         def act() -> None:
             self.applied.append(step.action)
             self._stop()
