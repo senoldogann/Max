@@ -25,6 +25,7 @@ from maxd.agent.prompt import (
     TOOL_FREE_BASE_PROMPT,
     base_system_prompt,
     build_system_prompt,
+    chat_working_prompt,
     context_block,
     with_scheduled_frame,
 )
@@ -102,6 +103,13 @@ def prompt_parts() -> tuple[PromptPart, ...]:
         PromptPart(
             "claude-subscription",
             fixed_system_prompt(base_system_prompt("claude-subscription")),
+            True,
+        ),
+        PromptPart(
+            "claude-full-auto",
+            fixed_system_prompt(
+                chat_working_prompt(base_system_prompt("claude-subscription"), "full_auto")
+            ),
             True,
         ),
         PromptPart("browser-search", fixed_system_prompt(base_system_prompt("opencode-go")), True),

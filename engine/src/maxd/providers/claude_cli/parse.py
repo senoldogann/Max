@@ -35,6 +35,7 @@ from maxd.providers.base import (
     ToolCall,
     Usage,
 )
+from maxd.providers.claude_cli.recovery_steps import RecoverySteps
 from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
 
 JsonObject = dict[str, object]
@@ -344,6 +345,7 @@ class ReplyStream:
     """
 
     def __init__(self) -> None:
+        self._steps = RecoverySteps()
         self._message_id: str | None = None
         self._has_message_starts = False
         self._has_text = False
@@ -379,6 +381,8 @@ class ReplyStream:
                 return events
             case "assistant":
                 return self._assistant_events(line)
+            case "user":
+                return list(self._steps.results(line))
             case "result":
                 events = _line_events(line)
                 if line.get("is_error") is True:
@@ -411,6 +415,7 @@ class ReplyStream:
         return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
 
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
         self._tool_call_since_text = True
