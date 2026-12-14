@@ -84,6 +84,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             # No APNs settings in this test, so no pushes from this Mac.
             "push_available": False,
             "features": ["message_edit", "schedule_home_chat", "claude_model_choice"],
+            "goal_hierarchy": True,
         }
     finally:
         client.close()

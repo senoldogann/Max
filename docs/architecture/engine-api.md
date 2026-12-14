@@ -259,6 +259,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   first (the message revision routes). An engine that predates `features` omits it, and every feature
   then reads as off. The contract gate classes a route added to the schema as compatible for both
   pairs on that rule, and records that it cannot read the app's gating.
+  The optional `goal_hierarchy` capability enables goal create and patch requests
+  with `parent_id`; a client must omit that field unless the capability is true (including an explicit
+  null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.
+  The compatibility gate permits only these two optional request-field additions when the engine
+  advertises the capability; client tests cover omission against earlier API 3 builds.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
   `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the
