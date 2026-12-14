@@ -1,6 +1,6 @@
 {
   "name": "browser_action_save",
-  "description": "Save this chat's last supported browser sequence under a short name only when the owner requests it. It does not keep typed values or credentials, human verification, uploads, or unsupported steps.",
+  "description": "At the owner's request, name this chat's last supported browser sequence. Excludes typed values, secrets, verification and uploads.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {

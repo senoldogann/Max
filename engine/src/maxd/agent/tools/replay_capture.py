@@ -82,8 +82,6 @@ def keep_capture(
     recorded: tuple[ReplayAddress, tuple[ReplayStep, ...]] | None,
 ) -> None:
     key = run.conversation_id
-    if key is None:
-        return
     after = ReplayAddress.from_url(view.issued_url())
     if (
         recorded is None

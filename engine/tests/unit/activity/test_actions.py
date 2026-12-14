@@ -25,6 +25,12 @@ EXPECTED_TOOLS = {
     "browser_check",
     "browser_screenshot",
     "browser_upload",
+    "browser_extension_load",
+    "browser_extension_list",
+    "browser_extension_remove",
+    "browser_console",
+    "browser_network",
+    "browser_extract",
     "desktop_look",
     "desktop_act",
     "goal_list",
@@ -40,6 +46,7 @@ EXPECTED_TOOLS = {
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "request_secret",
 }
 
 #: A tool is declared through the ``_spec`` helper or ``ToolSpec`` directly.

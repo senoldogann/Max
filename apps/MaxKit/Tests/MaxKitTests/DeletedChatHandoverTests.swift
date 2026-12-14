@@ -123,11 +123,14 @@ final class DeletedChatHandoverTests: DeletedChatTestCase {
         successor.prepare(replacing: handover)
 
         let opening = Task { await successor.open(conversationID: "A") }
+        // The messages 404 can cancel the parallel approval-mode request
+        // before it arrives. Only the chat-list reload is required.
         try await held("GET /v1/conversations/A/messages").answer(status: 404, body: notFound)
-        try await held("GET /v1/conversations/A").answer(status: 404, body: notFound)
         try await held("GET /v1/conversations").answer("[]")
         await settle(opening, "the open ended")
 
+        XCTAssertTrue(successor.landedOnNewConversation)
+        XCTAssertNil(successor.openConversationID)
         XCTAssertNil(successor.notice)
     }
 

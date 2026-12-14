@@ -68,9 +68,8 @@ class BrowserActionTools:
                 (
                     browser_spec(
                         "browser_action_save",
-                        "Save this chat's last supported browser sequence under a short name only "
-                        "when the owner requests it. It does not keep typed values or credentials, "
-                        "human verification, uploads, or unsupported steps.",
+                        "At the owner's request, name this chat's last supported browser sequence. "
+                        "Excludes typed values, secrets, verification and uploads.",
                         _Named,
                     ),
                     self.save,
@@ -78,10 +77,9 @@ class BrowserActionTools:
                 (
                     browser_spec(
                         "browser_action_run",
-                        "Replay a named browser action only when the owner requests it. "
-                        "Use only owner-authorized values. Never supply secrets. "
-                        "Every step uses current permissions. If replay stops, read the page and "
-                        "check what already happened; never repeat a submitted step blindly.",
+                        "At the owner's request, replay with authorized nonsecret values "
+                        "and current permissions. If stopped, verify what happened "
+                        "before repeating any submission.",
                         _RunNamed,
                     ),
                     self.run,
@@ -94,7 +92,7 @@ class BrowserActionTools:
             name = _Named.model_validate(arguments).name
         except ValidationError:
             return ToolResult("Give the browser action a short name without spaces.", True)
-        if run.schedule_id is not None or run.conversation_id is None:
+        if run.schedule_id is not None:
             return ToolResult("Named browser actions are saved in an owner chat.", True)
         entry = self.trail.latest(run.conversation_id)
         recipe = entry.recipe() if entry is not None else None

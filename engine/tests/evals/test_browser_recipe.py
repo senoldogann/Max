@@ -15,7 +15,7 @@ from maxd.agent.tools.registry import JsonObject, JsonValue, ToolRegistry
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.api.run_launch import RUN_LIMITS, RunLauncher, RunToolAccess
 from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.types import ApprovalRequest, ApprovalResolution
+from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.replay_locator import Locator, locator_key
 from maxd.browser.replay_recipe import ReplayAddress, ReplayBatch, ReplayRecipe, ReplayStep
@@ -25,6 +25,7 @@ from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -43,9 +44,13 @@ class _Broker(ApprovalBroker):
         super().__init__(ApprovalStore(path), HANG_GUARD_SECONDS)
         self.opening: asyncio.Queue[None] = asyncio.Queue()
 
-    async def request(self, request: ApprovalRequest) -> ApprovalResolution | None:
-        self.opening.put_nowait(None)
-        return await super().request(request)
+    async def _open(
+        self, approval_id: str, request: ApprovalRequest
+    ) -> tuple[Approval | None, ApprovalOpenRefusal | None]:
+        result = await super()._open(approval_id, request)
+        if result[0] is not None:
+            self.opening.put_nowait(None)
+        return result
 
 
 def _browser(tmp_path: Path) -> BrowserService:
@@ -187,7 +192,7 @@ def test_missing_locator_stops_with_page_and_no_post(tmp_path: Path) -> None:
                 )
                 assert store.create("missing", recipe)
                 result = await tools.call(
-                    RunContext("fixture", "full_auto", None),
+                    RunContext("fixture", "full_auto", None, "fixture-chat"),
                     "browser_action_run",
                     {"name": "missing"},
                 )
@@ -218,7 +223,11 @@ class _ScheduleProvider:
         self.calls: list[tuple[int, bool]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)

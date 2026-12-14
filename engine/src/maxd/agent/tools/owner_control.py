@@ -20,7 +20,9 @@ from pathlib import Path
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_actions import BrowserActionTools
+from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
@@ -41,7 +43,15 @@ from maxd.live.handoff import (
 
 #: Tools that send input to a page or an app: refused while the owner holds control.
 INPUT_TOOLS = frozenset(
-    {"browser_navigate", "browser_act", "browser_check", "browser_upload", "desktop_act"}
+    {
+        "browser_navigate",
+        "browser_act",
+        "browser_check",
+        "browser_upload",
+        "browser_extension_load",
+        "browser_extension_remove",
+        "desktop_act",
+    }
 )
 
 #: Input tools whose targets come from a view, so the view must postdate the last release.
@@ -125,7 +135,7 @@ def _discard_trail(
     result: ToolResult,
 ) -> None:
     scope = run.conversation_id
-    if scope is None or not name.startswith("browser_") or REPLAY_BATCH.get() is not None:
+    if not name.startswith("browser_") or REPLAY_BATCH.get() is not None:
         return
     if (
         name in {"browser_upload", "browser_check"}
@@ -210,6 +220,8 @@ def controlled_tools(
     other = (
         BrowserFileTools.on_this_mac(browser, controlled, home, data_dir)
         .registry()
+        .combined(BrowserTabTools(browser, controlled).registry())
+        .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())
     )
     return web.combined(guard_tools(other, control, trail)).combined(replay.registry())

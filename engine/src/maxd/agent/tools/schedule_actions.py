@@ -122,11 +122,7 @@ class ScheduledActions:
         due: DueSlot,
         attempt: ScheduleAttempt | None,
     ) -> None:
-        if (
-            run.schedule_id != due.schedule.id
-            or run.conversation_id is None
-            or due.schedule.kind != "cron"
-        ):
+        if run.schedule_id != due.schedule.id or due.schedule.kind != "cron":
             return
         try:
             async with self._lock:

@@ -11,6 +11,7 @@ from fastapi.sse import ServerSentEvent
 
 from maxd.api.auth import device_sessions, require_device_token
 from maxd.api.responses import RunEventOut, StartedEvent, run_event_from_json
+from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.run_wake import RunChangeWaiter
@@ -19,6 +20,9 @@ from maxd.store.run_wake import RunChangeWaiter
 # change another process committed, so it no longer runs 20x a second
 # per subscriber on the event loop.
 POLL_INTERVAL_SECONDS = 1.0
+
+#: The event types after which a run's stream ends.
+TERMINAL_TYPES: tuple[str, ...] = ("done", "error")
 
 
 def _parse_last_event_id(request: Request) -> int:
@@ -51,12 +55,15 @@ async def _stream_run_events(
     last_event_id: int,
     revoked: asyncio.Event,
     include_started: bool,
+    watchers: RunWatchers,
 ) -> AsyncIterator[tuple[int | None, RunEventOut]]:
     """Yield persisted events after ``last_event_id``, then new ones live.
 
     The stream ends after the run's ``done`` or ``error`` event. Because
     events are persisted before they are sent, resuming from an id replays
-    exactly the events after it, with no gaps and no repeats.
+    exactly the events after it, with no gaps and no repeats. A device that
+    reaches a run's end is recorded, so the ended run does not push its
+    reply to a screen that already shows it.
     """
     run_store = RunStore(database_path)
     sent_id = last_event_id
@@ -78,9 +85,11 @@ async def _stream_run_events(
                     return
                 yield event.id, run_event_from_json(event.data)
                 sent_id = event.id
-                if event.type in ("done", "error"):
+                if event.type in TERMINAL_TYPES:
+                    watchers.delivered(run_id)
                     return
-            if status in ("done", "error"):
+            if status in TERMINAL_TYPES:
+                watchers.delivered(run_id)
                 return
             await _wait(waiter, revoked)
 
@@ -96,7 +105,9 @@ async def _wait(waiter: RunChangeWaiter, revoked: asyncio.Event) -> None:
         revocation.cancel()
 
 
-def register_run_events(protected: APIRouter, run_store: RunStore, settings: Settings) -> None:
+def register_run_events(
+    protected: APIRouter, run_store: RunStore, settings: Settings, watchers: RunWatchers
+) -> None:
     """Register the resumable SSE route for run events."""
 
     def _resolve_resume(request: Request, run_id: str) -> int:
@@ -143,10 +154,17 @@ def register_run_events(protected: APIRouter, run_store: RunStore, settings: Set
         device_id: Annotated[int, Depends(require_device_token)],
         include_started: bool = False,
     ) -> AsyncIterator[ServerSentEvent]:
-        with device_sessions(request).watch(device_id) as revoked:
+        with device_sessions(request).watch(device_id) as revoked, watchers.watching(run_id):
             async for event_id, event in _stream_run_events(
-                settings.database_path, run_id, last_event_id, revoked, include_started
+                settings.database_path,
+                run_id,
+                last_event_id,
+                revoked,
+                include_started,
+                watchers,
             ):
                 yield ServerSentEvent(
-                    data=event, event=event.type, id=str(event_id) if event_id is not None else None
+                    data=event,
+                    event=event.type,
+                    id=str(event_id) if event_id is not None else None,
                 )

@@ -1,6 +1,6 @@
 {
   "name": "browser_action_run",
-  "description": "Replay a named browser action only when the owner requests it. Use only owner-authorized values. Never supply secrets. Every step uses current permissions. If replay stops, read the page and check what already happened; never repeat a submitted step blindly.",
+  "description": "At the owner's request, replay with authorized nonsecret values and current permissions. If stopped, verify what happened before repeating any submission.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
