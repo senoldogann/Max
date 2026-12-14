@@ -61,7 +61,8 @@ final class GuardedRoutesTests: XCTestCase {
                 _ = try await client.saveBrowserTeach(lessonID: Self.lesson, name: "lesson", engine: engine)
             }
         case "POST /v1/runs/{run_id}/resume":
-            return GuardedCall(request: route) { client, engine in
+            // The engine sees the filled-in path, not the route template.
+            return GuardedCall(request: "POST /v1/runs/run-old/resume") { client, engine in
                 _ = try await client.resumeRun(id: "run-old", engine: engine)
             }
         default:
