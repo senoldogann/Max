@@ -41,10 +41,18 @@ public func liveWebSocketBaseURL(from httpURL: URL) -> URL? {
     return components.url
 }
 
+/// Who holds control of a run, as the engine answers a take-control or
+/// hand-back message.
+public enum LiveRunHolder: String, Sendable, Equatable, Decodable {
+    case owner
+    case agent
+}
+
 /// One event from the live-view WebSocket: a frame, the browser going
-/// idle (no page, or only a blank page) and back, or a dropped socket
-/// about to be retried. The engine reports idle on the stream, so the
-/// view never has to guess from a timer.
+/// idle (no page, or only a blank page) and back, a dropped socket about
+/// to be retried, or who holds a run after a take-control or hand-back.
+/// The engine reports idle on the stream, so the view never has to guess
+/// from a timer.
 public enum LiveStreamEvent: Sendable, Equatable {
     case frame(LiveFrame)
     case browserIdle(Bool)
@@ -57,6 +65,11 @@ public enum LiveStreamEvent: Sendable, Equatable {
     /// applies it when the stream ends, so a finished stream is never
     /// shown as reconnecting.
     case ended(error: String?)
+    case control(holder: LiveRunHolder, runID: String)
+    /// The engine refused one input batch (the run is not held by this
+    /// connection, or its page cannot take input right now). The stream
+    /// stays open; only that batch went nowhere.
+    case inputRefused
 }
 
 /// The live-view socket, behind a seam the tests drive with a scripted
@@ -95,6 +108,18 @@ private struct BrowserIdleMessage: Decodable {
 
     private enum CodingKeys: String, CodingKey {
         case browserIdle = "browser_idle"
+    }
+}
+
+/// The engine's `{"control": holder, "run_id": ...}` answer to a
+/// take-control or hand-back message.
+private struct ControlMessage: Decodable {
+    var control: LiveRunHolder
+    var runID: String
+
+    private enum CodingKeys: String, CodingKey {
+        case control
+        case runID = "run_id"
     }
 }
 
@@ -169,6 +194,34 @@ public actor LiveClient {
     public func requestKeyFrame() async throws {
         guard let task else { return }
         try await send(.requestKeyFrame, on: task)
+    }
+
+    /// Takes control of one run for the owner, optionally to finish the
+    /// current step themselves in the live view. A no-op when
+    /// not connected. The engine answers who holds the run now as a
+    /// `.control` stream event. Send only when the engine lists
+    /// `live_remote_input`.
+    public func takeControl(runID: String, finishStep: Bool) async throws {
+        guard let task else { return }
+        try await send(.takeControl(runID: runID, finishStep: finishStep), on: task)
+    }
+
+    /// Hands one run back to the agent, which continues from the page
+    /// as the owner left it. A no-op when not connected.
+    public func handBack(runID: String) async throws {
+        guard let task else { return }
+        try await send(.handBack(runID: runID), on: task)
+    }
+
+    /// Sends the owner's pointer, wheel and key events for a held run's
+    /// page, split into batches the engine accepts. Nothing typed is
+    /// kept by the engine. A no-op when not connected or `events` is
+    /// empty.
+    public func sendInput(runID: String, events: [LiveInputEvent]) async throws {
+        guard let task else { return }
+        for batch in liveInputBatches(events) {
+            try await send(.input(runID: runID, events: batch), on: task)
+        }
     }
 
     /// Acknowledges desktop frames up to `sequence` (cumulative), which is
@@ -305,6 +358,10 @@ public actor LiveClient {
                 if let idle = Self.browserIdleState(from: text) {
                     continuation.yield(.browserIdle(idle))
                     deliveredSinceConnect = true
+                } else if let control = Self.controlState(from: text) {
+                    continuation.yield(control)
+                } else if Self.isInputRefusal(text) {
+                    continuation.yield(.inputRefused)
                 } else {
                     try handleTextMessage(text)
                 }
@@ -342,6 +399,29 @@ public actor LiveClient {
             let message = try? JSONDecoder().decode(BrowserIdleMessage.self, from: data)
         else { return nil }
         return message.browserIdle
+    }
+
+    /// The control state in a `{"control": ..., "run_id": ...}` answer,
+    /// or nil when the text is not one. Checked before the error path:
+    /// a control answer carries no `error` key, so it is not an error.
+    private static func controlState(from text: String) -> LiveStreamEvent? {
+        guard let data = text.data(using: .utf8),
+            let message = try? JSONDecoder().decode(ControlMessage.self, from: data)
+        else { return nil }
+        return .control(holder: message.control, runID: message.runID)
+    }
+
+    /// Whether a text message is the engine refusing one input batch.
+    /// That refusal is not a stream failure: the engine keeps the
+    /// connection open and echoes no input, so the view words it and
+    /// the picture stays live.
+    static func isInputRefusal(_ text: String) -> Bool {
+        guard let data = text.data(using: .utf8),
+            let message = try? JSONDecoder().decode(ErrorMessage.self, from: data),
+            message.code == nil
+        else { return false }
+        return message.error == "the run is not held by this connection"
+            || message.error == "the held page cannot take input right now"
     }
 
     private func handleTextMessage(_ text: String) throws {

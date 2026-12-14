@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
 
+from maxd.agent.history import HistoryTurn as DigestTurn
+from maxd.agent.history import render_turn
 from maxd.agent.local_time import system_zone
 from maxd.api.run_execute import RunPlan, StartFailure
 from maxd.desktop.service import DesktopError
@@ -95,7 +97,15 @@ def scheduled_claim(
     messages = ConversationStore(database_path).list_messages(run.conversation_id)
     turns = bounded_scheduled_history(
         [
-            HistoryTurn(message.role, message.text, message.kind == "scheduled_event")
+            HistoryTurn(
+                message.role,
+                # The tool digest travels with its reply (task 338), as in
+                # a chat run's history; bounding still counts whole turns.
+                render_turn(
+                    DigestTurn(message.id, message.role, message.text, message.tool_digest)
+                ).text,
+                message.kind == "scheduled_event",
+            )
             for message in history_up_to(messages, run.id)
         ]
     )

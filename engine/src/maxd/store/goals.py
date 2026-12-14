@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from maxd.schedules.due import slot_after_patch
+from maxd.schedules.hold import SchedulerHoldOut
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
@@ -23,6 +24,8 @@ from maxd.schedules.models import (
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES, MAX_ENABLED_SCHEDULES
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.goal_tree import GoalHasChildrenError, validate_parent
+from maxd.store.goals_hold import read_scheduler_hold, write_scheduler_hold
 from maxd.store.schedule_home import home_for_new_schedule
 from maxd.store.schedule_proof import prove_patch
 
@@ -111,11 +114,17 @@ class GoalStore:
             return _goal(db.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone())
 
     def create(self, spec: GoalSpec) -> GoalOut:
-        args = spec.model_dump(mode="json") | {"id": uuid4().hex, "created_at": _now()}
+        goal_id = uuid4().hex
+        parent_id = spec.parent_id
+        args = spec.model_dump(mode="json") | {"id": goal_id, "created_at": _now()}
         with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_parent(db, goal_id, parent_id)
             row = db.execute(
-                """INSERT INTO goals(id, title, category, status, progress_note, created_at)
-                   VALUES (:id, :title, :category, :status, :progress_note, :created_at)
+                """INSERT INTO goals(
+                       id, title, category, status, progress_note, created_at, parent_id
+                   )
+                   VALUES (:id, :title, :category, :status, :progress_note, :created_at, :parent_id)
                    RETURNING *""",
                 args,
             ).fetchone()
@@ -129,11 +138,18 @@ class GoalStore:
                 return None
             before = prior.model_dump(include=set(GoalSpec.model_fields))
             spec = GoalSpec.model_validate(before | patch.model_dump(exclude_unset=True))
-            args = spec.model_dump(mode="json") | {"id": goal_id}
+            if "parent_id" in patch.model_fields_set:
+                validate_parent(db, goal_id, spec.parent_id)
+            previous = prior.status if prior.status != "done" else prior.previous_status
+            args = spec.model_dump(mode="json") | {
+                "id": goal_id,
+                "previous": previous if spec.status == "done" else None,
+            }
             return _goal(
                 db.execute(
                     """UPDATE goals SET title=:title, category=:category,
-                   status=:status, progress_note=:progress_note WHERE id=:id RETURNING *""",
+                   status=:status, progress_note=:progress_note, parent_id=:parent_id,
+                   previous_status=:previous WHERE id=:id RETURNING *""",
                     args,
                 ).fetchone()
             )
@@ -147,6 +163,9 @@ class GoalStore:
 
     def delete(self, goal_id: str) -> bool:
         with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM goals WHERE parent_id=? LIMIT 1", (goal_id,)).fetchone():
+                raise GoalHasChildrenError
             try:
                 return db.execute("DELETE FROM goals WHERE id=?", (goal_id,)).rowcount == 1
             except sqlite3.IntegrityError as error:
@@ -394,6 +413,16 @@ class ScheduleStore:
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:
             return db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount == 1
+
+    def scheduler_hold(self) -> SchedulerHoldOut:
+        """The scheduler-wide hold; no stored row yet reads as not paused."""
+        with _connection(self.database_path) as db:
+            return read_scheduler_hold(db)
+
+    def set_scheduler_hold(self, paused: bool) -> SchedulerHoldOut:
+        """Store the hold and read it back, stamped at the write."""
+        with _connection(self.database_path) as db:
+            return write_scheduler_hold(db, paused, _now())
 
     def record_success(self, schedule_id: str) -> None:
         """A scheduled run finished: its failure streak is over."""

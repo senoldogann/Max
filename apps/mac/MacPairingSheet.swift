@@ -9,11 +9,14 @@ import SwiftUI
 /// every five seconds, so a phone the owner just paired appears behind it;
 /// the confirmation itself is `PairingNotifier`'s app-wide alert.
 ///
-/// Without Tailscale on this Mac there is no address a phone could reach,
-/// so the sheet says what is missing and links to Tailscale instead of
-/// showing a code that cannot work.
+/// Without the Mac's Tailscale address in Settings → Engine there is no
+/// address a phone could reach, so the sheet names the two steps (install
+/// Tailscale, then enter the address) and offers each, instead of showing a
+/// code that cannot work.
 struct MacPairingSheet: View {
     let session: DevicesSession
+    /// Opens Settings → Engine, where the iPhone address is entered.
+    let showEngineSettings: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -79,13 +82,24 @@ struct MacPairingSheet: View {
     /// What is missing, and where to get it.
     private var noTailscale: some View {
         VStack(spacing: 12) {
-            MaxTheme.text("Pairing needs Tailscale on this Mac.", style: .rowSubtitle)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("pairing-needs-tailscale")
-            if let url = Self.tailscaleDownload {
-                Button("Get Tailscale") {
-                    openURL(url)
+            MaxTheme.text(
+                "Pairing needs your Mac’s Tailscale address. Install Tailscale if you have not, then enter the address in Settings → Engine.",
+                style: .rowSubtitle
+            )
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("pairing-needs-tailscale")
+            HStack(spacing: 12) {
+                if let url = Self.tailscaleDownload {
+                    Button("Get Tailscale") {
+                        openURL(url)
+                    }
                 }
+                Button("Open engine settings") {
+                    dismiss()
+                    showEngineSettings()
+                }
+                .accessibilityIdentifier("pairing-open-engine-settings")
             }
         }
     }

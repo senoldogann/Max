@@ -1,0 +1,31 @@
+{
+  "name": "browser_action_run",
+  "description": "At the owner's request, replay with authorized nonsecret values and current permissions. If stopped, verify what happened before repeating any submission.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+        "title": "Name",
+        "type": "string"
+      },
+      "values": {
+        "maxProperties": 20,
+        "patternProperties": {
+          "^field-[0-9a-f]{16}$": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "title": "Values",
+        "type": "object"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "title": "_RunNamed",
+    "type": "object"
+  }
+}

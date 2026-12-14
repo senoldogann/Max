@@ -29,7 +29,8 @@ from maxd.browser.driver import (
 )
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import RawSnapshot
-from maxd.browser.snapshot import fence_untrusted, parse_snapshot
+from maxd.browser.replay_locator import Locator, locator_index, locator_key
+from maxd.browser.snapshot import SnapshotLine, fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.readers import (
     render_answer,
@@ -87,9 +88,17 @@ class BrowserView(UploadsView):
         # against this URL, while the diff base stays unset.
         self._find_url: str | None = None
         self._visible_refs: dict[str, ElementRef] = {}
+        # The latest raw snapshot's lines and viewport, for the ref marks a
+        # whole-tab screenshot carries (task 559); dropped with the refs.
+        self._mark_lines: tuple[SnapshotLine, ...] = ()
+        self._mark_viewport: tuple[int, int] = (0, 0)
+        self._mark_url = ""
         # Whether the gate judged the issued page as a local-network page.
         self._issued_local = False
         self._epoch = 0
+        self.track_replay = False
+        self.replay_completed_act = False
+        self._replay_refs: dict[str, Locator] = {}
         self._generation = session.generation(run_id)
 
     @property
@@ -111,6 +120,10 @@ class BrowserView(UploadsView):
         self._previous = None
         self._find_url = None
         self._visible_refs = {}
+        self._mark_lines = ()
+        self._mark_viewport = (0, 0)
+        self._mark_url = ""
+        self._replay_refs = {}
         self._issued_local = False
 
     def issued_url(self) -> str:
@@ -124,6 +137,25 @@ class BrowserView(UploadsView):
         """The driver role and name for a ref present in that issued view."""
         _ = self.epoch
         return self._visible_refs.get(ref)
+
+    def replay_refs(self) -> dict[str, Locator]:
+        """Only unique targets also exposed by the ordinary issued view."""
+        _ = self.epoch
+        return {
+            ref: target for ref, target in self._replay_refs.items() if ref in self._visible_refs
+        }
+
+    async def replay_matches(self, url: str, targets: dict[str, str]) -> bool:
+        snapshot = await self._session.snapshot(self._run_id)
+        if snapshot.url != url or withheld(
+            snapshot, self._issued_local, self._session.engine_ports
+        ):
+            return False
+        current = locator_index(snapshot.text)
+        return all(
+            (seen := current.get(ref)) is not None and locator_key(seen) == target
+            for ref, target in targets.items()
+        )
 
     async def current_url(self) -> str:
         return await self._session.current_url(self._run_id)
@@ -148,6 +180,11 @@ class BrowserView(UploadsView):
     ) -> CheckOutcome:
         """Press the human check in front of this run's page (see ChromeSession.check)."""
         return await self._session.check(self._run_id, timeout_s, authorized, live)
+
+    def _remember_marks(self, snapshot: RawSnapshot) -> None:
+        self._mark_lines = parse_snapshot(snapshot.text)
+        self._mark_viewport = (snapshot.viewport_width, snapshot.viewport_height)
+        self._mark_url = snapshot.url
 
     def _remember(self, rendered: RenderedView, local: bool) -> None:
         self._previous = rendered.previous
@@ -205,6 +242,8 @@ class BrowserView(UploadsView):
         snapshot = await self._approved_snapshot(approved)
         notes = self._notes(snapshot.url)
         found = render_find(snapshot, text, secrets.token_hex(8))
+        self._remember_marks(snapshot)
+        self._replay_refs = locator_index(snapshot.text) if self.track_replay else {}
         if self._previous is None and self._find_url != snapshot.url:
             # Without a view the refs answer for the page the finds read; one
             # from another page would pass the gate under this page's URL.
@@ -284,6 +323,7 @@ class BrowserView(UploadsView):
         A step that opened a new tab moves the run there: the view is then
         the new tab's full view, after a notice that names it.
         """
+        self.replay_completed_act = False
         self._epoch = self.epoch + 1
         started_local = self._issued_local
         before = self._previous
@@ -309,6 +349,11 @@ class BrowserView(UploadsView):
         # base, so the new tab's view is full, not a diff.
         _ = self.epoch
         view = self._render(snapshot, self._previous, started_local)
+        self.replay_completed_act = (
+            self._previous is not None
+            and len(result.results) == len(steps)
+            and all(step.ok and step.settled for step in result.results)
+        )
         after = self._previous
         if after is not None and wants_check([step.action for step in steps]):
             lines.append(self._step_check(before, after))
@@ -337,6 +382,8 @@ class BrowserView(UploadsView):
             return notes + refused + "\n" + fence_untrusted(snapshot.url, "# not read", nonce)
         rendered: RenderedView = render_view(snapshot, previous, nonce)
         self._remember(rendered, page_is_local(snapshot))
+        self._remember_marks(snapshot)
+        self._replay_refs = locator_index(snapshot.text) if self.track_replay else {}
         return notes + rendered.text
 
     def _notes(self, url: str) -> str:

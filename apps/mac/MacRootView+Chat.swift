@@ -22,7 +22,15 @@ extension MacRootView {
     var chatColumn: some View {
         if let session = connection.session {
             let models = chatLiveModels
-            ChatScreen(session: session)
+            // The large mascot goes where the window's state puts it: the
+            // inspector header while that panel is open, else the middle
+            // of an empty chat (task 537).
+            let placement = chatMascotPlacement(
+                isChatShown: selection == .chat,
+                inspectorIsOpen: models != nil && showInspector,
+                showsEmptyChat: session.showsEmptyChat
+            )
+            ChatScreen(session: session, showsEmptyChatMascot: placement == .emptyChat)
                 .onChange(of: session.connectionState) { _, state in
                     chatConnectionChanged(session: session, state: state)
                 }
@@ -40,9 +48,6 @@ extension MacRootView {
                     }
                 }
                 .toolbar {
-                    ToolbarItem(placement: .primaryAction) {
-                        ChatShareControl(session: session)
-                    }
                     if models != nil {
                         ToolbarItem(placement: .primaryAction) {
                             inspectorToggle

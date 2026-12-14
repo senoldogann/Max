@@ -31,6 +31,12 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     /// The failure text when the stream ended with an error; nil on a
     /// normal close, and nil while the stream is running.
     public private(set) var endedError: String?
+    /// Who holds the run the engine last answered about; nil
+    /// until a take-control or hand-back is answered. The owner holding
+    /// the run is what lets the view send input into the page.
+    public var holder: LiveRunHolder?
+    /// The run that answer named; input travels only for that run.
+    public var holderRunID: String?
 
     public init() {}
 
@@ -70,6 +76,12 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
             isReconnecting = false
             isEnded = true
             endedError = error
+        case .control(let holder, let runID):
+            self.holder = holder
+            holderRunID = runID
+        case .inputRefused:
+            // The model words the refusal; the picture state is unchanged.
+            break
         }
     }
 
@@ -77,6 +89,10 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     /// on screen is the last one and must not read as live.
     public mutating func applyStreamEnded(errorMessage: String? = nil) {
         apply(.ended(error: errorMessage))
+        // The connection closing hands every held run back, so the view
+        // no longer holds anything once its stream is over.
+        holder = nil
+        holderRunID = nil
     }
 }
 

@@ -95,7 +95,7 @@ final class ScheduleHomeChatTests: XCTestCase {
         var mapped = ChatMessage(
             id: UUID(), role: .owner, text: text, date: try isoDate(date), failure: nil
         )
-        mapped.isScheduledEvent = true
+        mapped.messageKind = .scheduledEvent
         return mapped
     }
 

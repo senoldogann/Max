@@ -47,7 +47,7 @@ def test_a_stopped_run_writes_one_cancelled_line(tmp_path: Path) -> None:
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             assert await launcher.stop(run_id) == "stopped"
@@ -76,7 +76,7 @@ def test_a_timed_out_run_writes_one_timed_out_line(tmp_path: Path) -> None:
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             stored = RunStore(settings.database_path)
@@ -157,12 +157,13 @@ def test_a_final_write_failure_ends_failed_not_cancelled(
         reply: str,
         items_json: str | None,
         items_schema: int | None,
+        tool_digest: str | None,
     ) -> bool:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise sqlite3.OperationalError("disk I/O error")
-        return finish(path, run, event, reply, items_json, items_schema)
+        return finish(path, run, event, reply, items_json, items_schema, tool_digest)
 
     monkeypatch.setattr(run_launch, "finish_chat_message", failing_finish)
     provider = HeldProvider(set(), False, False)
@@ -173,7 +174,7 @@ def test_a_final_write_failure_ends_failed_not_cancelled(
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await _until_terminal(settings, run_id)
             return run_id
@@ -212,7 +213,7 @@ def test_a_task_crash_outside_the_final_write_ends_failed_not_cancelled(
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await _until_terminal(settings, run_id)
             return run_id
@@ -274,7 +275,7 @@ def test_a_stop_that_meets_a_crashing_cleanup_ends_interrupted(
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             _ = await launcher.stop(run_id)
@@ -311,7 +312,7 @@ def test_a_shutdown_that_meets_a_crashing_cleanup_ends_interrupted(
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             await launcher.close()

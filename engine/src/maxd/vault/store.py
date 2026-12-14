@@ -321,6 +321,14 @@ class VaultStore:
                 _row_values(entry),
             )
 
+    async def metadata(self, entry_id: str) -> VaultEntry:
+        """One entry's metadata row only; the helper is never touched.
+
+        The fill reads this first, so a host mismatch refuses before
+        the gate — and before any secret is read.
+        """
+        return await asyncio.to_thread(self._lookup, entry_id)
+
     async def get(self, entry_id: str) -> tuple[VaultEntry, str]:
         """One entry and its blob; a row without its item fails closed."""
         entry = await asyncio.to_thread(self._lookup, entry_id)
