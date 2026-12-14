@@ -48,7 +48,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `SpeechTranscriber`); the locale model downloads during onboarding. Spoken replies use `AVSpeechSynthesizer` with
   an enhanced voice, sentence by sentence as the reply streams. Push-to-talk in v1. A cold start shows the cached
   chat at once, then refreshes it in one parallel round (version, chat list, the cached chat's messages). When the
-  Mac is unreachable the app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
+  Mac is unreachable the app shows cached history read-only. The cache belongs to one pairing (endpoint and token):
+  another pairing's cache is never shown, and unpairing deletes the cache and the pending-message journal.
+  Installed through Xcode or TestFlight internal testing; no App Store.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
   background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
   app (see the Browser bullet). Dictation as on iOS.

@@ -7,7 +7,7 @@ extension ChatSession {
             loadedPendingPosts = true
             return
         }
-        let scope = await client.pendingChatScope()
+        let scope = client.pendingChatScope()
         let legacyScope = await client.legacyPendingChatScope()
         guard !loadedPendingPosts else { return }
         do {
