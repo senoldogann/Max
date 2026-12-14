@@ -7,6 +7,7 @@ from maxd.providers.base import RecoveryChannel, RecoveryStep, ToolCall
 
 _CHANNELS: dict[str, RecoveryChannel] = {
     "web_fetch": "web_read",
+    "watch_video": "web_read",
     "web_search": "web_search",
     "websearch": "web_search",
     "browser_navigate": "browser",
