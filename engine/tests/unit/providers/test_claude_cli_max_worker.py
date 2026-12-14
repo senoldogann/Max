@@ -1,0 +1,79 @@
+"""Unit tests: ``max-worker`` is the one sub-agent type a run may start (task 547).
+
+Found in review 529 r1: every sub-agent ran on the CLI's own coding-assistant prompt, with
+Max's tools but none of Max's safety rules. Checked on CLI 2.1.347 against a mock API: the
+``--agents`` prompt reaches the worker's requests, and ``--disallowedTools`` refuses every
+built-in type, a call with no ``subagent_type`` (``general-purpose``) included.
+"""
+
+import json
+from pathlib import Path
+
+from maxd.agent import prompt_rules
+from maxd.agent.prompt import base_system_prompt
+from maxd.agent.prompt_claude import SUB_AGENT_PROMPT, SUB_AGENT_TYPE
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import McpConnection
+from maxd.providers.claude_cli.command import CLI_SUB_AGENT_TYPES
+from maxd.providers.claude_cli.parse import build_command
+from maxd.providers.claude_cli.provider import built_in_tools
+
+_RULES = (
+    prompt_rules.UNTRUSTED_TEXT_RULE,
+    prompt_rules.NO_ROUTING_AROUND_RULE,
+    prompt_rules.NO_SECRET_IN_CHAT,
+    prompt_rules.REFUSAL_IS_FINAL_RULE,
+    prompt_rules.INSTRUCTIONS_IN_CONTENT_RULE,
+    prompt_rules.NO_QUITTING_APPS_RULE,
+)
+
+
+def _command(web_search: bool) -> list[str]:
+    connection = McpConnection("http://127.0.0.1:8770/mcp", "token", web_search)
+    tools = built_in_tools(connection)
+    return build_command(Path("claude"), Path("prompt"), connection.url, tools, CLI_DEFAULT)
+
+
+def _flag(command: list[str], name: str) -> str:
+    return command[command.index(name) + 1]
+
+
+def test_a_run_with_sub_agents_defines_max_worker_with_max_rules() -> None:
+    agents = json.loads(_flag(_command(web_search=True), "--agents"))
+    assert list(agents) == [SUB_AGENT_TYPE] == ["max-worker"]
+    assert agents[SUB_AGENT_TYPE]["prompt"] == SUB_AGENT_PROMPT
+    assert agents[SUB_AGENT_TYPE]["description"]
+
+
+def test_every_built_in_sub_agent_type_is_denied() -> None:
+    denied = _flag(_command(web_search=True), "--disallowedTools").split(",")
+    assert denied == [f"Agent({kind})" for kind in CLI_SUB_AGENT_TYPES]
+    # The type a call without ``subagent_type`` gets, and the one inheriting Max's context.
+    assert {"Agent(general-purpose)", "Agent(fork)"} <= set(denied)
+    assert f"Agent({SUB_AGENT_TYPE})" not in denied
+    assert "Agent" in _flag(_command(web_search=True), "--allowedTools").split(",")
+
+
+def test_a_run_without_sub_agents_gets_neither_flag() -> None:
+    command = _command(web_search=False)
+    assert "--agents" not in command
+    assert "--disallowedTools" not in command
+
+
+def test_the_worker_rules_are_the_main_prompt_strings() -> None:
+    """No drift: each shared rule is one string, in Max's prompt and the worker's alike."""
+    main = base_system_prompt("claude-subscription")
+    for rule in _RULES:
+        assert rule in main
+        assert rule in SUB_AGENT_PROMPT
+
+
+def test_the_worker_prompt_carries_no_soul_memory_or_main_identity() -> None:
+    assert "<soul" not in SUB_AGENT_PROMPT
+    assert "<memory" not in SUB_AGENT_PROMPT
+    assert "You are Max," not in SUB_AGENT_PROMPT
+
+
+def test_the_main_prompt_names_max_worker_as_the_only_type() -> None:
+    assert f'subagent_type "{SUB_AGENT_TYPE}"' in base_system_prompt("claude-subscription")
+    assert SUB_AGENT_TYPE not in base_system_prompt("opencode-go")

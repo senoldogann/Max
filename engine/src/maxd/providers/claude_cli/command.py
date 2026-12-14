@@ -9,9 +9,15 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from maxd.agent.prompt_claude import SUB_AGENT_DESCRIPTION, SUB_AGENT_PROMPT, SUB_AGENT_TYPE
 from maxd.model_choice import ModelChoice, choice_arguments
 from maxd.providers.base import ChatMessage
-from maxd.providers.claude_cli.names import MCP_TOKEN_ENV, MCP_WAIT_MS, TOOL_SEARCH_TOOL
+from maxd.providers.claude_cli.names import (
+    MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
+    SUBAGENT_TOOL,
+    TOOL_SEARCH_TOOL,
+)
 
 #: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
 #: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
@@ -40,6 +46,52 @@ def format_cli_version(version: tuple[int, int, int]) -> str:
     return ".".join(str(part) for part in version)
 
 
+#: The CLI's own sub-agent types (2.1.347), all denied: each runs on a coding-assistant
+#: prompt with none of Max's safety rules. ``fork`` would inherit Max's context, but it
+#: is denied too, so ``max-worker`` stays the one type. Leaving out ``subagent_type``
+#: means ``general-purpose``, so that is denied as well.
+CLI_SUB_AGENT_TYPES = (
+    "general-purpose",
+    "Explore",
+    "Plan",
+    "claude",
+    "claude-code-guide",
+    "fork",
+    "statusline-setup",
+)
+
+
+def sub_agent_arguments() -> list[str]:
+    """The flags that make ``max-worker`` the only sub-agent type a run may start.
+
+    ``--agents`` defines it with Max's safety rules as its prompt (a CLI sub-agent never
+    sees Max's own prompt), and ``--disallowedTools`` denies every built-in type (found
+    in review 529 r1). An allow rule pinned to ``Agent(max-worker)`` would be the tighter
+    form, but CLI 2.1.347 does not honour it in ``--allowedTools``: checked against a
+    mock API, ``general-purpose`` still ran, while the deny rules refused it.
+    """
+    definition = {
+        SUB_AGENT_TYPE: {"description": SUB_AGENT_DESCRIPTION, "prompt": SUB_AGENT_PROMPT}
+    }
+    denied = ",".join(f"{SUBAGENT_TOOL}({kind})" for kind in CLI_SUB_AGENT_TYPES)
+    return ["--agents", json.dumps(definition), "--disallowedTools", denied]
+
+
+def _mcp_config(mcp_url: str) -> str:
+    """Max's one MCP server; the bearer comes from the child's environment, never argv."""
+    config = {
+        "mcpServers": {
+            "max": {
+                "type": "http",
+                "url": mcp_url,
+                "timeout": MCP_WAIT_MS,
+                "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
+            }
+        }
+    }
+    return json.dumps(config)
+
+
 def build_command(
     executable: Path,
     system_prompt_file: Path,
@@ -60,7 +112,8 @@ def build_command(
     The run's model and effort are flags of their own: an unset one is left to the CLI.
     A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
     so the rarely used definitions stay deferred out of the prompt; a tool-free run
-    gets neither it nor any other built-in the caller did not name.
+    gets neither it nor any other built-in the caller did not name. A run offered ``Agent``
+    gets ``max-worker`` as its one sub-agent type (see :func:`sub_agent_arguments`).
     """
     tools = list(built_in_tools)
     if mcp_url is not None and TOOL_SEARCH_TOOL not in tools:
@@ -84,19 +137,11 @@ def build_command(
     ]
     if stream_json_input:
         command.extend(["--input-format", "stream-json"])
-    allowed: list[str] = list(tools)
+    if SUBAGENT_TOOL in tools:
+        command.extend(sub_agent_arguments())
+    allowed = list(tools)
     if mcp_url is not None:
-        config = {
-            "mcpServers": {
-                "max": {
-                    "type": "http",
-                    "url": mcp_url,
-                    "timeout": MCP_WAIT_MS,
-                    "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
-                }
-            }
-        }
-        command.extend(["--mcp-config", json.dumps(config)])
+        command.extend(["--mcp-config", _mcp_config(mcp_url)])
         allowed.insert(0, "mcp__max__*")
     if allowed:
         command.extend(["--allowedTools", ",".join(allowed)])
