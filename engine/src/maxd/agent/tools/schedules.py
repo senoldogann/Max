@@ -151,8 +151,9 @@ class ScheduleTools:
 
     async def _refused(self, run: RunContext, tool: str, target: ToolTarget) -> ToolResult | None:
         decision = await self._gate.check(run, tool, target)
-        denied = decision.refusal("Schedule access denied.")
-        return ToolResult(denied, True) if denied else None
+        # The typed refusal rides on the result, so a refused step records
+        # its step_refused event like every other gated tool (task 387).
+        return decision.refused_result("Schedule access denied.")
 
     async def list(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

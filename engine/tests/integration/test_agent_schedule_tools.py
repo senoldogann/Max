@@ -130,3 +130,36 @@ def test_a_block_refuses_without_a_card(tmp_path: Path) -> None:
         assert schedules.list(None) == []
 
     asyncio.run(scenario())
+
+
+def test_a_blocked_schedule_step_carries_its_typed_refusal(tmp_path: Path) -> None:
+    """Found merging PR 524 with main's gate split (task 387): the schedule
+    tools answered a refusal as plain text, so a Block on schedule_create or
+    schedule_delete recorded no ``step_refused`` event, unlike every other
+    gated tool."""
+
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        fixture.set_policy("system_settings", "block")
+        fixture.set_policy("delete", "block")
+        run = fixture.run("full_auto")
+        created = await asyncio.wait_for(
+            tools.call(run, "schedule_create", _DAILY), HANG_GUARD_SECONDS
+        )
+        assert created.refusal is not None
+        assert created.refusal.reason == "blocked_by_policy"
+        assert "system_settings" in created.refusal.categories
+
+        owners = schedules.create(
+            ScheduleSpec(prompt="Owner's", kind="cron", cron="0 9 * * 1", timezone="UTC"), _NOW
+        )
+        deleted = await asyncio.wait_for(
+            tools.call(run, "schedule_delete", {"schedule_id": owners.id}), HANG_GUARD_SECONDS
+        )
+        assert deleted.refusal is not None
+        assert deleted.refusal.reason == "blocked_by_policy"
+        assert "delete" in deleted.refusal.categories
+        assert schedules.get(owners.id) == owners
+
+    asyncio.run(scenario())

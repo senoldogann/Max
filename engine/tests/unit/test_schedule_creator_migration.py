@@ -1,4 +1,4 @@
-"""Migration 30 (task 326): who created a schedule, and from which chat."""
+"""The task 326 migration: who created a schedule, and from which chat."""
 
 import sqlite3
 from contextlib import closing
@@ -11,7 +11,8 @@ from maxd.store.db import connect, initialize_database
 from maxd.store.goals import ScheduleStore
 from maxd.store.migrations import MIGRATIONS
 
-_BEFORE_CREATOR = 29
+#: The creator migration is the last one; the database stops just before it.
+_BEFORE_CREATOR = len(MIGRATIONS) - 1
 
 
 def _old_database(path: Path) -> None:

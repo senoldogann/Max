@@ -14,9 +14,9 @@ form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
 """
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.schedule_card import schedule_card
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
+from maxd.approvals.schedule_card import schedule_card
 from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
