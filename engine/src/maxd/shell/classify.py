@@ -26,6 +26,7 @@ import shlex
 from dataclasses import dataclass
 
 from maxd.shell.command_word import Embedded, unwrap
+from maxd.shell.flags import flag_denied
 from maxd.shell.patterns import (
     ShellKind,
     find_kinds,
@@ -34,6 +35,7 @@ from maxd.shell.patterns import (
     is_send,
     redirect_writes,
 )
+from maxd.shell.quoting import for_shlex
 from maxd.shell.substitution import substitutions
 
 __all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
@@ -127,47 +129,33 @@ SAFE_COMMANDS: frozenset[str] = frozenset(
     }
 )
 
-#: Flags turning an allowlisted reader into a writer or program runner:
-#: long flags by prefix, short letters inside a cluster (``sort -ro``).
-_DENIED_LONG_FLAGS: dict[str, tuple[str, ...]] = {
-    "rg": ("--pre", "--pre-glob", "--search-zip", "--hostname-bin"),
-    "fd": ("--exec", "--exec-batch"),
-    "sort": ("--output", "--compress-program", "--files0-from"),
-    "yq": ("--inplace", "--in-place", "--split-exp"),
-    "tail": ("--follow",),
-    "base64": ("--output",),
-    "xxd": ("--revert",),
-    "file": ("--compile",),
-    "tree": ("--output", "--recursive"),
-}
-_DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
-    "rg": frozenset("z"),
-    "fd": frozenset("xX"),
-    "sort": frozenset("o"),
-    "yq": frozenset("is"),
-    "tail": frozenset("fF"),
-    "base64": frozenset("o"),
-    "xxd": frozenset("r"),
-    "file": frozenset("C"),
-    "tree": frozenset("oR"),
-}
-
-#: Most positional arguments a safe call may carry, where an extra one
-#: writes a file (``xxd in out``) or sets state (``hostname name``);
-#: value flags below keep their value out of the count (r4).
-_MAX_POSITIONAL: dict[str, int] = {"xxd": 1, "hostname": 0, "uniq": 1}
-_POSITIONAL_VALUE_FLAGS: dict[str, frozenset[str]] = {
-    "uniq": frozenset({"-f", "-s", "-w", "--skip-fields", "--skip-chars", "--check-chars"}),
-    "xxd": frozenset({"-c", "-g", "-l", "-o", "-s"}),
-}
-
 #: Characters making a line more than one simple command; never safe.
 _METACHARACTERS = frozenset("$\\;|&<>\n\r`(){}")
 
 #: Segment separators, zsh stderr pipes, process substitution and
 #: backticks included: ``diff <(ls) <(rm x)`` runs the ``rm`` (r4).
+#: ``always`` splits ``{ ls } always { rm f }`` so the always-block's
+#: command keeps its label (review-531-r1).
 _SEPARATORS = frozenset(
-    {";", "|", "&", "&&", "||", "(", ")", "\n", "|&", "&|", ";;", ";&", ";;&", "<(", ">(", "`"}
+    {
+        ";",
+        "|",
+        "&",
+        "&&",
+        "||",
+        "(",
+        ")",
+        "\n",
+        "|&",
+        "&|",
+        ";;",
+        ";&",
+        ";;&",
+        "<(",
+        ">(",
+        "`",
+        "always",
+    }
 )
 
 #: Primary-kind precedence: most specific card summary first (r4).
@@ -205,7 +193,7 @@ def _verdict(kinds: frozenset[ShellKind]) -> ShellVerdict:
 def _segments(command: str) -> list[list[str]] | None:
     """Segments of words split on shell separators; ``None`` when the
     line does not tokenize (nothing unreadable is ever safe)."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";|&<>()`")
+    lexer = shlex.shlex(for_shlex(command), posix=True, punctuation_chars=";|&<>()`")
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
@@ -221,43 +209,6 @@ def _segments(command: str) -> list[list[str]] | None:
     return [segment for segment in segments if segment]
 
 
-def _flag_denied(name: str, arguments: list[str]) -> bool:
-    long_flags = _DENIED_LONG_FLAGS.get(name, ())
-    short_flags = _DENIED_SHORT_FLAGS.get(name, frozenset())
-    value_flags = _POSITIONAL_VALUE_FLAGS.get(name, frozenset())
-    positional = 0
-    flags_done = False
-    index = 0
-    while index < len(arguments):
-        argument = arguments[index]
-        index += 1
-        if flags_done or not argument.startswith("-") or argument == "-":
-            positional += 1
-            continue
-        if argument == "--":
-            flags_done = True
-            continue
-        if argument.startswith("--"):
-            flag_name = argument.partition("=")[0]
-            # getopt_long abbreviations (``sort --out=f``) refuse too:
-            # either prefix direction (review-424-r4).
-            if any(flag.startswith(flag_name) or flag_name.startswith(flag) for flag in long_flags):
-                return True
-            if flag_name in value_flags and "=" not in argument:
-                index += 1  # the flag's value is not a positional
-            continue
-        letters = argument[1:]
-        for position, letter in enumerate(letters):
-            if letter in short_flags:
-                return True
-            if f"-{letter}" in value_flags:
-                if position == len(letters) - 1:
-                    index += 1  # the next word is the flag's value
-                break
-    limit = _MAX_POSITIONAL.get(name)
-    return limit is not None and positional > limit
-
-
 def _is_safe_segment(words: list[str]) -> bool:
     """Whether one segment alone is a simple allowlisted command. The
     program must be a bare name (``/bin/ls`` could be any binary), and
@@ -271,7 +222,7 @@ def _is_safe_segment(words: list[str]) -> bool:
         # A glob can expand to a name like ``-o`` that reads as an
         # option and writes a victim (review-424).
         return False
-    if _flag_denied(name, arguments):
+    if flag_denied(name, arguments):
         return False
     if name == "date" and any(argument[:1].isdigit() for argument in arguments):
         # ``date MMDDhhmm`` sets the clock; a format starts with ``+``.
