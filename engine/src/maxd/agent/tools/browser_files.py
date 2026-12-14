@@ -35,11 +35,12 @@ check a file can still land within one bounded step. A take-over
 during that step puts its note on the result. A Stop cancels the call
 (the file may still land). A policy change to Block in that window
 is not reported. A screenshot is a look: the whole
-tab, or one element of the latest view cropped by its ref.
-Refusing a screenshot while the page holds a password the vault filled is
-not applied here; task 310 applies it (PR #321).
+tab, or one element of the latest view cropped by its ref. A run that
+registered a secret gets the whole tab with its secret fields masked, and
+an element screenshot is refused (task 310).
 """
 
+import logging
 from pathlib import Path
 from typing import Annotated, cast
 
@@ -73,9 +74,12 @@ from maxd.browser.driver import (
 )
 from maxd.browser.driver.files_logic import format_size
 from maxd.browser.driver.read import ApprovedRead
+from maxd.browser.driver.types import Screenshot
 from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
+
+_LOG = logging.getLogger(__name__)
 
 _MOVED = "A file changed on disk while Max was asking; call browser_upload again."
 _UNSHOWABLE_NAME = (
@@ -225,8 +229,9 @@ class BrowserFileTools:
                         "browser_screenshot",
                         "Take a PNG of the run's tab as it looks now, or of one element by "
                         "its ref, to show the owner or to see a chart, canvas or image the "
-                        "page text does not describe. It gives no refs: read and act on "
-                        "pages with browser_look.",
+                        "page text does not describe. A whole-tab picture carries the "
+                        "latest view's refs as small orange badges on the elements they "
+                        "name; read and act on pages with browser_look.",
                         _Screenshot,
                     ),
                     self.screenshot,
@@ -241,15 +246,27 @@ class BrowserFileTools:
             return ToolResult("browser_screenshot takes an optional ref.", True)
 
         async def take(view: BrowserView, approved: ApprovedRead) -> ToolResult:
-            # TODO(task 310): refuse while the run's page has a password field the vault
-            # filled; main has no vault fill (fill_secret) in the browser yet.
             element = None
             if ref is not None:
                 issued = view.issued_ref(ref)
                 if issued is None or await view.current_url() != view.issued_url():
                     return ToolResult(NOT_ISSUED, True)
                 element = (ref, issued)
-            shot = await view.screenshot(element, approved)
+            if not run.activity.has_secrets():
+                shot = await view.screenshot(element, approved)
+            elif element is not None:
+                # The mask covers the whole tab only; an element shot of a
+                # run that registered a secret is refused, never unmasked.
+                return ToolResult(
+                    "Max did not allow this screenshot: an element screenshot cannot mask "
+                    "the secret fields. Call browser_screenshot without a ref.",
+                    True,
+                )
+            else:
+                masked = await self._masked_screenshot(run, view, approved)
+                if isinstance(masked, ToolResult):
+                    return masked
+                shot = masked
             what = "the run's tab" if ref is None else f"the element {ref}"
             text = f"A PNG of {what}, saved in this run's folder as {shot.path.name}."
             return ToolResult(text, False, (ToolImage(shot.png, "image/png"),))
@@ -262,6 +279,39 @@ class BrowserFileTools:
             "Max did not allow this screenshot.",
             take,
         )
+
+    async def _masked_screenshot(
+        self, run: RunContext, view: BrowserView, approved: ApprovedRead
+    ) -> Screenshot | ToolResult:
+        """The whole tab with the secret fields masked, or a refusal (task 310)."""
+        # A run that registered a secret masks every password
+        # and filled secret field; if the mask cannot be built
+        # the screenshot is refused rather than taken unmasked.
+        try:
+            session = await self._browser.session()
+            snapshot = await session.approved_snapshot(run.run_id, approved)
+            approved.verify(snapshot.url, snapshot.served_from)
+        except BrowserDriverError as error:
+            _LOG.warning(
+                "screenshot_mask_failed",
+                extra={"run_id": run.run_id, "error": type(error).__name__},
+            )
+            return ToolResult(
+                "Max did not allow this screenshot: the secret fields could not be masked.",
+                True,
+            )
+        try:
+            shot = await view.screenshot_masked(snapshot.secret_refs, approved)
+        except (BrowserDriverError, PlaywrightError) as error:
+            _LOG.warning(
+                "screenshot_mask_failed",
+                extra={"run_id": run.run_id, "error": type(error).__name__},
+            )
+            return ToolResult(
+                "Max did not allow this screenshot: the secret fields could not be masked.",
+                True,
+            )
+        return shot
 
     async def upload(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:

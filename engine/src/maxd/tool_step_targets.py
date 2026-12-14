@@ -59,6 +59,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # replay drives the page as browser_act does, step by step.
     "browser_action_save": "memory_write",
     "browser_action_run": "page_act",
+    # A vault fill types into a field on the page as browser_act does; its
+    # target stays None, so neither the entry nor the field names a step.
+    "fill_secret": "page_act",
     "web_fetch": "web_fetch",
     "desktop_look": "app_read",
     "desktop_act": "app_act",
@@ -79,8 +82,12 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # card is one of those cards, and its label, reason and site never
     # enter a step.
     "present_items": None,
+    "present_page": None,
     "ask_owner": None,
     "request_secret": None,
+    # The vault list answers with saved logins' labels and hosts; like the
+    # secret card, nothing about the vault enters a step.
+    "vault_list": None,
 }
 
 

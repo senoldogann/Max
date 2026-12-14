@@ -5,7 +5,9 @@ a run can only reach the tabs it owns (see ``RunPages``). Actions stay
 serialized on one lock. No clipboard access: text is one input event.
 
 In ``owner`` mode (task 554) Max works only in tabs it opened itself in
-the owner's Chrome, and closing detaches instead of closing Chrome.
+the owner's Chrome, and closing detaches instead of closing Chrome. The
+tab ledger (task 559) belongs to Max's own Chrome only: it neither
+records nor closes tabs in the owner's Chrome.
 """
 
 import asyncio
@@ -31,6 +33,7 @@ from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, close_pages, guard_read, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import bounded_step, close_chrome
+from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.tabs import TabBookkeeping
 from maxd.browser.driver.types import (
     ActResult,
@@ -81,7 +84,7 @@ class ChromeSession(TabBookkeeping):
         self._records = TabWatch()
         self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
-        #: The extensions a run loaded, loaded again at each start (task 560).
+        self._ledger = TabLedger(config.profile_dir.parent)  # task 559
         self._extensions = ExtensionLoader(config.profile_dir, self._open_browser_cdp)
         self._browser_cdp: CDPSession | None = None
 
@@ -142,9 +145,18 @@ class ChromeSession(TabBookkeeping):
         self._playwright = opened.playwright
         self._browser = opened.browser
         self._context = opened.context
-        self._startup_page = opened.startup_page
-        if opened.startup_page is not None:
-            opened.startup_page.on("crash", self._mark_crashed)
+        if self._config.mode == MODE_OWN:
+            # Close the tabs a Max process that did not end cleanly left
+            # (task 559), then hand the first surviving page to a run.
+            await self._ledger.close_left(opened.context)
+            self._startup_page = next(
+                (page for page in opened.context.pages if not page.is_closed()), None
+            )
+        else:
+            # Every existing tab is the owner's; no startup page (task 554).
+            self._startup_page = opened.startup_page
+        if self._startup_page is not None:
+            self._startup_page.on("crash", self._mark_crashed)
         # Approved extensions load again at each start of Max's own Chrome
         # (task 560); never into the owner's Chrome. A failure is logged.
         if self._config.mode == MODE_OWN:
@@ -170,6 +182,11 @@ class ChromeSession(TabBookkeeping):
         self._events = PageEvents(self._on_popup, self._pages)
         self._records.clear()
         self._files.clear()
+        if self._config.mode == MODE_OWN:
+            # A clean end leaves no ledger entry (task 559). The owner's
+            # Chrome keeps no ledger, and forgetting here would erase the
+            # own-mode session's record in the shared file.
+            await self._ledger.forget()
         if cdp is not None:
             await bounded_step("browser_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
         # Own mode: the context close takes every page with it. Owner mode:
@@ -201,6 +218,7 @@ class ChromeSession(TabBookkeeping):
         self._watch(run_id, page)
         await self._events.track_opens(run_id, page)
         await self._files.track(run_id, page)
+        await self._sync_ledger()
         return page
 
     async def navigate(self, run_id: str, url: str) -> str:
@@ -296,7 +314,7 @@ class ChromeSession(TabBookkeeping):
         async with self._lock:
             page = await self._page_for(run_id)
             async with self._events.acting(run_id, self._config.action_timeout_ms / 1000):
-                return await run_steps(
+                result = await run_steps(
                     page,
                     steps,
                     self._issued_refs.get(run_id, {}),
@@ -306,6 +324,8 @@ class ChromeSession(TabBookkeeping):
                     commits,
                     lambda allowed: self._events.allow_confirm(run_id, allowed),
                 )
+            await self._sync_ledger()
+            return result
 
     async def probe_checks(self, run_id: str) -> Reading:
         """The human checks in front of the run's page, for the gate to weigh."""

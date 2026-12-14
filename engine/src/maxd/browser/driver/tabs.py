@@ -13,7 +13,9 @@ from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import close_pages, open_background_page
+from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
+from maxd.browser.modes import MODE_OWN
 from maxd.browser.watch import TabWatch
 
 
@@ -34,6 +36,7 @@ class TabBookkeeping:
     _records: TabWatch
     _files: RunFiles
     _issued_refs: dict[str, dict[str, ElementRef]]
+    _ledger: TabLedger
 
     def _browser_up(self) -> bool:
         context = self._context
@@ -83,6 +86,17 @@ class TabBookkeeping:
         self._records.forget(run_id)
         self._files.forget(run_id)
         await close_pages(pages)
+        await self._sync_ledger()
+
+    async def _sync_ledger(self) -> None:
+        """Record this process's open tabs, in Max's own Chrome only.
+
+        The ledger file is shared by both modes' sessions; recording the
+        owner's Chrome would overwrite the own-mode record and could name
+        the owner's tabs for a later close (tasks 554, 559).
+        """
+        if self._config.mode == MODE_OWN:
+            await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
 
     def _current(self, run_id: str) -> Page | None:
         """The run's current live tab; when an adopted tab closed, the one under it."""

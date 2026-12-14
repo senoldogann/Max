@@ -10,7 +10,8 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.diagnostics.current import write_run_end
-from maxd.providers.base import Done, Error, event_to_dict
+from maxd.providers.base import Done, Error
+from maxd.providers.events import event_to_dict
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -279,6 +280,7 @@ def finish_chat_message(
     reply: str,
     items_json: str | None = None,
     items_schema: int | None = None,
+    tool_digest: str | None = None,
 ) -> bool:
     """Commit the transcript, terminal event and status as one outcome."""
     data = event_to_dict(event)
@@ -295,8 +297,8 @@ def finish_chat_message(
             folded, turkish = search_keys(reply)
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr, items_json, items_schema)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                " search_text, search_text_tr, items_json, items_schema, tool_digest)"
+                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     uuid4().hex,
                     run.conversation_id,
@@ -307,6 +309,7 @@ def finish_chat_message(
                     turkish,
                     items_json,
                     items_schema,
+                    tool_digest,
                 ),
             )
         db.execute(

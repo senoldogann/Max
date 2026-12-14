@@ -29,7 +29,7 @@ enum ReplyBubblesFlow {
         // paragraphs: longer than one screen on either platform, so it
         // arrives as two or three part bubbles (the Mac's screen holds
         // more), one after another behind the typing dots.
-        let parts = app.descendants(matching: .any)["chat-message-part"]
+        let parts = app.descendants(matching: .any).matching(identifier: "chat-message-part")
         let splitParts = XCTNSPredicateExpectation(
             predicate: NSPredicate(format: "count >= 2"), object: parts)
         XCTAssertEqual(

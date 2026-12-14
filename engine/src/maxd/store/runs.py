@@ -15,8 +15,9 @@ from typing import cast
 
 from maxd.diagnostics.current import write_run_end
 from maxd.json_types import JsonObject
-from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
+from maxd.providers.base import Done, Error
 from maxd.providers.base import RunEvent as EventPayload
+from maxd.providers.events import event_from_dict, event_to_dict
 from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
 from maxd.store.conversation_text import search_keys
@@ -365,6 +366,7 @@ class RunStore:
         reply: str,
         items_json: str | None = None,
         items_schema: int | None = None,
+        tool_digest: str | None = None,
     ) -> bool:
         """Commit the reply, terminal event and status as one outcome.
 
@@ -390,8 +392,8 @@ class RunStore:
                 folded, turkish = search_keys(reply)
                 connection.execute(
                     "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                    " search_text, search_text_tr, items_json, items_schema)"
-                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                    " search_text, search_text_tr, items_json, items_schema, tool_digest)"
+                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         uuid.uuid4().hex,
                         run.conversation_id,
@@ -402,6 +404,7 @@ class RunStore:
                         turkish,
                         items_json,
                         items_schema,
+                        tool_digest,
                     ),
                 )
             connection.execute(
