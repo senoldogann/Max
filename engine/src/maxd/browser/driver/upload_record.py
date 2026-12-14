@@ -88,11 +88,15 @@ class UploadRecord:
         files: list[FilePayload],
         refusal: UploadRefusal,
         give: Callable[[], Awaitable[None]],
+        *,
+        detached: bool = False,
     ) -> None:
         """Install the record, read the refusal, give the files, read the record.
 
         The one shape both paths share. The record read stops the
-        listener itself; on every path that skips or fails the read
+        listener itself; ``detached`` (the chooser element was out
+        of the page from the start) makes an out-of-page reading a
+        success, not replaced. On every path that skips or fails the read
         (a refusal, a failed fill, a failed read) disposing stops
         it instead, so a listener that never matched does not stay
         on the input holding the files it saw at the install.
@@ -113,9 +117,9 @@ class UploadRecord:
                 raise UploadUnconfirmedError(_UNCONFIRMED) from error
             in_page = await self._confirm_record(record)
             read_done = True
-            if in_page is False:
+            if in_page is False and not detached:
                 raise UploadReplacedError(_REPLACED)
-            if in_page is not True:
+            if in_page is not True and not (in_page is False and detached):
                 raise UploadUnconfirmedError(_UNCONFIRMED)
         finally:
             await self._dispose_record(record, stop_listener=not read_done)

@@ -18,6 +18,7 @@ from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.upload_read import UploadFiles
 from maxd.browser.driver import BrowserDriverError
 from maxd.browser.service import BrowserService
+from maxd.browser.view import ViewToken
 from support.gates import FullAutoGate
 
 _SECRET = "s3cret-value-123"
@@ -33,9 +34,11 @@ class _FailingSession:
 class _FailingView:
     """A view with no page: the lazy browser has not started yet."""
 
-    @property
-    def epoch(self) -> int:
-        return 0
+    def token(self) -> ViewToken:
+        return ViewToken(0, 0)
+
+    def changed_since(self, token: ViewToken) -> bool:
+        return self.token() != token
 
     async def current_url(self) -> str:
         raise BrowserDriverError("the tab is gone")

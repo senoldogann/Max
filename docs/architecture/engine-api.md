@@ -278,7 +278,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `engine/openapi.json` with the newest `stable-*` tag's own committed copy for both pairs (old
   app with new engine, new app with old engine), and breaking differences need the API version
   bumped past the tag's; a second breaking change after that bump and before the next tag is
-  excused by the same bump. The baseline is read from the tag with `git show`, so there is no
+  excused by the same bump. The live-view WebSocket's JSON messages are typed models
+  (`engine/src/maxd/live/messages.py`) exported to `engine/live-schema.json` beside `openapi.json`
+  and generated and drift-checked the same way; the gate compares that file against the tag's copy
+  with the same classes once a stable tag carries it (tags before task 391 do not, so the live
+  comparison starts with the first tag that does). The socket's binary frames and close codes stay
+  outside the gate. The baseline is read from the tag with `git show`, so there is no
   snapshot to regenerate after a release install. What the gate cannot see is listed once, in
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   Decode fixtures check the same pairs behaviourally: the `decode-fixtures` job in

@@ -5,7 +5,7 @@
 enforces the stored policy in the approval gate: explicit Ask and Block apply in every
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
-that category, Memory Block/Ask reaches the nightly consolidation, and `desktop_act`
+that category, Memory Block/Ask reaches the background memory passes, and `desktop_act`
 against Max or MaxAgent is hard-denied. The device API is API 3 (see
 [Architecture](architecture/engine-api.md), Versions).
 Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
@@ -27,7 +27,7 @@ under the rows says what Default means in each chat mode.
 | --- | --- | --- |
 | `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, and `web_fetch`, which reads a page over plain HTTP; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
 | `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
-| `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including SOUL.md writes and the bounded nightly consolidation's rewrite. |
+| `memory` | Memory / Hafıza | `memory_edit`, `memory_write` and `memory_append`, including SOUL.md writes and the background reflection and review passes. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
@@ -60,10 +60,11 @@ rows in full before their Allow.
 Full Auto's Default therefore does
 not allow everything in a chat that has read outside content; the permissions footnote in the apps says so.
 
-Memory Block also skips a nightly consolidation before dispatch and supersedes any
-in-flight tidy write whose commit was not yet authorized; it does not delete memory
-or the backups. Memory Ask is honored through the same broker before a rewrite,
-including a nightly rewrite; if nobody answers, no rewrite occurs. The owner's own
+Memory Block means no memory writes at all: in-chat edits are refused and the
+background reflection and review passes are skipped before dispatch; it does not
+delete memory or the backups. Under Memory Ask, in-chat edits ask on a card and
+the background passes are skipped and logged, since no card may appear without a
+chat. Under taint, `memory_edit` asks in every mode. The owner's own
 Memory/Soul editor is not an assistant tool. Existing password/security prompt bans
 and OS grants remain. Hard-deny `desktop_act` whose target is Max or MaxAgent, by
 bundle ID and by process ID, on the initial check and immediately before each native
@@ -195,7 +196,7 @@ the Mac; keep accounts, OS grants, saved modes and history unchanged.
 
 - Exercise real LocalMcp requests on an isolated store. Block a desktop action and
   verify no step is applied; block browser navigation with a local fixture server;
-  block Memory and verify MEMORY.md is unchanged, including nightly tidy. Test
+  block Memory and verify MEMORY.md is unchanged, including the background passes. Test
   overlapping effects, explicit Block and Ask in Full Auto, and a mid-run Block
   that expires the card and refuses the next step. Use one opt-in native
   `-m live` blocked-call test under the lead, not a real external write.
