@@ -20,12 +20,16 @@ from maxd.providers.base import (
     Done,
     Error,
     ErrorCode,
+    RecoveryStep,
     RunEvent,
     TextDelta,
     ToolCall,
     Usage,
     VaultFill,
 )
+from maxd.secret_requests.types import SecretRequested, SecretResolved
+from maxd.secret_requests.types import kind_of as secret_kind_of
+from maxd.secret_requests.types import resolution_of as secret_resolution_of
 
 
 def _vault_fill_dict(event: VaultFill) -> JsonObject:
@@ -99,6 +103,26 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             }
         case ApprovalResolved(approval_id=key, status=status):
             return {"type": "approval_resolved", "approval_id": key, "status": status}
+        case RecoveryStep(id=step_id, channel=channel, failed=failed):
+            return {"type": "recovery_step", "id": step_id, "channel": channel, "failed": failed}
+        case SecretRequested(request_id=key, label=label, reason=reason, site=site, kind=kind):
+            # The card's copy only; the value the owner types is never
+            # in an event, stored or streamed.
+            return {
+                "type": "secret_requested",
+                "request_id": key,
+                "label": label,
+                "reason": reason,
+                "site": site,
+                "kind": kind,
+            }
+        case SecretResolved(request_id=key, status=status, entry_ref=entry_ref):
+            return {
+                "type": "secret_resolved",
+                "request_id": key,
+                "status": status,
+                "entry_ref": entry_ref,
+            }
 
 
 def _require_string(data: JsonObject, key: str) -> str:
@@ -236,6 +260,32 @@ def event_from_dict(data: JsonObject) -> RunEvent:
         case "approval_resolved":
             return ApprovalResolved(
                 _require_string(data, "approval_id"), resolution_of(data.get("status"))
+            )
+        case "recovery_step":
+            channel, failed = data.get("channel"), data.get("failed")
+            match channel:
+                case "web_read" | "web_search" | "browser" | "desktop" | "calendar" if isinstance(
+                    failed, bool
+                ):
+                    return RecoveryStep(_require_string(data, "id"), channel, failed)
+                case _:
+                    raise ValueError("invalid recovery step")
+        case "secret_requested":
+            return SecretRequested(
+                _require_string(data, "request_id"),
+                _require_string(data, "label"),
+                _require_string(data, "reason"),
+                _require_string(data, "site"),
+                secret_kind_of(data.get("kind")),
+            )
+        case "secret_resolved":
+            entry_ref = data.get("entry_ref")
+            if entry_ref is not None and not isinstance(entry_ref, str):
+                raise ValueError("event field 'entry_ref' must be a string or null")
+            return SecretResolved(
+                _require_string(data, "request_id"),
+                secret_resolution_of(data.get("status")),
+                entry_ref,
             )
         case _:
             raise ValueError(f"unknown event type {event_type!r}")

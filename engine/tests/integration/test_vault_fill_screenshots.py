@@ -12,6 +12,7 @@ from pathlib import Path
 
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.upload_read import UploadFiles
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.snapshot import parse_snapshot
 from support.gates import FullAutoGate
 from support.vault_fill_fixture import (
@@ -114,7 +115,7 @@ def test_a_screenshot_after_a_fill_masks_the_password_field(tmp_path: Path) -> N
             assert len(boxes) == 1
             box = boxes[0]
             region = (box.x, box.y, box.width, box.height)
-            plain = await view.screenshot(None)
+            plain = await view.screenshot(None, ApprovedRead(await view.current_url(), True))
             assert len(_colors_in(plain.png, region)) > 1
             shot = await files.screenshot(run_context, {})
             assert not shot.is_error, shot.text

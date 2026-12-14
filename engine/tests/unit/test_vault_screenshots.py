@@ -26,7 +26,7 @@ _SECRET = "s3cret-value-123"
 class _FailingSession:
     """A session whose snapshot read always fails, as a dead renderer would."""
 
-    async def snapshot(self, run_id: str) -> None:
+    async def approved_snapshot(self, run_id: str, approved: object) -> None:
         raise BrowserDriverError("the tab is gone")
 
 
@@ -64,7 +64,7 @@ def test_a_screenshot_is_refused_when_the_mask_cannot_be_built(tmp_path: Path) -
     """No fresh snapshot, no mask, no screenshot: fail closed."""
 
     async def run() -> None:
-        run_context = RunContext("run-1", "full_auto", None)
+        run_context = RunContext("run-1", "full_auto", None, "fixture-chat")
         run_context.activity.add_secret(_SECRET)
         files = BrowserFileTools(
             cast(BrowserService, _FailingBrowser()),

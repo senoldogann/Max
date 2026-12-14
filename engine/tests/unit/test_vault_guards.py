@@ -131,7 +131,7 @@ def test_repr_of_a_run_never_shows_a_filled_secret() -> None:
     # Printing a RunContext or its activity — a pytest assertion, a
     # %r log line, a traceback with locals — must not show a filled
     # password (third review, item 2).
-    run = RunContext("run-1", "full_auto", None)
+    run = RunContext("run-1", "full_auto", None, "fixture-chat")
     run.activity.add_secret("canary-password-310")
     assert "canary-password-310" not in repr(run)
     assert "canary-password-310" not in repr(run.activity)

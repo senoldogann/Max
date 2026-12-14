@@ -38,6 +38,10 @@ class _CapturingBroker:
 
 
 class _AlwaysRunningStore:
+    # A path of its own, so the gate keeps the separate policy and
+    # run-state reads instead of the one-database snapshot.
+    database_path = Path("always-running.db")
+
     def is_running(self, run_id: str) -> bool:
         return True
 

@@ -9,13 +9,10 @@ are never read.
 """
 
 from maxd.browser.driver import RawSnapshot
+from maxd.browser.driver.read import MOVED_TO_LOCAL
 from maxd.browser.snapshot import fence_untrusted
 from maxd.local_network import is_engine_url, is_local_address, is_local_url
 
-MOVED_TO_LOCAL = (
-    "error [local_network]: the page moved to an address on your local network, and Max "
-    "did not read it; use browser_look to read it (Max checks the owner's permissions first)"
-)
 ENGINE_PAGE = "error [engine_page]: Max does not open or read its own engine's pages"
 
 

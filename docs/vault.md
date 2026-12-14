@@ -248,3 +248,19 @@ Throwaway profile, fake login and fake card — never the owner's real Chrome da
 7. Mac consent UI and owner-add in Max.app.
 8. Red-team pass: injection pages, lookalike hosts, hidden/frame tricks, snapshot/screenshot
    read-back, log/trail audit. Uninstall and entry delete also remove the helper's Keychain items.
+
+## (h) Asking the owner for a secret (task 576, shipped)
+
+`request_secret(label, reason, site, kind)` puts a private card in the chat on iPhone and Mac
+together: key-round icon, a title naming the site that asked (so a request that came from page
+content in a tainted chat still says who is asking), the reason as caption, a secure field that is
+never pre-filled, Save to vault and Never mind. The run waits like an approval (same timeout, stop
+and stop-all, the same card bannered over the full-screen browser viewer, an "Information needed"
+caption under the name pill). The value goes from the app to the signed-save seam
+(`engine/src/maxd/secret_requests/vault_seam.py`), proved like an approval allow, and nowhere else:
+never the transcript, the model context, run events, logs or a push; the model gets only saved plus
+the entry ref, or cancelled. After saving, the card shows the lock and "Saved to the vault on your
+Mac". The real Keychain store call behind the seam is build tasks 2-3 above (tasks 309/310); until
+they land the seam is `UnavailableSecretVault`, a save answers 503 `vault_unavailable`, and the card
+stays pending for a cancel or the timeout. Wiring the helper means implementing `SecretVaultSeam`
+over it where `UnavailableSecretVault` is constructed; nothing else changes.

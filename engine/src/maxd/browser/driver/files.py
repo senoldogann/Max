@@ -10,6 +10,7 @@ chooser until ``browser_upload`` answers it or a newer one replaces it.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
@@ -60,6 +61,13 @@ def _logged[T](task: "asyncio.Task[T]") -> None:
         _LOG.warning("browser_files_step_failed", extra={"error": str(error)})
 
 
+async def _discard(download: Download) -> None:
+    try:
+        await download.cancel()
+    finally:
+        await download.delete()
+
+
 class RunFiles:
     """Per-run downloads into the run's folder, and its pending file chooser."""
 
@@ -71,7 +79,8 @@ class RunFiles:
         self._note = note
         self._saving: dict[str, dict[asyncio.Task[None], str]] = {}
         self._started: dict[str, int] = {}
-        self._too_large: dict[str, set[tuple[str, str]]] = {}
+        self._watching: dict[str, set[Page]] = {}
+        self._too_large: dict[str, Counter[tuple[Page, str, str]]] = {}
         self._choosers: dict[str, FileChooser] = {}
         self._naming = asyncio.Lock()
 
@@ -86,8 +95,23 @@ class RunFiles:
 
     def watch(self, run_id: str, page: Page) -> None:
         """Keep the downloads and intercept the file choosers of one of the run's tabs."""
-        page.on("download", lambda download: self._on_download(run_id, download))
-        page.on("filechooser", lambda chooser: self._on_chooser(run_id, chooser))
+        self._watching.setdefault(run_id, set()).add(page)
+
+        def receive(download: Download) -> None:
+            if page in self._watching.get(run_id, ()):
+                self._on_download(run_id, page, download)
+            else:
+                asyncio.create_task(_discard(download)).add_done_callback(_logged)
+
+        page.on("download", receive)
+        page.on(
+            "filechooser",
+            lambda chooser: (
+                self._on_chooser(run_id, chooser)
+                if page in self._watching.get(run_id, ())
+                else None
+            ),
+        )
 
     async def track(self, run_id: str, page: Page) -> None:
         """Hear Chrome's download progress on ``page``, to cancel one past the cap."""
@@ -103,15 +127,18 @@ class RunFiles:
 
         def progress(event: JsonObject) -> None:
             guid = event.get("guid")
-            if event.get("state") != "inProgress" or not isinstance(guid, str):
+            if not isinstance(guid, str) or page not in self._watching.get(run_id, ()):
+                return
+            if event.get("state") != "inProgress":
+                names.pop(guid, None)
                 return
             key = names.get(guid)
-            refused = self._too_large.setdefault(run_id, set())
-            if key is None or key in refused:
+            if key is None:
                 return
             received, total = _bytes(event.get("receivedBytes")), _bytes(event.get("totalBytes"))
             if over_cap(received, total, self._max_bytes):
-                refused.add(key)
+                names.pop(guid)
+                self._too_large.setdefault(run_id, Counter())[(page, *key)] += 1
                 cancel = asyncio.ensure_future(send("Browser.cancelDownload", {"guid": guid}))
                 cancel.add_done_callback(_logged)
 
@@ -260,32 +287,40 @@ class RunFiles:
         """The run ended: stop its downloads and drop its chooser."""
         for task in self._saving.pop(run_id, {}):
             task.cancel()
+        self._watching.pop(run_id, None)
         self._started.pop(run_id, None)
         self._too_large.pop(run_id, None)
         self._choosers.pop(run_id, None)
 
     def clear(self) -> None:
-        for run_id in (*self._saving, *self._choosers):
+        for run_id in tuple(self._watching):
             self.forget(run_id)
 
     def _on_chooser(self, run_id: str, chooser: FileChooser) -> None:
         self._choosers[run_id] = chooser
         self._note(run_id, chooser_notice(chooser.is_multiple()))
 
-    def _on_download(self, run_id: str, download: Download) -> None:
+    def _on_download(self, run_id: str, page: Page, download: Download) -> None:
         self._started[run_id] = self.started(run_id) + 1
         name = safe_file_name(download.suggested_filename)
-        task = asyncio.ensure_future(self._save(run_id, download, name))
+        task = asyncio.ensure_future(self._save(run_id, page, download, name))
         saving = self._saving.setdefault(run_id, {})
         saving[task] = name
         task.add_done_callback(lambda done: saving.pop(done, None))
 
-    async def _save(self, run_id: str, download: Download, name: str) -> None:
-        key = (download.url, download.suggested_filename)
+    async def _save(self, run_id: str, page: Page, download: Download, name: str) -> None:
+        key = (page, download.url, download.suggested_filename)
         try:
             failure = await download.failure()
             if failure is not None:
-                too_large = key in self._too_large.get(run_id, set())
+                # Playwright exposes no CDP guid on Download. Consume each
+                # cancellation once, scoped to the page that started it.
+                refused = self._too_large.get(run_id)
+                too_large = refused is not None and refused[key] > 0
+                if refused is not None and too_large:
+                    refused[key] -= 1
+                    if not refused[key]:
+                        del refused[key]
                 self._note(
                     run_id,
                     too_large_notice(name, self._max_bytes)

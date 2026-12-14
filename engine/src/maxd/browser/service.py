@@ -7,6 +7,7 @@ from collections.abc import Callable
 from playwright.async_api import Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
 from maxd.browser.driver.types import ElementRef
 from maxd.browser.view import BrowserView
@@ -131,6 +132,11 @@ class BrowserService:
         """How many ended runs still hold their tab open for the owner."""
         return len(self._keep)
 
+    @property
+    def extensions(self) -> ExtensionLoader:
+        """The unpacked extensions of Max's profile (task 560)."""
+        return self._session.extensions
+
     def has_tab(self, run_id: str) -> bool:
         """Whether this run still owns a tab."""
         return self._session.has_page(run_id)
@@ -141,7 +147,8 @@ class BrowserService:
         Set when a human check is left unfinished for the owner; the tab then
         outlives the run by ``handoff_keep_seconds``.
         """
-        self._held.add(run_id)
+        if not self._closed and run_id not in self._keep and self.has_tab(run_id):
+            self._held.add(run_id)
 
     def release_hold(self, run_id: str) -> None:
         """The owner no longer needs the run's tab after it ends."""

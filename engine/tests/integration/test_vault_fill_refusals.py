@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from maxd.browser.driver import parse_snapshot_refs
+from maxd.browser.driver.read import ApprovedRead
 from support.gates import FullAutoGate
 from support.vault_fill_fixture import (
     BANK_HOST,
@@ -66,7 +67,7 @@ def test_hidden_fields_are_refused(tmp_path: Path) -> None:
             assert SECRET not in result.text
             # The off-screen field is outside the viewport, so the model
             # finds it by search; it is refused the same way.
-            found = await view.find("Off-screen")
+            found = await view.find("Off-screen", ApprovedRead(await view.current_url(), True))
             offscreen_ref = ref_for(found, "textbox", "Off-screen")
             offscreen = await tools.fill_secret(
                 run_context, {"ref": entry.id, "field": offscreen_ref}

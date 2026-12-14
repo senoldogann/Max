@@ -187,7 +187,7 @@ class _RefusingGate:
 
 
 def _run(run_id: str = "run-vault") -> RunContext:
-    return RunContext(run_id, "full_auto", None)
+    return RunContext(run_id, "full_auto", None, "fixture-chat")
 
 
 def test_vault_list_shows_only_this_hosts_metadata(tmp_path: Path) -> None:

@@ -15,6 +15,8 @@ from typing import Literal, Protocol
 from urllib.parse import urlsplit
 
 from maxd.approvals.types import ApprovalRequested, ApprovalResolved
+from maxd.model_choice import ModelChoice
+from maxd.secret_requests.types import SecretRequested, SecretResolved
 
 ErrorCode = Literal[
     "auth",
@@ -79,6 +81,18 @@ class ToolCall:
     arguments_json: str | None = None
 
 
+RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]
+
+
+@dataclass(frozen=True, slots=True)
+class RecoveryStep:
+    """A redacted outcome for a route used in a recovery sequence."""
+
+    id: str
+    channel: RecoveryChannel
+    failed: bool
+
+
 @dataclass(frozen=True, slots=True)
 class Usage:
     """Token usage for the run so far; either count may be unknown."""
@@ -124,8 +138,15 @@ class Error:
     resets_at: int | None = None
 
 
-StreamEvent = TextDelta | ToolCall | Usage | Done | Error
-RunEvent = StreamEvent | ApprovalRequested | ApprovalResolved | VaultFill
+StreamEvent = TextDelta | ToolCall | RecoveryStep | Usage | Done | Error
+RunEvent = (
+    StreamEvent
+    | ApprovalRequested
+    | ApprovalResolved
+    | VaultFill
+    | SecretRequested
+    | SecretResolved
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,12 +182,18 @@ class Provider(Protocol):
     """
 
     def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         """Stream events for a run over the conversation history.
 
         ``system_prompt`` is built fresh for every run (base prompt plus the
         owner's SOUL.md and MEMORY.md), so it travels per call, not per
         provider. A local MCP connection, when present, belongs only to that run.
+        ``choice`` is the model and effort the owner asked for; a provider
+        that cannot pick its model ignores it and never substitutes one.
         """
         ...

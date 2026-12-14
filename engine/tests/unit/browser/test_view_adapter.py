@@ -6,6 +6,7 @@ from typing import cast
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import ActResult, ChromeSession, RawSnapshot, Step, StepResult
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.view import BrowserView
 
 _SHOP = """\
@@ -40,6 +41,9 @@ class _FakeSession:
 
     def notices(self, run_id: str) -> tuple[str, ...]:
         return ()
+
+    async def approved_snapshot(self, run_id: str, approved: ApprovedRead) -> RawSnapshot:
+        return await self.snapshot(run_id)
 
     async def snapshot(self, run_id: str) -> RawSnapshot:
         url, text = self.pages[run_id]
@@ -77,7 +81,7 @@ def test_find_before_any_look_makes_its_refs_actable_on_its_run_only() -> None:
         view_a = BrowserView(cast(ChromeSession, session), "run-a")
         view_b = BrowserView(cast(ChromeSession, session), "run-b")
         assert view_a.issued_url() == "about:blank"
-        found = await view_a.find("Go")
+        found = await view_a.find("Go", ApprovedRead(_SHOP_URL, False))
         assert "[ref=e2]" in found
         # The tools layer gates act on the issued URL and ref: both must
         # answer for the page the find just read.
@@ -102,11 +106,11 @@ def test_a_find_on_another_page_drops_the_refs_of_the_first() -> None:
     async def run() -> None:
         session = _FakeSession({"run-a": (_SHOP_URL, _SHOP)})
         view = BrowserView(cast(ChromeSession, session), "run-a")
-        await view.find("Go")
-        await view.find("main")
+        await view.find("Go", ApprovedRead(_SHOP_URL, False))
+        await view.find("main", ApprovedRead(_SHOP_URL, False))
         assert view.issued_ref("e2") is not None
         session.pages["run-a"] = (_BANK_URL, _BANK)
-        await view.find("Pay")
+        await view.find("Pay", ApprovedRead(_BANK_URL, False))
         assert view.issued_url() == _BANK_URL
         assert view.issued_ref("e2") is None
         assert view.issued_ref("e3") is not None

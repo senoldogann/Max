@@ -57,7 +57,7 @@ from maxd.agent.tools.browser_upload_checks import (
     recheck,
     single_file_refusal,
 )
-from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.upload_plan import UploadPlan
 from maxd.agent.tools.upload_read import UploadFiles
@@ -72,6 +72,7 @@ from maxd.browser.driver import (
     UploadUnconfirmedError,
 )
 from maxd.browser.driver.files_logic import format_size
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import Screenshot
 from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
@@ -216,7 +217,7 @@ class BrowserFileTools:
         except ValidationError:
             return ToolResult("browser_screenshot takes an optional ref.", True)
 
-        async def take(view: BrowserView) -> ToolResult:
+        async def take(view: BrowserView, approved: ApprovedRead) -> ToolResult:
             element = None
             if ref is not None:
                 issued = view.issued_ref(ref)
@@ -224,7 +225,7 @@ class BrowserFileTools:
                     return ToolResult(NOT_ISSUED, True)
                 element = (ref, issued)
             if not run.activity.has_secrets():
-                shot = await view.screenshot(element)
+                shot = await view.screenshot(element, approved)
             elif element is not None:
                 # The mask covers the whole tab only; an element shot of a
                 # run that registered a secret is refused, never unmasked.
@@ -234,7 +235,7 @@ class BrowserFileTools:
                     True,
                 )
             else:
-                masked = await self._masked_screenshot(run, view)
+                masked = await self._masked_screenshot(run, view, approved)
                 if isinstance(masked, ToolResult):
                     return masked
                 shot = masked
@@ -252,7 +253,7 @@ class BrowserFileTools:
         )
 
     async def _masked_screenshot(
-        self, run: RunContext, view: BrowserView
+        self, run: RunContext, view: BrowserView, approved: ApprovedRead
     ) -> Screenshot | ToolResult:
         """The whole tab with the secret fields masked, or a refusal (task 310)."""
         # A run that registered a secret masks every password
@@ -260,7 +261,8 @@ class BrowserFileTools:
         # the screenshot is refused rather than taken unmasked.
         try:
             session = await self._browser.session()
-            snapshot = await session.snapshot(run.run_id)
+            snapshot = await session.approved_snapshot(run.run_id, approved)
+            approved.verify(snapshot.url, snapshot.served_from)
         except BrowserDriverError as error:
             _LOG.warning(
                 "screenshot_mask_failed",
@@ -271,7 +273,7 @@ class BrowserFileTools:
                 True,
             )
         try:
-            shot = await view.screenshot_masked(snapshot.secret_refs)
+            shot = await view.screenshot_masked(snapshot.secret_refs, approved)
         except (BrowserDriverError, PlaywrightError) as error:
             _LOG.warning(
                 "screenshot_mask_failed",
@@ -314,7 +316,7 @@ class BrowserFileTools:
             run, "browser_upload", _target(start.origin, plan, start.element)
         )
         async with self._browser.actions(run.run_id):
-            if denied := decision.refusal("Max did not allow this upload."):
+            if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
                 return ToolResult(denied, True)
             # The files are judged again: one may have moved or become a link meanwhile.
             again = await self._files.plan(parsed.files, start.downloads)

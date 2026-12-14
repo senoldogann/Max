@@ -22,10 +22,10 @@ final class MaxIOSRecoverUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Recover: one turn, an unsent draft, kill, the not-reachable line,
-    /// restart, and within 10 s the line is gone, the composer is
-    /// enabled, the draft is still there, and sending it round-trips
-    /// against the restarted maxd. The flow lives in `RecoverFlow`.
+    /// Recover: one turn, a draft, kill, the not-reachable line with
+    /// the composer still writable, the draft sent offline and waiting
+    /// to go out, restart, and within 10 s the line is gone and the
+    /// queued message has gone out. The flow lives in `RecoverFlow`.
     @MainActor
     func testOfflineLiveRecoversWhenMaxdRestarts() async throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_RECOVER")

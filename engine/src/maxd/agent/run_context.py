@@ -89,6 +89,9 @@ class RunContext:
     run_id: str
     approval_mode: ApprovalMode
     schedule_id: str | None
+    #: The chat the run runs in, so schedule_create knows its calling
+    #: chat and can home a one-off there (task 566).
+    conversation_id: str
     #: The run's ledger (cards presented, calls in flight). It is state, not
     #: identity, so two contexts for the same run compare equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
