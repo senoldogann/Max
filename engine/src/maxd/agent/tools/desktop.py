@@ -13,6 +13,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
 from maxd.desktop.input import Step
+from maxd.desktop.pointer import command_for_step, thinking_command
 from maxd.desktop.service import APP_STEPS, DesktopError, DesktopService, Target
 
 _LOG = logging.getLogger(__name__)
@@ -155,11 +156,15 @@ class DesktopTools:
             try:
                 for target, step, decision in zip(targets, steps, decisions, strict=True):
                     applied += 1
+                    await self._show_pointer(target, step)
                     moved = await self._desktop.apply_checked(target, step, decision.live)
                     completed += 1
                     if moved is not None:
                         focused = moved
             except Exception as error:
+                # A stopped or failed batch takes the pointer off at
+                # once; it never lingers over the owner's screen.
+                await self._rest_pointer()
                 return _failed(error, completed, await self._restore_focus(applied, focused))
             note = await self._restore_focus(applied, focused)
             try:
@@ -167,7 +172,35 @@ class DesktopTools:
                 view = await self._desktop.look(focused or targets[-1].app, run.run_id)
             except Exception as error:
                 return _failed(error, completed, note)
+        await self._thinking_pointer()
         return ToolResult(f"{note}\n{view}" if note else view, False)
+
+    async def _show_pointer(self, target: Target, step: Step) -> None:
+        """Glide Max's own pointer to this step (task 607). Showing
+        never fails or delays the step: one line to the helper, whose
+        animation runs beside the input, not before it."""
+        pointer = self._desktop.pointer
+        if pointer is None:
+            return
+        node = target.node
+        center = node.frame.center() if node is not None and node.frame is not None else None
+        if step.action == "menu" and step.path is not None:
+            about = " > ".join(step.path)
+        elif node is not None and node.label:
+            about = node.label
+        else:
+            about = target.name or target.app
+        await pointer.show(command_for_step(step.action, center, about, pointer.locale))
+
+    async def _thinking_pointer(self) -> None:
+        pointer = self._desktop.pointer
+        if pointer is not None:
+            await pointer.show(thinking_command(pointer.locale))
+
+    async def _rest_pointer(self) -> None:
+        pointer = self._desktop.pointer
+        if pointer is not None:
+            await pointer.rest()
 
     async def _targets(self, run: RunContext, steps: list[Step]) -> list[Target]:
         """Each step's target, app steps resolved to a real bundle ID.
@@ -211,12 +244,16 @@ class DesktopTools:
                     raise DesktopError(denied)
                 decisions.append(decision)
         except ValidationError as error:
+            await self._rest_pointer()
             # A specific, actionable failure reaches the model as itself;
             # only a shape error is the generic line (task 323).
             if any(NOT_AN_APP in str(item.get("msg", "")) for item in error.errors()):
                 return ToolResult(NOT_AN_APP, True)
             return ToolResult("Give 1 to 25 valid desktop steps.", True)
         except Exception as error:
+            # Refused (the owner holds control, a stop, the gate): the
+            # pointer fades at once rather than idling on screen.
+            await self._rest_pointer()
             return _failed(error, 0, None)
         return await self._apply(run, targets, steps, decisions)
 

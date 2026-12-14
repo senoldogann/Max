@@ -80,3 +80,21 @@
   Screen Recording and reports the missing grant before the first desktop operation. To check it on an unlocked
   test Mac with both grants, run `uv run pytest -m mac tests/integration/test_desktop_mac.py` and
   `uv run python bench/desktop_act.py` from `engine/` with no other TextEdit work in progress.
+
+  While `desktop_act` runs, Max shows its own coloured pointer (task 607): a blue gradient arrow
+  with a halo and a `Max · <action>` label in the owner's language glides to each step's target —
+  accessibility steps included, which leave the owner's pointer where it was — ripples on a click,
+  rocks while the model thinks between batches, and fades a few seconds after the last step, at
+  once on a stop, a refusal (the owner holding control included) or a failed batch. The owner's
+  pointer is never moved or hidden. A helper process maxd starts as its child draws it
+  (`maxd.desktop.pointer_helper`; MaxAgent launches nothing new), fed one JSON line per command by
+  the pure builders in `maxd.desktop.pointer`; the panel is click-through, borderless and always on
+  top, takes no permission and reads nothing of the screen. A helper that cannot start only costs
+  the pointer: steps go on, with one warning logged. The panel is not sharing-excluded, so the
+  owner's live view shows it; a screenshot for the model instead wraps its capture in
+  `DesktopService.pointer_hidden()`, which orders the panel out and waits for the helper to say so
+  before the picture is taken. Speed budget: showing a step is one small line on a pipe, sent
+  beside the step's input and never waited on for the animation, so no step is slower; the glide,
+  ripple and fade all run in the helper. This is a Mac desktop overlay, so there is no iPhone
+  counterpart in the same PR. Check it on a Mac with
+  `uv run pytest -m mac tests/integration/test_pointer_mac.py`.
