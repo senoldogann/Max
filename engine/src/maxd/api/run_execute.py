@@ -3,14 +3,15 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.run_crash import FinalWriteFailed
+from maxd.api.run_go_plan import tool_lease, valid_go_plan
 from maxd.api.run_stream import RunOutcome, stream_run
 from maxd.api.run_stream import RunPlan as RunPlan
 from maxd.api.run_stream import RunToolAccess as RunToolAccess
@@ -20,7 +21,8 @@ from maxd.api.run_stream import persist_event as persist_event
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.ideas.store import IdeaStoreError
-from maxd.providers.base import Done, Error, Provider, ToolCall
+from maxd.providers.base import Done, Error, Provider, ProviderPrompt, ToolCall
+from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
@@ -100,6 +102,51 @@ def record_schedule_outcome(
         return None
 
 
+#: The whole Go run, tool rounds included, ends within this many seconds.
+GO_TOTAL_SECONDS = 15 * 60
+
+
+async def _stream_with_lease(
+    settings: Settings,
+    provider: Provider,
+    run: RunContext,
+    plan: RunPlan,
+    prompt: ProviderPrompt,
+    scheduled: ScheduledActions | None,
+) -> tuple[RunOutcome, ScheduleAttempt | None]:
+    """Stream under the run's tool lease, replaying a schedule first.
+
+    The scheduled replay runs inside the lease, before the provider
+    turn, and its attempt comes back for the schedule bookkeeping.
+    A Go run has no scheduled actions (its access is ``GoTools`` or
+    nothing), so the replay can never reach it; its whole stream,
+    tool rounds included, stays inside the Go deadline.
+    """
+    go = isinstance(provider, OpenCodeGo)
+    deadline = asyncio.timeout(GO_TOTAL_SECONDS if go else None)
+    attempt: ScheduleAttempt | None = None
+    try:
+        async with deadline:
+            with tool_lease(plan.access, run) as connection:
+                if scheduled is not None and plan.due is not None:
+                    attempt = await scheduled.before(run, plan.due)
+                    if attempt is not None:
+                        await persist_event(
+                            RunStore(settings.database_path),
+                            run.run_id,
+                            ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
+                        )
+                outcome = await stream_run(
+                    settings, provider, run, plan, connection, prompt, attempt
+                )
+                return outcome, attempt
+    except TimeoutError:
+        if not deadline.expired():
+            raise
+        outcome = RunOutcome(Error("timed_out", "OpenCode Go reached Max's 15-minute run limit."))
+        return outcome, attempt
+
+
 def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], None]:
     """Persist a run's tool steps as they finish, in call order.
 
@@ -142,27 +189,19 @@ async def execute_run(
         schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
     )
     run.activity.step_sink = _step_sink(settings.database_path, record.id)
-    scheduled = plan.access.scheduled_actions if plan.access is not None else None
+    scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
     attempt = None
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = RunOutcome(Error("unavailable", reason), "")
+    elif not valid_go_plan(settings, provider, record, plan):
+        outcome = RunOutcome(Error("unavailable", "This run cannot use OpenCode Go."))
     else:
         try:
             prompt = plan.prompt()
-            lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
-            with lease as connection:
-                if scheduled is not None and plan.due is not None:
-                    attempt = await scheduled.before(run, plan.due)
-                    if attempt is not None:
-                        await persist_event(
-                            RunStore(settings.database_path),
-                            run.run_id,
-                            ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
-                        )
-                outcome = await stream_run(
-                    settings, provider, run, plan, connection, prompt, attempt
-                )
+            outcome, attempt = await _stream_with_lease(
+                settings, provider, run, plan, prompt, scheduled
+            )
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = RunOutcome(Error("malformed", str(error)), "")

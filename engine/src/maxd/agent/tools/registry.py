@@ -16,6 +16,7 @@ class ToolSpec:
     name: str
     description: str
     input_schema: JsonObject
+    validates: Callable[[JsonObject], bool] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +50,16 @@ class ToolRegistry:
             for spec in registry.specs
         ]
         return ToolRegistry(entries)
+
+    def restricted(self, allowed: frozenset[str]) -> "ToolRegistry":
+        """A positive subset of the original, already guarded handlers."""
+        return ToolRegistry(
+            [
+                (spec, self._handlers[spec.name])
+                for spec in self.specs
+                if spec.name in allowed and spec.validates is not None
+            ]
+        )
 
     def wrapped(self, wrap: Callable[[str, Handler], Handler]) -> "ToolRegistry":
         """The same tools, each handler replaced by ``wrap(name, handler)``."""
