@@ -12,6 +12,7 @@ import asyncio
 import dataclasses
 import json
 import re
+from collections import deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,7 +24,7 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 from starlette.requests import Request
-from starlette.websockets import WebSocketDisconnect
+from starlette.types import Message, Scope
 
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
@@ -45,6 +46,7 @@ from maxd.store.local_token import ensure_local_token
 from maxd.store.policy import PolicyStore
 from maxd.store.tokens import PAIR_APPROVAL_SECONDS, Device
 from support.route_walk import FoundRoute, reaches, walk_app
+from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
 _INVALID = {"detail": "missing or invalid device token"}
@@ -195,25 +197,66 @@ def test_an_active_device_passes_the_gate(tmp_path: Path, monkeypatch: pytest.Mo
         assert _http(app).get("/v1/devices", headers=_headers(engine.active)).status_code == 200
 
 
-def _live_code(app: FastAPI, token: str) -> int | str:
-    """4401 when the socket refuses the token, else the first reply to an empty control."""
-    with TestClient(app).websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as socket:
-        socket.send_text(json.dumps({"token": token}))
-        socket.send_text(json.dumps({}))
-        try:
-            return socket.receive_text()
-        except WebSocketDisconnect as closed:
-            return closed.code
+async def _live_exchange(app: FastAPI, token: str) -> list[Message]:
+    """Run the real ASGI endpoint through client disconnect and await its cleanup."""
+    scope: Scope = {
+        "type": "websocket",
+        "asgi": {"version": "3.0", "spec_version": "2.5"},
+        "scheme": "ws",
+        "path": "/v1/live",
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"x-max-api", b"3")],
+        "subprotocols": [],
+    }
+    incoming = deque[Message](
+        [
+            {"type": "websocket.connect"},
+            {"type": "websocket.receive", "text": json.dumps({"token": token})},
+            {"type": "websocket.receive", "text": "{}"},
+            {"type": "websocket.disconnect", "code": 1000},
+        ]
+    )
+    outgoing: list[Message] = []
+
+    async def receive() -> Message:
+        assert incoming, "live endpoint read past client disconnect"
+        return incoming.popleft()
+
+    async def send(message: Message) -> None:
+        outgoing.append(message)
+
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        await app(scope, receive, send)
+    assert outgoing and outgoing[0]["type"] == "websocket.accept"
+    return outgoing[1:]
+
+
+def _assert_live_refused(app: FastAPI, token: str) -> None:
+    assert asyncio.run(_live_exchange(app, token)) == [
+        {"type": "websocket.close", "code": 4401, "reason": ""}
+    ]
 
 
 def test_live_socket_accepts_only_an_active_device(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Task 520: CI observed TestClient cancel the active socket during context exit.
+
+    Wait for the real endpoint to finish processing disconnect instead of cancelling its
+    task on exit. A non-active device must close before it can process the same control.
+    """
     engine = _engine(tmp_path, monkeypatch)
     for app in (engine.app, engine.tailnet):
         for token in engine.refused.values():
-            assert _live_code(app, token) == 4401
-        assert "expected watch browser" in str(_live_code(app, engine.active))
+            _assert_live_refused(app, token)
+        _assert_live_refused(app, "unknown-device-token")
+
+        (reply,) = asyncio.run(_live_exchange(app, engine.active))
+        assert reply["type"] == "websocket.send"
+        assert json.loads(reply["text"]) == {
+            "error": "expected watch browser, watch desktop, request key frame, stop, or control"
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,7 +282,7 @@ def test_a_revoked_device_row_is_refused_by_its_own_field(
     for app in (engine.app, engine.tailnet):
         answer = _http(app).get("/v1/devices", headers=_headers(engine.active))
         assert answer.status_code == 401 and answer.json() == _INVALID
-        assert _live_code(app, engine.active) == 4401
+        _assert_live_refused(app, engine.active)
 
 
 def test_removing_a_waiting_device_still_works(
