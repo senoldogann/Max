@@ -174,10 +174,12 @@ public func removeStaleApprovalDecisionFailureNotices(
 /// retry there could answer an approval that was already decided.
 public enum ApprovalDecisionFailureOutcome: Equatable, Sendable {
     /// maxd could not be reached: queue the decision and send it after
-    /// the next successful poll. No notice; the answer is not lost.
+    /// the next successful poll. The answer is not lost; the open-Max
+    /// notice is posted once, when it queues, not on every retry.
     case queueForReconnect
     /// The device proof failed: the approval stays pending, and the
-    /// owner decides in the Approvals panel instead. No notice.
+    /// owner decides in the Approvals panel, which opens beside the
+    /// open-Max notice.
     case openApprovalsPanel
     /// The approval was already decided (409), on another device or by
     /// expiring: nothing to tell the owner, and no notice.
