@@ -22,7 +22,7 @@ from maxd.shell import responsible as responsible_module
 from maxd.shell import runner as runner_module
 from maxd.shell.classify import classify_shell
 from maxd.shell.env_filter import SAFE_PATH
-from maxd.shell.orphans import Anchor, ProcessEntry, orphan_targets
+from maxd.shell.orphans import Anchor, OrphanTargets, ProcessEntry, orphan_targets
 from maxd.shell.runner import ShellRunner
 from maxd.shell.sandbox import sandbox_profile
 from support.gates import FullAutoGate
@@ -72,8 +72,9 @@ _ANCHOR = Anchor(pid=500, started_us=1_000)
 @pytest.mark.parametrize(
     ("table", "expected"),
     [
-        # The anchor and everything it is responsible for, however
-        # orphaned (ppid and pgid are not read at all).
+        # The anchor lives (held, killed last) and everything it is
+        # responsible for is named, however orphaned (ppid and pgid
+        # are not read at all).
         (
             [
                 ProcessEntry(500, 500, 1_000),
@@ -81,32 +82,42 @@ _ANCHOR = Anchor(pid=500, started_us=1_000)
                 ProcessEntry(902, 500, 3_000),
                 ProcessEntry(77, 1, 10),
             ],
-            (500, 901, 902),
+            OrphanTargets(anchor_lives=True, orphans=(901, 902)),
         ),
-        # Anchor gone: its orphans are still named.
-        ([ProcessEntry(901, 500, 2_000), ProcessEntry(78, 300, 2_500)], (901,)),
+        # The anchor alone: nothing left to kill but the anchor.
+        ([ProcessEntry(500, 500, 1_000)], OrphanTargets(anchor_lives=True, orphans=())),
+        # Anchor gone: whatever still names it is named, though macOS
+        # by then answers each orphan's own pid instead.
+        (
+            [ProcessEntry(901, 500, 2_000), ProcessEntry(78, 300, 2_500)],
+            OrphanTargets(anchor_lives=False, orphans=(901,)),
+        ),
         # A process started before the anchor is not the job's.
-        ([ProcessEntry(903, 500, 999)], ()),
+        ([ProcessEntry(903, 500, 999)], OrphanTargets(anchor_lives=False, orphans=())),
         # The anchor's pid reused by a stranger at 5000: the stranger
-        # and what started after it are spared, earlier orphans not.
+        # is not held, and it and what started after it are spared,
+        # earlier orphans not.
         (
             [
                 ProcessEntry(500, 500, 5_000),
                 ProcessEntry(901, 500, 2_000),
                 ProcessEntry(904, 500, 6_000),
             ],
-            (901,),
+            OrphanTargets(anchor_lives=False, orphans=(901,)),
         ),
         # maxd itself is never named.
-        ([ProcessEntry(42, 500, 2_000)], ()),
+        ([ProcessEntry(42, 500, 2_000)], OrphanTargets(anchor_lives=False, orphans=())),
     ],
 )
 def test_orphan_selection_by_responsible_pid(
-    table: list[ProcessEntry], expected: tuple[int, ...]
+    table: list[ProcessEntry], expected: OrphanTargets
 ) -> None:
     """review-424-r2 item 2 (task 589): a double fork plus setsid left
     both the parent chain and the group, so a timeout never found it;
-    the responsible pid does, and a reused anchor pid names nobody new."""
+    the responsible pid does, and a reused anchor pid names nobody new.
+    On a real Mac the sweep then found nothing, because the tree kill
+    had already taken the anchor and the kernel names a dead anchor
+    nowhere: the live anchor is told apart, to be held until last."""
     assert orphan_targets(_ANCHOR, table, frozenset({42})) == expected
 
 

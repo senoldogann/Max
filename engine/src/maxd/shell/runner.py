@@ -210,20 +210,21 @@ class ShellRunner:
         """Kill a job's tree off the event loop and reap it; True when
         a detached descendant may remain (review-424-r2)."""
         may_remain = False
+        if job.anchor is not None:
+            # Orphans whose parent chain and group are gone, found by
+            # responsible pid before the tree kill takes the anchor:
+            # macOS names a dead anchor nowhere (task 589).
+            may_remain = await asyncio.to_thread(sweep_orphans, job.anchor)
         if _needs_kill(job):
             # A reaped leader's pid may be reused: never follow its
             # parentage (review-424-r6).
             reaped = job.process.returncode is not None
-            may_remain = await asyncio.to_thread(kill_tree, job.process.pid, reaped)
+            tree_remains = await asyncio.to_thread(kill_tree, job.process.pid, reaped)
             if not await _wait_reaped(job.process, _KILL_WAIT_SECONDS):
-                may_remain = True
-            elif not may_remain:
+                tree_remains = True
+            elif not tree_remains:
                 job.group_gone = True
-        if job.anchor is not None:
-            # Orphans whose parent chain and group are gone, found by
-            # responsible pid (task 589).
-            orphans_remain = await asyncio.to_thread(sweep_orphans, job.anchor)
-            may_remain = may_remain or orphans_remain
+            may_remain = may_remain or tree_remains
         return may_remain
 
     async def kill_owner(self, owner: str) -> None:

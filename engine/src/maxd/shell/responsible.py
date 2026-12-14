@@ -94,38 +94,53 @@ def _pids(lister: Callable[[ctypes.c_void_p | None, int], int]) -> tuple[int, ..
     return tuple(pid for pid in buffer[: min(count, capacity)] if pid > 0)
 
 
-def _started_us(library: ctypes.CDLL, pid: int) -> int | None:
-    """A live process's start time in microseconds; ``None`` for a
-    zombie or a pid that is gone."""
+def _bsd_info(library: ctypes.CDLL, pid: int) -> _BsdInfo | None:
+    """A live process's BSD info; ``None`` for a zombie or a pid that
+    is gone."""
     info = _BsdInfo()
     size = library.proc_pidinfo(pid, _PROC_PIDTBSDINFO, 0, ctypes.byref(info), ctypes.sizeof(info))
     if size != ctypes.sizeof(info) or info.pbi_status == _SZOMB:
         return None
+    return info
+
+
+def _micros(info: _BsdInfo) -> int:
+    """A process's start time in microseconds since the epoch."""
     return int(info.pbi_start_tvsec) * 1_000_000 + int(info.pbi_start_tvusec)
+
+
+def _started_us(library: ctypes.CDLL, pid: int) -> int | None:
+    """A live process's start time in microseconds; ``None`` for a
+    zombie or a pid that is gone."""
+    info = _bsd_info(library, pid)
+    return None if info is None else _micros(info)
 
 
 def find_anchor(helper_pid: int) -> Anchor | None:
     """The helper's disclaimed child, read while it lives; ``None`` off
-    macOS, when the child is not responsible for itself (never sweep
-    a tree whose responsible pid is MaxAgent's), or when it exited
-    before it could be read. Blocking; callers run it in a thread."""
+    macOS, when the child is not responsible for itself (never sweep a
+    tree whose responsible pid is MaxAgent's), or when it exited before
+    it could be read. A child still carrying the helper's name has not
+    finished its spawn and may still name the helper's responsible pid,
+    so it is read again until it execs. Blocking; callers run it in a
+    thread."""
     library = _libsystem()
     if library is None:
         return None
     deadline = time.monotonic() + _ANCHOR_WAIT_SECONDS
     while time.monotonic() < deadline:
+        helper = _bsd_info(library, helper_pid)
         children = _pids(lambda buffer, size: library.proc_listchildpids(helper_pid, buffer, size))
-        if children is None:
+        if helper is None or children is None:
             return None
         for child in children:
-            started = _started_us(library, child)
-            if (
-                started is not None
-                and library.responsibility_get_pid_responsible_for_pid(child) == child
-            ):
-                return Anchor(child, started)
-        if children or _started_us(library, helper_pid) is None:
-            return None
+            info = _bsd_info(library, child)
+            if info is None:
+                continue
+            if library.responsibility_get_pid_responsible_for_pid(child) == child:
+                return Anchor(child, _micros(info))
+            if info.pbi_comm != helper.pbi_comm:
+                return None
         time.sleep(_ANCHOR_POLL_SECONDS)
     return None
 
@@ -161,19 +176,29 @@ def sweep_orphans(
 ) -> bool:
     """Kill every process the job's anchor is responsible for, however
     it left the tree; True when one may remain (the table could not be
-    read, or one outlived the sweep). Stopped first so none forks away
-    mid-kill, then killed, then re-read until none is left. Blocking."""
+    read, or one outlived the sweep). Callers run it before the tree
+    kill: the kernel names the anchor only while it lives, so the
+    anchor is held stopped while orphans are stopped, killed and the
+    table re-read until none is left, and is killed last. Blocking."""
     spared = frozenset({os.getpid(), os.getppid()})
     deadline = time.monotonic() + _SWEEP_SECONDS
-    while True:
-        rows = table()
-        if rows is None:
-            return True
-        targets = orphan_targets(anchor, rows, spared)
-        if not targets:
-            return False
-        if time.monotonic() >= deadline:
-            return True
-        _signal_all(targets, signal.SIGSTOP)
-        _signal_all(targets, signal.SIGKILL)
-        time.sleep(0.02)
+    held = False
+    try:
+        while True:
+            rows = table()
+            if rows is None:
+                return True
+            targets = orphan_targets(anchor, rows, spared)
+            if targets.anchor_lives and not held:
+                _signal_all((anchor.pid,), signal.SIGSTOP)
+                held = True
+            if not targets.orphans:
+                return False
+            if time.monotonic() >= deadline:
+                return True
+            _signal_all(targets.orphans, signal.SIGSTOP)
+            _signal_all(targets.orphans, signal.SIGKILL)
+            time.sleep(0.02)
+    finally:
+        if held:
+            _signal_all((anchor.pid,), signal.SIGKILL)

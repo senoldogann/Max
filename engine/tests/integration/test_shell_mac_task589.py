@@ -79,7 +79,10 @@ def test_the_helper_child_is_its_own_responsible_anchor() -> None:
 
 def test_a_timeout_kills_a_double_forked_setsid_orphan(tmp_path: Path) -> None:
     """review-424-r2 item 2 (task 589): a double fork plus setsid with
-    its stdio closed survived a synchronous run's timeout."""
+    its stdio closed survived a synchronous run's timeout. First run on
+    a real Mac (PR #531): the sweep ran after the tree kill had taken
+    the anchor, and the kernel then names each orphan responsible for
+    itself, so it found nothing."""
     marker = tmp_path / "orphan.pid"
     data_dir = tmp_path / "data"
     data_dir.mkdir()

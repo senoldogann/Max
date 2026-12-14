@@ -63,9 +63,10 @@ async def capture_login_env(
     try:
         stdout, _stderr = await asyncio.wait_for(process.communicate(), _LOGIN_ENV_TIMEOUT_SECONDS)
     except TimeoutError as error:
-        await asyncio.to_thread(_kill_login_shell, process.pid, process.returncode is not None)
         if anchor is not None:
+            # Before the tree kill: macOS names a dead anchor nowhere.
             await asyncio.to_thread(sweep_orphans, anchor)
+        await asyncio.to_thread(_kill_login_shell, process.pid, process.returncode is not None)
         await wait_reaped(process, KILL_WAIT_SECONDS)
         raise ShellUnavailableError(
             "The shell is unavailable: reading the login environment timed out."
