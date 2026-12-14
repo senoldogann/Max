@@ -269,7 +269,7 @@ def test_a_ref_can_only_be_used_by_the_run_it_was_issued_to() -> None:
         service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
-            other = RunContext("other-run", "full_auto", None)
+            other = RunContext("other-run", "full_auto", None, "fixture-chat")
             looked = await tools.call(_RUN, "desktop_look", {})
             expanded = await tools.call(
                 _RUN, "desktop_look", {"expand": _region_ref(looked.text, "Mailboxes")}
