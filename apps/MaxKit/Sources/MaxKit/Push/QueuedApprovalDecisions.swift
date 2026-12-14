@@ -121,14 +121,15 @@ public struct ApprovalDecisionQueue {
     }
 
     /// Queues a decision, replacing any older answer for the same
-    /// approval in its place, dropping expired entries and, past the
-    /// cap, the oldest. Returns the approval ids pushed out by the cap,
-    /// so the caller can take their failure notices down.
+    /// approval in its place and, past the cap, pushing the oldest out.
+    /// Expired entries stay stored until `flush` drops and reports them,
+    /// so their failure notices come down too. Returns the approval ids
+    /// pushed out by the cap, so the caller can take their notices down.
     @discardableResult
     public func enqueue(
         _ decision: QueuedApprovalDecision, now: Date = Date()
     ) -> [String] {
-        var queued = pending(now: now)
+        var queued = stored()
         if let index = queued.firstIndex(where: { $0.approvalID == decision.approvalID }) {
             queued[index] = decision
         } else {
