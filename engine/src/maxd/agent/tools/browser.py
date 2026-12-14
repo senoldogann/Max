@@ -428,5 +428,13 @@ class BrowserTools:
             self._browser.hold_for_owner(run.run_id)
         elif outcome.result == "passed":
             self._browser.release_hold(run.run_id)
-        images = (ToolImage(outcome.crop, "image/jpeg"),) if outcome.crop is not None else ()
-        return ToolResult(render_check(outcome), False, images)
+        # The crop is an unmasked picture of the page: on a host where
+        # this run filled a secret it is dropped, like a screenshot
+        # there (security review of #516).
+        refusal = run.activity.screenshot_refusal(url)
+        crop = None if refusal else outcome.crop
+        images = (ToolImage(crop, "image/jpeg"),) if crop is not None else ()
+        text = render_check(outcome)
+        if refusal and outcome.crop is not None:
+            text = f"{text} {refusal}"
+        return ToolResult(text, False, images)
