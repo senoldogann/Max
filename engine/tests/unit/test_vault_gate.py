@@ -93,13 +93,24 @@ def test_the_approval_text_redacts_a_filled_secret(tmp_path: Path) -> None:
         run_context = fixture.run("full_auto")
         run_context.activity.add_secret(_SECRET)
         fixture.set_policy("web_browsing", "ask")
-        target = ToolTarget("https://127.0.0.1/", "fill_secret", "textbox", f"Password {_SECRET}")
+        target = ToolTarget(
+            "https://127.0.0.1/",
+            "fill_secret",
+            "textbox",
+            f"Password {_SECRET}",
+            fill_entry_label=f"Shop {_SECRET}",
+            fill_username=_SECRET,
+            fill_field_ref="e5",
+        )
         decision = await gate.check(run_context, "fill_secret", target)
         assert decision.allowed
         [request] = broker.requests
         assert _SECRET not in request.summary
         assert _SECRET not in json.dumps(request.target)
         assert _SECRET not in request.title_args.control
+        assert _SECRET not in request.title_args.entry
+        assert _SECRET not in request.title_args.username
+        assert request.summary.startswith("Fill the saved password for Shop ")
         assert all(_SECRET not in row.value for row in request.details)
 
     asyncio.run(run())

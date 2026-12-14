@@ -189,7 +189,8 @@
   behind, for example in a URL — password and card-field values are hidden in every page read,
   `desktop_look` screenshots of the visible Max Chrome window are not masked after a fill (their
   text is redacted, the image is not), maxd refuses to start with `DEBUG` containing `pw:`, a
-  non-empty `PWDEBUG` or `DEBUGP` present, and Playwright tracing is never enabled. Each fill writes one
+  non-empty `PWDEBUG`, `DEBUGP` present or `NODE_OPTIONS` carrying `--inspect`, and Playwright
+  tracing is never enabled. Each fill writes one
   `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.

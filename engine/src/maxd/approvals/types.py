@@ -76,14 +76,17 @@ type ApprovalTitleKey = Literal[
 @dataclass(frozen=True, slots=True)
 class ApprovalTitleArgs:
     """The typed values a card title may name: a site, an app, the resolved
-    control, a goal or a memory file. Values only, never a sentence; empty
-    means the title does not name it."""
+    control, a goal, a memory file or a saved login. Values only, never a
+    sentence; empty means the title does not name it."""
 
     site: str = ""
     app: str = ""
     control: str = ""
     goal: str = ""
     file: str = ""
+    #: The saved login a fill fills (task 359): entry label and username.
+    entry: str = ""
+    username: str = ""
 
 
 #: What a detail row carries. ``command`` rows chunk a shell command;
