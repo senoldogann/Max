@@ -74,6 +74,45 @@ def test_goals_and_schedules_crud_and_unlink(tmp_path: Path) -> None:
         assert client.get(schedule_url).status_code == 404
 
 
+def test_scheduler_hold_defaults_off_sets_and_persists(tmp_path: Path) -> None:
+    with goals_client(tmp_path, "claude-subscription") as client:
+        held = client.get("/v1/schedules/hold")
+        assert held.status_code == 200
+        assert held.json() == {"paused": False, "updated_at": None}
+
+        schedule = client.post(
+            "/v1/schedules",
+            json={"prompt": "Plan", "kind": "cron", "cron": "0 9 * * *"},
+        )
+        assert schedule.status_code == 201
+
+        paused = client.put("/v1/schedules/hold", json={"paused": True})
+        assert paused.status_code == 200
+        assert paused.json()["paused"] is True
+        assert paused.json()["updated_at"]
+        assert client.get("/v1/schedules/hold").json() == paused.json()
+        # The hold pauses starting, never the schedules themselves.
+        [listed] = client.get("/v1/schedules").json()
+        assert listed["enabled"] is True
+
+        assert client.put("/v1/schedules/hold", json={"paused": "yes"}).status_code == 422
+        assert client.put("/v1/schedules/hold", json={}).status_code == 422
+        assert client.get("/v1/schedules/hold").json() == paused.json()
+
+    # A fresh app on the same store still reads the hold: a restart must
+    # not silently resume every schedule.
+    with goals_client(tmp_path, "claude-subscription") as client:
+        assert client.get("/v1/schedules/hold").json()["paused"] is True
+        released = client.put("/v1/schedules/hold", json={"paused": False})
+        assert released.json()["paused"] is False
+        assert client.get("/v1/schedules/hold").json() == released.json()
+
+    with goals_client(tmp_path, "claude-subscription") as client:
+        client.headers.pop("Authorization")
+        assert client.get("/v1/schedules/hold").status_code == 401
+        assert client.put("/v1/schedules/hold", json={"paused": True}).status_code == 401
+
+
 def test_schedule_errors_name_the_field_and_routes_require_auth(tmp_path: Path) -> None:
     with goals_client(tmp_path, "claude-subscription") as client:
         client.headers.pop("Authorization")

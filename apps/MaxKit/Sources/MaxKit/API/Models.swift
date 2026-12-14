@@ -364,6 +364,11 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// view: the take-control, finish-step and input messages on the
     /// live socket.
     case liveRemoteInput = "live_remote_input"
+    /// The scheduler-wide hold: `GET` and `PUT /v1/schedules/hold`, and
+    /// the Schedules screen's pause-all switch. An engine before it
+    /// lists no `scheduler_hold`, so the app sends no request and the
+    /// contract's 404 probe is not needed (task 448 review, item 3).
+    case schedulerHold = "scheduler_hold"
 }
 
 /// The engine health check.
