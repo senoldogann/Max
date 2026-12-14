@@ -46,7 +46,7 @@ def test_permissions_serializes_the_engine_grants(
 
     monkeypatch.setattr(
         "maxd.api.permissions.read_permissions",
-        lambda: permission_report(True, False, "not_asked", "granted"),
+        lambda: permission_report(True, False, "not_asked", "granted", "denied"),
     )
     client, headers = _client(tmp_path)
     with client:
@@ -59,4 +59,5 @@ def test_permissions_serializes_the_engine_grants(
             "automation": [],
             "calendar": "not_asked",
             "reminders": "granted",
+            "contacts": "denied",
         }

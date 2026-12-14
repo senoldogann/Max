@@ -2780,6 +2780,15 @@
           "block"
         ]
       },
+      "ContactGrant": {
+        "type": "string",
+        "enum": [
+          "granted",
+          "limited",
+          "denied",
+          "not_asked"
+        ]
+      },
       "ConversationOut": {
         "properties": {
           "id": {
@@ -3909,6 +3918,16 @@
           },
           "reminders": {
             "$ref": "#/components/schemas/EventGrant"
+          },
+          "contacts": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContactGrant"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",

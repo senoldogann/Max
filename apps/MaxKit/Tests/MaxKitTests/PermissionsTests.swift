@@ -24,6 +24,17 @@ final class PermissionsTests: XCTestCase {
         XCTAssertEqual(rows[1].pane.settingsURL?.query, "Privacy_ScreenCapture")
     }
 
+    func testContactsRowIsAdditiveAndOptionalForOnboarding() throws {
+        let wire = #"{"accessibility":"granted","screen_recording":"granted","automation":[],"contacts":"limited"}"#
+        let permissions = try JSONDecoder().decode(Permissions.self, from: Data(wire.utf8))
+        let contacts = try XCTUnwrap(permissionRows(permissions, appNames: [:]).last)
+        XCTAssertEqual(contacts.id, "contacts")
+        XCTAssertEqual(contacts.status, .limited)
+        XCTAssertEqual(contacts.pane.settingsURL?.query, "Privacy_Contacts")
+        let steps = onboardingSteps(permissions: permissions, appNames: [:])
+        XCTAssertTrue(onboardingIsComplete(steps))
+    }
+
     func testAutomationTargetUsesTheFixedAutomationPane() throws {
         let wire = """
         {"accessibility":"denied","screen_recording":"granted",

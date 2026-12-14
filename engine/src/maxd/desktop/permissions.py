@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Literal, Protocol, cast
 
+from maxd.contacts import ContactGrant, ContactStore, ContactUnavailable
+
 type Grant = Literal["granted", "denied"]
 type AutomationGrant = Literal["granted", "denied", "not_asked"]
 #: Calendar and Reminders, like Automation, can be never asked. Restricted
@@ -37,6 +39,7 @@ class Permissions:
     automation: tuple[AutomationPermission, ...]
     calendar: EventGrant
     reminders: EventGrant
+    contacts: ContactGrant | None = None
 
 
 def permission_report(
@@ -44,6 +47,7 @@ def permission_report(
     screen_recording: bool,
     calendar: EventGrant,
     reminders: EventGrant,
+    contacts: ContactGrant | None = None,
 ) -> Permissions:
     """Map the preflight answers. Max currently scripts no apps via Apple Events."""
     return Permissions(
@@ -52,6 +56,7 @@ def permission_report(
         (),
         calendar,
         reminders,
+        contacts,
     )
 
 
@@ -87,9 +92,15 @@ def read_permissions() -> Permissions:
     # only reads the status, it never prompts.
     from maxd.calendar.adapter import authorization
 
+    try:
+        contacts = ContactStore().authorization()
+    except ContactUnavailable:
+        contacts = None
+
     return permission_report(
         accessibility.AXIsProcessTrusted(),
         recording.CGPreflightScreenCaptureAccess(),
         event_grant(authorization("calendar")),
         event_grant(authorization("reminders")),
+        contacts,
     )

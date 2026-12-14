@@ -2265,6 +2265,22 @@
         }
       }
     },
+    "Contacts" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contacts"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kişiler"
+          }
+        }
+      }
+    },
     "Could not download. %@" : {
       "localizations" : {
         "en" : {
@@ -2919,6 +2935,22 @@
         }
       }
     },
+    "Lets Max look up a contact’s phone number or email address." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lets Max look up a contact’s phone number or email address."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in bir kişinin telefon numarasını veya e-posta adresini aramasına izin verir."
+          }
+        }
+      }
+    },
     "Lets Max read and control other apps." : {
       "localizations" : {
         "en" : {
@@ -2973,6 +3005,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aydınlık"
+          }
+        }
+      }
+    },
+    "Limited access" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limited access"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sınırlı erişim"
           }
         }
       }

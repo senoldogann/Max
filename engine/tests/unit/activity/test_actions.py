@@ -36,6 +36,7 @@ EXPECTED_TOOLS = {
     "present_items",
     "ask_owner",
     "calendar_events",
+    "contacts_lookup",
     "reminders_list",
     "web_fetch",
 }
