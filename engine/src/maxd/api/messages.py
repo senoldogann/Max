@@ -119,11 +119,13 @@ def message_responses(
             failure=failures.get(message.id),
             run_id=message.run_id,
             run_state=_run_state(message, message.id in failures),
+            steered_into=message.steered_into,
             text_kind=engine_message_kind(
                 conversation.title_kind, position, message.role, message.text
             ),
             items_schema=message.items_schema if items else None,
             items=items,
+            kind="scheduled_event" if message.kind == "scheduled_event" else None,
         )
         for position, message in enumerate(messages, start=1)
         for items in [decode_items(message.items_json, message.items_schema)]

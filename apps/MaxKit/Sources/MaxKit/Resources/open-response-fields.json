@@ -66,5 +66,9 @@
   {
     "field": "GET /v1/runs/{run_id}/events response 200<error>.error_detail.kind",
     "type": "String"
+  },
+  {
+    "field": "GET /v1/version response 200.features[]",
+    "type": "EngineFeature"
   }
 ]

@@ -7,7 +7,7 @@ extension ChatSession {
             loadedPendingPosts = true
             return
         }
-        let scope = await client.pendingChatScope()
+        let scope = client.pendingChatScope()
         let legacyScope = await client.legacyPendingChatScope()
         guard !loadedPendingPosts else { return }
         do {
@@ -36,6 +36,12 @@ extension ChatSession {
     public func send(spoken: Bool, language: String) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, canCompose else { return }
+        if editingMessageID != nil {
+            // The composer is an edit of a sent message, not a new turn; an edit needs maxd.
+            guard !isReadOnly else { return }
+            await sendEdit(spoken: spoken, language: language)
+            return
+        }
         let conversationID: String
         do {
             guard let ensured = try await ensureConversationID(), !isDiscarded else { return }

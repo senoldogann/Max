@@ -210,7 +210,7 @@ the separate `Settings` scene window; the sections and their content are today's
 
 - **Left list** (~240 pt, hairline divider): outline icon + label rows for the built sections
   only — Devices (`smartphone`), Permissions (`hand`), Appearance (`brush`), Dictation (`mic`),
-  then a divider, then the Mac-only Setup (`settings`). The selected row has a soft
+  About (`info`), then a divider, then the Mac-only Reports and Setup (`settings`). The selected row has a soft
   `surfaceMuted` fill, radius 10. Future sections (connectors, wallet, credentials, channels,
   data controls, help, legal) join the list when their screens exist, in the reference's
   order. There is no Log out — Max has no account; the bottom of the list pins the engine

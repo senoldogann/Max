@@ -7,13 +7,15 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import ToolResult
 from maxd.browser.driver import BrowserClosedError, BrowserDriverError
+from maxd.browser.driver.read import ApprovedRead
+from maxd.browser.driver.types import ApprovalTargetChangedError
 from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
-from maxd.local_network import is_engine_url
+from maxd.local_network import is_engine_url, is_local_url
 
 _LOG = logging.getLogger(__name__)
 
@@ -30,7 +32,7 @@ async def gated_read(
     run: RunContext,
     tool: str,
     refusal: str,
-    read: Callable[[BrowserView], Awaitable[ToolResult]],
+    read: Callable[[BrowserView, ApprovedRead], Awaitable[ToolResult]],
 ) -> ToolResult:
     """Read the run's current page through the gate, as a look.
 
@@ -54,16 +56,20 @@ async def gated_read(
         if view.epoch != previous_epoch:
             return changed()
         try:
-            if denied := decision.refusal(refusal):
+            if denied := await refusal_off_loop(decision, refusal):
                 return ToolResult(denied, True)
             await browser.session()
             if url is not None and (
                 view.epoch != previous_epoch or await view.current_url() != url
             ):
                 return changed()
-            if denied := decision.refusal(refusal):
+            if denied := await refusal_off_loop(decision, refusal):
                 return ToolResult(denied, True)
-            return await read(view)
+            return await read(
+                view, ApprovedRead(target.url, target.local_network or is_local_url(target.url))
+            )
+        except ApprovalTargetChangedError as error:
+            return ToolResult(str(error), True)
         except PlaywrightError as error:
             reason = log_browser_failure(tool, error)
             return ToolResult(

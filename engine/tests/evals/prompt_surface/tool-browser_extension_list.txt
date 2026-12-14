@@ -1,0 +1,10 @@
+{
+  "name": "browser_extension_list",
+  "description": "List unpacked extensions loaded in Max's browser, with the ids browser_extension_remove takes.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "title": "_List",
+    "type": "object"
+  }
+}
