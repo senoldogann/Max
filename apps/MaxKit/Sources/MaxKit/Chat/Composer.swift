@@ -53,9 +53,13 @@ public struct Composer: View {
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
     private let dictation: DictationState
+    /// The screen's focus on the field, when it passed one. The chat uses it
+    /// so the Mac number keys answer a question only while the owner is not
+    /// typing.
+    private let isFocused: FocusState<Bool>.Binding?
     private let focusRequested: Bool
     private let onFocused: () -> Void
-    @FocusState private var isFocused: Bool
+    @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
@@ -68,6 +72,7 @@ public struct Composer: View {
     ///     uneditable while it records or finishes.
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
+    ///   - isFocused: The screen's focus state for the field; nil when it needs none.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
@@ -76,7 +81,8 @@ public struct Composer: View {
         onStop: (() -> Void)?,
         dictation: DictationState,
         focusRequested: Bool = false,
-        onFocused: @escaping () -> Void = {}
+        onFocused: @escaping () -> Void = {},
+        isFocused: FocusState<Bool>.Binding? = nil
     ) {
         _text = text
         self.placeholder = placeholder
@@ -84,26 +90,14 @@ public struct Composer: View {
         self.onMic = onMic
         self.onStop = onStop
         self.dictation = dictation
+        self.isFocused = isFocused
         self.focusRequested = focusRequested
         self.onFocused = onFocused
     }
 
     public var body: some View {
         HStack(spacing: 6) {
-            TextField(localized("Message"), text: $text,
-                prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
-                axis: .vertical
-            )
-                .textFieldStyle(.plain)
-                .lineLimit(1...5)
-                .font(MaxTheme.TextStyle.body.font)
-                .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
-                .onSubmit { send() }
-                .disabled(isRecording)
-                .focused($isFocused)
-                .accessibilityLabel(Text(localized("Message")))
-                .accessibilityIdentifier("chat-composer-field")
-                .padding(.vertical, Self.fieldVerticalPadding)
+            focusedField
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
@@ -123,9 +117,41 @@ public struct Composer: View {
     private func takeFocusIfRequested() {
         guard focusRequested else { return }
         Task { @MainActor in
-            isFocused = true
+            if let isFocused {
+                isFocused.wrappedValue = true
+            } else {
+                fieldFocused = true
+            }
             onFocused()
         }
+    }
+
+    /// The field, wired to the screen's focus when it passed one, and to the
+    /// composer's own focus otherwise so a focus request still lands without
+    /// a screen binding.
+    @ViewBuilder
+    private var focusedField: some View {
+        if let isFocused {
+            field.focused(isFocused)
+        } else {
+            field.focused($fieldFocused)
+        }
+    }
+
+    private var field: some View {
+        TextField(localized("Message"), text: $text,
+            prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
+            axis: .vertical
+        )
+            .textFieldStyle(.plain)
+            .lineLimit(1...5)
+            .font(MaxTheme.TextStyle.body.font)
+            .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
+            .onSubmit { send() }
+            .disabled(isRecording)
+            .accessibilityLabel(Text(localized("Message")))
+            .accessibilityIdentifier("chat-composer-field")
+            .padding(.vertical, Self.fieldVerticalPadding)
     }
 
     /// Dictation holds the field: recording, or finalizing the last words.

@@ -14,7 +14,8 @@ struct SetupChecklist: View {
     let engineInstall: EngineInstallSession
     @Environment(\.openURL) private var openURL
     @Environment(\.locale) private var locale
-    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
+    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
+        defaultDictationLocaleIdentifier(appLanguage: appInterfaceLocale(bundle: .main))
     /// This Mac's sleep setting, read when the page appears; nil until the
     /// read answers, so the row never claims a state it has not seen.
     @State private var sleepSetting: MacSleepSetting?

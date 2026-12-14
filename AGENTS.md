@@ -77,10 +77,16 @@ From `engine/`:
 - Tests never bind a port, close the socket and let a server bind the number again (hand the bound socket
   over), and never assert an upper bound on real time: wait on events under `support.waits.HANG_GUARD_SECONDS`,
   and check bounds on `support.virtual_clock`.
+- Speed budgets with real-time bounds: `uv run pytest -m perf`, on a quiet machine only (the default run
+  deselects them; the desktop one skips without a Mac and the Screen Recording grant).
 
 ## Apps
 
 From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
+
+Every app feature ships on the iPhone and the Mac in the same PR. The Mac part follows `docs/mac-design.md`
+(icon rail, floating pills, chat column, inspector, windows, keyboard), not a stretched iPhone screen. A design
+mockup shows both platforms.
 
 - Generate the project after changing `project.yml` or adding files: `xcodegen generate`
 - MaxKit tests: `cd MaxKit && swift test`
