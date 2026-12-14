@@ -94,7 +94,7 @@ def test_a_run_file_drops_on_the_zone_without_asking(tmp_path: Path) -> None:
             )
             assert not dropped.is_error, dropped.text
             assert dropped.text.startswith("Max dropped")
-            assert "look at the page" in dropped.text
+            assert "Look at the page" in dropped.text
             assert fixture.store.list(["pending", "allowed"], 10) == []
             assert "report.csv:1226" in (await tools.look(full_auto, {})).text
         finally:
