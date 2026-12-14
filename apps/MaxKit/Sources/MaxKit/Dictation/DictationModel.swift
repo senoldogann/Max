@@ -16,6 +16,14 @@ public enum DictationModel {
         return installed.contains { $0.identifier(.bcp47) == identifier }
     }
 
+    /// Every locale this device can dictate in, in the form the picker's rows and the
+    /// stored setting use: the dictation transcriber's own list, so the picker offers
+    /// exactly the languages whose models this device runs.
+    public static func supportedLanguageIdentifiers() async -> [String] {
+        let locales = await DictationTranscriber.supportedLocales
+        return locales.map { $0.identifier(.bcp47) }
+    }
+
     /// Downloads and installs the locale's model. Does nothing when it is already installed.
     /// A failure is `DictationError.modelDownloadFailed` and keeps the underlying cause.
     public static func install(locale: Locale) async throws {

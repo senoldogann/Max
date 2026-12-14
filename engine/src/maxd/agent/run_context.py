@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from threading import Lock
 
-from maxd.rich_items import CardsItem
+from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
 from maxd.vault.redaction import redact_text
 
@@ -27,8 +27,9 @@ class RunActivity:
     page they were filled in.
     """
 
-    presented: list[CardsItem] = field(default_factory=list)
+    presented: list[MessageItem] = field(default_factory=list)
     _in_flight: int = 0
+    _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
     #: repr=False: printing a RunContext or its activity (a pytest
     #: assertion, a %r log line, a traceback with locals) must never
@@ -45,11 +46,11 @@ class RunActivity:
         with self._lock:
             self._in_flight = max(0, self._in_flight - 1)
 
-    def add(self, item: CardsItem) -> None:
+    def add(self, item: MessageItem) -> None:
         with self._lock:
             self.presented.append(item)
 
-    def items(self) -> tuple[CardsItem, ...]:
+    def items(self) -> tuple[MessageItem, ...]:
         with self._lock:
             return tuple(self.presented)
 
@@ -68,6 +69,19 @@ class RunActivity:
         with self._lock:
             secrets = tuple(self._secrets)
         return redact_text(text, secrets)
+
+    def end_turn(self) -> None:
+        """Mark the reply finished, so the run stops reading the provider stream.
+
+        ``ask_owner`` sets it: a question followed by prose buries the choices.
+        The engine stops here, never the model.
+        """
+        with self._lock:
+            self._turn_ended = True
+
+    def turn_ended(self) -> bool:
+        with self._lock:
+            return self._turn_ended
 
 
 @dataclass(frozen=True, slots=True)

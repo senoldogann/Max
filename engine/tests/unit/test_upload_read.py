@@ -7,12 +7,15 @@ privacy dialog cannot freeze the engine.
 """
 
 import asyncio
+import errno
 import logging
 import os
+import stat
 import sys
 import threading
 from collections.abc import Sequence
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from playwright.async_api import FilePayload
@@ -42,6 +45,97 @@ def test_a_small_file_reads_whole(tmp_path: Path) -> None:
         read_upload(_named(file), MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
         == b"owner's own notes"
     )
+
+
+@pytest.mark.parametrize("run_download", [True, False])
+@pytest.mark.parametrize("link_count", [1, 2])
+def test_plan_requires_one_link_for_every_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_download: bool, link_count: int
+) -> None:
+    """Task 395 (upload planning): a fixture must have one link before the gate."""
+    root = tmp_path.resolve()
+    data_dir = root / "data"
+    downloads = data_dir / "downloads"
+    downloads.mkdir(parents=True)
+    file = (downloads if run_download else root) / "notes.txt"
+    file.write_bytes(b"fixture")
+    real_stat = Path.stat
+
+    def fake_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        info = real_stat(path, follow_symlinks=follow_symlinks)
+        if path != file:
+            return info
+        fields = list(info)
+        fields[stat.ST_NLINK] = link_count
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(Path, "stat", fake_stat)
+    adapter = UploadFiles.on_this_mac(root, data_dir)
+    plan = asyncio.run(adapter.plan([file.name if run_download else str(file)], downloads))
+    if link_count == 1:
+        assert isinstance(plan, UploadPlan)
+        assert bool(plan.browsing_files) == run_download
+        assert bool(plan.other_files) != run_download
+    else:
+        assert isinstance(plan, str) and "exactly one hard link" in plan
+        assert "ask the owner to make a separate copy of the file, then upload the copy." in plan
+
+
+@pytest.mark.parametrize("link_count", [0, 2])
+def test_read_checks_the_open_files_link_count_before_opening_a_buffer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_count: int
+) -> None:
+    """Task 395 (payload reader): refuse solely on the open file's link metadata."""
+    file = tmp_path / "notes.txt"
+    file.write_bytes(b"fixture")
+    planned = _named(file)
+    real_fstat = os.fstat
+    real_fdopen = os.fdopen
+    checked_fd: int | None = None
+
+    def fake_fstat(fd: int) -> os.stat_result:
+        nonlocal checked_fd
+        checked_fd = fd
+        fields = list(real_fstat(fd))
+        fields[stat.ST_NLINK] = link_count
+        return os.stat_result(fields)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fstat", fake_fstat)
+        with mock.patch.object(os, "fdopen", wraps=real_fdopen) as fdopen:
+            refusal = read_upload(planned, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    assert isinstance(refusal, str) and "exactly one hard link" in refusal
+    fdopen.assert_not_called()
+    assert checked_fd is not None
+    with pytest.raises(OSError) as exc:
+        real_fstat(checked_fd)
+    assert exc.value.errno == errno.EBADF
+
+
+def test_a_real_hard_link_in_an_allowed_folder_is_refused_at_the_plan(tmp_path: Path) -> None:
+    """Task 395: a second name in the same allowed folder is a second link,
+    so the plan refuses the file rather than judge it by its visible path."""
+    root = tmp_path.resolve()
+    data_dir = root / "data"
+    downloads = data_dir / "downloads"
+    downloads.mkdir(parents=True)
+    file = root / "notes.txt"
+    file.write_bytes(b"fixture")
+    os.link(file, root / "alias.txt")
+    adapter = UploadFiles.on_this_mac(root, data_dir)
+    plan = asyncio.run(adapter.plan([str(file)], downloads))
+    assert isinstance(plan, str)
+    assert "exactly one hard link" in plan
+
+
+def test_a_real_hard_link_is_refused_at_the_read(tmp_path: Path) -> None:
+    """Task 395: the open file's own link count catches a link made after the plan."""
+    file = tmp_path / "notes.txt"
+    file.write_bytes(b"fixture")
+    planned = _named(file)
+    os.link(file, tmp_path / "alias.txt")
+    refused = read_upload(planned, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    assert isinstance(refused, str) and "exactly one hard link" in refused
 
 
 def test_a_file_over_the_cap_is_refused_naming_the_limit(tmp_path: Path) -> None:

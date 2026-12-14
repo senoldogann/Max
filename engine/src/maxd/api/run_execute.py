@@ -39,7 +39,7 @@ from maxd.providers.base import (
     TextDelta,
 )
 from maxd.providers.events import event_to_dict
-from maxd.rich_items import CardsItem, stored_reply
+from maxd.rich_items import MessageItem, stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.settings import Settings
@@ -141,7 +141,7 @@ def keep_event(event: StreamEvent) -> StreamEvent | None:
 class _Outcome:
     event: Done | Error
     reply: str = ""
-    items: tuple[CardsItem, ...] = ()
+    items: tuple[MessageItem, ...] = ()
 
 
 async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
@@ -203,6 +203,11 @@ async def _stream_run(
     try:
         async with cleanup as stream:
             async for event in stream:
+                if run.activity.turn_ended():
+                    # A question ended the reply. Stop reading here, so the text
+                    # before the question stays the body and every event after it
+                    # is dropped; the model is never trusted to stop by itself.
+                    return _Outcome(Done(), "".join(text), run.activity.items())
                 if isinstance(event, Done):
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.

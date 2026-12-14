@@ -52,14 +52,33 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
   background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
   app (see the Browser bullet). Dictation as on iOS.
+- **Revising a message:** both apps use the shared chat timeline, so the message menu is one: a long press on
+  the phone and a right click on the Mac offer "Edit" and "Ask again" on the owner's message, and "Ask again" on
+  a reply. Edit puts the message's text in the composer and marks the composer as editing (a row above it says
+  so and offers Cancel); sending takes the edit route and the cut transcript replaces the old turns. Ask again
+  takes the regenerate route at once. Edit waits for an empty composer, so a half-typed message is never thrown
+  away. The menu is offered only while the chat is idle, the engine advertises
+  `message_edit` in its version features, the message reached the engine, and the chat is not read-only; the app never replays a
+  revision by itself, so an ambiguous failure is left to the next load.
 - **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat
   session polls the device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed
   send, mean the engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is
   never polled: it answers unpaired devices too. A lost engine leaves the chat read-only on its cached history with
-  the composer disabled, keeps what is on screen, and puts a message that never reached the engine back in the
-  composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
+  the composer off only where a message cannot wait (see **Writing while Max is unreachable**), keeps what is on
+  screen, and puts a message that never reached an engine without the chat queue back in the composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
   no longer accepts asks the app to reconnect with a fresh one instead. The phone over the tailnet behaves the same
   way.
+- **Writing while Max is unreachable:** in a chat that exists, a lost connection leaves the composer on. A message
+  sent then is written to the pending-message journal (`PendingChatStore`, phase `waiting`, nothing posted) and
+  shows "Waiting to send" under its bubble; the cache never holds it. A new chat, a rejected token and an API
+  version mismatch keep the composer off: creating a conversation needs the engine, and the others would refuse
+  the post anyway. Order: the journal is read back by (date, id) and a new entry's date is never at or before the
+  newest queued one (`orderedJournalDate`), so messages post oldest first, one at a time. Duplicates: when the
+  connection watch sees the engine, the queue posts each entry with `PUT /v1/conversations/{id}/messages/{message_id}`
+  using the journal id as the message id, which the engine accepts idempotently; the entry is deleted only on the
+  engine's acknowledgement. An entry whose post is cut off by a dropped connection stays `postedWithID` on an engine
+  with the chat queue and repeats the same PUT on the next connection, so it never needs review and never becomes
+  two messages. Without the queue (an old engine) the ambiguous entry still goes to review, as before.
 - **Latest chat wins:** every chat selection (an open, the cold start, a new chat, the reopen after a delete) starts
   a new generation in the chat session. A load that ends after a newer selection, including the reload after a
   reconnect, is logged and dropped: it never replaces the open chat on screen or in the disk cache, never shows its
