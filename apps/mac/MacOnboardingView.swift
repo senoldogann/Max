@@ -17,12 +17,17 @@ struct MacOnboardingView: View {
     let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     @Environment(\.dismissWindow) private var dismissWindow
+    /// The "What should I call you?" question, once the engine can answer.
+    @State private var ownerNotes: OwnerNotesSession?
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
                 Section {
                     header
+                }
+                if let ownerNotes {
+                    OwnerNotesSection(session: ownerNotes)
                 }
                 SetupChecklist(
                     session: session, agent: agent, loginItem: loginItem, engineInstall: engineInstall
@@ -36,6 +41,7 @@ struct MacOnboardingView: View {
         .frame(minWidth: 520, minHeight: 480)
         .task(id: setupCanReadGrants(engineInstall.stage)) {
             guard setupCanReadGrants(engineInstall.stage) else { return }
+            await startOwnerNotes()
             await session.refresh()
         }
         .onReceive(
@@ -47,6 +53,15 @@ struct MacOnboardingView: View {
             guard setupCanReadGrants(engineInstall.stage) else { return }
             Task { await session.refresh() }
         }
+    }
+
+    /// Asks about the owner's name once the engine answers, and only while its
+    /// notes are missing; a failed check leaves the window as it was.
+    private func startOwnerNotes() async {
+        if ownerNotes == nil, let client = try? MacConnection.localClient() {
+            ownerNotes = OwnerNotesSession(client: client, defaults: .standard)
+        }
+        await ownerNotes?.start()
     }
 
     private var header: some View {

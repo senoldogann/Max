@@ -23,6 +23,8 @@ class EditorAX:
         self.app = object()
         self.focused_window: object | None = None
         self.window_subrole = "AXStandardWindow"
+        self.control_role = "AXTextArea"
+        self.clicks: list[int] = []
         self.keys: list[int] = []
 
     def AXUIElementCreateApplication(self, pid: int) -> object:
@@ -31,6 +33,10 @@ class EditorAX:
 
     def AXUIElementSetMessagingTimeout(self, _element: object, _seconds: float) -> int:
         return 0
+
+    def AXUIElementSetAttributeValue(self, _element: object, name: str, _value: object) -> int:
+        assert name == "AXManualAccessibility"
+        return -25205  # TextEdit does not implement Electron's opt-in attribute.
 
     def AXUIElementCopyAttributeValue(
         self, element: object, name: str, _buffer: object
@@ -48,7 +54,7 @@ class EditorAX:
             }.get(name)
         if element is self.editor:
             return 0, {
-                "AXRole": "AXTextArea",
+                "AXRole": self.control_role,
                 "AXTitle": "Document",
                 "AXParent": self.window,
             }.get(name)
@@ -73,14 +79,22 @@ class EditorAX:
         self.keys.append(pid)
 
 
-def _act(driver: MacDriver, live: Callable[[], bool] | None = None) -> None:
+def _act(
+    driver: MacDriver,
+    live: Callable[[], bool] | None = None,
+    *,
+    before_input: Callable[[], None] | None = None,
+    step: Step | None = None,
+) -> None:
     async def run() -> None:
         service = DesktopService(driver, monotonic)
         try:
             view = await service.look("test.editor", None)
             assert "[a1]" in view
-            step = Step(action="type", ref="a1", text="Hello")
-            await service.apply_checked(service.resolve(step, None), step, live)
+            if before_input is not None:
+                before_input()
+            action = step or Step(action="type", ref="a1", text="Hello")
+            await service.apply_checked(service.resolve(action, None), action, live)
         finally:
             await service.close()
 
@@ -98,7 +112,17 @@ def desktop(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[EditorAX, 
     ax = EditorAX()
     driver = MacDriver(tmp_path)
     monkeypatch.setattr(driver, "_interfaces", lambda: (ax, None, None, mac, mac))
+
+    def record_click(_ax: object, _events: object, pid: int, *_args: object) -> None:
+        ax.clicks.append(pid)
+
+    def no_settle(_ax: object, _pid: int) -> None:
+        # These tests count focus polls, not the separate post-input settle interval.
+        return None
+
     monkeypatch.setattr("maxd.desktop.mac.keyboard", ax.keyboard)
+    monkeypatch.setattr("maxd.desktop.mac.click", record_click)
+    monkeypatch.setattr("maxd.desktop.mac.settle", no_settle)
     return ax, driver
 
 
@@ -154,21 +178,50 @@ def test_stop_after_a_poll_refuses_even_if_the_focused_window_arrived(
     assert not ax.keys
 
 
-def test_a_real_dialog_is_still_refused(
-    monkeypatch: pytest.MonkeyPatch, desktop: tuple[EditorAX, MacDriver]
+@pytest.mark.parametrize("subrole", ["AXSystemDialog", "AXFloatingWindow"])
+def test_a_system_or_floating_dialog_is_still_refused(
+    monkeypatch: pytest.MonkeyPatch, desktop: tuple[EditorAX, MacDriver], subrole: str
 ) -> None:
-    """Task 563: a genuine dialog must still stop the first native input."""
+    """Tasks 330 and 563: a protected dialog arriving after the look blocks input."""
     ax, driver = desktop
     ax.focused_window = ax.window
-    ax.window_subrole = "AXDialog"
     sleeps: list[float] = []
     _fake_wait(monkeypatch, sleeps.append)
 
     with pytest.raises(DesktopError, match="Handle the Mac dialog yourself"):
-        _act(driver)
+        _act(driver, before_input=lambda: setattr(ax, "window_subrole", subrole))
 
     assert not sleeps
     assert not ax.keys
+    assert not ax.clicks
+
+
+def test_a_focused_app_dialog_button_can_be_clicked(desktop: tuple[EditorAX, MacDriver]) -> None:
+    """Task 330: an app-owned dialog is not a protected system dialog."""
+    ax, driver = desktop
+    ax.focused_window = ax.window
+    ax.window_subrole = "AXDialog"
+    ax.control_role = "AXButton"
+
+    _act(driver, step=Step(action="click", ref="a1"))
+
+    assert ax.clicks == [7]
+    assert not ax.keys
+
+
+def test_a_whole_app_shortcut_cannot_act_through_an_app_dialog(
+    desktop: tuple[EditorAX, MacDriver],
+) -> None:
+    """Task 330: only the dialog's own controls are actionable during a modal."""
+    ax, driver = desktop
+    ax.focused_window = ax.window
+    ax.window_subrole = "AXDialog"
+
+    with pytest.raises(DesktopError, match="A dialog is open"):
+        _act(driver, step=Step(action="key_combo", key="cmd+s"))
+
+    assert not ax.keys
+    assert not ax.clicks
 
 
 def test_focus_is_rechecked_if_bringing_the_target_forward_clears_the_window(

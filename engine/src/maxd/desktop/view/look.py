@@ -8,9 +8,9 @@ top-level control is never hidden) and a region is read by expanding its ref.
 A repeat look at the same window is presented as a diff when the existing
 :func:`~maxd.desktop.view.diff.prefers_delta` rule says the diff is clearly
 smaller. Refs a presentation shows become actable; a diff also keeps the
-refs issued before whose element is still there and that it does not print
-(see diff.py), so the model can still act on what it saw before without
-looking again.
+refs issued before whose elements remain outside every raw container or in the
+same verified, unchanged container. Refs a dirty scope withholds are not reissued
+until a look or expansion prints them again.
 
 Every presentation fits ``view.limits.max_chars`` whole, marker included. The
 marker is Max's own instruction line, kept apart in
@@ -27,6 +27,7 @@ from typing import Literal
 from maxd.desktop.view.diff import ViewDelta, delta, prefers_delta
 from maxd.desktop.view.nodes import INTERACTIVE_ROLES, DesktopView, ViewNode
 from maxd.desktop.view.render import Line, fit_lines, render_lines, role_name
+from maxd.desktop.view.scopes import can_carry, changed_scopes
 from maxd.desktop.view.skeleton import skeleton
 
 #: A skeleton must cut the line count by at least this much to be worth the
@@ -58,6 +59,8 @@ class Presentation:
     marker: str
     issued: frozenset[str]
     expandable: frozenset[str]
+    withdrawn: frozenset[str]
+    has_changes: bool
     skeleton_presented: bool = False
 
 
@@ -142,13 +145,16 @@ def _skeleton(view: DesktopView, marker: str) -> Presentation | None:
         nodes=tuple(node for _at, node in shown),
         truncated=view.truncated,
         limits=view.limits,
+        scopes=view.scopes,
     )
     body, omitted = fit_lines(_escaped(render_lines(lines_view)), _body_budget(view, marker))
     if omitted:
         return None
     issued: frozenset[str] = _refs_in(body)
     expandable: frozenset[str] = frozenset(f"a{bone.ref}" for bone in regions) & issued
-    return Presentation("skeleton", f"{marker}\n{body}", marker, issued, expandable, True)
+    return Presentation(
+        "skeleton", f"{marker}\n{body}", marker, issued, expandable, frozenset(), False, True
+    )
 
 
 def _region_of(view: DesktopView, regions: dict[int, ViewNode], line: Line) -> str:
@@ -170,23 +176,34 @@ def _region_of(view: DesktopView, regions: dict[int, ViewNode], line: Line) -> s
     return f" (in [a{region.ref}] {role_name(region)}{named})"
 
 
-def _no_change(
-    view: DesktopView,
-    view_delta: ViewDelta,
-    skeleton_presented: bool,
-    previous_issued: frozenset[str],
-    regions_shown: frozenset[str],
-) -> Presentation:
-    """The diff when nothing changed: every previously issued ref still
-    present stays actable, and selection is said not to be shown."""
-    unchanged: str = _unchanged(view_delta, skeleton_presented)
-    marker = (
-        "# no change in the elements shown since your previous look; "
-        f"selection is not shown ({unchanged})"
-    )
-    issued = previous_issued & {f"a{node.ref}" for node in view.nodes}
-    expandable = _expandable_regions(view, regions_shown)
-    return Presentation("diff", marker, marker, issued, expandable, skeleton_presented)
+def _issued_after_diff(
+    view: DesktopView, previous: DesktopView, previously_issued: frozenset[str], body: str
+) -> tuple[frozenset[str], frozenset[str]]:
+    printed = _refs_in(body)
+    dirty = changed_scopes(previous.scopes, view.scopes)
+    issued = set(printed)
+    withdrawn: set[str] = set()
+    for node in view.nodes:
+        ref = f"a{node.ref}"
+        if ref not in previously_issued or ref in printed:
+            continue
+        if can_carry(node.ref, previous.scopes, view.scopes, dirty):
+            issued.add(ref)
+        else:
+            withdrawn.add(ref)
+    return frozenset(issued), frozenset(withdrawn)
+
+
+def _with_withdrawn_count(view: DesktopView, marker: str, body: str, count: int) -> str:
+    if not count:
+        return marker
+    suffix = f"; {count} refs withdrawn"
+    remaining = view.limits.max_chars - len(marker) - (len(body) + 1 if body else 0)
+    if len(suffix) > remaining:
+        return marker
+    selection = "; selection is not shown"
+    before, _, after = marker.partition(selection)
+    return before + suffix + selection + after
 
 
 def _unchanged(view_delta: ViewDelta, skeleton_presented: bool) -> str:
@@ -234,27 +251,35 @@ def _diff(
     view_delta: ViewDelta = delta(previous, view)
     if not prefers_delta(view_delta, view):
         return None
-    if not view_delta.changed and not view_delta.removed:
-        return _no_change(view, view_delta, skeleton_presented, previous_issued, regions_shown)
-    parts: list[str] = []
-    if view_delta.changed:
-        parts.append(f"{len(view_delta.changed)} new/changed lines")
-    if view_delta.removed:
-        parts.append(f"{view_delta.removed} gone")
-    parts.append(_unchanged(view_delta, skeleton_presented))
-    # Selection is not in the view at all, and a toolbar control acts on
-    # it: say so on the changed marker too, not only on no-change.
-    marker = f"# changed since your previous look: {', '.join(parts)}; selection is not shown"
+    has_changes = bool(view_delta.changed or view_delta.removed or view.scopes != previous.scopes)
+    marker = _diff_marker(view_delta, skeleton_presented, has_changes)
     changed: tuple[Line, ...] = _changed_lines(view, view_delta, skeleton_presented)
     body, omitted = fit_lines(_escaped(changed), _body_budget(view, marker))
-    if omitted:
+    if omitted or len(marker) > view.limits.max_chars:
         return None
-    changed_refs: frozenset[str] = frozenset(f"a{line.ref}" for line in changed)
-    present_refs: frozenset[str] = frozenset(f"a{node.ref}" for node in view.nodes)
-    issued = (previous_issued & (present_refs - changed_refs)) | _refs_in(body)
+    issued, withdrawn = _issued_after_diff(view, previous, previous_issued, body)
+    marker = _with_withdrawn_count(view, marker, body, len(withdrawn))
     expandable = _expandable_regions(view, regions_shown)
     text: str = f"{marker}\n{body}" if body else marker
-    return Presentation("diff", text, marker, issued, expandable, skeleton_presented)
+    return Presentation(
+        "diff", text, marker, issued, expandable, withdrawn, has_changes, skeleton_presented
+    )
+
+
+def _diff_marker(delta: ViewDelta, skeleton_presented: bool, has_changes: bool) -> str:
+    unchanged = _unchanged(delta, skeleton_presented)
+    if not has_changes:
+        return "# no change in the elements shown since your previous look; " + (
+            f"selection is not shown ({unchanged})"
+        )
+    parts: list[str] = []
+    if delta.changed:
+        parts.append(f"{len(delta.changed)} new/changed lines")
+    if delta.removed:
+        parts.append(f"{delta.removed} gone")
+    parts.append(unchanged)
+    # Selection is not represented; a window-level toolbar can still act on it.
+    return f"# changed since your previous look: {', '.join(parts)}; selection is not shown"
 
 
 def present(
@@ -288,7 +313,7 @@ def present(
         shown = _skeleton(view, marker)
         if shown is not None:
             return shown
-    return Presentation("full", body, "", _refs_in(body), frozenset())
+    return Presentation("full", body, "", _refs_in(body), frozenset(), frozenset(), False)
 
 
 def expand_presentation(
@@ -323,6 +348,7 @@ def expand_presentation(
         nodes=tuple(replace(node, indent=node.indent - root.indent) for node in inside),
         truncated=view.truncated,
         limits=view.limits,
+        scopes=view.scopes,
     )
     marker = f"# expanded region [{ref}] from the skeleton"
     body, omitted = fit_lines(_escaped(render_lines(subtree)), _body_budget(view, marker))
@@ -333,14 +359,16 @@ def expand_presentation(
         )
         shown: Presentation | None = _skeleton(subtree, dense_marker)
         if shown is not None:
-            return Presentation(
-                "skeleton",
-                shown.text,
-                shown.marker,
-                issued | shown.issued,
-                expandable | shown.expandable,
-                True,
+            return replace(
+                shown, issued=issued | shown.issued, expandable=expandable | shown.expandable
             )
     return Presentation(
-        "expanded", f"{marker}\n{body}", marker, issued | _refs_in(body), expandable, True
+        "expanded",
+        f"{marker}\n{body}",
+        marker,
+        issued | _refs_in(body),
+        expandable,
+        frozenset(),
+        False,
+        True,
     )

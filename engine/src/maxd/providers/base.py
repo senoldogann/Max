@@ -29,6 +29,7 @@ from maxd.approvals.types import (
     title_key_of,
 )
 from maxd.json_types import JsonObject, JsonValue
+from maxd.model_choice import ModelChoice
 
 ErrorCode = Literal[
     "auth",
@@ -170,13 +171,19 @@ class Provider(Protocol):
     """
 
     def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         """Stream events for a run over the conversation history.
 
         ``system_prompt`` is built fresh for every run (base prompt plus the
         owner's SOUL.md and MEMORY.md), so it travels per call, not per
         provider. A local MCP connection, when present, belongs only to that run.
+        ``choice`` is the model and effort the owner asked for; a provider
+        that cannot pick its model ignores it and never substitutes one.
         """
         ...
 
