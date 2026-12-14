@@ -8807,6 +8807,22 @@
         }
       }
     },
+    "Show desktop" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show desktop"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü göster"
+          }
+        }
+      }
+    },
     "Show the full summary" : {
       "localizations" : {
         "en" : {
