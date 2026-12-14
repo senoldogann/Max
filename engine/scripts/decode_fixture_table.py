@@ -166,6 +166,7 @@ ROUTES: tuple[Route, ...] = (
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
+    ("POST", "/v1/runs/{run_id}/resume"): "no MaxKit call site resumes a run yet",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
