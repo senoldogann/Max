@@ -90,9 +90,26 @@ class QuestionItem(BaseModel):
     options: list[QuestionOption] = Field(min_length=2, max_length=MAX_OPTIONS)
 
 
+class PageItem(BaseModel):
+    """One entry of the stored array: a workspace page shown whole (task 559).
+
+    ``html`` is the page with the files it names written in and its sandbox
+    policy at the top; the app shows it in a sandboxed web view that loads
+    nothing else. It is built by ``present_page``, never from page text.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=128)
+    type: Literal["page"]
+    fallback: str = Field(default="", max_length=8192)
+    title: str = Field(min_length=1, max_length=MAX_TITLE)
+    html: str = Field(min_length=1, max_length=65_536)
+
+
 #: Every item type a message may carry. A new type joins this union, and its
 #: ``type`` literal is what the app and the OpenAPI schema discriminate on.
-MessageItem = Annotated[CardsItem | QuestionItem, Field(discriminator="type")]
+MessageItem = Annotated[CardsItem | QuestionItem | PageItem, Field(discriminator="type")]
 
 _ITEMS: TypeAdapter[list[MessageItem]] = TypeAdapter(list[MessageItem])
 
@@ -189,4 +206,15 @@ def cards_item(tool_call_id: str, cards: list[Card]) -> CardsItem:
         type="cards",
         fallback=card_fallback_lines(cards),
         cards=cards,
+    )
+
+
+def page_item(tool_call_id: str, title: str, html: str) -> PageItem:
+    """Build the stored entry for one shown page."""
+    return PageItem(
+        id=tool_call_id,
+        type="page",
+        fallback=title,
+        title=title,
+        html=html,
     )

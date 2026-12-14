@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from maxd.api import create_app
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -27,8 +28,13 @@ class SubagentProvider:
     """Main starts a sub-agent, which searches; then the reply lands."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
+        del messages, system_prompt, mcp, choice
         yield ToolCall(id="task-1", name="Task")
         yield ToolCall(id="search-1", name="web_search", agent=1, depth=1)
         yield TextDelta(text="Aramayı yaptım. Sonuç hazır.")

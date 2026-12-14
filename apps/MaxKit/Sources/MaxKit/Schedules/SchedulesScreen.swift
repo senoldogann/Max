@@ -15,19 +15,30 @@ public struct SchedulesScreen: View {
 
     @Bindable private var session: SchedulesSession
     private let title: Title
+    /// Opens one conversation in Chat: a schedule editor's "Open chat"
+    /// for its home chat (task 567). Nil where the host has no chat to
+    /// open, and the editor then offers none.
+    private let onOpenConversation: ((String) -> Void)?
     @State private var editor: ScheduleEditorTarget?
     @State private var deletingSchedule: Schedule?
 
-    public init(session: SchedulesSession) {
+    public init(
+        session: SchedulesSession, onOpenConversation: ((String) -> Void)? = nil
+    ) {
         self.session = session
         self.title = .shown
+        self.onOpenConversation = onOpenConversation
     }
 
     /// The screen without its large "Schedules" title, for a host that
     /// already names the segment; it starts right under the host's own bar.
-    public init(embeddedSession session: SchedulesSession) {
+    public init(
+        embeddedSession session: SchedulesSession,
+        onOpenConversation: ((String) -> Void)? = nil
+    ) {
         self.session = session
         self.title = .embedded
+        self.onOpenConversation = onOpenConversation
     }
 
     public var body: some View {
@@ -39,6 +50,18 @@ public struct SchedulesScreen: View {
                         .padding(.bottom, MaxTheme.Spacing.sectionGap)
                 }
                 if let failure = session.failure, !session.schedules.isEmpty {
+                    MaxInlineError(message: failure, action: retry)
+                        .padding(.bottom, 8)
+                }
+                // Only beside rows to hold, or while a hold is on and
+                // there is no other way to release it.
+                if let holdPaused = session.holdPaused, holdPaused || !session.schedules.isEmpty {
+                    holdRow
+                }
+                // A hold that could not be read leaves no switch to show
+                // its reason on, so the reason stands on its own instead
+                // of disappearing with the switch.
+                if let failure = session.holdFailure, session.holdPaused == nil {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, 8)
                 }
@@ -59,7 +82,15 @@ public struct SchedulesScreen: View {
         // (task 304). An unchanged session still loads once.
         .task(id: ObjectIdentifier(session)) { await session.loadIfStale(now: .now) }
         .sheet(item: $editor, onDismiss: session.clearSheetFailure) { target in
-            ScheduleEditorSheet(session: session, schedule: target.schedule)
+            ScheduleEditorSheet(
+                session: session, schedule: target.schedule,
+                onOpenChat: onOpenConversation.map { open in
+                    { conversationID in
+                        editor = nil
+                        open(conversationID)
+                    }
+                }
+            )
         }
         .confirmationDialog(
             Text(localized("Delete this schedule?")),
@@ -107,6 +138,58 @@ public struct SchedulesScreen: View {
             rows
             createRow
         }
+    }
+
+    /// "Pause all schedules": the scheduler-wide hold, above the rows it
+    /// holds. On stops new starts only; a task already running keeps
+    /// going (Stop everything is the way to end those).
+    private var holdRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            MaxIcon.clockThree.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: MaxTheme.Spacing.rowIconColumn)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                MaxTheme.text(localized("Pause all schedules"), style: .rowTitle)
+                if session.holdPaused == true {
+                    MaxTheme.text(
+                        localized("No schedule will start. Tasks already running keep going."),
+                        style: .caption
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if let failure = session.holdFailure {
+                    MaxTheme.verbatim(failure, style: .caption, color: .destructive)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: holdBinding) {
+                Text(localized("Pause all schedules"))
+            }
+            .toggleStyle(.maxSwitch)
+            .labelsHidden()
+            .disabled(session.isHoldChanging)
+            .accessibilityIdentifier("schedules-pause-all")
+        }
+        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+    }
+
+    /// The hold switch; flipping it asks the session to pause or resume
+    /// every schedule at once.
+    private var holdBinding: Binding<Bool> {
+        Binding(
+            get: { session.holdPaused ?? false },
+            set: { isOn in
+                if isOn != (session.holdPaused ?? false) {
+                    Task { await session.setHoldPaused(isOn) }
+                }
+            }
+        )
     }
 
     private var rows: some View {

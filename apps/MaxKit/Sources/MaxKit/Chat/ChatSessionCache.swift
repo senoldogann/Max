@@ -5,34 +5,42 @@ extension ChatSession {
     /// written does not break the chat: the next start simply has no cache.
     ///
     /// Only the snapshot is taken here, on the main actor. Mapping, encoding
-    /// and the file write run off it, each write after the one before, so the
-    /// newest transcript is the one left on disk.
+    /// and the file write run off it in cache-file order, including during
+    /// handover when both sessions still share the cache.
     func writeCache() {
-        guard let cacheStore, let conversationID else { return }
+        guard !isShutDown, let cacheStore, let conversationID else { return }
         let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
         let messages = transcript.messages.filter { !unaccepted.contains($0.id) }
         let savedAt = Date.now
-        let previous = cacheWrite
-        cacheWrite = Task.detached(priority: .utility) {
-            await previous?.value
+        let scope = client.pendingChatScope()
+        cacheWrite = cacheStore.enqueueMutation {
             saveChatCache(
-                chatCache(of: messages, conversationID: conversationID, savedAt: savedAt),
+                chatCache(of: messages, scope: scope, conversationID: conversationID, savedAt: savedAt),
                 to: cacheStore
             )
         }
+    }
+
+    /// Stops everything this session runs and waits for its last cache
+    /// write, so a caller that forgets the pairing can delete the cache and
+    /// the pending journal after it without a late write bringing them back.
+    public func shutDown() async {
+        isShutDown = true
+        stopWatching()
+        postTask?.cancel()
+        await postTask?.value
+        await cacheWrite?.value
     }
 }
 
 extension ChatSession {
     /// Drops the deleted chat from the cache, so the next unreachable start
     /// never paints it. Only a cache holding that chat goes; another
-    /// chat's cache stays. The removal queues behind the last cache write,
-    /// so a write already in flight cannot bring the deleted chat back.
+    /// chat's cache stays. The removal follows earlier writes and precedes
+    /// later writes to the same cache, even from a replacement session.
     func forgetCachedConversation(id: String) {
         guard let cacheStore else { return }
-        let previous = cacheWrite
-        cacheWrite = Task.detached(priority: .utility) {
-            await previous?.value
+        cacheWrite = cacheStore.enqueueMutation {
             removeCachedConversation(id: id, from: cacheStore)
         }
     }
@@ -50,10 +58,13 @@ private func removeCachedConversation(id: String, from store: ChatCacheStore) {
     }
 }
 
-/// The cache for these messages of one conversation.
-func chatCache(of messages: [ChatMessage], conversationID: String, savedAt: Date) -> ChatCache {
+/// The cache for these messages of one conversation, written by the pairing `scope`.
+func chatCache(
+    of messages: [ChatMessage], scope: String, conversationID: String, savedAt: Date
+) -> ChatCache {
     ChatCache(
         version: ChatCache.currentVersion,
+        scope: scope,
         conversationID: conversationID,
         messages: messages.map { messageOut(from: $0, conversationID: conversationID) },
         savedAt: savedAt

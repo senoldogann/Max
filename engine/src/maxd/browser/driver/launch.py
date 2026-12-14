@@ -30,22 +30,52 @@ async def launch_context(config: BrowserConfig) -> tuple[Playwright, BrowserCont
     files adapter copies each one into the run's downloads folder.
     """
     playwright = await async_playwright().start()
+    # Two explicit calls, so every argument stays typed: the
+    # production launch, and the test launch that adds
+    # --host-resolver-rules (tests only: map a named test host onto
+    # a loopback port, so the fixture needs no privileged port;
+    # production never sets host_resolver_rules).
     try:
-        context = await playwright.chromium.launch_persistent_context(
-            user_data_dir=str(config.profile_dir),
-            channel=config.channel,
-            headless=config.headless,
-            viewport={"width": config.viewport_width, "height": config.viewport_height},
-            accept_downloads=True,
-            # Playwright adds --no-sandbox unless asked not to; branded
-            # Chrome then shows its "unsupported flag" banner. The bundled
-            # Chromium in CI keeps the default so it starts in a container.
-            chromium_sandbox=config.channel is not None,
-            # Do not announce automation, and use the real Keychain key
-            # instead of Playwright's mock keychain (see
-            # ignored_default_args). No JS or user-agent change.
-            ignore_default_args=ignored_default_args(config.channel),
-        )
+        if config.host_resolver_rules is None:
+            context = await playwright.chromium.launch_persistent_context(
+                user_data_dir=str(config.profile_dir),
+                channel=config.channel,
+                headless=config.headless,
+                viewport={
+                    "width": config.viewport_width,
+                    "height": config.viewport_height,
+                },
+                accept_downloads=True,
+                # Tests only: a local HTTPS fixture with a
+                # self-signed certificate. Production never sets
+                # ignore_https_errors.
+                ignore_https_errors=config.ignore_https_errors,
+                # Playwright adds --no-sandbox unless asked not to;
+                # branded Chrome then shows its "unsupported flag"
+                # banner. The bundled Chromium in CI keeps the
+                # default so it starts in a container.
+                chromium_sandbox=config.channel is not None,
+                # Do not announce automation, and use the real
+                # Keychain key instead of Playwright's mock keychain
+                # (see ignored_default_args). No JS or user-agent
+                # change.
+                ignore_default_args=ignored_default_args(config.channel),
+            )
+        else:
+            context = await playwright.chromium.launch_persistent_context(
+                user_data_dir=str(config.profile_dir),
+                channel=config.channel,
+                headless=config.headless,
+                viewport={
+                    "width": config.viewport_width,
+                    "height": config.viewport_height,
+                },
+                accept_downloads=True,
+                ignore_https_errors=config.ignore_https_errors,
+                chromium_sandbox=config.channel is not None,
+                ignore_default_args=ignored_default_args(config.channel),
+                args=[f"--host-resolver-rules={config.host_resolver_rules}"],
+            )
     except BaseException:
         await playwright.stop()
         raise

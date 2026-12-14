@@ -52,7 +52,10 @@ class DeletedChatTestCase: StaleLoadTestCase {
     /// A second session on the same engine and the same stores, as a root
     /// makes when it replaces one or after the app was killed.
     func makeSuccessor(of session: ChatSession, store: ChatCacheStore) -> ChatSession {
-        let successor = ChatSession(client: session.client, speaker: StaleLoadSilentSpeaker(), cacheStore: store)
+        let successor = ChatSession(
+            client: session.client, speaker: StaleLoadSilentSpeaker(), cacheStore: store,
+            lastReached: nil
+        )
         successor.setForegroundActive(false)
         addTeardownBlock { @MainActor in successor.stopWatching() }
         return successor
@@ -151,6 +154,21 @@ class DeletedChatTestCase: StaleLoadTestCase {
         try await held("GET /v1/version").answer(versionJSON)
         try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
         try await answerMessages("A")
+    }
+
+    /// Answers a start that opens the chat the replaced session had open:
+    /// the version, that chat's messages and the chat itself. Such a start
+    /// never lists the chats (task 379, item 1).
+    func answerStartOpeningCarried(_ id: String) async throws {
+        try await held("GET /v1/version").answer(versionJSON)
+        try await answerCarriedChat(id)
+    }
+
+    /// Answers the two requests a carried start makes for its chat when
+    /// something else already answers every version check.
+    func answerCarriedChat(_ id: String) async throws {
+        try await answerMessages(id)
+        try await answerMode(id)
     }
 
     /// Opens A and sends one message whose post maxd holds.

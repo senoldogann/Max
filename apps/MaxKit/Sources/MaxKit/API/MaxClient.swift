@@ -118,10 +118,14 @@ public actor MaxClient {
         self.diagnostics = diagnostics
     }
 
-    /// Keep a journal scoped to the paired endpoint; never store the token itself.
-    /// The token stays out of the scope on purpose: maxd rotates it, and a
-    /// rotated token must not orphan the messages still waiting in the journal.
-    func pendingChatScope() -> String {
+    /// The pairing's name for the files the chat keeps on this device: the
+    /// pending-message journal's folder and the chat cache's scope. A hash
+    /// of the paired endpoint, so another Mac or a new pairing gets another
+    /// name. The token stays out of the scope on purpose: maxd rotates it,
+    /// and a rotated token must not orphan the messages still waiting in the
+    /// journal. The token itself is never stored. Nonisolated: it reads only
+    /// constants, so the cache writes can take the name off the main actor.
+    nonisolated func pendingChatScope() -> String {
         let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)".utf8)
         return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
     }
@@ -170,6 +174,27 @@ public actor MaxClient {
         try await perform(.get, path: "v1/permissions")
     }
 
+    // MARK: - Settings
+
+    /// The engine settings the Mac's Claude section edits. The route exists on
+    /// the Mac listener only, so the phone never calls it.
+    public func claudeSettings() async throws -> EngineSettings {
+        let out: EngineSettingsOut = try await perform(.get, path: "v1/settings")
+        return out.settings
+    }
+
+    /// Saves the Claude model and effort; the engine restarts to apply them.
+    /// maxd answers 422 for a model or effort its schema refuses.
+    public func saveClaudeSettings(_ settings: EngineSettings) async throws {
+        try await performVoid(
+            .put,
+            path: "v1/settings/claude",
+            body: EngineSettingsBody(
+                claudeModel: settings.claudeModel, claudeEffort: settings.claudeEffort.rawValue
+            )
+        )
+    }
+
     public func createConversation(title: String?) async throws -> ConversationOut {
         try await perform(
             .post, path: "v1/conversations", body: CreateConversationRequest(title: title)
@@ -204,6 +229,12 @@ public actor MaxClient {
     /// before it has a message. maxd answers 404 for an unknown id.
     public func conversation(id: String) async throws -> ConversationOut {
         try await perform(.get, path: "v1/conversations/\(id)")
+    }
+
+    /// One conversation's change token, for the watch's live-update poll.
+    /// maxd answers 404 when the chat no longer exists.
+    public func conversationChange(id: String) async throws -> ConversationChangeOut {
+        try await perform(.get, path: "v1/conversations/\(id)/change")
     }
 
     public func messages(conversationID: String) async throws -> [MessageOut] {

@@ -206,6 +206,7 @@ public enum ToolStepOutcome: OpenEnum {
 public enum ToolStepReason: OpenEnum {
     case ownerDenied
     case approvalExpired
+    case alreadyAsking
     case policyBlocked
     case policyUnreadable
     case hardDenied
@@ -219,6 +220,7 @@ public enum ToolStepReason: OpenEnum {
         switch rawValue {
         case "owner_denied": self = .ownerDenied
         case "approval_expired": self = .approvalExpired
+        case "already_asking": self = .alreadyAsking
         case "policy_blocked": self = .policyBlocked
         case "policy_unreadable": self = .policyUnreadable
         case "hard_denied": self = .hardDenied
@@ -235,6 +237,7 @@ public enum ToolStepReason: OpenEnum {
         switch self {
         case .ownerDenied: return "owner_denied"
         case .approvalExpired: return "approval_expired"
+        case .alreadyAsking: return "already_asking"
         case .policyBlocked: return "policy_blocked"
         case .policyUnreadable: return "policy_unreadable"
         case .hardDenied: return "hard_denied"

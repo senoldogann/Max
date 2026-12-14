@@ -8,85 +8,41 @@ here; the chooser registry and downloads stay there.
 import asyncio
 from contextlib import suppress
 from dataclasses import dataclass, field
+from typing import cast
 
-from playwright.async_api import ElementHandle, FileChooser, FilePayload, Frame, JSHandle, Page
+from playwright.async_api import ElementHandle, FileChooser, FilePayload, Frame, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.browser.driver.act import resolve_ref
 from maxd.browser.driver.types import (
     ApprovalTargetChangedError,
-    BrowserClosedError,
     BrowserDriverError,
     ElementRef,
     StaleRefError,
     TargetNotActionableError,
     UploadRefusal,
-    UploadRefusedError,
-    UploadReplacedError,
-    UploadUnconfirmedError,
 )
-from maxd.browser.failures import closed_hint, is_closed, log_browser_failure
+from maxd.browser.driver.upload_record import UploadRecord, closed_upload_error
+from maxd.browser.failures import is_closed, log_browser_failure
 
-#: One bounded read of a file input (rounds 8 and 9): its
-#: ``multiple``, or ``"folder"`` for a ``webkitdirectory`` input, or
-#: ``"detached"`` for one no longer in the document, or ``null`` for
-#: anything that is not a file input. Playwright refuses a buffer
-#: upload to a folder input before setting anything, and a detached
-#: input must not be filled at all; neither may read as unconfirmed.
-#: The facts are read in the page's main world, so a page that
-#: overrides the getters can lie about them (round 9, accepted). A
-#: lie that makes the input look unusable (one file only, a folder,
-#: detached) only refuses. The other way round: a one-file input
-#: that claims ``multiple`` and is given several files, or a folder
-#: input that hides ``webkitdirectory``, gets past the card, and
-#: Playwright then raises before setting anything, which reads as
-#: unconfirmed. Two lies end in a success the page's visible input
-#: never sees: a detached input that claims to be connected is
-#: filled, and an input of another type that claims ``type``
-#: ``file`` has nothing set while Playwright reports no error. None
-#: of these gives a page a file the owner did not approve for it.
+#: One bounded read of a file input: ``[multiple, isConnected]``,
+#: ``"folder"`` for a ``webkitdirectory`` input (Playwright
+#: refuses a buffer upload to one before setting anything; that
+#: may not read as unconfirmed), or ``null`` for a non-file
+#: input. A detached input by ref must not be filled; a
+#: chooser's detached input takes the files. Read in the page's
+#: main world, so overridden getters can lie (accepted):
+#: unusable-looking only refuses; a one-file input claiming
+#: ``multiple`` or a folder hiding ``webkitdirectory`` gets past
+#: the card and Playwright raises before setting anything
+#: (unconfirmed); a detached input claiming connected is filled;
+#: another type claiming ``file`` sets nothing, no error. None
+#: gives a page an unapproved file.
 _FILE_INPUT_CHECK = (
     "(node) => !(node instanceof HTMLInputElement) || node.type !== 'file' ? null"
-    " : !node.isConnected ? 'detached'"
-    " : node.webkitdirectory ? 'folder' : node.multiple"
+    " : node.webkitdirectory ? 'folder' : [node.multiple, node.isConnected]"
 )
-_UNCONFIRMED = (
-    "The browser did not confirm the upload; the page may already have the "
-    "files. Look at the page before trying again."
-)
-#: The record says the input was already out of the page when the
-#: files were given. A page that still holds that input and
-#: listens on it has the files all the same, so the sentence
-#: claims only what the record shows and tells the agent to look
-#: first: it uploads again only if the page does not show them.
-_REPLACED = (
-    "The file input was no longer in the page when the files were given. "
-    "Look at the page: if it does not show the files, call browser_upload "
-    "again with the input the page shows now."
-)
-#: Installed on the input itself before the fill, on the same
-#: handle: a one-shot capture listener for ``input`` records
-#: whether the event's composed path reached the window, which is
-#: true only while the input is in the page. The record object is
-#: returned as a handle only Max holds; nothing is written on the
-#: page's node or window. Playwright's buffer fill sets the files
-#: and dispatches ``input`` (bubbles, composed) and then ``change``
-#: on the element in one step, and the chooser answer delegates to
-#: the same element fill, so the listener runs at the moment the
-#: files are given, before any change listener can take the files
-#: and remove or replace the input. A listener that stops the event
-#: earlier in the capture phase leaves no record, and the listener
-#: runs in the page's own world, so a page that dispatches its own
-#: ``input`` or rewrites the DOM functions can forge the record.
-_INSTALL_RECORD = """(node) => {
-  const record = {inPage: null};
-  node.addEventListener('input', (event) => {
-    record.inPage = event.composedPath().includes(node.ownerDocument.defaultView);
-  }, {capture: true, once: true});
-  return record;
-}"""
-_READ_RECORD = "(record) => record.inPage"
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,22 +65,19 @@ class InputFrame:
     handle: ElementHandle | None = field(default=None, repr=False, compare=False)
 
 
-def _closed(reason: str) -> BrowserClosedError:
-    """The closed result, with its hint, instead of target-changed (round 7)."""
-    return BrowserClosedError(
-        f"The browser could not give the page the files: {reason}.{closed_hint(reason)}"
-    )
+@dataclass(frozen=True, slots=True)
+class FileInputCheck:
+    """``multiple``, and whether the input is out of the document."""
+
+    multiple: bool
+    detached: bool
 
 
-class FileInputs:
+class FileInputs(UploadRecord):
     """Capture, check and fill one file input, every wait bounded."""
 
     def __init__(self, timeout_ms: int) -> None:
         self._timeout_ms = timeout_ms
-
-    @property
-    def _timeout_s(self) -> float:
-        return self._timeout_ms / 1000
 
     async def input_frame(self, page: Page, ref: str, issued: ElementRef) -> InputFrame:
         """The frame holding the element ``ref`` names, with its handle (task 327).
@@ -146,7 +99,7 @@ class FileInputs:
             # result with its hint, not "could not be read" (round 8).
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
-                raise _closed(reason) from error
+                raise closed_upload_error(reason) from error
             raise BrowserDriverError(f"ref {ref} could not be read; look again") from error
         try:
             frame = await handle.owner_frame()
@@ -154,7 +107,7 @@ class FileInputs:
             await self.dispose_handle(handle)
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
-                raise _closed(reason) from error
+                raise closed_upload_error(reason) from error
             raise BrowserDriverError(f"ref {ref} has no page URL; look again") from error
         if frame is None:
             await self.dispose_handle(handle)
@@ -168,47 +121,45 @@ class FileInputs:
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
-                raise _closed(reason) from error
+                raise closed_upload_error(reason) from error
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
         if frame is None:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
         return frame.url
 
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless ``handle`` is still a file input; return its ``multiple``.
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> FileInputCheck:
+        """Refuse unless ``handle`` is still a file input; return the check.
 
-        Run at capture on both paths (so several files to a one-file
-        input and a folder input are refused before the approval
-        card, rounds 8 and 9) and again in the recheck, before the
-        live refusal: evaluate has no timeout, so a busy frame could
-        hold it past a take-over and the fill would still deliver.
-        Bounded like ``handle_frame_url``. ``ref`` is ``None`` on the
-        chooser path, whose element is checked live in the recheck
-        too: Playwright raises "Non-multiple file input can only
-        accept single file", "Node is not an HTMLInputElement" and
-        "[webkitdirectory] input requires passing a path to a
-        directory" before anything is set, and those errors must not
-        read as "the page may already have the files". An input
-        re-rendered while the card waited is detached: its handle
-        still evaluates as a file input, so ``isConnected`` is read
-        in the same evaluate and a detached input is target-changed
-        (round 9).
+        Run at capture on both paths (several files to a one-file
+        input and a folder input are refused before the card) and
+        again in the recheck, before the live refusal, bounded
+        like ``handle_frame_url``: a busy frame must not hold the
+        check past a take-over and still deliver. Playwright's
+        errors for a non-multiple, non-input or folder element
+        raise before anything is set and must not read as "the
+        page may already have the files". ``isConnected`` is read
+        in the same evaluate: a detached input by ref (``ref`` is
+        not ``None``) is refused saying why; a chooser's detached
+        input is reported, not refused. The caller tells a
+        chooser input that left the page after capture from one
+        already out of it then.
         """
         try:
-            checked = await asyncio.wait_for(handle.evaluate(_FILE_INPUT_CHECK), self._timeout_s)
+            checked: object = await asyncio.wait_for(
+                handle.evaluate(_FILE_INPUT_CHECK), self._timeout_s
+            )
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
-                raise _closed(reason) from error
+                raise closed_upload_error(reason) from error
             raise ApprovalTargetChangedError(TARGET_CHANGED) from error
-        if checked == "detached":
-            raise ApprovalTargetChangedError(TARGET_CHANGED)
         if checked == "folder":
             raise TargetNotActionableError(
                 "this input takes a folder; Max uploads files only. "
                 "Choose an input that takes files, then call browser_upload again"
             )
-        if not isinstance(checked, bool):
+        facts = cast(list[object], checked) if isinstance(checked, list) else []
+        if len(facts) != 2 or not all(isinstance(fact, bool) for fact in facts):
             if ref is None:
                 raise TargetNotActionableError(
                     "the file chooser's input is not a file input any more; open it again"
@@ -217,7 +168,14 @@ class FileInputs:
                 f"ref {ref} is not a file input; click it with browser_act to open its file "
                 "chooser, then call browser_upload without a ref"
             )
-        return checked
+        multiple, connected = facts[0] is True, facts[1] is True
+        if not connected and ref is not None:
+            raise TargetNotActionableError(
+                f"ref {ref} is a file input that is no longer in the page; look again and "
+                "use the input the page shows now, or click its upload control with "
+                "browser_act and answer the chooser it opens"
+            )
+        return FileInputCheck(multiple=multiple, detached=not connected)
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
         """Release an element handle; a page already gone is not an error."""
@@ -236,7 +194,7 @@ class FileInputs:
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
-                raise _closed(reason) from error
+                raise closed_upload_error(reason) from error
             raise BrowserDriverError("the file chooser's frame is gone; open it again") from error
         if frame is None:
             raise BrowserDriverError("the file chooser's frame is gone; open it again")
@@ -274,30 +232,21 @@ class FileInputs:
         files were given: a page that took the files and then
         removed or replaced the input reads as a success, an input
         already out of the page reads as replaced, and no record
-        (the event never reached the listener) or a failed read is
-        unconfirmed.
+        (no event matching the files reached the listener) or a
+        failed read is unconfirmed.
         """
         if await self._owner_frame(handle) is None:
             raise ApprovalTargetChangedError(TARGET_CHANGED)
-        record = await self._install_record(handle)
-        try:
-            if denied := refusal():
-                raise UploadRefusedError(denied)
-            try:
-                await asyncio.wait_for(
-                    handle.set_input_files(files, timeout=self._timeout_ms), self._timeout_s
-                )
-            except (PlaywrightError, TimeoutError) as error:
-                reason = log_browser_failure("browser_upload", error)
-                if is_closed(reason):
-                    raise _closed(reason) from error
-                raise UploadUnconfirmedError(_UNCONFIRMED) from error
-            await self._confirm_record(record)
-        finally:
-            await self._dispose_record(record)
+        await self._give_with_record(
+            handle, files, refusal, lambda: handle.set_input_files(files, timeout=self._timeout_ms)
+        )
 
     async def answer_chooser(
-        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
+        self,
+        chooser: FileChooser,
+        files: list[FilePayload],
+        refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         """Give ``files`` to ``chooser``; the same two bounded steps as the fill.
 
@@ -313,72 +262,20 @@ class FileInputs:
         tool read them after the gate, so what the page gets is what
         was checked. The chooser element gets the same in-page
         record as the fill path, installed before the refusal read
-        and read once after a successful answer.
+        and read once after a successful answer. ``detached`` says
+        the element was already out of the page when the upload
+        started -- the page opened the chooser from it -- so the
+        record reading out of the page is that case, not replaced.
         """
         if await self._owner_frame(chooser.element) is None:
             raise BrowserDriverError("the file chooser is gone; open it again")
-        record = await self._install_record(chooser.element)
-        try:
-            if denied := refusal():
-                raise UploadRefusedError(denied)
-            try:
-                await asyncio.wait_for(
-                    chooser.set_files(files, timeout=self._timeout_ms), self._timeout_s
-                )
-            except (PlaywrightError, TimeoutError) as error:
-                reason = log_browser_failure("browser_upload", error)
-                if is_closed(reason):
-                    raise _closed(reason) from error
-                raise UploadUnconfirmedError(_UNCONFIRMED) from error
-            await self._confirm_record(record)
-        finally:
-            await self._dispose_record(record)
-
-    async def _install_record(self, handle: ElementHandle) -> JSHandle:
-        """Install the in-page record on ``handle``; bounded like the other steps.
-
-        This happens before any byte has left, so a failure or
-        time-out gets the recheck's own failure result,
-        target-changed, not unconfirmed; a closed browser keeps
-        its own result.
-        """
-        try:
-            return await asyncio.wait_for(handle.evaluate_handle(_INSTALL_RECORD), self._timeout_s)
-        except (PlaywrightError, TimeoutError) as error:
-            reason = log_browser_failure("browser_upload", error)
-            if is_closed(reason):
-                raise _closed(reason) from error
-            raise ApprovalTargetChangedError(TARGET_CHANGED) from error
-
-    async def _confirm_record(self, record: JSHandle) -> None:
-        """Read the in-page record once after a successful fill; bounded.
-
-        ``True`` is a success, whatever the page did with the
-        input afterwards. ``False`` is the replaced result: the
-        input was already out of the page when the files were
-        given. No record (no ``input`` event reached the record's
-        listener, for example a page that stopped it earlier in
-        the capture phase), a failed read and a time-out cannot
-        tell, so they are unconfirmed; a closed browser keeps its
-        own result.
-        """
-        try:
-            in_page = await asyncio.wait_for(record.evaluate(_READ_RECORD), self._timeout_s)
-        except (PlaywrightError, TimeoutError) as error:
-            reason = log_browser_failure("browser_upload", error)
-            if is_closed(reason):
-                raise _closed(reason) from error
-            raise UploadUnconfirmedError(_UNCONFIRMED) from error
-        if in_page is True:
-            return
-        if in_page is False:
-            raise UploadReplacedError(_REPLACED)
-        raise UploadUnconfirmedError(_UNCONFIRMED)
-
-    async def _dispose_record(self, record: JSHandle) -> None:
-        """Release the record handle; bounded, and its failure changes no result."""
-        with suppress(PlaywrightError, TimeoutError):
-            await asyncio.wait_for(record.dispose(), self._timeout_s)
+        await self._give_with_record(
+            chooser.element,
+            files,
+            refusal,
+            lambda: chooser.set_files(files, timeout=self._timeout_ms),
+            detached=detached,
+        )
 
     async def _owner_frame(self, handle: ElementHandle) -> Frame | None:
         """Bounded ``owner_frame``; failing here means no bytes can have left.
@@ -391,5 +288,5 @@ class FileInputs:
         except (PlaywrightError, TimeoutError) as error:
             reason = log_browser_failure("browser_upload", error)
             if is_closed(reason):
-                raise _closed(reason) from error
+                raise closed_upload_error(reason) from error
             return None

@@ -25,8 +25,8 @@ from maxd.store.db import connect, initialize_database
 from maxd.store.runs import Run, RunEvent
 
 _RUN_COLUMNS = (
-    "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id,"
-    " activity_title, activity_outcome, activity_narrative"
+    "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id, "
+    "steered_into, activity_title, activity_outcome, activity_narrative"
 )
 
 type _RunRow = tuple[
@@ -36,6 +36,7 @@ type _RunRow = tuple[
     str,
     str | None,
     ApprovalMode,
+    str | None,
     str | None,
     str | None,
     str | None,
@@ -54,9 +55,10 @@ def _row_to_run(row: _RunRow) -> Run:
         approval_mode=row[5],
         provider=row[6],
         schedule_id=row[7],
-        activity_title=row[8],
-        activity_outcome=row[9],
-        activity_narrative=row[10],
+        steered_into=row[8],
+        activity_title=row[9],
+        activity_outcome=row[10],
+        activity_narrative=row[11],
     )
 
 
@@ -112,16 +114,16 @@ _ORDER = " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id 
 #: Finished runs, plus scheduled runs waiting on an approval.
 _FINISHED_OR_WAITING = (
     f"SELECT {_RUN_COLUMNS} FROM runs"
-    " WHERE status IN ('done', 'error')"
+    " WHERE steered_into IS NULL AND (status IN ('done', 'error')"
     " OR (status = 'running' AND schedule_id IS NOT NULL"
     " AND EXISTS (SELECT 1 FROM approvals a"
-    " WHERE a.run_id = runs.id AND a.status = 'pending'))" + _ORDER
+    " WHERE a.run_id = runs.id AND a.status = 'pending')))" + _ORDER
 )
 
 #: Every run, in flight or finished.
 _ALL_RUNS = (
-    f"SELECT {_RUN_COLUMNS} FROM runs WHERE status IN ('queued', 'running', 'done', 'error')"
-    + _ORDER
+    f"SELECT {_RUN_COLUMNS} FROM runs WHERE steered_into IS NULL"
+    " AND status IN ('queued', 'running', 'done', 'error')" + _ORDER
 )
 
 
@@ -217,14 +219,12 @@ def _engine_title_kinds(
 
 def _main_chat_id(connection: sqlite3.Connection) -> str | None:
     """The owner's main chat: the chat conversation with the newest
-    activity, the same pick the apps make on a cold connect. A scheduled
-    run's conversation is never the main chat."""
+    activity, the same pick the apps make on a cold connect. A schedule
+    or engine conversation is never the main chat."""
     row = cast(
         "tuple[str] | None",
         connection.execute(
-            "SELECT c.id FROM conversations c"
-            " WHERE NOT EXISTS (SELECT 1 FROM runs r"
-            " WHERE r.conversation_id = c.id AND r.schedule_id IS NOT NULL)"
+            "SELECT c.id FROM conversations c WHERE c.kind = 'chat'"
             " ORDER BY coalesce("
             "(SELECT max(m.created_at) FROM messages m WHERE m.conversation_id = c.id),"
             " c.created_at) DESC, c.id DESC LIMIT 1"

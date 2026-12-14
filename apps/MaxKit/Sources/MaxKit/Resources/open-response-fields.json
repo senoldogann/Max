@@ -60,6 +60,98 @@
     "type": "EngineFeature"
   },
   {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].kind",
+    "type": "MessageKind"
+  },
+  {
+    "field": "GET /v1/schedules response 200[].conversation_id",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].category",
+    "type": "ApprovalCategory"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].title_key",
+    "type": "ApprovalTitleKey"
+  },
+  {
+    "field": "GET /v1/approvals response 200[].icon",
+    "type": "ApprovalIcon"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.category",
+    "type": "ApprovalCategory"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.categories[]",
+    "type": "ApprovalCategory"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.title_key",
+    "type": "ApprovalTitleKey"
+  },
+  {
+    "field": "POST /v1/approvals/{approval_id}/decision response 200.icon",
+    "type": "ApprovalIcon"
+  },
+  {
+    "field": "GET /v1/policy response 200.categories[].id",
+    "type": "PolicyCategoryID"
+  },
+  {
+    "field": "PATCH /v1/policy/categories/{category_id} response 200.categories[].id",
+    "type": "PolicyCategoryID"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.category",
+    "type": "ApprovalCategory"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.categories[]",
+    "type": "ApprovalCategory"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_key",
+    "type": "ApprovalTitleKey"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<approval_requested>.icon",
+    "type": "ApprovalIcon"
+  },
+  {
+    "field": "GET /v1/activity response 200[].error_detail.kind",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].failure.code",
+    "type": "RunErrorCode"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].failure.error_detail.kind",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/feed response 200[].error_detail.kind",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<error>.code",
+    "type": "RunErrorCode"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<error>.error_detail.kind",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/memory/{file} response 200.file",
+    "type": "MemoryDocumentFile"
+  },
+  {
+    "field": "PUT /v1/memory/{file} response 200.file",
+    "type": "MemoryDocumentFile"
+  },
+  {
     "field": "GET /v1/runs/{run_id}/steps response 200.groups[].steps[].kind",
     "type": "ToolStepKind"
   },

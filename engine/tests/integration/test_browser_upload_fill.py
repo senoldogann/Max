@@ -7,6 +7,7 @@ support.browser_upload and support.browser_verify.
 
 import asyncio
 from pathlib import Path
+from time import monotonic
 
 import pytest
 from playwright.async_api import ElementHandle, FileChooser, FilePayload, Frame, Page
@@ -46,7 +47,7 @@ def test_a_takeover_during_a_busy_fill_gets_no_file(
         inner_server, outer_server, outer_url = serve_pair()
         fixture = PolicyFixture(tmp_path, 5)
         service = make_service(tmp_path)
-        desktop = DesktopService(NoDesktop())
+        desktop = DesktopService(NoDesktop(), monotonic)
         tools = controlled_tools(
             service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
         )
@@ -143,9 +144,10 @@ def test_a_blocking_change_on_the_chooser_says_the_page_may_have_the_files(
         files: list[FilePayload],
         page: Page,
         refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         await blocking_change(7)(page)
-        await original_answer(self, run_id, chooser, files, page, refusal)
+        await original_answer(self, run_id, chooser, files, page, refusal, detached)
 
     monkeypatch.setattr(RunFiles, "answer", blocking_answer)
 
@@ -210,7 +212,7 @@ async def _takeover_during_the_first_step(
     inner_server, outer_server, outer_url = serve_pair()
     fixture = PolicyFixture(tmp_path, 5)
     service = make_service(tmp_path)
-    desktop = DesktopService(NoDesktop())
+    desktop = DesktopService(NoDesktop(), monotonic)
     tools = controlled_tools(
         service, desktop, fixture.gate, home=tmp_path, data_dir=tmp_path / "data"
     )

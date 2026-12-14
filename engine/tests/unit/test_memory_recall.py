@@ -14,7 +14,7 @@ from maxd.store import ConversationStore, initialize_database
 from maxd.store.conversation_delete import delete_conversation
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None)
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
 
 
 class _DenyGate:
@@ -116,7 +116,7 @@ def test_recall_never_returns_a_deleted_chat(tmp_path: Path) -> None:
     initialize_database(db)
     conversation_id = _chat(db, "Gone", ["silinecek kelime"])
     assert "Gone" in _recall(db, "silinecek")
-    delete_conversation(db, conversation_id)
+    delete_conversation(db, db.parent / "attachments", conversation_id)
     assert _recall(db, "silinecek") == "No past conversation matched."
 
 

@@ -85,6 +85,7 @@ enum MacConnection {
             client: LiveClient(session: .shared), baseURL: liveBaseURL, token: token,
             maxWidth: 1280, maxHeight: 800
         )
+        live.remoteInputAvailable = server.supports(.liveRemoteInput)
         // Its own connection, started only when the inspector's
         // Desktop segment is shown: showing another Space's desktop
         // is useful even though the Mac does not re-render the browser.
@@ -99,7 +100,10 @@ enum MacConnection {
     /// in the user's Caches folder.
     @MainActor
     private static func chatSession(client: MaxClient) -> ChatSession {
-        ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory())
+        ChatSession(
+            client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
+            lastReached: nil
+        )
     }
 
     var session: ChatSession? {

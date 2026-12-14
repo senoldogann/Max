@@ -8,23 +8,36 @@ saved mode deciding. A SOUL.md write always asks unless blocked, and so
 does giving a page a file the run did not download itself. An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
-multi-step act.
+multi-step act. Each check and each ``live`` reads the policy and the
+run state in one statement on one connection, off the event loop, so
+a locked database waits in a thread and never holds the loop
+(task 397).
 """
 
 import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
+from dataclasses import replace
 from time import perf_counter
+from typing import Protocol
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
-from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.presentation import approval_presentation, presentation_json
+from maxd.approvals.presentation import (
+    ApprovalPresentation,
+    approval_presentation,
+    presentation_json,
+)
 from maxd.approvals.summary import approval_summary, target_details
-from maxd.approvals.types import ApprovalRequest, ApprovalResolution
+from maxd.approvals.types import (
+    ApprovalOpenRefusal,
+    ApprovalRequest,
+    ApprovalResolution,
+    ApprovalTitleArgs,
+)
 from maxd.desktop.protected import (
     PROTECTED_APP_BUNDLE_IDS,
     PROTECTED_INPUT_DENIED,
@@ -35,7 +48,9 @@ from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
+from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
+from maxd.store.gate_state import GateState, read_gate_state
 from maxd.store.policy import (
     CATEGORIES,
     CategoryId,
@@ -52,6 +67,7 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
     "owner": "owner_denied",
     "block": "policy_blocked",
     "expired": "approval_expired",
+    "already_asking": "already_asking",
     "policy_unreadable": "policy_unreadable",
     "ended": "run_ended",
     "hard_deny": "hard_denied",
@@ -76,6 +92,9 @@ _RISK: dict[RiskCategory, CategoryId] = {
     RiskCategory.SEND: "send",
     RiskCategory.DELETE: "delete",
     RiskCategory.SYSTEM_SETTINGS: "system_settings",
+    # An unreadable click asks under the send choice: no wire category
+    # names it, and a form commit it might be is most often a send.
+    RiskCategory.UNKNOWN: "send",
 }
 
 _ENDED = "This run has ended. The action was not taken."
@@ -100,6 +119,9 @@ def _tool_category(tool: str) -> CategoryId | None:
     browser tools: a Block refuses it and an Ask asks (task 325 review).
     """
     if tool.startswith("browser_") or tool == "web_fetch":
+        return "web_browsing"
+    if tool == "fill_secret":
+        # A fill can sign in, so it is web browsing on the top-level host.
         return "web_browsing"
     if tool.startswith("desktop_"):
         return "desktop_control"
@@ -142,37 +164,98 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     itself reaches the gate as ``upload_run_file``, never ``upload``."""
     if tool == "memory_write" and target.name == "soul":
         return True
+    # Loading an extension is code that sees every page and every sign-in and is
+    # loaded again at each start (task 560): both cards are asked in every mode.
+    if tool == "browser_extension_load" and target.action in ("install", "persistence"):
+        return True
     return tool == "browser_upload" and target.action == "upload"
+
+
+def _blocking_category(
+    state: GateState, categories: tuple[CategoryId, ...], mode: ApprovalMode
+) -> CategoryId | None:
+    """The first applicable Block in catalog order, from one snapshot.
+
+    An unreadable policy blocks categorized tools, reported against
+    their first applicable category.
+    """
+    if not categories:
+        return None
+    if state.policy is None:
+        return categories[0]
+    for category in categories:
+        if effective_result(category, state.policy.choice_for(category), mode) == "block":
+            return category
+    return None
 
 
 def _blocked_reason(category: CategoryId) -> str:
     return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
 
 
+class RunLiveness(Protocol):
+    def is_live(self, run: RunContext) -> bool: ...
+
+
+def _redacted_presentation(
+    run: RunContext, presentation: ApprovalPresentation
+) -> ApprovalPresentation:
+    """The card with the run's filled secrets redacted from its title args and rows."""
+    redact = run.activity.redact
+    args = presentation.title_args
+    return replace(
+        presentation,
+        title_args=ApprovalTitleArgs(
+            site=redact(args.site),
+            app=redact(args.app),
+            control=redact(args.control),
+            goal=redact(args.goal),
+            file=redact(args.file),
+        ),
+        details=tuple(
+            replace(detail, value=redact(detail.value)) for detail in presentation.details
+        ),
+    )
+
+
+def _redacted_details(run: RunContext, details: JsonObject) -> JsonObject:
+    """``details`` with every string (and every string in a list) redacted
+    through the run's filled secrets."""
+    redacted: JsonObject = {}
+    for key, value in details.items():
+        if isinstance(value, str):
+            redacted[key] = run.activity.redact(value)
+        elif isinstance(value, list):
+            redacted[key] = [
+                run.activity.redact(item) if isinstance(item, str) else item for item in value
+            ]
+        else:
+            redacted[key] = value
+    return redacted
+
+
 class ApprovalGate:
-    def __init__(self, broker: ApprovalBroker, tokens: RunTokens, policy: PolicyStore) -> None:
+    def __init__(self, broker: ApprovalBroker, tokens: RunLiveness, policy: PolicyStore) -> None:
         self.broker = broker
         self.tokens = tokens
         self.policy = policy
 
-    def _blocking(
-        self, categories: tuple[CategoryId, ...], mode: ApprovalMode
-    ) -> CategoryId | None:
-        """The first applicable Block in catalog order, reading fresh.
+    def _snapshot(self, run: RunContext) -> GateState:
+        """The policy and the run state, fresh, in one read.
 
-        An unreadable policy blocks categorized tools, reported against
-        their first applicable category.
+        Both stores sit on the one engine database, so the read is one
+        statement on one connection. A gate built over two databases
+        (no production wiring does) keeps the separate reads rather
+        than reading the run state from the policy's database.
+        Synchronous: async callers run it in a thread.
         """
-        if not categories:
-            return None
+        if self.policy.database_path == self.broker.store.database_path:
+            return read_gate_state(self.policy.database_path, run.run_id)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
-            return categories[0]
-        for category in categories:
-            if effective_result(category, policy.choice_for(category), mode) == "block":
-                return category
-        return None
+            policy = None
+        return GateState(policy, self.broker.store.is_running(run.run_id))
 
     def asks_for_risk(self, run: RunContext, tool: str, target: ToolTarget) -> bool:
         """Whether ``check`` would ask because of the target's risk category.
@@ -242,10 +325,14 @@ class ApprovalGate:
         def live() -> bool:
             # Every allowed decision carries ``live`` so each step of a
             # multi-step act re-checks after a Stop and after a policy
-            # change to Block, not only approved risky steps.
-            if not self.tokens.is_live(run) or not self.broker.store.is_running(run.run_id):
+            # change to Block, not only approved risky steps. One
+            # snapshot read; callers on the event loop run it in a
+            # thread (``refusal_off_loop``, the drivers' step checks),
+            # and the desktop driver already calls it on its worker.
+            if not self.tokens.is_live(run):
                 return False
-            return self._blocking(categories, mode) is None
+            state = self._snapshot(run)
+            return state.running and _blocking_category(state, categories, mode) is None
 
         if not self.tokens.is_live(run):
             _REASON.set("ended")
@@ -269,9 +356,11 @@ class ApprovalGate:
             return GateDecision(False, refused_app_message(target.app_bundle_id))
         if primary is None:
             return GateDecision(True, live=live)
-        try:
-            policy = self.policy.read()
-        except PolicyCorruptError:
+        # One snapshot, off the loop: the policy and the run state the
+        # decision below rests on. ``live`` re-reads before each step,
+        # so a Block landing after this snapshot still refuses there.
+        state = await asyncio.to_thread(self._snapshot, run)
+        if state.policy is None:
             _REASON.set("policy_unreadable")
             return GateDecision(
                 False,
@@ -279,7 +368,7 @@ class ApprovalGate:
                 f"({categories[0]}). Do not retry this or an equivalent action.",
             )
         results: dict[CategoryId, EffectiveResult] = {
-            category: effective_result(category, policy.choice_for(category), mode)
+            category: effective_result(category, state.policy.choice_for(category), mode)
             for category in categories
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
@@ -287,7 +376,7 @@ class ApprovalGate:
             _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
         if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
-            if not live():
+            if not self.tokens.is_live(run) or not state.running:
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)
         return await self._ask(run, tool, target, categories, primary, live)
@@ -304,9 +393,13 @@ class ApprovalGate:
         _ASKED.set(True)
         started = perf_counter()
         started_at = utc_now_iso()
-        details = target_details(target)
-        summary = approval_summary(primary, details)
-        presentation = approval_presentation(tool, primary, target)
+        # The summary and details are owner-facing, and the target can
+        # carry a filled secret (a page echo, a field name): redact them
+        # — and the card built from the same target — through the run's
+        # ledger before they reach a card or the trail.
+        details = _redacted_details(run, target_details(target))
+        summary = run.activity.redact(approval_summary(primary, details))
+        presentation = _redacted_presentation(run, approval_presentation(tool, primary, target))
         details["presentation"] = presentation_json(presentation)
         try:
             status = await self.broker.request(
@@ -326,30 +419,81 @@ class ApprovalGate:
         except asyncio.CancelledError:
             record_cancelled_approval_step(run, tool, target, started_at, started)
             raise
+        if status not in ("allowed", "denied", "expired"):
+            # No card opened, so the owner was never asked: the line must
+            # not say ``asked`` and the answer must not claim a decision.
+            # There was no wait to record either, except a card that could
+            # not open because the run ended: that records as stopped,
+            # like the refusal it answers with.
+            _ASKED.set(False)
+            if status == "not_running":
+                record_approval_step(run, tool, target, None, started_at, started)
+            return await self._refused_without_card(run, categories, primary, summary, status)
         _RESOLUTION.set(status)
-        # No card opened and the run is still running: an earlier denial
-        # or expiry sticks for this run, so there was no wait to record.
-        # A card that could not open because the run ended records as
-        # stopped, like the refusal it answers with.
-        if status is not None or not self.broker.store.is_running(run.run_id):
-            record_approval_step(run, tool, target, status, started_at, started)
-        # A Block that landed while waiting (expiring this card) refuses
-        # as a Block, not as an owner decision, and never dispatches.
-        blocking = self._blocking(categories, run.approval_mode)
+        record_approval_step(run, tool, target, status, started_at, started)
+        # One fresh snapshot after the wait, off the loop. A Block that
+        # landed while waiting (expiring this card) refuses as a Block,
+        # not as an owner decision, and never dispatches.
+        state = await asyncio.to_thread(self._snapshot, run)
+        blocking = _blocking_category(state, categories, run.approval_mode)
         if blocking is not None:
             _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
         if status != "allowed":
             _REASON.set("owner" if status == "denied" else "expired")
-            if status is None:
-                # The store refused to open a card: the run is not running.
-                _REASON.set("ended")
             return GateDecision(
                 False,
                 f"The owner did not approve this: {summary}. "
                 "Do not retry this or an equivalent action.",
             )
-        if not live():
+        if not self.tokens.is_live(run) or not state.running:
             _REASON.set("ended")
             return GateDecision(False, _ENDED)
         return GateDecision(True, live=live)
+
+    async def _refused_without_card(
+        self,
+        run: RunContext,
+        categories: tuple[CategoryId, ...],
+        primary: CategoryId,
+        summary: str,
+        refusal: ApprovalOpenRefusal,
+    ) -> GateDecision:
+        """The truthful refusal when no card opened (task 424)."""
+        match refusal:
+            case "blocked":
+                # A Block landed between the policy read and the card
+                # opening; the store left no pending card to allow.
+                _REASON.set("block")
+                # One fresh snapshot, off the loop (task 397).
+                state = await asyncio.to_thread(self._snapshot, run)
+                blocking = _blocking_category(state, categories, run.approval_mode)
+                return GateDecision(False, _blocked_reason(blocking or primary))
+            case "not_running":
+                _REASON.set("ended")
+                return GateDecision(False, _ENDED)
+            case "already_pending":
+                _REASON.set("already_asking")
+                return GateDecision(
+                    False,
+                    "Another approval card for this run is already waiting for "
+                    "the owner, so this action was not shown to them and was "
+                    f"not taken: {summary}. Do not retry it until that card "
+                    "is decided.",
+                )
+            case "earlier_denied":
+                _REASON.set("owner")
+                return GateDecision(
+                    False,
+                    "The owner denied an earlier approval in this run, so no "
+                    f"new card was shown for this action: {summary}. "
+                    "Do not retry this or an equivalent action.",
+                )
+            case "earlier_expired":
+                _REASON.set("expired")
+                return GateDecision(
+                    False,
+                    "An earlier approval in this run expired unanswered, so "
+                    f"no new card was shown for this action: {summary}. "
+                    "Do not retry this or an equivalent action.",
+                )

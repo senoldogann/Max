@@ -18,9 +18,12 @@
 # Support/Max, Caches/Max and login item: run the Mac suite only on a Mac
 # without an installed Max.
 #
-# The engine environment is built once, before the phases, as its own logged
-# step, and each phase starts maxd with --no-sync. Both start waits are
-# deadline checks of MAX_E2E_START_SECONDS (default 90) against the clock.
+# The engine environment is built once, before the phases and before the
+# simulator boot, as its own logged step, and each phase starts maxd with
+# --no-sync. Inside the first phase's readiness wait that build took 27.5 s
+# on a CI runner and the wait gave up on a maxd that was still starting
+# (task 475). Both start waits are deadline checks of MAX_E2E_START_SECONDS
+# (default 90) against the clock.
 #
 # Each scheme is built once (build-for-testing) into the derived data the
 # workflow uses, the simulator boots next to the iOS build, and every phase
@@ -37,8 +40,9 @@
 # The phase a cancelled job stopped in is the exception: its files are kept as
 # the run left them, without the token search or the size bound.
 #
-# Mac: chat, approvals 120/30, ideas, permissions, pairing, offline, live,
-# recover, stopped. iOS: chat, approvals 120/30, ideas, permissions, recover.
+# Mac: chat, approvals 120/30, ideas, bubbles, permissions, pairing, offline,
+# live, recover, stopped. iOS: chat, approvals 120/30, ideas, bubbles,
+# permissions, recover.
 set -eu
 
 apps_dir=$(cd "$(dirname "$0")/.." && pwd)
@@ -289,15 +293,21 @@ build_engine() {
   export E2E_MAXD_NO_SYNC
 }
 
-# Boot the iPhone simulator in the background first: a cold boot on a CI
-# runner spends minutes in data migration, and neither the build nor the Mac
-# phases need it, so it overlaps the engine build and the iOS build below.
+build_engine
+
+# Boot the iPhone simulator in the background after the engine build: a cold
+# boot on a CI runner spends minutes in data migration, and neither the build
+# nor the Mac phases need it, so it overlaps the Xcode builds below. It stays
+# after the engine build on purpose (task 494): the iOS job's identical
+# `uv sync --frozen --compile-bytecode` took 89-200 s beside a booting
+# simulator and 3 s on the Mac job, which boots nothing, so the only thing
+# the two jobs differ in at that moment is the cold boot; it is kept off a
+# CPU-bound build and CI shows whether that was the whole cost. The boot
+# still has the Xcode builds to overlap, and the phases start later than both.
 if [ "$run_ios" -eq 1 ]; then
   xcrun simctl bootstatus "$iphone" -b >"$boot_log" 2>&1 &
   boot_pid=$!
 fi
-
-build_engine
 
 # Build each platform's scheme once, into the derived data the workflow's
 # build steps use, so the phases below only run tests on that build, and

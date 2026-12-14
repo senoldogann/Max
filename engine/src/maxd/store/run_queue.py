@@ -15,6 +15,7 @@ from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.goals import schedule_from_row
 from maxd.store.runs import Run
+from maxd.store.schedule_home import resolve_home
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,14 +28,16 @@ class MessageRun:
 
 
 def enqueue(path: Path, message: MessageRun) -> Run | None:
-    """Reserve a schedule slot and its chat, prompt and run in the same commit.
+    """Store a run and its prompt in one commit; claim a schedule slot with it.
 
-    A scheduled run gets a separate chat so old occurrences do not become
-    instructions in the next one. The chat has no stored title: the list
-    shows the schedule's prompt as its display title, and the apps show
-    their own localized fallback when there is no prompt left. Return None
-    if the target chat vanished or another writer changed/claimed the
-    schedule after the scheduler read it.
+    A scheduled run appends to its schedule's home chat (task 566) as
+    a ``queued`` run behind whatever that chat is doing, its prompt
+    stored as a ``scheduled_event`` user turn linked to the run; the
+    slot is consumed when the row is stored, so the slot starts at
+    most once. An ordinary run (an engine job) starts ``running`` in
+    its chat as before. Return None if the target chat vanished or
+    another writer changed/claimed the schedule after the scheduler
+    read it; then nothing is stored and the slot is not consumed.
     """
     stamp = datetime.now(UTC).isoformat()
     due = message.due
@@ -42,7 +45,7 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if due is not None:
-            conversation_id = _claim_schedule(db, due, stamp, message.approval_mode)
+            conversation_id = _claim_schedule(db, due, stamp)
             mode = message.approval_mode
         else:
             conversation_id = message.conversation_id
@@ -53,10 +56,8 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
     return run
 
 
-def _claim_schedule(
-    db: sqlite3.Connection, due: DueSlot, stamp: str, mode: ApprovalMode
-) -> str | None:
-    """Claim the due slot and open its chat; None when the schedule moved on."""
+def _claim_schedule(db: sqlite3.Connection, due: DueSlot, stamp: str) -> str | None:
+    """Claim the due slot and resolve its home chat; None when it moved on."""
     db.row_factory = sqlite3.Row
     current = schedule_from_row(
         db.execute("SELECT * FROM schedules WHERE id=?", (due.schedule.id,)).fetchone()
@@ -70,12 +71,7 @@ def _claim_schedule(
     if current is None or current != due.schedule or spent:
         return None
     db.execute("UPDATE schedules SET last_slot=? WHERE id=?", (due.at.isoformat(), due.schedule.id))
-    conversation_id = uuid4().hex
-    db.execute(
-        "INSERT INTO conversations (id, title, created_at, approval_mode) VALUES (?, ?, ?, ?)",
-        (conversation_id, None, stamp, mode),
-    )
-    return conversation_id
+    return resolve_home(db, current, stamp)
 
 
 def _conversation_mode(db: sqlite3.Connection, conversation_id: str | None) -> ApprovalMode | None:
@@ -97,16 +93,10 @@ def _insert_message_and_run(
     schedule_id: str | None,
     stamp: str,
 ) -> Run:
-    folded, turkish = search_keys(message.text)
-    db.execute(
-        "INSERT INTO messages (id, conversation_id, role, text, created_at,"
-        " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?)",
-        (uuid4().hex, conversation_id, message.text, stamp, folded, turkish),
-    )
     run = Run(
         uuid4().hex,
         conversation_id,
-        "running",
+        "queued" if schedule_id is not None else "running",
         stamp,
         None,
         mode,
@@ -124,6 +114,24 @@ def _insert_message_and_run(
             run.approval_mode,
             run.provider,
             run.schedule_id,
+        ),
+    )
+    folded, turkish = search_keys(message.text)
+    # A scheduled turn links to its run and carries its kind, so the
+    # chat queue can claim it and history can tell it from an owner
+    # turn. An engine job's prompt stays unlinked, as before.
+    db.execute(
+        "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id, kind,"
+        " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?, ?)",
+        (
+            uuid4().hex,
+            conversation_id,
+            message.text,
+            stamp,
+            run.id if schedule_id is not None else None,
+            "scheduled_event" if schedule_id is not None else None,
+            folded,
+            turkish,
         ),
     )
     return run
@@ -151,21 +159,26 @@ def latest_tidy_finish(path: Path) -> datetime | None:
     return datetime.fromisoformat(stamp) if stamp is not None else None
 
 
-def record_skipped_schedule(path: Path, due: DueSlot) -> bool:
-    """Record a one-off skipped as too late, consuming its slot once.
+def record_skipped_schedule(
+    path: Path, due: DueSlot, code: str = TOO_LATE_CODE, message: str = TOO_LATE_MESSAGE
+) -> bool:
+    """Record a slot skipped without running, consuming it once.
 
-    The claim, the chat, the prompt and a terminal error run commit
+    A one-off too late to run and a waiting slot stop everything
+    skipped both land here; ``code`` and ``message`` say which. The
+    claim, the home chat, the prompt and a terminal error run commit
     together, like ``enqueue``: the Activity feed derives its row
     from that run, so the owner sees the skip and why. False when
     the schedule moved on after the snapshot, so the next tick
-    offers the fresh one and the skip records then. The run never ran, so on
-    purpose it writes no diagnostics ``run_finalized`` line.
+    offers the fresh one and the skip records then. The run never
+    ran, so on purpose it writes no diagnostics ``run_finalized``
+    line.
     """
     stamp = datetime.now(UTC).isoformat()
     schedule = due.schedule
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        conversation_id = _claim_schedule(db, due, stamp, schedule.approval_mode)
+        conversation_id = _claim_schedule(db, due, stamp)
         if conversation_id is None:
             return False
         run = _insert_message_and_run(
@@ -184,7 +197,7 @@ def record_skipped_schedule(path: Path, due: DueSlot) -> bool:
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, 'error', ?, ?)",
             (
                 run.id,
-                json.dumps({"type": "error", "code": TOO_LATE_CODE, "message": TOO_LATE_MESSAGE}),
+                json.dumps({"type": "error", "code": code, "message": message}),
                 stamp,
             ),
         )

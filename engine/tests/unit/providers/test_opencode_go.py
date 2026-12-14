@@ -3,7 +3,9 @@ import unittest
 
 import httpx
 
-from maxd.providers.base import ChatMessage, Done, Error, Provider, TextDelta, ToolCall, Usage
+from maxd.attachments.records import PromptAttachment
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import ChatMessage, Done, Error, Provider, TextDelta
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 
@@ -19,7 +21,7 @@ _REPLY = (
 
 
 class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
-    async def test_protocol_events(self) -> None:
+    async def test_tool_free_wire_refuses_an_unsolicited_tool(self) -> None:
         sent: list[bytes] = []
 
         def reply(request: httpx.Request) -> httpx.Response:
@@ -33,16 +35,14 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
             events = [
                 event
                 async for event in provider.stream(
-                    [ChatMessage("user", "weather")], "be brief", None
+                    [ChatMessage("user", "weather")], "be brief", None, CLI_DEFAULT
                 )
             ]
         self.assertEqual(
             events,
             [
                 TextDelta("hi"),
-                ToolCall("call1", "weather", '{"city":"Oulu"}'),
-                Usage(12, 3),
-                Done(),
+                Error("malformed", "OpenCode Go requested a tool on a chat-only run."),
             ],
         )
 
@@ -80,7 +80,10 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [
-                event async for event in provider.stream([ChatMessage("user", "hi")], "", None)
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "hi")], "", None, CLI_DEFAULT
+                )
             ]
         self.assertEqual(
             events,
@@ -111,7 +114,10 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [
-                event async for event in provider.stream([ChatMessage("user", "hi")], "", None)
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "hi")], "", None, CLI_DEFAULT
+                )
             ]
         [error] = events
         assert isinstance(error, Error)
@@ -127,9 +133,64 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [
-                event async for event in provider.stream([ChatMessage("user", "hi")], "", None)
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "hi")], "", None, CLI_DEFAULT
+                )
             ]
         self.assertEqual(
             events,
             [Error("entitlement", "The key does not have access to OpenCode Go or this model.")],
         )
+
+    async def test_text_attachment_travels_fenced_in_front_of_its_turn(self) -> None:
+        sent: list[bytes] = []
+
+        def reply(request: httpx.Request) -> httpx.Response:
+            sent.append(request.content)
+            return httpx.Response(
+                200,
+                text='data: {"choices":[{"delta":{"content":"hi"},'
+                '"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+            )
+
+        note = PromptAttachment("file-1", "text", "notes.txt", "text/plain", 11, b"hello files")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+            provider = OpenCodeGo(
+                client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
+            )
+            events = [
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "summarize this", (note,))], "", None, CLI_DEFAULT
+                )
+            ]
+        self.assertEqual(events, [TextDelta("hi"), Done()])
+        [message] = json.loads(sent[0])["messages"]
+        self.assertIn("<max_attachment", message["content"])
+        self.assertIn("hello files", message["content"])
+        self.assertTrue(message["content"].endswith("summarize this"))
+
+    async def test_unreadable_attachment_errors_instead_of_being_dropped(self) -> None:
+        sent: list[bytes] = []
+
+        def reply(request: httpx.Request) -> httpx.Response:
+            sent.append(request.content)
+            return httpx.Response(200, text="data: [DONE]\n\n")
+
+        photo = PromptAttachment("file-2", "image", "cat.jpg", "image/jpeg", 3, b"\xff\xd8\xff")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(reply)) as client:
+            provider = OpenCodeGo(
+                client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
+            )
+            events = [
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "what is this?", (photo,))], "", None, CLI_DEFAULT
+                )
+            ]
+        self.assertEqual(sent, [])
+        [error] = events
+        assert isinstance(error, Error)
+        self.assertEqual(error.code, "unavailable")
+        self.assertIn("cat.jpg", error.message)

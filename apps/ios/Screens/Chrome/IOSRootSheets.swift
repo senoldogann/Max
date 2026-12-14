@@ -9,6 +9,7 @@ struct IOSRootSheets: ViewModifier {
     let connection: IOSConnection
     let chatSession: ChatSession?
     @Binding var profileSheetSegment: ProfileSegmentedBar.Segment?
+    @Binding var profileReportSelection: ReportProfileSelection?
     @Binding var isSettingsPresented: Bool
     let onOpenConversation: (String) -> Void
     let onUnpaired: () -> Void
@@ -22,13 +23,22 @@ struct IOSRootSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $profileSheetSegment, onDismiss: onSheetDismissed) { segment in
+            .sheet(item: $profileSheetSegment, onDismiss: {
+                profileReportSelection = nil
+                onSheetDismissed()
+            }) { segment in
                 ProfileSheet(
                     connection: connection,
                     chatSession: chatSession,
                     initialSegment: segment,
                     onOpenConversation: onOpenConversation,
-                    unavailableButton: unavailableButton { profileSheetSegment = nil }
+                    unavailableButton: unavailableButton { profileSheetSegment = nil },
+                    onVisibleSegment: { visible in
+                        guard profileSheetSegment == segment else { return }
+                        profileReportSelection = ReportProfileSelection(
+                            openedOn: segment.reportSegment, visible: visible.reportSegment
+                        )
+                    }
                 )
                     .presentationDetents([.large])
             }
@@ -36,8 +46,9 @@ struct IOSRootSheets: ViewModifier {
                 SettingsSheet(
                     connection: connection,
                     onUnpaired: {
+                        // The root's handler stops the chat before the
+                        // pairing is forgotten.
                         isSettingsPresented = false
-                        chatSession?.stopWatching()
                         onUnpaired()
                     },
                     unavailableButton: unavailableButton { isSettingsPresented = false },

@@ -10,7 +10,13 @@ extension ChatSession {
     /// is not active, so a backgrounded app sends no polls.
     public func setForegroundActive(_ active: Bool) {
         isForegroundActive = active
-        if active { flushPendingPosts() }
+        guard active else { return }
+        flushPendingPosts()
+        // One immediate change poll, so a message that arrived while the
+        // app was in the background shows at once, not at the next tick.
+        changePollTask = Task { [weak self] in
+            await self?.pollChangeOnce()
+        }
     }
 
     /// Starts the connection watch, once. While the app is in the foreground
@@ -69,18 +75,33 @@ extension ChatSession {
                 return
             }
             engineHasQueue = info.chatQueue == true
+            engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
+            engineHasScheduleHomeChat = info.features.map {
+                $0.contains(EngineFeature.scheduleHomeChat.rawValue)
+            }
+            engineHasLiveRemoteInput = info.features.map {
+                $0.contains(EngineFeature.liveRemoteInput.rawValue)
+            }
+            if let liveBrowserModel {
+                syncLiveControl(to: liveBrowserModel)
+            }
             consecutiveFailures = 0
+            markReached(at: .now)
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
             flushPendingPosts()
+            await pollChangeOnce()
         } catch {
             if let clientError = error as? MaxClientError,
-                case .updateNeeded = clientError
+                case .updateNeeded(let body) = clientError
             {
                 consecutiveFailures = 0
                 await applyConnectionSignal(
-                    .updateNeeded(.app), error: error, saveCache: true
+                    .updateNeeded(
+                        updateNeededSide(body: body, client: .current)
+                    ),
+                    error: error, saveCache: true
                 )
             } else if let clientError = error as? MaxClientError,
                 case .http(let statusCode, _) = clientError,
@@ -126,6 +147,7 @@ extension ChatSession {
             isReadOnly = true
             cacheSavedAt = .now
             lastConnectionError = error.map(ownerFacingErrorText(for:))
+            lastUnreachableReason = error.map(unreachableReason(for:))
             if saveCache {
                 writeCache()
             }
@@ -135,14 +157,16 @@ extension ChatSession {
             isReadOnly = true
             cacheSavedAt = .now
             lastConnectionError = error.map(ownerFacingErrorText(for:))
+            lastUnreachableReason = nil
         case .updateNeeded(let side):
             connectionState = .updateNeeded(side)
             isConnected = false
             isReadOnly = true
             cacheSavedAt = .now
-            // The sentence names the side to update; a 426's own words
-            // only ever name this app, which is wrong for an old engine.
+            // The sentence names the side to update, from the version
+            // comparison or the 426 body that brought the signal.
             lastConnectionError = updateNeededMessage(side: side)
+            lastUnreachableReason = nil
             if saveCache {
                 writeCache()
             }
@@ -206,6 +230,7 @@ extension ChatSession {
         isReadOnly = false
         cacheSavedAt = nil
         lastConnectionError = nil
+        lastUnreachableReason = nil
         consecutiveFailures = 0
     }
 
@@ -255,8 +280,8 @@ extension ChatSession {
         case .unauthorized:
             await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
             return .abandoned
-        case .updateNeeded:
-            await applyConnectionSignal(.updateNeeded(.app), error: error, saveCache: true)
+        case .updateNeeded(let side):
+            await applyConnectionSignal(.updateNeeded(side), error: error, saveCache: true)
             return .abandoned
         case .persistent:
             let failures = countingReloadFailure(reloadFailures, conversationID: id)

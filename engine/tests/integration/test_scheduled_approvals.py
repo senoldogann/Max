@@ -33,6 +33,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalRequest
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -41,9 +42,11 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.run_store import finish_run
 from support.waits import HANG_GUARD_SECONDS
 
 _NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -74,7 +77,11 @@ class _FakeProvider:
         return ToolResult("sent in fixture", False)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)
@@ -123,6 +130,10 @@ def _seed_scheduled_run(settings: Settings, prompt: str = "Check the inbox") -> 
         ),
     )
     assert record is not None
+    # Stored queued in its home chat (task 566); claim it so the run
+    # is running, as a claimed scheduled run is.
+    claimed = claim_next_chat_message(settings.database_path, record.conversation_id)
+    assert claimed is not None and claimed.id == record.id
     return record.id
 
 
@@ -392,7 +403,7 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
 
         # Once it ends, the same row carries the outcome; the wait is not a second row.
         approvals.expire(pending.id)
-        RunStore(settings.database_path).finish_run(run_id, "done")
+        finish_run(RunStore(settings.database_path), run_id, Done())
         response = client.get("/v1/activity", params={"limit": 10})
         assert response.status_code == 200
         [item] = cast(list[JsonObject], response.json())

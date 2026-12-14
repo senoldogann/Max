@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from maxd.providers.base import ChatMessage, Done, Error, TextDelta, ToolCall, Usage
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
+from maxd.providers.base import ChatMessage, Done, Error, TextDelta, ToolCall, ToolResult, Usage
 from maxd.providers.claude_cli import build_command, build_prompt, parse_stream_line
 from maxd.providers.claude_cli.parse import ReplyStream, format_cli_version, parse_cli_version
 
@@ -175,7 +176,12 @@ def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
 
 def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None, ()
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        None,
+        (),
+        CLI_DEFAULT,
+        False,
     )
     assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
@@ -185,6 +191,30 @@ def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
     assert "--system-prompt" not in command
     assert "--strict-mcp-config" in command
     assert "--no-session-persistence" in command
+
+
+def test_the_run_asks_the_cli_for_the_model_and_effort_it_was_given() -> None:
+    command = build_command(
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        None,
+        (),
+        ModelChoice("sonnet", "high"),
+    )
+    assert command[command.index("--model") + 1] == "sonnet"
+    assert command[command.index("--effort") + 1] == "high"
+
+
+def test_the_cli_keeps_its_own_model_and_effort_when_the_owner_left_them_alone() -> None:
+    command = build_command(
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        None,
+        (),
+        CLI_DEFAULT,
+    )
+    assert "--model" not in command
+    assert "--effort" not in command
 
 
 def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
@@ -237,10 +267,44 @@ def test_a_tool_search_lookup_is_not_an_owner_facing_step() -> None:
     ]
 
 
+def test_a_tool_search_result_never_reaches_the_tool_digest() -> None:
+    # Task 338 on top of 343: the ToolSearch result is a deferred tool
+    # definition, not a fact a tool found; ReplyStream drops it with its call.
+    from maxd.providers.claude_cli.parse import ReplyStream
+
+    stream = ReplyStream()
+    call: dict[str, object] = {
+        "type": "assistant",
+        "message": {
+            "id": "m1",
+            "content": [
+                {"type": "tool_use", "id": "tool-1", "name": "ToolSearch", "input": {}},
+                {"type": "tool_use", "id": "tool-2", "name": "mcp__max__note_read", "input": {}},
+            ],
+        },
+    }
+    result: dict[str, object] = {
+        "type": "user",
+        "message": {
+            "content": [
+                {"type": "tool_result", "tool_use_id": "tool-1", "content": "definition text"},
+                {"type": "tool_result", "tool_use_id": "tool-2", "content": "the note"},
+            ]
+        },
+    }
+    assert stream.parse(json.dumps(call)) == [ToolCall("tool-2", "note_read", "{}")]
+    assert stream.parse(json.dumps(result)) == [ToolResult("tool-2", "the note")]
+
+
 def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() -> None:
     url = "http://127.0.0.1:8770/mcp"
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url, ()
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        url,
+        (),
+        CLI_DEFAULT,
+        False,
     )
     # ToolSearch rides along so rarely used MCP definitions stay deferred
     # (task 343); leaving it out of --tools would load them all upfront.
@@ -281,6 +345,8 @@ def test_web_search_is_both_available_and_allowed(
         Path("/data/.system-prompt-1.txt"),
         mcp_url,
         ("WebSearch",),
+        CLI_DEFAULT,
+        False,
     )
     assert command[command.index("--tools") + 1] == tools
     assert command[command.index("--allowedTools") + 1] == allowed
@@ -299,8 +365,15 @@ def test_a_recorded_web_search_run_is_a_web_search_step_then_the_reply() -> None
         "web_search",
         '{"query": "Ankara weather today", "mode": "standard"}',
     )
-    deltas = [event for event in events[1:-2] if isinstance(event, TextDelta)]
-    assert len(deltas) == len(events) - 3
+    # Task 338: the search result echoes back as an internal ToolResult,
+    # so the run can store a digest of it with the reply.
+    result = events[1]
+    assert isinstance(result, ToolResult)
+    assert result.id == "toolu_01QjkbFazDiFpmiyL7zQMvG3"
+    assert "Ankara" in result.text
+    assert not result.is_error
+    deltas = [event for event in events[2:-2] if isinstance(event, TextDelta)]
+    assert len(deltas) == len(events) - 4
     assert not any(delta.starts_turn for delta in deltas)
     text = "".join(delta.text for delta in deltas)
     assert text.startswith("I couldn't find a reliable forecast for Ankara")
@@ -362,3 +435,45 @@ def test_cli_version_parsing_reads_the_first_dotted_triple(
 def test_cli_version_parsing_rejects_output_without_a_triple() -> None:
     assert parse_cli_version("not a version") is None
     assert parse_cli_version("") is None
+
+
+def test_tool_result_blocks_become_internal_tool_results() -> None:
+    """Task 338: a tool result the CLI echoes back is parsed, not dropped,
+    so its fact can be stored with the reply as a digest."""
+    line = _line(
+        {
+            "type": "user",
+            "parent_tool_use_id": None,
+            "message": {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "tool-1",
+                        "content": [{"type": "text", "text": "gate code 4815"}],
+                    },
+                    {
+                        "type": "tool_result",
+                        "tool_use_id": "tool-2",
+                        "content": "connection refused",
+                        "is_error": True,
+                    },
+                ],
+            },
+        }
+    )
+    assert parse_stream_line(line) == [
+        ToolResult("tool-1", "gate code 4815"),
+        ToolResult("tool-2", "connection refused", True),
+    ]
+    inside = _line(
+        {
+            "type": "user",
+            "parent_tool_use_id": "tool-0",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "tool-1", "content": "x"}],
+            },
+        }
+    )
+    assert parse_stream_line(inside) == []

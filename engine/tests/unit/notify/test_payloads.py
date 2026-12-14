@@ -38,7 +38,7 @@ def test_a_single_long_word_is_cut_at_the_limit() -> None:
 
 
 def test_an_approval_matches_the_contract_exactly() -> None:
-    payload = approval_payload("approval-1", "Send: Send reply to Ada")
+    payload = approval_payload("approval-1", "Send: Send reply to Ada", "run-1", "conv-1")
     assert payload == {
         "aps": {
             "alert": {
@@ -47,17 +47,21 @@ def test_an_approval_matches_the_contract_exactly() -> None:
             },
             "sound": "default",
             "category": APPROVAL_CATEGORY,
+            "interruption-level": "time-sensitive",
+            "thread-id": "conv-1",
         },
         "kind": "approval",
         "approval_id": "approval-1",
         "summary": "Send: Send reply to Ada",
+        "run_id": "run-1",
+        "conversation_id": "conv-1",
     }
-    assert set(payload) == {"aps", "kind", "approval_id", "summary"}
+    assert set(payload) == {"aps", "kind", "approval_id", "summary", "run_id", "conversation_id"}
     assert set(_alert(payload)) == {"title-loc-key", "body"}
 
 
 def test_a_long_summary_is_cut_and_stays_inside_the_size_limit() -> None:
-    payload = approval_payload("approval-1", "çok uzun bir özet " * 500)
+    payload = approval_payload("approval-1", "çok uzun bir özet " * 500, "run-1", "conv-1")
     body = _alert(payload)["body"]
     assert isinstance(body, str) and body.endswith("…")
     assert "\n" not in body
@@ -72,6 +76,8 @@ def test_a_finished_run_matches_the_contract_exactly() -> None:
             "alert": {"title": "Check the inbox", "body": "Checked 3 messages."},
             "sound": "default",
             "category": FINISHED_CATEGORY,
+            "interruption-level": "active",
+            "thread-id": "conv-1",
         },
         "kind": "run_finished",
         "run_id": "run-1",
@@ -95,7 +101,7 @@ def test_a_finished_run_without_a_reply_keeps_its_prompt_title() -> None:
 
 
 def test_a_blocked_run_matches_the_contract_exactly() -> None:
-    payload = blocked_payload("run-1", "The five-hour limit is used up.", None)
+    payload = blocked_payload("run-1", "conv-1", "The five-hour limit is used up.", None)
     assert payload == {
         "aps": {
             "alert": {
@@ -104,16 +110,19 @@ def test_a_blocked_run_matches_the_contract_exactly() -> None:
             },
             "sound": "default",
             "category": BLOCKED_CATEGORY,
+            "interruption-level": "time-sensitive",
+            "thread-id": "conv-1",
         },
         "kind": "run_blocked",
         "run_id": "run-1",
+        "conversation_id": "conv-1",
     }
-    assert set(payload) == {"aps", "kind", "run_id"}
+    assert set(payload) == {"aps", "kind", "run_id", "conversation_id"}
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
 
 def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
-    payload = blocked_payload("run-1", "The five-hour limit is used up.", 1796883000)
+    payload = blocked_payload("run-1", "conv-1", "The five-hour limit is used up.", 1796883000)
     assert payload["resets_at"] == 1796883000
     assert _aps(payload)["category"] == BLOCKED_CATEGORY
     assert _alert(payload)["body"] == "The five-hour limit is used up."
@@ -123,7 +132,11 @@ def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
 def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
     payload = soul_changed_payload("run-1")
     assert payload == {
-        "aps": {"alert": {"title-loc-key": "Max changed its SOUL.md"}, "sound": "default"},
+        "aps": {
+            "alert": {"title-loc-key": "Max changed its SOUL.md"},
+            "sound": "default",
+            "interruption-level": "active",
+        },
         "kind": "soul_changed",
         "run_id": "run-1",
     }
@@ -131,7 +144,7 @@ def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
 
 
 def test_a_failed_run_matches_the_contract_exactly() -> None:
-    payload = failed_payload("run-1", "schedule-1", "Check the inbox")
+    payload = failed_payload("run-1", "conv-1", "schedule-1", "Check the inbox")
     assert payload == {
         "aps": {
             "alert": {
@@ -139,19 +152,23 @@ def test_a_failed_run_matches_the_contract_exactly() -> None:
                 "body-loc-key": "This scheduled run failed.",
             },
             "sound": "default",
+            "interruption-level": "active",
+            "thread-id": "conv-1",
         },
         "kind": "run_failed",
         "run_id": "run-1",
+        "conversation_id": "conv-1",
         "schedule_id": "schedule-1",
     }
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
 
 def test_a_disabled_schedule_pushes_the_final_localized_body() -> None:
-    payload = disabled_payload("run-1", "schedule-1", None)
+    payload = disabled_payload("run-1", "conv-1", "schedule-1", None)
     assert _alert(payload) == {
         "title-loc-key": "Scheduled work",
         "body-loc-key": "It failed 10 times in a row, so Max turned this schedule off.",
     }
     assert payload["kind"] == "schedule_disabled"
+    assert payload["run_id"] == "run-1" and payload["conversation_id"] == "conv-1"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES

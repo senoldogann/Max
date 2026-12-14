@@ -87,32 +87,88 @@ public struct ChatStatusLine: Equatable, Sendable {
     public var text: String
     /// Whether the run waits on the owner: the line takes the accent color.
     public var needsApproval: Bool
+    /// Whether tapping the line scrolls to the pending card it stands
+    /// for. Only the waiting caption does; a normal status is not a
+    /// button.
+    public var scrollsToPendingCard: Bool
 
-    public init(text: String, needsApproval: Bool) {
+    public init(text: String, needsApproval: Bool, scrollsToPendingCard: Bool) {
         self.text = text
         self.needsApproval = needsApproval
+        self.scrollsToPendingCard = scrollsToPendingCard
     }
 }
 
 /// The status line for a transcript, in the given locale.
 ///
-/// A run waiting on the owner says so, in the accent color; a running tool
-/// says its kind in words, never its tool id. A reply in progress and an
-/// idle chat say nothing: the typing dots and the empty chrome already
-/// say that.
-public func chatStatusLine(for transcript: ChatTranscript, locale: Locale) -> ChatStatusLine? {
-    if transcript.hasPendingApproval {
+/// One place per thing (decision 3317): while the pending card itself is
+/// on screen, the caption reads the normal status, because the card
+/// already says what it waits for. The waiting caption ("Information
+/// needed" / "Approval needed", in the accent color, tapping it scrolls
+/// to the card) shows only while the card is scrolled out of view. A
+/// running tool says its kind in words, never its tool id. A reply in
+/// progress and an idle chat say nothing: the typing dots and the empty
+/// chrome already say that.
+public func chatStatusLine(
+    for transcript: ChatTranscript, pendingCardVisible: Bool, locale: Locale
+) -> ChatStatusLine? {
+    if !pendingCardVisible, transcript.hasPendingSecretRequest {
+        return ChatStatusLine(
+            text: String(
+                localized: LocalizedStringResource(
+                    "Information needed", locale: locale, bundle: .module)
+            ),
+            needsApproval: true,
+            scrollsToPendingCard: true
+        )
+    }
+    if !pendingCardVisible, transcript.hasPendingApproval {
         return ChatStatusLine(
             text: String(
                 localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
             ),
-            needsApproval: true
+            needsApproval: true,
+            scrollsToPendingCard: true
         )
     }
     guard transcript.isRunning, let tool = transcript.activeToolName,
         let text = liveToolText(forTool: tool, host: transcript.browserHost, locale: locale)
     else { return nil }
-    return ChatStatusLine(text: text, needsApproval: false)
+    return ChatStatusLine(text: text, needsApproval: false, scrollsToPendingCard: false)
+}
+
+/// The waiting-on-the-owner line on its own, for a status surface that
+/// also carries approvals asked in other chats: the words stay the one
+/// wording wherever the line shows.
+public func approvalNeededStatusLine(locale: Locale) -> ChatStatusLine {
+    ChatStatusLine(
+        text: String(
+            localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
+        ),
+        needsApproval: true,
+        scrollsToPendingCard: true
+    )
+}
+
+/// What tapping an "Approval needed" status line does. The card in the
+/// open chat is the one place that approval is decided, so the tap
+/// scrolls to it; only an approval asked in another chat opens the
+/// approvals list, which is where that card lives.
+public enum ApprovalStatusTap: Equatable, Sendable {
+    case scrollToCard
+    case openApprovals
+    case none
+}
+
+/// The tap for a status line over the open chat, given whether a card
+/// waits in it out of view and how many approvals wait in other chats.
+/// A card on screen is not passed as waiting: the card itself is the
+/// one place then, and only another chat's approval takes the tap.
+public func approvalStatusTap(
+    hasPendingInOpenChat: Bool, pendingApprovalsElsewhere: Int
+) -> ApprovalStatusTap {
+    if hasPendingInOpenChat { return .scrollToCard }
+    return pendingApprovalsElsewhere > 0 ? .openApprovals : .none
 }
 
 /// The running tool in words, in the present tense. A web search (the

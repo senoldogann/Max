@@ -92,3 +92,37 @@ class GoStreamTests(unittest.TestCase):
         for line in (": keepalive", 'data: {"choices":[', 'data: {"delta":{"content":"hi"}}]}'):
             self.assertEqual(stream.feed(line), ())
         self.assertEqual(stream.feed(""), (GoText("hi"),))
+
+    def test_conflicting_finish_cannot_discard_tool_calls(self) -> None:
+        stream = GoStream()
+        send(stream, choice({"tool_calls": [tool(0, "{}", "a", "list")]}, "stop"))
+        with self.assertRaises(InvalidGoStream):
+            send(stream, "[DONE]")
+
+    def test_non_function_tool_type_rejects_the_batch(self) -> None:
+        stream = GoStream()
+        call = {**tool(0, "{}", "a", "list"), "type": "custom"}
+        with self.assertRaises(InvalidGoStream):
+            send(stream, choice({"tool_calls": [call]}, "tool_calls"))
+            send(stream, "[DONE]")
+
+    def test_duplicate_object_key_rejects_the_batch(self) -> None:
+        stream = GoStream()
+        call = tool(0, '{"mode":"text","mode":"extract"}', "a", "web_fetch")
+        send(stream, choice({"tool_calls": [call]}, "tool_calls"))
+        with self.assertRaises(InvalidGoStream):
+            send(stream, "[DONE]")
+
+    def test_total_argument_bytes_are_bounded(self) -> None:
+        stream = GoStream()
+        with self.assertRaises(InvalidGoStream):
+            for index in range(2):
+                call = tool(
+                    index,
+                    json.dumps({"sample": "é" * 70_000}, ensure_ascii=False),
+                    str(index),
+                    "web_fetch",
+                )
+                send(stream, choice({"tool_calls": [call]}, None))
+            send(stream, choice(None, "tool_calls"))
+            send(stream, "[DONE]")
