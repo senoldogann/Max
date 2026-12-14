@@ -1,6 +1,7 @@
 """The constructed pieces the app factory and the routes share."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from maxd.agent.tools.mcp_server import LocalMcp
@@ -47,3 +48,6 @@ class EngineParts:
     owner_control: OwnerControl
     #: Who holds each run's event stream; the push notifier reads it.
     run_watchers: RunWatchers
+    #: Called with a deleted chat's id, so its shell jobs die with it
+    #: (review-424-r3). None when no shell tools are wired (tests).
+    chat_deleted: Callable[[str], Awaitable[None]] | None = None

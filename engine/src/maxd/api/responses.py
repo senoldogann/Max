@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalResolution,
     ApprovalTitleKey,
@@ -262,6 +263,7 @@ class ApprovalDetailEvent(BaseModel):
     label: str
     value: str
     sensitive: bool = False
+    kind: ApprovalDetailKind = "detail"
 
 
 class ApprovalTitleArgsEvent(BaseModel):

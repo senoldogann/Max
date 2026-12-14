@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterable
 
+from maxd.approvals.types import ApprovalDetail
 from maxd.json_types import JsonObject
 
 #: Apple rejects a payload larger than this many bytes.
@@ -75,15 +76,16 @@ def _aps(alert: JsonObject, category: str | None) -> JsonObject:
     return aps
 
 
-def has_command_row(labels: Iterable[str]) -> bool:
-    """Whether a presentation's detail labels carry a Command row.
+def has_command_row(details: Iterable[ApprovalDetail]) -> bool:
+    """Whether a presentation carries a command row.
 
-    A shell command is chunked across ``Command`` / ``Command i/n``
-    rows; a notification cannot show it whole (the body is cut), so
-    such an approval gets no Allow or Deny action and a tap opens the
-    full card instead (review-424-r2).
+    A shell command is chunked across ``command``-kind rows; a
+    notification cannot show it whole (the body is cut), so such an
+    approval gets no Allow or Deny action and a tap opens the full
+    card instead (review-424-r2). The row kind is the explicit engine
+    field; the English label is never read (review-424-r3).
     """
-    return any(label == "Command" or label.startswith("Command ") for label in labels)
+    return any(detail.kind == "command" for detail in details)
 
 
 def approval_payload(

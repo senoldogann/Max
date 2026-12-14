@@ -19,6 +19,7 @@ from maxd.agent.prompt import base_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.shell import ShellTools
 from maxd.approvals.summary import visible_command
+from maxd.approvals.types import ApprovalDetail
 from maxd.notify.payloads import approval_payload, has_command_row
 from maxd.shell import runner as runner_module
 from maxd.shell.classify import ShellKind, classify_shell
@@ -70,9 +71,11 @@ def test_a_command_row_push_has_no_allow_or_deny() -> None:
     """review-424-r2 H1: an approval whose presentation has a Command
     row posts a category with no Allow or Deny action, so a tap opens
     the full card; other approvals keep their actions."""
-    assert has_command_row(["Command", "Folder", "Category"])
-    assert has_command_row(["Command 1/2", "Command 2/2", "Folder"])
-    assert not has_command_row(["Site", "Action", "Category"])
+    assert has_command_row([ApprovalDetail("Command", "rm x", kind="command")])
+    assert has_command_row(
+        [ApprovalDetail("Command 1/2", "rm", kind="command"), ApprovalDetail("Folder", "/tmp")]
+    )
+    assert not has_command_row([ApprovalDetail("Site", "example.com")])
     assert not has_command_row([])
     opened = approval_payload("a1", "summary", "run-1", "chat-1", actionable=False)
     assert opened["aps"]["category"] == "APPROVAL_OPEN"  # type: ignore[index]
@@ -254,6 +257,10 @@ def test_the_split_files_are_under_the_line_limit() -> None:
         "approvals/presentation_wire.py",
         "agent/tools/approval_gate.py",
         "agent/tools/gate_categories.py",
+        "agent/prompt.py",
+        "shell/classify.py",
+        "shell/command_word.py",
+        "shell/runner.py",
     ):
         lines = len((src / relative).read_text(encoding="utf-8").splitlines())
         assert lines < 400, f"{relative} is {lines} lines"

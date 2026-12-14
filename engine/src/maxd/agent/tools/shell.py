@@ -216,6 +216,10 @@ class ShellTools:
         """Kill every background job: maxd shutdown (review-424-r2)."""
         await self._runner.close()
 
+    async def kill_chat_jobs(self, conversation_id: str) -> None:
+        """Kill a deleted chat's background jobs (review-424-r3)."""
+        await self._runner.kill_owner(conversation_id)
+
     @staticmethod
     def _live(decision: GateDecision) -> Callable[[], bool]:
         live = decision.live

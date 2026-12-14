@@ -64,29 +64,33 @@ final class ApprovalPollingTests: XCTestCase {
     }
 }
 
-/// The pure notification-category choice (review-424-r2): a card with a
-/// Command row gets no Allow or Deny action, so a tap opens the card.
+/// The pure notification-category choice (review-424-r2, r3): a card
+/// with a command-kind row gets no Allow or Deny action, so a tap opens
+/// the card; missing details fail closed.
 final class ApprovalNotificationKindTests: XCTestCase {
 
     func testACommandRowOpensTheCardInsteadOfOfferingAllow() {
         XCTAssertEqual(
             approvalNotificationKind(
-                details: [ApprovalDetail(label: "Command", value: "rm file")]
+                details: [ApprovalDetail(label: "Command", value: "rm file", kind: "command")]
             ),
             .openOnly
         )
         XCTAssertEqual(
             approvalNotificationKind(details: [
-                ApprovalDetail(label: "Command 1/2", value: "rm"),
-                ApprovalDetail(label: "Command 2/2", value: "file"),
+                ApprovalDetail(label: "Command 1/2", value: "rm", kind: "command"),
+                ApprovalDetail(label: "Command 2/2", value: "file", kind: "command"),
                 ApprovalDetail(label: "Folder", value: "/Users/owner"),
             ]),
             .openOnly
         )
     }
 
+    func testMissingDetailsFailClosed() {
+        XCTAssertEqual(approvalNotificationKind(details: nil), .openOnly)
+    }
+
     func testOtherCardsKeepTheirActions() {
-        XCTAssertEqual(approvalNotificationKind(details: nil), .actionable)
         XCTAssertEqual(approvalNotificationKind(details: []), .actionable)
         XCTAssertEqual(
             approvalNotificationKind(details: [

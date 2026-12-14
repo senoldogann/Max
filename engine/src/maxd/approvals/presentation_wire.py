@@ -55,7 +55,12 @@ def presentation_json(presentation: ApprovalPresentation) -> JsonObject:
         "title_args": title_args_json(presentation.title_args),
         "icon": presentation.icon,
         "details": [
-            {"label": detail.label, "value": detail.value, "sensitive": detail.sensitive}
+            {
+                "label": detail.label,
+                "value": detail.value,
+                "sensitive": detail.sensitive,
+                "kind": detail.kind,
+            }
             for detail in presentation.details
         ],
     }
@@ -96,9 +101,17 @@ def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
         label, value = detail.get("label"), detail.get("value")
         if not isinstance(label, str) or not isinstance(value, str):
             return None
+        # A row stored before the kind field existed derives it from
+        # its label once, here; new rows carry the field (review-424-r3).
+        kind = detail.get("kind")
+        if kind not in ("detail", "command"):
+            kind = "command" if label == "Command" or label.startswith("Command ") else "detail"
         rows.append(
             ApprovalDetail(
-                clean_label(label, 40), _stored_value(value), detail.get("sensitive") is True
+                clean_label(label, 40),
+                _stored_value(value),
+                detail.get("sensitive") is True,
+                kind,
             )
         )
     return ApprovalPresentation(

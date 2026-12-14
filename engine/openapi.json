@@ -2772,6 +2772,10 @@
             "type": "boolean",
             "title": "Sensitive",
             "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalDetailKind",
+            "default": "detail"
           }
         },
         "type": "object",
@@ -2780,6 +2784,13 @@
           "value"
         ],
         "title": "ApprovalDetailEvent"
+      },
+      "ApprovalDetailKind": {
+        "type": "string",
+        "enum": [
+          "detail",
+          "command"
+        ]
       },
       "ApprovalDetailOut": {
         "properties": {
@@ -2795,6 +2806,10 @@
             "type": "boolean",
             "title": "Sensitive",
             "default": false
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalDetailKind",
+            "default": "detail"
           }
         },
         "type": "object",

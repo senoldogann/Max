@@ -20,6 +20,7 @@ from maxd.approvals.summary import clean_label, punycode_host, site_origin, visi
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalPresentation,
     ApprovalTitleArgs,
@@ -46,8 +47,10 @@ _CATEGORY_LABELS = {
 _EXCERPT_LIMIT = 280
 
 
-def _row(label: str, value: str, sensitive: bool = False) -> ApprovalDetail | None:
-    return ApprovalDetail(label, value, sensitive) if value else None
+def _row(
+    label: str, value: str, sensitive: bool = False, kind: ApprovalDetailKind = "detail"
+) -> ApprovalDetail | None:
+    return ApprovalDetail(label, value, sensitive, kind) if value else None
 
 
 def _rows(*rows: ApprovalDetail | None) -> tuple[ApprovalDetail, ...]:
@@ -214,7 +217,11 @@ def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentati
         command[index : index + _EXCERPT_LIMIT] for index in range(0, len(command), _EXCERPT_LIMIT)
     ]
     rows = [
-        _row("Command" if len(chunks) == 1 else f"Command {index + 1}/{len(chunks)}", chunk)
+        _row(
+            "Command" if len(chunks) == 1 else f"Command {index + 1}/{len(chunks)}",
+            chunk,
+            kind="command",
+        )
         for index, chunk in enumerate(chunks)
     ]
     return ApprovalPresentation(

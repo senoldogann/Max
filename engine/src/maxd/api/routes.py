@@ -336,7 +336,9 @@ def register_routes(
     versioned = _version_router(settings)
     attachments = parts.attachments
 
-    register_conversations(protected, parts.conversation_store, parts.run_store, attachments)
+    register_conversations(
+        protected, parts.conversation_store, parts.run_store, attachments, parts.chat_deleted
+    )
     _register_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)

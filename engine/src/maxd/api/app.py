@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from maxd import __version__
 from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.agent.tools.shell import ShellTools
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.listeners import McpTransportRoute
@@ -105,11 +106,18 @@ def create_app_with_maintenance(
     broker: ApprovalBroker,
     memory: MemoryMaintenance,
     secret_broker: SecretBroker | None = None,
+    shell_tools: ShellTools | None = None,
 ) -> FastAPI:
-    """Create the local tool app plus the restricted endpoint for memory tidy runs."""
+    """Create the local tool app plus the restricted endpoint for memory tidy runs.
+
+    ``shell_tools`` is the daemon's shared shell tools, so deleting a
+    chat kills its background jobs (review-424-r3).
+    """
     if memory.mcp.tokens is mcp.tokens:
         raise ValueError("The memory tidy endpoint needs its own run tokens.")
-    return _create_app(settings, provider, mcp.browser, mcp, broker, memory, secret_broker)
+    return _create_app(
+        settings, provider, mcp.browser, mcp, broker, memory, secret_broker, shell_tools
+    )
 
 
 def _start_memory_maintenance(
@@ -209,6 +217,7 @@ def _build_parts(
     broker: ApprovalBroker | None,
     memory: MemoryMaintenance | None,
     secret_broker: SecretBroker | None = None,
+    shell_tools: ShellTools | None = None,
 ) -> EngineParts:
     live_hub = BrowserLiveHub(browser.session)
     desktop = desktop_hub()
@@ -260,6 +269,7 @@ def _build_parts(
         AttachmentStore(settings.database_path, settings.attachments_dir),
         browser.owner_control,
         RunWatchers(),
+        shell_tools.kill_chat_jobs if shell_tools is not None else None,
     )
 
 
@@ -321,8 +331,11 @@ def _create_app(
     broker: ApprovalBroker | None,
     memory: MemoryMaintenance | None,
     secret_broker: SecretBroker | None = None,
+    shell_tools: ShellTools | None = None,
 ) -> FastAPI:
-    parts = _build_parts(settings, provider, browser, mcp, broker, memory, secret_broker)
+    parts = _build_parts(
+        settings, provider, browser, mcp, broker, memory, secret_broker, shell_tools
+    )
     app, tailnet, restart = _build_surfaces(settings, provider, browser, parts, mcp, memory)
     register_routes(settings, app, tailnet, parts, restart)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

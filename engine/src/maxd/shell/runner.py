@@ -4,28 +4,25 @@ The adapter half of the shell tools; the policy it applies is pure
 (:mod:`maxd.shell.classify`, :mod:`maxd.shell.env_filter`,
 :mod:`maxd.shell.sandbox`). The runner, ``OutputWindow`` and the login
 environment capture are ported from Dot (github.com/senoldogann/Dot at
-f220a1e, ``tools/shell.py``) and adapted to hands.md:
-
-- Every command is spawned by the small C helper MaxAgent points at
-  with ``MAX_SHELL_HELPER_PATH``, which disclaims responsibility, so a
-  child never inherits MaxAgent's privacy grants. Without the helper
-  the shell is unavailable; there is no fallback spawn.
-- The helper starts ``sandbox-exec`` with the profile, which starts
-  ``/bin/zsh -c``. stdin is /dev/null, stderr merges into stdout, each
-  command gets a new session, and on timeout, cancel or kill its whole
-  process tree is killed, ``setsid`` children included; when a detached
-  descendant cannot be verified dead, the outcome says so (review-424).
-- A synchronous run is capped at 100 s. Longer work is a background job
-  followed with ``shell_poll`` and stopped with ``shell_kill``; jobs are
-  keyed by conversation, so a later run of the same chat may poll or
-  kill one and a run of another chat may not (review-424-r2). Every job
-  is killed when maxd shuts down (``close``).
-- Output keeps the head and the tail (64 KiB + 192 KiB) with an omitted
-  marker, is masked against the secrets the environment filter dropped,
-  and is fenced as untrusted data by the tool layer.
-- ``live()`` is re-checked right before the spawn, after the gate and
-  the login-environment capture, so a Stop that lands while a card was
-  open still refuses the spawn.
+f220a1e, ``tools/shell.py``) and adapted to hands.md: every command is
+spawned by the C helper MaxAgent points at with
+``MAX_SHELL_HELPER_PATH``, which disclaims responsibility, so a child
+never inherits MaxAgent's privacy grants; without the helper the shell
+is unavailable, with no fallback spawn. The helper starts
+``sandbox-exec``, which starts ``/bin/zsh -c``; stdin is /dev/null,
+stderr merges into stdout, each command gets a new session, and on
+timeout, cancel or kill its whole process tree is killed, ``setsid``
+children included; when a detached descendant cannot be verified dead,
+the outcome says so (review-424). A synchronous run is capped at 100 s;
+longer work is a background job followed with ``shell_poll`` and stopped
+with ``shell_kill``; jobs are keyed by conversation, so a later run of
+the same chat may poll or kill one and another chat may not
+(review-424-r2), deleting the chat kills them (review-424-r3), and
+every job is killed when maxd shuts down (``close``). Output keeps the
+head and the tail (64 KiB + 192 KiB) with an omitted marker, is masked
+against the secrets the environment filter dropped, and is fenced as
+untrusted data by the tool layer. ``live()`` is re-checked right before
+the spawn, after the gate and the login-environment capture.
 """
 
 import asyncio
@@ -47,17 +44,15 @@ from maxd.shell.sandbox import ssh_private_keys as ssh_private_keys
 logger = logging.getLogger(__name__)
 
 
-#: The one environment variable carrying the spawn helper's path, set by
-#: MaxAgent from its own bundle location. Missing or empty means the
-#: shell is unavailable, with no fallback (like the vault helper).
+#: The spawn helper's path, set by MaxAgent; missing means unavailable.
 SHELL_HELPER_PATH_ENV = "MAX_SHELL_HELPER_PATH"
 
-#: The longest a synchronous run may last, whatever the caller asked.
 MAX_SYNC_SECONDS = 100
 _DRAIN_GRACE_SECONDS = 0.4
+#: Reaping bound: wait() hangs while a descendant holds stdout (r3).
+_KILL_WAIT_SECONDS = 2.0
 _LOGIN_ENV_TIMEOUT_SECONDS = 10.0
-#: Background jobs kept for polling; finished ones beyond this are
-#: forgotten oldest first, and more running than this refuse to start.
+#: Background jobs kept for polling; more running than this refuse.
 _MAX_JOBS = 32
 _MAX_RUNNING_JOBS = 8
 
@@ -72,8 +67,7 @@ class ShellRefusedError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class ShellOutcome:
-    """What one run, poll or kill reports. ``exit_code`` is None while
-    the job runs and when it was killed on timeout."""
+    """What one run, poll or kill reports; exit_code None while running."""
 
     job_id: str | None
     running: bool
@@ -81,7 +75,6 @@ class ShellOutcome:
     output: str
     seconds: float
     timed_out: bool
-    #: A detached descendant could not be verified dead after a kill.
     detached_may_remain: bool = False
 
 
@@ -92,8 +85,7 @@ class _Job:
     window: OutputWindow
     reader: asyncio.Task[None]
     started: float
-    #: The conversation that started the job; only a run of that chat
-    #: may poll or kill it (review-424-r2).
+    #: The owning chat; only its runs may poll or kill it (r2).
     owner: str = ""
     finished_at: float | None = field(default=None)
 
@@ -271,14 +263,26 @@ class ShellRunner:
         """Kill a job's tree off the event loop and reap it; True when a
         detached descendant may remain (review-424-r2)."""
         may_remain = await asyncio.to_thread(kill_tree, job.process.pid)
-        await job.process.wait()
+        try:
+            await asyncio.wait_for(asyncio.shield(job.process.wait()), _KILL_WAIT_SECONDS)
+        except TimeoutError:
+            return True
         return may_remain
 
+    async def kill_owner(self, owner: str) -> None:
+        """Kill one chat's jobs: deleting it leaves none behind (r3)."""
+        jobs = [job for job in self._jobs.values() if job.owner == owner]
+        for job in jobs:
+            self._jobs.pop(job.job_id, None)
+        await self._kill_jobs(jobs)
+
     async def close(self) -> None:
-        """Kill every background job and forget them all: maxd shutdown
-        leaves no shell job running behind it (review-424-r2)."""
+        """Kill every job: maxd shutdown leaves none behind (r2)."""
         jobs = list(self._jobs.values())
         self._jobs.clear()
+        await self._kill_jobs(jobs)
+
+    async def _kill_jobs(self, jobs: list[_Job]) -> None:
         running = [job for job in jobs if job.process.returncode is None]
         if running:
             results = await asyncio.gather(
@@ -288,8 +292,7 @@ class ShellRunner:
             for job, result in zip(running, results, strict=True):
                 if result is True:
                     logger.warning(
-                        "shell job %s: a detached descendant may still be "
-                        "running after maxd shutdown",
+                        "shell job %s: a detached descendant may still be running",
                         job.job_id,
                     )
         for job in jobs:

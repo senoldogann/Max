@@ -274,6 +274,7 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
             broker,
             MemoryMaintenance(consolidation, tidy),
             secret_broker,
+            shell_tools,
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.

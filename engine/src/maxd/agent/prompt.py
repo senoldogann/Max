@@ -7,10 +7,8 @@ depends on the provider only in how Max searches the web; a run without
 tool access gets ``TOOL_FREE_BASE_PROMPT`` instead, which promises no tool.
 The context block comes last and changes once a day; the time of day goes
 into the latest user turn, so the system prompt stays cacheable.
-
-``PROMPT_VERSION`` names the text of every template here; a chat or
-scheduled run records the version it was built with. A unit test hashes
-the templates and fails when the text changes but the version does not.
+``PROMPT_VERSION`` names the text of every template here; a unit test
+hashes the templates and fails when the text changes but the version does not.
 """
 
 import re
@@ -23,13 +21,11 @@ from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
 from maxd.settings import ProviderName
 
-#: The version of the prompt templates in this module. Bump it in the same
-#: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
-#: the hash of each version's text and fails when the two drift apart.
+#: The version of the prompt templates here; bump it with any template
+#: text change (``tests/unit/test_prompt_version.py`` hashes each version).
 PROMPT_VERSION = 16
 
-#: The one place the owner's reply language is stated. Chat and the tool-free
-#: jobs (ideas) share it, so a run and an idea never disagree about language.
+#: The one place the owner's reply language is stated, shared by chat and ideas.
 OWNER_LANGUAGE_INSTRUCTION = (
     "Answer in the language the owner writes in (usually Turkish or English)."
 )
@@ -145,9 +141,8 @@ How you work:
 """
 )
 
-#: Rules for acting and reporting with tools, after the search line. The
-#: channel order names every channel Max may get; only the tools a run has
-#: are named, so a new tool slots into its place in the list.
+#: Rules for acting and reporting with tools, after the search line; the
+#: channel order names every channel Max may get, in list order.
 _WORKING_RULES = """\
 
 Working rules:
@@ -268,10 +263,8 @@ def current_time_line(now: datetime, zone: str) -> str:
     return f"[Current time: {_local(now, zone):%H:%M}]"
 
 
-#: The frame a scheduled run's provider prompt carries, so a prompt
-#: like "every morning…" is read as the task firing now, not as a
-#: request to set up a schedule. Provider prompt only: it is never
-#: stored in the conversation.
+#: The frame a scheduled run's provider prompt carries, so "every
+#: morning…" reads as the task firing now. Never stored in the chat.
 SCHEDULED_FIRING_FRAME = (
     "[This is a scheduled run firing now; do the task, do not set up a schedule.]"
 )

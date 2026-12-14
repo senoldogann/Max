@@ -25,16 +25,16 @@ public enum ApprovalNotificationKind: Equatable, Sendable {
 }
 
 /// The notification kind for a card presentation, as a pure function of
-/// its detail rows. A shell command is chunked across `Command` /
-/// `Command i/n` rows and a notification cannot show it whole, so such
-/// an approval posts with no Allow or Deny action: a tap opens the
-/// full card, and the owner never approves a command they have not
-/// seen (review-424-r2).
+/// its detail rows. A shell command is chunked across `command`-kind
+/// rows and a notification cannot show it whole, so such an approval
+/// posts with no Allow or Deny action: a tap opens the full card, and
+/// the owner never approves a command they have not seen
+/// (review-424-r2). The row kind is the explicit engine field, never
+/// the English label, and missing details fail closed: an approval
+/// whose card cannot be read offers no Allow either (review-424-r3).
 public func approvalNotificationKind(
     details: [ApprovalDetail]?
 ) -> ApprovalNotificationKind {
-    let hasCommandRow = (details ?? []).contains { detail in
-        detail.label == "Command" || detail.label.hasPrefix("Command ")
-    }
-    return hasCommandRow ? .openOnly : .actionable
+    guard let details else { return .openOnly }
+    return details.contains { $0.kind == "command" } ? .openOnly : .actionable
 }

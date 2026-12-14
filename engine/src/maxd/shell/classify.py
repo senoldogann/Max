@@ -29,8 +29,9 @@ Kinds:
 import re
 import shlex
 from dataclasses import dataclass
-from pathlib import PurePosixPath
 from typing import Literal
+
+from maxd.shell.command_word import command_word as _command_word
 
 type ShellKind = Literal["safe", "run_commands", "delete", "send", "always_ask", "refused"]
 
@@ -173,17 +174,7 @@ _SEND_COMMANDS = frozenset(
         "msmtp",
     }
 )
-#: Prefix words that run the command after them; the scan unwraps them so
-#: ``env sudo ...`` and ``nohup rm ...`` classify as what they run.
-_PREFIX_COMMANDS = frozenset({"env", "nice", "nohup", "time", "stdbuf", "xargs"})
-#: zsh precommand modifiers: they change how the next command is read or
-#: run, never what it is, so ``noglob rm ...`` and ``- rm ...`` classify
-#: as the command after them (review-424-r2). Unlike the prefixes above
-#: they take no flags of their own to skip (``command -v`` names a lookup,
-#: not a run, and stays unreadable as a command word below).
-_PRECOMMAND_MODIFIERS = frozenset({"noglob", "nocorrect", "builtin", "command", "exec", "-"})
 _SEPARATORS = frozenset({";", "|", "&", "&&", "||", "(", ")", "\n"})
-_ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
 def _segments(command: str) -> list[list[str]] | None:
@@ -209,45 +200,39 @@ def _segments(command: str) -> list[list[str]] | None:
     return [segment for segment in segments if segment]
 
 
-def _command_word(segment: list[str]) -> tuple[str, list[str]]:
-    """The program a segment runs (basename) and its arguments.
-
-    Leading assignments and prefix commands are unwrapped; a prefix's own
-    flags and assignments are skipped with it. An empty segment or one
-    of only assignments runs nothing and answers ``""``.
-    """
-    words = list(segment)
-    while words:
-        word = words[0]
-        if _ASSIGNMENT.match(word):
-            words.pop(0)
-            continue
-        name = PurePosixPath(word).name
-        if word in _PRECOMMAND_MODIFIERS or name in _PRECOMMAND_MODIFIERS:
-            words.pop(0)
-            if name == "command":
-                # ``command -p`` still runs the command after it, with a
-                # default PATH; ``-v``/``-V`` only look a name up.
-                while words and words[0] == "-p":
-                    words.pop(0)
-            elif name == "exec":
-                while words and words[0] in ("-c", "-l"):
-                    words.pop(0)
-                if len(words) >= 2 and words[0] == "-a":
-                    words = words[2:]
-            continue
-        if name in _PREFIX_COMMANDS:
-            words.pop(0)
-            while words and (words[0].startswith("-") or _ASSIGNMENT.match(words[0])):
-                words.pop(0)
-            continue
-        return name, words[1:]
-    return "", []
-
-
 #: ``find`` primaries that run a command per match; with ``rm`` after
 #: them the find deletes (review-424-r2).
 _FIND_RUN_PRIMARIES = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+
+
+#: git global options whose value is the next word; the subcommand
+#: follows them (``git -C repo rm``, review-424-r3).
+_GIT_VALUE_OPTIONS = frozenset(
+    {
+        "-C",
+        "-c",
+        "--git-dir",
+        "--work-tree",
+        "--namespace",
+        "--super-prefix",
+        "--config-env",
+        "--exec-path",
+    }
+)
+
+
+def _git_subcommand(arguments: list[str]) -> str:
+    """The git subcommand after its global options, or ``""``."""
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        if argument == "--":
+            index += 1
+            break
+        if not argument.startswith("-") or argument == "-":
+            break
+        index += 2 if argument in _GIT_VALUE_OPTIONS else 1
+    return arguments[index] if index < len(arguments) else ""
 
 
 def _is_delete(name: str, arguments: list[str]) -> bool:
@@ -256,24 +241,32 @@ def _is_delete(name: str, arguments: list[str]) -> bool:
     if name == "find":
         if "-delete" in arguments:
             return True
-        return any(
-            argument in _FIND_RUN_PRIMARIES
-            and index + 1 < len(arguments)
-            and PurePosixPath(arguments[index + 1]).name == "rm"
-            for index, argument in enumerate(arguments)
-        )
-    return name == "git" and bool(arguments) and arguments[0] in ("clean", "rm")
+        for index, argument in enumerate(arguments):
+            if argument in _FIND_RUN_PRIMARIES and index + 1 < len(arguments):
+                # ``-exec unlink``, ``-execdir rmdir`` and ``-exec env rm``
+                # delete just as ``-exec rm`` does (review-424-r3).
+                inner, _ = _command_word(arguments[index + 1 :])
+                if inner in _DELETE_COMMANDS:
+                    return True
+        return False
+    return name == "git" and _git_subcommand(arguments) in ("clean", "rm")
 
 
 def _is_send(name: str, arguments: list[str]) -> bool:
     if name in _SEND_COMMANDS:
         return True
     if name == "git":
-        return bool(arguments) and arguments[0] == "push"
+        return _git_subcommand(arguments) == "push"
     if name == "curl":
         return any(
-            argument.startswith(("-d", "--data", "-F", "--form", "-T", "--upload", "--json"))
-            or argument in ("-X", "--request")
+            argument.startswith(("--data", "--form", "--upload", "--json", "--request"))
+            # A short-flag cluster carrying d, F, T or X sends:
+            # ``curl -sd @file URL`` (review-424-r3).
+            or (
+                argument.startswith("-")
+                and not argument.startswith("--")
+                and any(letter in argument[1:] for letter in "dFTX")
+            )
             for argument in arguments
         )
     if name == "wget":

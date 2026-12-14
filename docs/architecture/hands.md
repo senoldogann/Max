@@ -52,7 +52,7 @@ approval card.
 
 **Process.**
 - stdin is /dev/null and stderr is merged into stdout.
-- Each command gets a new session, and its whole process tree is killed on timeout, cancel or `shell_kill`, `setsid` children included; when a detached descendant cannot be verified dead, the result says so. Only the run that started a background job may poll or kill it.
+- Each command gets a new session, and its whole process tree is killed on timeout, cancel or `shell_kill`, `setsid` children included; when a detached descendant cannot be verified dead, the result says so. Only the chat that started a background job may poll or kill it, from any later run of that chat; deleting the chat kills its jobs.
 - A synchronous run lasts at most about 100 s, which fits inside the 720 s MCP tool timeout after a late approval.
   Longer work is a background job, followed with `shell_poll` and stopped with `shell_kill`.
 - `live()` is re-checked just before the spawn.

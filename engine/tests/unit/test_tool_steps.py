@@ -297,6 +297,11 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("browser_extension_load", {"path": "/Users/owner/extensions/secret"}, None),
         ("browser_extension_remove", {"extension_id": "abcdefgh"}, None),
         ("request_secret", {"label": "Password", "site": "example.com"}, None),
+        # A shell command, its folder and a job id are never a step's
+        # target (review-424-r3).
+        ("shell_run", {"command": "rm secret.txt", "cwd": "/Users/owner"}, None),
+        ("shell_poll", {"job_id": "job-1"}, None),
+        ("shell_kill", {"job_id": "job-1"}, None),
     ],
 )
 def test_the_target_allowlist(tool: str, arguments: dict[str, object], target: str | None) -> None:
