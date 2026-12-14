@@ -1,4 +1,11 @@
-"""Feed projection over schedules, their runs and the actual run events."""
+"""Feed projection over schedules, their runs and the actual run events.
+
+A row's title is the run's own stored user message, matched by
+``messages.run_id``: in a home chat (task 566) owner messages sit
+around the scheduled turn, so a created-at match would be ambiguous.
+Runs stored before the link existed fall back to the schedule's
+prompt.
+"""
 
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -21,8 +28,8 @@ type FeedTitleKind = Literal["prompt", "scheduled"]
 _QUERY = """
 WITH recent AS (
     SELECT r.id, r.schedule_id, r.conversation_id, r.finished_at, r.status,
-           (SELECT m.text FROM messages m WHERE m.conversation_id = r.conversation_id
-                AND m.created_at = r.created_at AND m.role = 'user' ORDER BY m.id LIMIT 1)
+           (SELECT m.text FROM messages m WHERE m.run_id = r.id AND m.role = 'user'
+                ORDER BY m.id LIMIT 1)
                AS first_text,
            s.prompt AS schedule_prompt
     FROM runs r

@@ -8,6 +8,7 @@ their own approval mode survives the claim.
 
 import asyncio
 import sqlite3
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +17,11 @@ import pytest
 from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.goals import GoalTools
-from maxd.providers.base import Done
+from maxd.api.messages import message_responses
+from maxd.api.routes import VERSION_FEATURES
+from maxd.api.run_execute import RunPlan
+from maxd.api.scheduled_launch import scheduled_claim
+from maxd.providers.base import ChatMessage, Done, ProviderPrompt
 from maxd.schedules.due import DueSlot
 from maxd.schedules.home import home_chat_id
 from maxd.schedules.models import ScheduleSpec
@@ -320,3 +325,63 @@ def test_restart_resume_claims_a_queued_scheduled_run_with_its_plan(tmp_path: Pa
         assert SCHEDULED_FIRING_FRAME in provider.raw_messages[-1][-1].text
 
     asyncio.run(scenario())
+
+
+def test_the_sixth_run_history_drops_the_first_turn(tmp_path: Path) -> None:
+    chats = ConversationStore(tmp_path / "maxd.sqlite3")
+    chats.initialize()
+    schedules = ScheduleStore(chats.database_path)
+    schedule = schedules.create(_cron("Daily brief"), _NOW)
+    home = schedule.conversation_id
+    assert home is not None
+    claimed = None
+    for day in range(6):
+        _fire(schedules, schedule.id, _AT + timedelta(days=day))
+        claimed = claim_next_chat_message(chats.database_path, home)
+        assert claimed is not None
+        if day < 5:
+            assert finish_chat_message(chats.database_path, claimed, Done(), f"brief {day + 1}")
+            owner_id = accept_chat_message(
+                chats.database_path, home, f"owner note {day + 1}", "claude-subscription", None
+            )
+            assert owner_id is not None
+            owner = claim_next_chat_message(chats.database_path, home)
+            assert owner is not None
+            assert finish_chat_message(chats.database_path, owner, Done(), "noted")
+    assert claimed is not None
+    seen: list[ChatMessage] = []
+
+    def plan(zone: Callable[[], str], history: list[ChatMessage], scheduled: bool) -> RunPlan:
+        seen.extend(history)
+        return RunPlan(lambda: ProviderPrompt(history, ""), None, lambda event: event)
+
+    scheduled_claim(chats.database_path, claimed, "claude-subscription", lambda: None, plan)
+    texts = [message.text for message in seen]
+    # Five scheduled turns kept (the sixth run's own included); the
+    # first brief and its owner note are outside the window.
+    assert texts.count("Daily brief") == 5
+    assert "brief 1" not in texts and "owner note 1" not in texts
+    assert "brief 5" in texts and "owner note 5" in texts
+    assert texts[-1] == "Daily brief"
+
+
+def test_the_wire_marks_scheduled_turns_and_the_home(tmp_path: Path) -> None:
+    chats = ConversationStore(tmp_path / "maxd.sqlite3")
+    chats.initialize()
+    chat = chats.create_conversation("Main")
+    chats.add_message(chat.id, "user", "Owner words")
+    schedules = ScheduleStore(chats.database_path)
+    schedule = schedules.create_from_chat(_once("Remind me"), _NOW, chat.id)
+    _fire(schedules, schedule.id, _AT)
+
+    conversation = chats.get_conversation(chat.id)
+    assert conversation is not None
+    responses = message_responses(chats, RunStore(chats.database_path), conversation)
+    by_text = {response.text: response for response in responses}
+    assert by_text["Remind me"].kind == "scheduled_event"
+    assert by_text["Owner words"].kind is None
+    # Omitted, not null, on an owner message: old apps see no new key.
+    assert "kind" not in by_text["Owner words"].model_dump()
+    assert by_text["Remind me"].model_dump()["kind"] == "scheduled_event"
+    assert schedule.model_dump(mode="json")["conversation_id"] == chat.id
+    assert "schedule_home_chat" in VERSION_FEATURES

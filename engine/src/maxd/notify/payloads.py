@@ -68,16 +68,27 @@ def _aps(alert: JsonObject, category: str | None) -> JsonObject:
     return aps
 
 
-def approval_payload(approval_id: str, summary: str) -> JsonObject:
-    """An actionable push: the app shows Allow and Deny for this approval."""
+def approval_payload(
+    approval_id: str, summary: str, run_id: str, conversation_id: str | None
+) -> JsonObject:
+    """An actionable push: the app shows Allow and Deny for this approval.
+
+    It carries the run and its conversation, so the app can open the
+    chat the approval belongs to (a scheduled run's home chat, task
+    566); the conversation is omitted only when it is not known.
+    """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
-    return {
+    payload: JsonObject = {
         "aps": _aps(alert, APPROVAL_CATEGORY),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,
+        "run_id": run_id,
     }
+    if conversation_id is not None:
+        payload["conversation_id"] = conversation_id
+    return payload
 
 
 def finished_payload(
@@ -106,7 +117,9 @@ def finished_payload(
     }
 
 
-def blocked_payload(run_id: str, message: str, resets_at: int | None) -> JsonObject:
+def blocked_payload(
+    run_id: str, conversation_id: str, message: str, resets_at: int | None
+) -> JsonObject:
     """The provider's usage window is used up, so the run could not start.
 
     ``resets_at`` is the epoch second the window resets, when the provider
@@ -118,6 +131,7 @@ def blocked_payload(run_id: str, message: str, resets_at: int | None) -> JsonObj
         "aps": _aps(alert, BLOCKED_CATEGORY),
         "kind": KIND_RUN_BLOCKED,
         "run_id": run_id,
+        "conversation_id": conversation_id,
     }
     if resets_at is not None:
         payload["resets_at"] = resets_at
@@ -131,7 +145,12 @@ def soul_changed_payload(run_id: str) -> JsonObject:
 
 
 def _failed_payload(
-    run_id: str, schedule_id: str | None, title: str | None, body_key: str, kind: str
+    run_id: str,
+    conversation_id: str,
+    schedule_id: str | None,
+    title: str | None,
+    body_key: str,
+    kind: str,
 ) -> JsonObject:
     """A scheduled run failed: the prompt excerpt titles it, as a
     finished run's does, and the body is a key the phone resolves."""
@@ -140,21 +159,34 @@ def _failed_payload(
     else:
         alert = {"title": cut_on_word(title, TITLE_LIMIT)}
     alert["body-loc-key"] = body_key
-    payload: JsonObject = {"aps": _aps(alert, None), "kind": kind, "run_id": run_id}
+    payload: JsonObject = {
+        "aps": _aps(alert, None),
+        "kind": kind,
+        "run_id": run_id,
+        "conversation_id": conversation_id,
+    }
     if schedule_id is not None:
         payload["schedule_id"] = schedule_id
     return payload
 
 
-def failed_payload(run_id: str, schedule_id: str | None, title: str | None) -> JsonObject:
+def failed_payload(
+    run_id: str, conversation_id: str, schedule_id: str | None, title: str | None
+) -> JsonObject:
     """The first failure after a success; later ones in the streak
     stay silent until the schedule switches itself off."""
-    return _failed_payload(run_id, schedule_id, title, FAILED_BODY_KEY, KIND_RUN_FAILED)
+    return _failed_payload(
+        run_id, conversation_id, schedule_id, title, FAILED_BODY_KEY, KIND_RUN_FAILED
+    )
 
 
-def disabled_payload(run_id: str, schedule_id: str | None, title: str | None) -> JsonObject:
+def disabled_payload(
+    run_id: str, conversation_id: str, schedule_id: str | None, title: str | None
+) -> JsonObject:
     """The final push: ten failures in a row switched the schedule off."""
-    return _failed_payload(run_id, schedule_id, title, DISABLED_BODY_KEY, KIND_SCHEDULE_DISABLED)
+    return _failed_payload(
+        run_id, conversation_id, schedule_id, title, DISABLED_BODY_KEY, KIND_SCHEDULE_DISABLED
+    )
 
 
 def payload_size(payload: JsonObject) -> int:

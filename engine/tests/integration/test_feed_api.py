@@ -103,3 +103,23 @@ def test_feed_names_the_fallback_when_the_prompt_is_gone(tmp_path: Path) -> None
     assert [item["id"] for item in orphaned] == [scheduled.id]
     assert orphaned[0]["title"] == "Scheduled work"
     assert orphaned[0]["title_kind"] == "scheduled"
+
+
+def test_feed_title_is_the_runs_own_message_not_a_neighbours(tmp_path: Path) -> None:
+    """In a home chat owner messages sit around the scheduled turn
+    (task 566); the title is the run's stored message by run_id, even
+    when an owner message shares its timestamp and the schedule's
+    prompt has since changed."""
+    _settings, client, auth, schedules, schedule, scheduled, runs = _seed(tmp_path)
+    finished = runs.get_run(scheduled.id)
+    assert finished is not None
+    with connect(schedules.database_path) as db:
+        db.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+            " VALUES ('owner-neighbour', ?, 'user', 'Owner words', ?)",
+            (scheduled.conversation_id, finished.created_at),
+        )
+        db.execute("UPDATE schedules SET prompt = 'Changed later' WHERE id = ?", (schedule.id,))
+    [item] = client.get("/v1/feed?limit=1", headers=auth).json()
+    assert item["title"] == "Review weekly notes"
+    assert item["title_kind"] == "prompt"

@@ -6,7 +6,7 @@ owner message, so it waits behind an owner run in that chat. What
 differs from an owner claim is decided here, at claim time, not when
 the slot was stored: the schedule's timezone and desktop need are
 read from the schedule as it stands now, and the history is the
-home chat's turns up to this run's own. Split out of
+home chat's bounded history up to this run's own turn. Split out of
 ``run_launch`` so that file does not grow.
 """
 
@@ -19,6 +19,7 @@ from maxd.agent.local_time import system_zone
 from maxd.api.run_execute import RunPlan, StartFailure
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage
+from maxd.schedules.history import HistoryTurn, bounded_scheduled_history
 from maxd.store import ConversationStore, Run
 from maxd.store.conversations import Message
 from maxd.store.goals import ScheduleStore
@@ -86,8 +87,12 @@ def scheduled_claim(
             False,
         )
     messages = ConversationStore(database_path).list_messages(run.conversation_id)
-    history = [
-        ChatMessage(message.role, message.text) for message in history_up_to(messages, run.id)
-    ]
+    turns = bounded_scheduled_history(
+        [
+            HistoryTurn(message.role, message.text, message.kind == "scheduled_event")
+            for message in history_up_to(messages, run.id)
+        ]
+    )
+    history = [ChatMessage(turn.role, turn.text) for turn in turns]
     zone = partial(str, schedule.timezone) if schedule is not None else system_zone
     return ScheduledClaim(chat_plan(zone, history, True), failure)

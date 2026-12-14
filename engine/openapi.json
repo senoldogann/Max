@@ -3877,6 +3877,18 @@
               }
             ],
             "title": "Items"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "scheduled_event"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
         "type": "object",
