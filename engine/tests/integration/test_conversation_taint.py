@@ -163,6 +163,7 @@ def test_a_web_search_in_the_stream_taints_the_conversation(tmp_path: Path) -> N
             tidy_seconds=60,
             text_job_seconds=60,
             scheduled_concurrency=1,
+            advance_retry_seconds=(0.0, 0.0, 0.0),
         )
         launcher = RunLauncher(
             settings,

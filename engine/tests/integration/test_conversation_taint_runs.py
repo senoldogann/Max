@@ -50,6 +50,7 @@ def _limits() -> RunLimits:
         tidy_seconds=60,
         text_job_seconds=60,
         scheduled_concurrency=1,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 

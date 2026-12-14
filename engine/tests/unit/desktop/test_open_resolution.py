@@ -13,14 +13,14 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, DesktopService
 from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
 
 
 def _driver(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mac: FakeMac) -> MacDriver:

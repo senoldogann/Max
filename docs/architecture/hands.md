@@ -50,7 +50,9 @@ failure streak and pushes. While the latch is set, `memory_append`, `memory_writ
 `goal_update_progress` and `schedule_create` ask in every mode: an Allow or Full Auto cannot relax them
 below Ask, and a Block still refuses; a tainted goal or schedule write carries the Memory category for that
 check, and a tainted write whose stored text does not fit the card whole (280 characters per field, one
-line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry `tainted: bool`.
+line with single spaces, no hidden or control characters) is refused before the gate. The conversation routes carry
+`tainted: bool`, defaulted in the schema to `false` so a newer app reading an older engine's response reads it as
+absent and untainted; maxd always sends it.
 
 Hidden means default-ignorable or blank-rendering, not only Unicode category C (`maxd.hidden_text`, one
 rule for the card check and the prompt): variation selectors, Hangul fillers and the blank Braille pattern

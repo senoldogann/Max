@@ -41,8 +41,10 @@ class ConversationOut(BaseModel):
     title_kind: ConversationTitleKind
     #: Untrusted text (a web page, a web search, another app's window) has
     #: entered this conversation, so memory writes ask (task 319). It never
-    #: clears. Additive: older apps ignore it.
-    tainted: bool
+    #: clears. Additive: older apps ignore it, and an older engine never
+    #: sends it, so the default keeps the committed schema honest in that
+    #: direction. maxd always serializes the field.
+    tainted: bool = False
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )

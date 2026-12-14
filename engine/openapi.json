@@ -2859,7 +2859,8 @@
           },
           "tainted": {
             "type": "boolean",
-            "title": "Tainted"
+            "title": "Tainted",
+            "default": false
           },
           "preview_kind": {
             "anyOf": [
@@ -2888,8 +2889,7 @@
           "preview",
           "approval_mode",
           "origin",
-          "title_kind",
-          "tainted"
+          "title_kind"
         ],
         "title": "ConversationOut",
         "description": "One conversation, as returned by the conversation routes."

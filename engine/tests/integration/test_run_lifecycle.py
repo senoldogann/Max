@@ -18,7 +18,6 @@ from typing import cast
 import pytest
 from pytest import MonkeyPatch
 
-from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate

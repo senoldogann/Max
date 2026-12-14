@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
@@ -184,7 +184,7 @@ def test_a_local_mcp_call_outside_the_registry_is_written_as_external(tmp_path: 
             BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
         )
         mcp = LocalMcp(browser, _registry(), RunTokens())
-        token = mcp.tokens.mint(RunContext("run-1", "full_auto", None))
+        token = mcp.tokens.mint(RunContext("run-1", "full_auto", None, ConversationTaint(False)))
         headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "application/json, text/event-stream",
