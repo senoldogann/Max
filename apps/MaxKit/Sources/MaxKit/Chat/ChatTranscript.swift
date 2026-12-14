@@ -173,6 +173,11 @@ public func applying(
         // never shows in the transcript.
         next = completingReplySegment(in: next)
         next.activeToolName = name
+        // Saving to SOUL.md or MEMORY.md plays the one-shot reaction, so
+        // a quick write still shows even when text replaces the tool at once.
+        if avatarState(forTool: name) == .memorySaving {
+            next.pendingReactions.insert(.memorySaving)
+        }
         // The browser card follows this run's browser use, not the tool in
         // front of the owner right now: a run that browsed keeps its card
         // while it finishes its reply, and the host stays from the last

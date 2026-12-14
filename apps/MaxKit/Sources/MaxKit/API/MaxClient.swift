@@ -122,10 +122,14 @@ public actor MaxClient {
         self.diagnostics = diagnostics
     }
 
-    /// Keep a journal scoped to the paired endpoint; never store the token itself.
-    /// The token stays out of the scope on purpose: maxd rotates it, and a
-    /// rotated token must not orphan the messages still waiting in the journal.
-    func pendingChatScope() -> String {
+    /// The pairing's name for the files the chat keeps on this device: the
+    /// pending-message journal's folder and the chat cache's scope. A hash
+    /// of the paired endpoint, so another Mac or a new pairing gets another
+    /// name. The token stays out of the scope on purpose: maxd rotates it,
+    /// and a rotated token must not orphan the messages still waiting in the
+    /// journal. The token itself is never stored. Nonisolated: it reads only
+    /// constants, so the cache writes can take the name off the main actor.
+    nonisolated func pendingChatScope() -> String {
         let payload = Data("max-chat-outbox-v1\0\(baseURL.absoluteString)".utf8)
         return SHA256.hash(data: payload).map { String(format: "%02x", $0) }.joined()
     }
