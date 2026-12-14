@@ -78,7 +78,7 @@ final class MaxMacMenuBarUITests: XCTestCase {
         let composer = E2EHarness.composer(in: app)
         E2EHarness.activate(composer)
         composer.typeText(text)
-        let send = app.buttons[E2EHarness.Label.send]
+        let send = app.buttons[E2EHarness.ID.send]
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
     }
