@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from maxd.memory.files import MemoryFiles
 from maxd.settings import Settings
 from maxd.store.db import connect
+from maxd.store.device_status import ACTIVE_SQL
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,8 +40,7 @@ def read_privacy_summary(settings: Settings, files: MemoryFiles) -> PrivacySumma
         goals=_one("SELECT COUNT(*) FROM goals", settings),
         schedules=_one("SELECT COUNT(*) FROM schedules", settings),
         paired_devices=_one(
-            "SELECT COUNT(*) FROM devices WHERE kind='paired' AND revoked_at IS NULL"
-            " AND pending_until IS NULL",
+            f"SELECT COUNT(*) FROM devices WHERE kind='paired' AND {ACTIVE_SQL}",
             settings,
         ),
         memory_bytes=len(contents.soul.encode("utf-8")) + len(contents.memory.encode("utf-8")),
