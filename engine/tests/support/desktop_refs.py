@@ -22,7 +22,7 @@ class _ReplayDriver(DenseDriver):
 
 def assert_act_refused(before: AxNode, after: AxNode, refs: tuple[str, ...]) -> None:
     async def verify() -> None:
-        run = RunContext("fixture", "full_auto", None)
+        run = RunContext("fixture", "full_auto", None, "fixture-chat")
         driver = _ReplayDriver(before)
         service = DesktopService(driver, monotonic)
         tools = DesktopTools(service, FullAutoGate()).registry()

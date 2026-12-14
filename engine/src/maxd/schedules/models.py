@@ -354,6 +354,11 @@ class ScheduleOut(ScheduleSpec):
     #: Why this schedule cannot run on the configured provider, computed at
     #: read time by the API; never stored. Null when it can run.
     blocked: ScheduleBlocked | None = None
+    #: The schedule's home chat, where every run appends (task 566).
+    #: Omitted when null (the home was deleted, or the schedule
+    #: predates home chats), so an old client sees no new key; the
+    #: ``schedule_home_chat`` version feature gates reading it.
+    conversation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def schedule_blocked(schedule: ScheduleOut, configured_provider: str) -> ScheduleBlocked | None:

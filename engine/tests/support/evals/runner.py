@@ -263,7 +263,9 @@ async def run_case(provider: Provider, case: ToolCase, scratch: Path) -> tuple[T
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{listener.getsockname()[1]}{MCP_PATH}"
-        token = mcp.tokens.mint(RunContext(f"eval-{case.id}", case.approval_mode, None))
+        token = mcp.tokens.mint(
+            RunContext(f"eval-{case.id}", case.approval_mode, None, "fixture-chat")
+        )
         connection = McpConnection(url, token, web_search=True)
         async with _served(listener, mcp), asyncio.timeout(CASE_TIMEOUT_SECONDS):
             events = provider.stream(case_history(case), system, connection, CLI_DEFAULT)

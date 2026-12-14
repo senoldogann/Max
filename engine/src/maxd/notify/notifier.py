@@ -80,7 +80,9 @@ class PushNotifier:
         """Tell every device that this approval waits, until the approval expires."""
         expires = int(time.time() + self._approval_seconds)
         self._start(
-            lambda: approval_payload(approval.id, approval.summary),
+            lambda: approval_payload(
+                approval.id, approval.summary, approval.run_id, approval.conversation_id
+            ),
             PushOptions(expires, approval.id),
         )
 
@@ -91,7 +93,9 @@ class PushNotifier:
         carries no reset time.
         """
         if owner_visible and self._claim_desktop_window(message):
-            self._start(lambda: blocked_payload(record.id, message, None), PLAIN)
+            self._start(
+                lambda: blocked_payload(record.id, record.conversation_id, message, None), PLAIN
+            )
 
     async def run_ended(
         self,
@@ -122,19 +126,34 @@ class PushNotifier:
             if event.code in BLOCKED_CODES:
                 if self._claim_window(event.message):
                     message = event.message
-                    self._start(lambda: blocked_payload(record.id, message, event.resets_at), PLAIN)
+                    self._start(
+                        lambda: blocked_payload(
+                            record.id, record.conversation_id, message, event.resets_at
+                        ),
+                        PLAIN,
+                    )
             elif record.schedule_id is None:
                 if event.code not in SILENT_CHAT_CODES:
                     self._push_chat_failure(record, event.message)
             elif schedule_failures == 1:
                 title = self._title(record)
-                self._start(lambda: failed_payload(record.id, record.schedule_id, title), PLAIN)
+                self._start(
+                    lambda: failed_payload(
+                        record.id, record.conversation_id, record.schedule_id, title
+                    ),
+                    PLAIN,
+                )
             elif (
                 schedule_failures is not None
                 and schedule_failures >= MAX_CONSECUTIVE_SCHEDULE_FAILURES
             ):
                 title = self._title(record)
-                self._start(lambda: disabled_payload(record.id, record.schedule_id, title), PLAIN)
+                self._start(
+                    lambda: disabled_payload(
+                        record.id, record.conversation_id, record.schedule_id, title
+                    ),
+                    PLAIN,
+                )
             return
         # A run that finished means the provider answers again: the usage
         # window is over, so the next used-up window pushes again even when

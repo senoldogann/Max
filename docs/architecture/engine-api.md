@@ -62,8 +62,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   gets a base prompt that names no tool and says it cannot browse or save in this mode.
   `GET /v1/conversations` lists chats with at least one message by last message time,
   with a display title (null when the chat has neither a name nor a first user message, so the apps show their own localized placeholder),
-  last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation
-  carries a `schedule_id`; each scheduled slot gets its own conversation). A chat the owner opened but never sent in
+  last-message preview, and `origin` (`chat` or `scheduled`, mapped from the conversation's stored
+  `kind` — `chat`, `schedule` or `engine`, set at creation and never changed by the runs inside it;
+  each scheduled slot gets its own conversation). Engine conversations (the one ideas and the one
+  memory-tidy conversation each job kind reuses) are not listed; their Activity rows open them by id.
+  A chat the owner opened but never sent in
   is not listed: the apps create the conversation on the first send. A scheduled conversation has no
   stored title, so the list shows the schedule's prompt as its display title; when there is no prompt left
   the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from

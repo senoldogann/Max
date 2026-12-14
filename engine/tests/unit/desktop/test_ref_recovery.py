@@ -13,7 +13,7 @@ from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from unit.test_desktop_look import DenseDriver
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 class _ListDriver(DenseDriver):
