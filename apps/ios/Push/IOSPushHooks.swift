@@ -8,24 +8,40 @@ import os
 /// (`IOSRootView.startPush(client:)`), not only the first.
 struct IOSPushHooks: ViewModifier {
     let push: PushRegistrar
-    /// Runs before the first tap is opened, so the sessions exist first.
+    /// The first connect. It runs before a tap opens a screen directly,
+    /// so the sessions exist first; the update notice's tap is the one
+    /// exception, handed over while it runs so it can wait its turn.
     let onStart: () async -> Void
     /// Opens the screen the tap asked for: approvals, a chat or activity.
+    /// The root decides from its own state whether a connect is still
+    /// running, so a tap is handed over the same way whenever it comes.
     let onDestination: (PushDestination) -> Void
+    /// Whether `onStart` has ended: only then are the sessions ready for
+    /// a tap that opens a screen directly.
+    @State private var hasStarted = false
 
     func body(content: Content) -> some View {
         content
             .task {
                 await onStart()
+                hasStarted = true
                 open()
             }
-            .onChange(of: push.navigationCount) { _, _ in open() }
+            .onChange(of: push.navigationCount, initial: true) { _, _ in open() }
     }
 
-    /// Takes the tap that is waiting, if any. A tap that arrives before this
-    /// runs stays queued in the registrar, so a cold launch still lands on it.
+    /// Takes the tap that is waiting, if any: the one place a tap is handed
+    /// over. A tap that arrives before the view appears stays queued in the
+    /// registrar, and `initial: true` takes it when the view appears, so a
+    /// cold launch still lands on it. Before `onStart` ends only the
+    /// update notice's tap is handed over, so it can wait its turn behind
+    /// the running connect; every other tap waits in the registrar until
+    /// the sessions exist, and the `.task` above takes it then.
     private func open() {
-        guard let destination = push.consumeDestination() else { return }
+        guard let waiting = push.waitingDestination,
+            hasStarted || waiting == .approvalsAfterVersionGate,
+            let destination = push.consumeDestination()
+        else { return }
         onDestination(destination)
     }
 }
