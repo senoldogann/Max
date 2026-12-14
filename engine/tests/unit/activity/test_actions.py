@@ -43,6 +43,7 @@ EXPECTED_TOOLS = {
     "memory_recall",
     "memory_write",
     "memory_append",
+    "memory_edit",
     "present_items",
     "present_page",
     "ask_owner",

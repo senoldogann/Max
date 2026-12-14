@@ -14,7 +14,7 @@ the original tail date and source and changes only the text.
 
 import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, datetime
 
 from maxd.memory.entries import (
     MAX_KEY_CHARS,
@@ -26,6 +26,7 @@ from maxd.memory.entries import (
     Entry,
     KeyRecord,
     Op,
+    OwnerMessage,
     ParsedMemory,
     Row,
     entry_line,
@@ -57,7 +58,10 @@ _KEY_SHAPE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,5}")
 def _bad_shape(op: Op, actor: str) -> bool:
     if op.kind not in ("add", "update", "move", "remove", "merge"):
         return True
-    if actor in ("chat", "reflection") and op.evidence_at is None:
+    # A chat with no stored owner message has no evidence time: ordinary
+    # ops still proceed, but no quote can lift a forget on None evidence.
+    # Reflection always reads owner messages, so None there is bad shape.
+    if actor == "reflection" and op.evidence_at is None:
         return True
     if op.text is not None and (not op.text or op.text != op.text.strip()):
         return True
@@ -97,7 +101,24 @@ class _Refused(Exception):
         self.reason = reason
 
 
-def _check_quote(op: Op, actor: str, section: str, owner_messages: tuple[str, ...]) -> None:
+def quote_time(quote: str | None, owner_messages: tuple[OwnerMessage, ...]) -> datetime | None:
+    """When the newest owner message carrying ``quote`` was sent, or None.
+
+    This time, not the chat's latest message, is a quote's evidence: an
+    old quote re-sent by the model after a forget lifts nothing.
+    """
+    if not quote:
+        return None
+    collapsed = " ".join(quote.split())
+    if not 8 <= len(collapsed) <= 280:
+        return None
+    times = [sent for message, sent in owner_messages if collapsed in " ".join(message.split())]
+    return max(times) if times else None
+
+
+def _check_quote(
+    op: Op, actor: str, section: str, owner_messages: tuple[OwnerMessage, ...]
+) -> None:
     assert op.text is not None
     trigger = quote_trigger(op.text, section)
     if trigger and trigger[0] == "contact" and section not in QUOTE_CONTACT_SECTIONS:
@@ -108,10 +129,7 @@ def _check_quote(op: Op, actor: str, section: str, owner_messages: tuple[str, ..
         raise _Refused("needs_quote")
     if not op.quote:
         return
-    collapsed = " ".join(op.quote.split())
-    if not 8 <= len(collapsed) <= 280:
-        raise _Refused("quote_not_found")
-    if not any(collapsed in " ".join(message.split()) for message in owner_messages):
+    if quote_time(op.quote, owner_messages) is None:
         raise _Refused("quote_not_found")
     if trigger and not quote_covers(trigger[1], op.quote):
         raise _Refused("quote_not_found")
@@ -123,7 +141,7 @@ def _validate(
     parsed: ParsedMemory,
     key_state: Mapping[str, KeyRecord],
     today: date,
-    owner_messages: tuple[str, ...],
+    owner_messages: tuple[OwnerMessage, ...],
     copy_keys: frozenset[str] | None,
 ) -> dict[str, Entry]:
     """The targeted entries by key, or raise :class:`_Refused` with the reason.
@@ -166,8 +184,8 @@ def _validate(
     bases = dict(op.bases)
     if any(bases[key] != line_hash(targets[key].text) for key in targets):
         raise _Refused("stale_base")
-    _check_forgotten(op, actor, key_state)
-    _check_stale_evidence(op, key_state)
+    _check_forgotten(op, actor, key_state, owner_messages)
+    _check_stale_evidence(op, key_state, owner_messages)
     if op.kind == "update":
         assert op.key is not None
         if op.text == targets[op.key].text:
@@ -198,20 +216,24 @@ def _validate(
     return targets
 
 
-def _check_forgotten(op: Op, actor: str, key_state: Mapping[str, KeyRecord]) -> None:
-    keys = [key for key in (*_targets(op), _new_key(op)) if key]
-    for key in keys:
-        record = key_state.get(key_hash(key))
-        if record is None or record.tombstone_kind is None:
-            continue
-        lifted = (
-            bool(op.quote)
-            and op.evidence_at is not None
-            and record.forgotten_at is not None
-            and op.evidence_at > record.forgotten_at
-        )
-        if not lifted:
-            raise _Refused("forgotten")
+def _check_forgotten(
+    op: Op,
+    actor: str,
+    key_state: Mapping[str, KeyRecord],
+    owner_messages: tuple[OwnerMessage, ...],
+) -> None:
+    # Remove and move act on an entry that is in the file now (re-added
+    # after a lift, or put back by the owner): a tombstone never blocks
+    # taking it out or moving it, and no quote is asked for either.
+    if op.kind not in ("remove", "move") and op.key:
+        record = key_state.get(key_hash(op.key))
+        if record is not None and record.tombstone_kind == "forget":
+            sent = quote_time(op.quote, owner_messages)
+            lifted = (
+                sent is not None and record.forgotten_at is not None and sent > record.forgotten_at
+            )
+            if not lifted:
+                raise _Refused("forgotten")
     if actor == "reflection" and op.evidence_at is not None:
         newest = max(
             (
@@ -225,13 +247,18 @@ def _check_forgotten(op: Op, actor: str, key_state: Mapping[str, KeyRecord]) -> 
             raise _Refused("forgotten")
 
 
-def _check_stale_evidence(op: Op, key_state: Mapping[str, KeyRecord]) -> None:
-    if op.evidence_at is None:
+def _check_stale_evidence(
+    op: Op, key_state: Mapping[str, KeyRecord], owner_messages: tuple[OwnerMessage, ...]
+) -> None:
+    # The supporting message's time is the evidence: the quote's message
+    # when a quote is carried, else the engine-filled evidence_at.
+    evidence = quote_time(op.quote, owner_messages) or op.evidence_at
+    if evidence is None:
         return
     keys = [key for key in (*_targets(op), _new_key(op)) if key]
     for key in keys:
         record = key_state.get(key_hash(key))
-        if record and record.last_change_at and op.evidence_at < record.last_change_at:
+        if record and record.last_change_at and evidence < record.last_change_at:
             raise _Refused("stale_evidence")
 
 
@@ -333,7 +360,7 @@ def apply_ops(
     today: date,
     *,
     actor: Actor,
-    owner_messages: tuple[str, ...] = (),
+    owner_messages: tuple[OwnerMessage, ...] = (),
     copy_keys: frozenset[str] | None = None,
 ) -> Applied:
     """Apply ``ops`` to ``file_text`` purely, in the design's refusal order.

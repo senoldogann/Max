@@ -499,4 +499,46 @@ MIGRATIONS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     );
     """,
+    # Migration 30 (memory v2): the history behind keyed MEMORY.md entries.
+    # One row per applied op (and one text-less row per owner save), first
+    # pending, then committed once the atomic file replace it describes has
+    # landed; the before/after file hashes let a later reconcile tell a
+    # crash before the replace from one after it, chain included. A forget
+    # leaves a tombstone row (one per forget, never overwritten; a lift
+    # adds an 'undo' row) keyed by the entry key's hash, with the
+    # forgotten text's hash so the same fact cannot return under a
+    # different key on older evidence. Additive only.
+    """
+    CREATE TABLE memory_changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        actor TEXT NOT NULL,
+        op TEXT NOT NULL,
+        key_hash TEXT NOT NULL,
+        section TEXT,
+        section_before TEXT,
+        before_text TEXT,
+        after_text TEXT,
+        source TEXT,
+        reason TEXT,
+        evidence_at TEXT,
+        file_before_sha256 TEXT NOT NULL,
+        file_after_sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        committed_at TEXT
+    );
+    CREATE INDEX memory_changes_state ON memory_changes(state, id);
+    CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
+    CREATE TABLE memory_tombstones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_hash TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('forget', 'undo')),
+        text_hash TEXT,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        batch_id TEXT NOT NULL,
+        forgotten_at TEXT NOT NULL
+    );
+    CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
+    """,
 )

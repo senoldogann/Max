@@ -48,6 +48,7 @@ CORE_TOOLS = frozenset(
         "desktop_look",
         "memory_write",
         "memory_append",
+        "memory_edit",
         "memory_recall",
         "present_items",
     }

@@ -219,8 +219,12 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     gate = ApprovalGate(broker, tokens, policy)
     try:
         memory_files = MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR)
-        consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
-        memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
+        memory_tools = MemoryTools(
+            memory_files, gate, settings.data_dir / BACKUP_DIR_NAME, settings.database_path
+        )
+        consolidation = MemoryConsolidation(
+            settings.data_dir, memory_files, policy, COOLDOWN, memory_tools.writer
+        )
         memory_tools.on_memory_change(consolidation.changed)
         trail = ReplayTrail()
         registry = tool_registry(

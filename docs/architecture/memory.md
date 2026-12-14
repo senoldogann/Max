@@ -63,7 +63,7 @@
   no memory write tool. `memory_write` is `SOUL.md` only, with the same compare-and-swap the owner's editor
   uses; `memory_append` stays for one release as an alias that adds into `Preferences`. Under Memory Block
   there are no memory writes at all; under Ask, in-chat edits ask on a card and the background passes are
-  skipped, since no card may appear without a chat. Under taint, `memory_edit` asks in every mode.
+  skipped, since no card may appear without a chat. Under taint, `memory_edit` asks in every mode (the taint ask lands with task 319; until then the Memory category alone decides).
 - **Forget, undo, history.** "Forget that" removes the entry and writes a tombstone for its key hash, so an
   older chat cannot re-teach it under the same or a different key; only a newer owner quote lifts it. The
   reply says what was forgotten and that it may still sit in past chats and in backups until they rotate

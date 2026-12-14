@@ -201,6 +201,17 @@ def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
 def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     file = "SOUL.md" if target.name == "soul" else "MEMORY.md"
     key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
+    # A forget shows key and count only; the card is stored.
+    count = len(target.forgotten)
+    forgotten = (
+        _row(
+            "Forget",
+            f"{', '.join(clean_label(k, 40) for k in target.forgotten)} "
+            f"({count} {'entry' if count == 1 else 'entries'})",
+        )
+        if count
+        else None
+    )
     return ApprovalPresentation(
         key,
         ApprovalTitleArgs(file=file),
@@ -208,6 +219,7 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         _rows(
             _row("File", file),
             _row("Action", clean_label(target.action, 32)),
+            forgotten,
             *_memory_text(target),
             _category(category),
         ),
@@ -275,7 +287,7 @@ def approval_presentation(
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
-        case "memory_recall" | "memory_write" | "memory_append":
+        case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return _memory(category, target)
         case "goal_list" | "schedule_list":
             return _goal(category, target, update=False)

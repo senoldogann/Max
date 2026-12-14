@@ -27,6 +27,10 @@ class ToolTarget:
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: Keys a memory_edit forgets. The card names these and their count
+    #: only; the removed lines are kept out of the change it shows, so
+    #: the forgotten text never lands in approvals.target_json.
+    forgotten: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
