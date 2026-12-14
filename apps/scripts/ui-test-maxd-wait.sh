@@ -3,14 +3,14 @@
 #
 # The wait used to count sleeps (100 x 0.2 s, 120 x 0.5 s), so on a loaded
 # runner it gave up after 65 s of real time on a maxd that was still
-# starting, and it said maxd had exited when it had not (task 475). Both
+# starting, and it said maxd had exited when it had not. Both
 # waits are now deadline checks against the clock, and "exited" is printed
 # only when the process is gone.
 
 # maxd_output_tail <log-file>: print the last lines of a start's log, so the
 # failure names what maxd said before it was killed. A log that was never
 # written is named as missing, not as empty: a start that refused before maxd
-# existed leaves no file at all (task 475 round 2, finding 4).
+# existed leaves no file at all.
 maxd_output_tail() {
   if [ ! -e "$1" ]; then
     echo "$1 was never written: maxd never started" >&2
@@ -62,7 +62,7 @@ wait_for_maxd() {
 # wait_for_start_script <pid> <seconds> <log-file> <check-command...>: the
 # wait outside the start script. A start script that is gone printed the log
 # of its own failure before it exited, so the same lines are not printed
-# twice; only a deadline prints the tail here (task 475 round 2, finding 4).
+# twice; only a deadline prints the tail here.
 # Two functions, not a switch in the environment: whether a variable set in
 # front of a function call is still set after it, and passed on to the next
 # start script, depends on the shell and on where the call stands.

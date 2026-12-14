@@ -79,7 +79,7 @@ class Driver(Protocol):
     def read(self, app: str | None) -> Snapshot: ...
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
     def focus(self, app: str) -> str: ...
-    def open(self, app: str) -> str: ...
+    def open(self, app: str, live: Callable[[], bool]) -> str: ...
     def restore_focus(self) -> str | None: ...
 
 
@@ -167,11 +167,14 @@ class DesktopService:
     ) -> str | None:
         """Run one approved step; a focus or open step returns the bundle it brought forward."""
 
+        def still_live() -> bool:
+            return live is None or live()
+
         def require_live() -> None:
             # Only called inside ``bring_in``/``perform`` below, which
             # run on the desktop worker thread: ``live`` re-reads the
             # gate's database and must stay off the event loop.
-            if live is not None and not live():
+            if not still_live():
                 raise DesktopError("This run has ended. The action was not taken.")
 
         if target.epoch != self._epoch:
@@ -182,7 +185,7 @@ class DesktopService:
             def bring_in() -> str:
                 require_live()
                 if step.action == "open":
-                    return self._driver.open(target.app)
+                    return self._driver.open(target.app, still_live)
                 return self._driver.focus(target.app)
 
             return await self._call(bring_in)

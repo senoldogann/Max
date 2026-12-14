@@ -47,6 +47,8 @@ targets:
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SUPPORTS_MACCATALYST: NO
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Max listens only after you tap the mic button."
@@ -184,3 +186,25 @@ schemes:
     test:
       targets:
         - MaxMacUITests
+  # Xcode Cloud runs MaxKit's unit tests through this scheme (its "Test"
+  # action, started by hand from max-assets/xcode-cloud.py); GitHub CI runs
+  # them with `swift test` instead. A scheme needs one build target; MaxAgent,
+  # the small C launcher, is the cheapest.
+  MaxKitTests:
+    build:
+      targets:
+        MaxAgent: [test]
+    test:
+      targets:
+        - package: MaxKit/MaxKitTests
+          # Xcode Cloud runs tests on a machine without the repository, so
+          # tests that read repository files (catalogs, openapi.json, fixtures,
+          # assets) are skipped here; GitHub CI's `swift test` runs them.
+          skippedTests:
+            - "ApiCompatibilityTests/testClientVersionMatchesTheGeneratedSchema()"
+            - "AvatarTests/testStatesMirrorTheManifest()"
+            - "DiagnosticsTests/testSharedFixtureDecodesAndReencodes()"
+            - "LocalizationTests"
+            - "MaxIconTests/testEveryIconResolvesToAnAsset()"
+            - "ReportTests/testReportDecodingRefusesUnknownKeys()"
+            - "ReportTests/testSharedFixtureDecodesAndReencodes()"
