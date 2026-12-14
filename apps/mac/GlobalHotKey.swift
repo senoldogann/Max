@@ -2,6 +2,10 @@ import AppKit
 import Carbon.HIToolbox
 import MaxKit
 
+/// Carbon's identifier for this app's one hot key.
+private nonisolated let quickAskHotKeySignature: OSType = 0x4D41_5851  // 'MAXQ'
+private nonisolated let quickAskHotKeyIdentifier: UInt32 = 1
+
 /// Registers the quick-ask shortcut with the system, so it opens the panel
 /// while another app is frontmost.
 ///
@@ -11,12 +15,6 @@ import MaxKit
 /// instead of swallowing it. The registration and its event handler are
 /// removed together, so a change of shortcut never leaves a second handler
 /// behind.
-
-
-/// Carbon's identifier for this app's one hot key.
-private let quickAskHotKeySignature: OSType = 0x4D41_5851  // 'MAXQ'
-private let quickAskHotKeyIdentifier: UInt32 = 1
-
 @MainActor
 final class GlobalHotKey {
     private var hotKeyRef: EventHotKeyRef?
@@ -98,9 +96,10 @@ final class GlobalHotKey {
     }
 }
 
-/// Carbon's key handler: one C function, which finds the action through the
+/// Carbon's key handler: one C function (nonisolated, because a C function
+/// pointer cannot carry the app's default main-actor isolation), which finds the action through the
 /// pointer it was installed with.
-private func quickAskHotKeyHandler(
+private nonisolated func quickAskHotKeyHandler(
     _ callRef: EventHandlerCallRef?, _ event: EventRef?, _ userData: UnsafeMutableRawPointer?
 ) -> OSStatus {
     guard let event, let userData else { return OSStatus(eventNotHandledErr) }
@@ -128,7 +127,7 @@ private func quickAskHotKeyHandler(
 ///
 /// Carbon calls a plain C function on the main thread; this object carries
 /// the main-actor action across that boundary and does nothing else.
-final class QuickAskHotKeyTarget: @unchecked Sendable {
+nonisolated final class QuickAskHotKeyTarget: @unchecked Sendable {
     private let action: @MainActor @Sendable () -> Void
 
     init(action: @escaping @MainActor @Sendable () -> Void) {
@@ -146,3 +145,4 @@ final class QuickAskHotKeyTarget: @unchecked Sendable {
             }
         }
     }
+}
