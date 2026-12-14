@@ -107,7 +107,13 @@
   event loop, so a locked database waits in a thread instead of holding the loop.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
-  fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text
+  fields), not the bare call, using Dot's payment guard as the starting point. A browser button
+  no label pattern reads is judged deterministically by its form (`gate/judge.py`): icon-only in a
+  content form sends, in a search form it searches, and an unreadable label in a content form — or
+  an icon with no recognisable form — is unknown and asks instead of allowing. A model judge
+  would sit behind that same function, consulted only on unknown; it is not built because a
+  provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
+  must keep the unknown verdict, never fall back to allowing. Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
