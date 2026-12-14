@@ -1,9 +1,8 @@
 """ChromeSession: one persistent Chrome profile, one tab per run, serialized actions.
 
 Two chats browsing at once each get their own tab from the same context, and
-a run can only reach the tabs it owns. A tab the run's own action opens
-becomes its current tab (see ``RunPages``). Actions stay serialized on one
-lock: one browser, one profile. No clipboard access: text is one input event.
+a run can only reach the tabs it owns (see ``RunPages``). No clipboard
+access: text is one input event.
 """
 
 import asyncio
@@ -27,6 +26,7 @@ from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import close_pages, open_background_page, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import bounded_step
+from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.types import (
     ActResult,
     BrowserConfig,
@@ -47,25 +47,23 @@ DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
 
 class ChromeSession:
-    """A Playwright persistent context on a given profile directory.
-
-    Playwright drives Chrome over the pipe, so no remote debugging port is
-    opened. A run's tabs open on its first browser action and close at its end.
-    """
+    """A Playwright persistent context on a given profile directory, driven
+    over the pipe (no remote debugging port). A run's tabs open on its first
+    browser action and close at its end."""
 
     def __init__(self, config: BrowserConfig) -> None:
         self._config = config
         self._lock = asyncio.Lock()
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
-        # The page a persistent context opens by itself is handed to the
-        # first run that needs one, so no blank ownerless tab is left.
+        # Handed to the first run that needs a page: no ownerless blank tab.
         self._startup_page: Page | None = None
         self._crashed: list[Page] = []
         self._pages: RunPages[Page] = RunPages(self._is_dead)
         self._events = PageEvents(self._on_popup)
         self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
+        self._ledger = TabLedger(config.profile_dir.parent)  # task 559
 
     async def __aenter__(self) -> "ChromeSession":
         await self.start()
@@ -131,7 +129,8 @@ class ChromeSession:
             return
         await self._close()
         playwright, context = await launch_context(self._config)
-        startup = context.pages[0] if context.pages else None
+        await self._ledger.close_left(context)
+        startup = next((page for page in context.pages if not page.is_closed()), None)
         self._playwright = playwright
         self._context = context
         self._startup_page = startup
@@ -187,6 +186,7 @@ class ChromeSession:
         self._crashed = []
         self._events = PageEvents(self._on_popup)
         self._files.clear()
+        await self._ledger.forget()
         # The context close takes every page with it, so no per-tab round trips.
         if context is not None:
             await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
@@ -204,6 +204,7 @@ class ChromeSession:
         self._events.forget(run_id, pages)
         self._files.forget(run_id)
         await close_pages(pages)
+        await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
 
     def _current(self, run_id: str) -> Page | None:
         """The run's current live tab; when an adopted tab closed, the one under it."""
@@ -232,6 +233,7 @@ class ChromeSession:
         self._watch(run_id, page)
         await self._events.track_opens(run_id, page)
         await self._files.track(run_id, page)
+        await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
         return page
 
     def _watch(self, run_id: str, page: Page) -> None:
@@ -344,6 +346,7 @@ class ChromeSession:
             finally:
                 self._events.end_act(run_id)
             await self._events.wait_expected(run_id, self._config.action_timeout_ms / 1000)
+            await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
             return result
 
     async def probe_checks(self, run_id: str) -> Reading:
@@ -360,12 +363,9 @@ class ChromeSession:
     ) -> CheckOutcome:
         """Find the human check in front of the run's page and press it like a person.
 
-        This does not take the session lock for the loop: a check can wait on
-        the page for the whole timeout, and the live view must keep reading
-        while it does. The caller serializes the run's tool calls on
-        ``BrowserService.actions(run_id)`` instead, and ``live`` is re-checked
-        before every press. It never opens a tab: a run without a page has no
-        check.
+        No session lock for the loop (a check can wait the whole timeout);
+        the caller serializes on ``BrowserService.actions(run_id)`` and
+        ``live`` is re-checked before every press. It never opens a tab.
         """
         async with self._lock:
             page = self._require_page(run_id)

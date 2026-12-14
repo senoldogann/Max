@@ -38,6 +38,7 @@ from maxd.browser.driver.types import (
     ElementRef,
     UploadRefusal,
 )
+from maxd.browser.labels import REMOVE_OVERLAY_SCRIPT, RefMark, overlay_script
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -164,9 +165,20 @@ class RunFiles:
         del self._choosers[run_id]
         await self._inputs.answer_chooser(chooser, files, refusal)
 
-    async def screenshot(self, page: Page) -> bytes:
-        """A PNG of the page's viewport, as the owner would see the tab."""
-        return await page.screenshot(type="png", timeout=self._timeout_ms)
+    async def screenshot(self, page: Page, marks: tuple[RefMark, ...] = ()) -> bytes:
+        """A PNG of the page's viewport, carrying the snapshot's ref marks (task 559).
+
+        The badges are a page overlay drawn for the shot and removed right
+        after, on every path, so the page the owner sees is left as it was.
+        """
+        if not marks:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        await page.evaluate(overlay_script(marks))
+        try:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        finally:
+            with suppress(PlaywrightError):
+                await page.evaluate(REMOVE_OVERLAY_SCRIPT)
 
     async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
         """A PNG of one element of the latest view, clipped to the viewport (task 327).

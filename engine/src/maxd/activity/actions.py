@@ -51,6 +51,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
     "present_items": "replied",
+    "present_page": "replied",
     "ask_owner": "replied",
 }
 

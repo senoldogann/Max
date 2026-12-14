@@ -34,6 +34,7 @@ EXPECTED_TOOLS = {
     "memory_write",
     "memory_append",
     "present_items",
+    "present_page",
     "ask_owner",
     "calendar_events",
     "reminders_list",

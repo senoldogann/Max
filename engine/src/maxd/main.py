@@ -24,6 +24,7 @@ from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
@@ -165,6 +166,7 @@ def tool_registry(
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
+        .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
     )
 

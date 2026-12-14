@@ -32,7 +32,8 @@ from maxd.browser.driver import (
 )
 from maxd.browser.driver.inputs import InputFrame
 from maxd.browser.driver.types import RawSnapshot, Screenshot
-from maxd.browser.snapshot import fence_untrusted, parse_snapshot
+from maxd.browser.labels import mark_placements
+from maxd.browser.snapshot import SnapshotLine, fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
 from maxd.browser.view.verify import page_state, render_verification, wants_check
@@ -83,6 +84,11 @@ class BrowserView:
         # against this URL, while the diff base stays unset.
         self._find_url: str | None = None
         self._visible_refs: dict[str, ElementRef] = {}
+        # The latest raw snapshot's lines and viewport, for the ref marks a
+        # whole-tab screenshot carries (task 559); dropped with the refs.
+        self._mark_lines: tuple[SnapshotLine, ...] = ()
+        self._mark_viewport: tuple[int, int] = (0, 0)
+        self._mark_url = ""
         # Whether the gate judged the issued page as a local-network page.
         self._issued_local = False
         self._epoch = 0
@@ -107,6 +113,9 @@ class BrowserView:
         self._previous = None
         self._find_url = None
         self._visible_refs = {}
+        self._mark_lines = ()
+        self._mark_viewport = (0, 0)
+        self._mark_url = ""
         self._issued_local = False
 
     def issued_url(self) -> str:
@@ -145,6 +154,11 @@ class BrowserView:
         """Press the human check in front of this run's page (see ChromeSession.check)."""
         return await self._session.check(self._run_id, timeout_s, authorized, live)
 
+    def _remember_marks(self, snapshot: RawSnapshot) -> None:
+        self._mark_lines = parse_snapshot(snapshot.text)
+        self._mark_viewport = (snapshot.viewport_width, snapshot.viewport_height)
+        self._mark_url = snapshot.url
+
     def _remember(self, rendered: RenderedView, local: bool) -> None:
         self._previous = rendered.previous
         self._find_url = None
@@ -181,7 +195,17 @@ class BrowserView:
         what the view issued for it), saved in the run's folder; it never opens a tab."""
         files = self._session.files
         if element is None:
-            png = await self._session.on_page(self._run_id, files.screenshot)
+            # Marks only while the tab still shows the page the snapshot
+            # read; a page that moved on gets a plain picture, never badges
+            # standing on the wrong elements.
+            marks = (
+                mark_placements(self._mark_lines, *self._mark_viewport)
+                if self._mark_url and await self.current_url() == self._mark_url
+                else ()
+            )
+            png = await self._session.on_page(
+                self._run_id, lambda page: files.screenshot(page, marks)
+            )
         else:
             ref, issued = element
             png = await self._session.on_page(
@@ -269,6 +293,7 @@ class BrowserView:
             self._forget()
             return notes + refused
         found = render_find(snapshot, text, secrets.token_hex(8))
+        self._remember_marks(snapshot)
         if self._previous is None and self._find_url != snapshot.url:
             # Without a view the refs answer for the page the finds read; one
             # from another page would pass the gate under this page's URL.
@@ -354,6 +379,7 @@ class BrowserView:
             return notes + refused + "\n" + fence_untrusted(snapshot.url, "# not read", nonce)
         rendered: RenderedView = render_view(snapshot, previous, nonce)
         self._remember(rendered, page_is_local(snapshot))
+        self._remember_marks(snapshot)
         return notes + rendered.text
 
     def _notes(self, url: str) -> str:

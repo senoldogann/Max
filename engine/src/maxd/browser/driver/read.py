@@ -43,7 +43,8 @@ class _PageView(TypedDict):
     title: str
 
 
-async def _target_id(context: BrowserContext, page: Page) -> str:
+async def target_id(context: BrowserContext, page: Page) -> str:
+    """The id Chrome gave this tab; a restarted Chrome gives it to no tab again."""
     session = await context.new_cdp_session(page)
     try:
         info = await cast(_Send, session.send)("Target.getTargetInfo", {})
@@ -79,7 +80,7 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
     opened: asyncio.Queue[Page] = asyncio.Queue()
     listener = opened.put_nowait
     context.on("page", listener)
-    target_id: str | None = None
+    created_id: str | None = None
     opened_page: Page | None = None
     try:
         session = await browser.new_browser_cdp_session()
@@ -92,18 +93,18 @@ async def open_background_page(context: BrowserContext, timeout_ms: int) -> Page
         target = created.get("targetId")
         if not isinstance(target, str):
             raise BrowserDriverError("the browser did not describe the run's tab")
-        target_id = target
+        created_id = target
         async with asyncio.timeout(timeout_ms / 1000):
             while opened_page is None:
                 page = await opened.get()
-                if await _target_id(context, page) == target_id:
+                if await target_id(context, page) == created_id:
                     opened_page = page
     except TimeoutError as error:
         raise BrowserDriverError("the browser did not open the run's tab") from error
     finally:
         context.remove_listener("page", listener)
-        if opened_page is None and target_id is not None:
-            await _close_target(browser, target_id)
+        if opened_page is None and created_id is not None:
+            await _close_target(browser, created_id)
     if opened_page is None:
         raise BrowserDriverError("the browser did not open the run's tab")
     return opened_page
@@ -132,3 +133,29 @@ async def close_pages(pages: tuple[Page, ...]) -> None:
             # A crash or a lost browser may already have taken the page.
             with contextlib.suppress(PlaywrightError):
                 await page.close()
+
+
+async def close_left_targets(browser: Browser, left: frozenset[str]) -> int:
+    """Close the page targets ``left`` names that this Chrome still has (task 559).
+
+    Only those: a tab the ledger does not name is never touched. Returns
+    how many were closed.
+    """
+    if not left:
+        return 0
+    closed = 0
+    session = await browser.new_browser_cdp_session()
+    try:
+        answer = await cast(_Send, session.send)("Target.getTargets", {})
+        infos = answer.get("targetInfos")
+        for info in infos if isinstance(infos, list) else []:
+            if not isinstance(info, dict):
+                continue
+            target = info.get("targetId")
+            if isinstance(target, str) and target in left and info.get("type") == "page":
+                await cast(_Send, session.send)("Target.closeTarget", {"targetId": target})
+                closed += 1
+    finally:
+        with contextlib.suppress(PlaywrightError):
+            await session.detach()
+    return closed
