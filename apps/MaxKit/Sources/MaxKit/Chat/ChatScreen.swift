@@ -59,7 +59,7 @@ public struct ChatScreen: View {
         VStack(spacing: 8) {
             Composer(
                 text: draftBinding,
-                placeholder: session.isReadOnly ? localized("Max is offline") : localized("Message"),
+                placeholder: composerPlaceholder,
                 onSend: {
                     Task {
                         await session.send(
@@ -75,7 +75,7 @@ public struct ChatScreen: View {
                 focusRequested: session.isComposerFocusRequested,
                 onFocused: { session.composerFocusHandled() }
             )
-            .disabled(session.isReadOnly)
+            .disabled(!session.canCompose)
             dictationStatus
             readOnlyStatus
         }
@@ -96,6 +96,14 @@ public struct ChatScreen: View {
                 ChatBrowserSheet(model: model)
             }
         }
+    }
+
+    /// What the empty composer says: it writes as usual while Max answers,
+    /// says the message will wait while the chat is offline but can still
+    /// take one, and says Max is offline where it cannot.
+    private var composerPlaceholder: LocalizedStringResource {
+        if !session.isReadOnly { return localized("Message") }
+        return session.canCompose ? localized("Offline. Sends when Max is back.") : localized("Max is offline")
     }
 
     /// The text field's binding: writes go through the session so an edit clears the
@@ -274,11 +282,7 @@ public struct ChatScreen: View {
                 }
             }
             .equatable()
-            if message.runState == .queued {
-                MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .accessibilityIdentifier("chat-message-queued")
-            }
+            queuedCaptionLine(for: message)
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
             }
@@ -292,6 +296,26 @@ public struct ChatScreen: View {
                 .disabled(session.isReadOnly || !session.draft.isEmpty)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+        }
+    }
+
+    /// "Waiting in line" under a message the engine holds behind a reply,
+    /// "Waiting to send" under one written offline that maxd has not seen.
+    @ViewBuilder
+    private func queuedCaptionLine(for message: ChatMessage) -> some View {
+        switch queuedCaption(
+            runState: message.runState, runID: message.runID, isOffline: session.isReadOnly
+        ) {
+        case .waitingInLine:
+            MaxTheme.text(localized("Waiting in line"), style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityIdentifier("chat-message-queued")
+        case .waitingToSend:
+            MaxTheme.text(localized("Waiting to send"), style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .accessibilityIdentifier("chat-message-waiting-to-send")
+        case nil:
+            EmptyView()
         }
     }
 
