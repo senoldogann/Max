@@ -60,6 +60,25 @@ class Capture:
         self.bodies[name] = body
         return body
 
+    def synthesise(self, name: str, from_name: str) -> Json:
+        """Record ``name`` as a copy of another route's answer."""
+        route = next(item for item in ROUTES if item.name == name)
+        body = self.bodies[from_name]
+        (self.out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
+        self.entries.append(
+            {
+                "name": name,
+                "file": f"{name}.json",
+                "route": f"{route.method} {route.template}",
+                "swift_type": route.swift_type,
+                "kind": route.kind,
+                "source": "synthesised",
+                "status": 201,
+            }
+        )
+        self.bodies[name] = body
+        return body
+
     def call(
         self,
         client: Client,
@@ -172,6 +191,7 @@ def capture_scripted(client: Client, capture: Capture) -> None:
         {},
     )
     _capture_runs(client, capture, conversation_id)
+    _capture_revisions(client, capture)
     _capture_policy_devices(client, capture)
 
 
@@ -223,6 +243,55 @@ def _capture_chat(client: Client, capture: Capture) -> None:
     )
     _wait_state(client, throwaway, text(queued, "run_id"), ("done", "error"))
     _events(client, capture, text(sent, "run_id"))
+    call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
+
+
+def _capture_revisions(client: Client, capture: Capture) -> None:
+    """Edit and regenerate one message of a throwaway conversation.
+
+    The two routes sit behind the ``message_edit`` feature. An engine
+    that does not list it (an older baseline) has no such routes, so
+    their fixtures are copied from the send answer and marked
+    synthesised: the app decodes the same ``CreatedRun`` either way.
+    """
+    features = as_object(capture.bodies["version"]).get("features")
+    if not isinstance(features, list) or "message_edit" not in features:
+        capture.synthesise("message-edit", "message-send")
+        capture.synthesise("message-regenerate", "message-send")
+        return
+    call = capture.call
+    created = as_object(client.post("/v1/conversations", {"title": "Fixture revision chat"}))
+    throwaway = text(created, "id")
+    message_id = uuid.uuid4()
+    sent = as_object(
+        client.request(
+            "PUT",
+            f"/v1/conversations/{throwaway}/messages/{message_id}",
+            {"text": "Fixture revision question."},
+            {},
+        )
+    )
+    _wait_run_finished(client, text(sent, "run_id"))
+    edited = as_object(
+        call(
+            client,
+            "message-edit",
+            f"/v1/conversations/{throwaway}/messages/{message_id}/edit",
+            {"text": "Fixture edited question."},
+            {},
+        )
+    )
+    _wait_run_finished(client, text(edited, "run_id"))
+    regenerated = as_object(
+        call(
+            client,
+            "message-regenerate",
+            f"/v1/conversations/{throwaway}/messages/{message_id}/regenerate",
+            None,
+            {},
+        )
+    )
+    _wait_run_finished(client, text(regenerated, "run_id"))
     call(client, "conversation-delete", f"/v1/conversations/{throwaway}", None, {})
 
 

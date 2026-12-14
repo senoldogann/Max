@@ -125,6 +125,8 @@ final class DecodeFixturesTests: XCTestCase {
                 text, failure.message,
                 "\(entry.name) falls back to the engine text; the app words this pair itself"
             )
+        case "run_error_decode_only":
+            _ = try JSONDecoder().decode(MessageFailureOut.self, from: data)
         case "http_error":
             try checkPolicyError(entry, data)
         case "update_needed":

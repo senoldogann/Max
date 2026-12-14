@@ -80,6 +80,20 @@ ROUTES: tuple[Route, ...] = (
         "CreatedRun",
         "json",
     ),
+    _route(
+        "message-edit",
+        "POST",
+        "/v1/conversations/{conversation_id}/messages/{message_id}/edit",
+        "CreatedRun",
+        "json",
+    ),
+    _route(
+        "message-regenerate",
+        "POST",
+        "/v1/conversations/{conversation_id}/messages/{message_id}/regenerate",
+        "CreatedRun",
+        "json",
+    ),
     _route("approvals", "GET", "/v1/approvals", "[Approval]", "json"),
     _route("approval-decision", "POST", "/v1/approvals/{approval_id}/decision", "Approval", "json"),
     _route("goals", "GET", "/v1/goals", "[Goal]", "json"),
@@ -272,6 +286,8 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
     _slot("message-send", ".run_state", _RUN_STATES),
+    _slot("message-edit", ".run_state", _RUN_STATES),
+    _slot("message-regenerate", ".run_state", _RUN_STATES),
 )
 
 #: The run-event stream is not in the schema, so its enum fields are
@@ -303,6 +319,7 @@ EVENT_SLOTS: tuple[EnumSlot, ...] = (
 #: the schema gate; these fixtures pin the words each pair produces.
 RUN_ERROR_CODES: tuple[str, ...] = _ERROR_CODES
 RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
+    ("quota", "quota"),
     ("interrupted", "owner_stopped"),
     ("interrupted", "engine_restarted"),
     ("timed_out", "timed_out_chat"),

@@ -192,6 +192,7 @@ def test_error_fixtures_cover_the_pairs_the_app_words() -> None:
     )
     pairs = {(code, kind) for code, kind in re.findall(r'case \(\.(\w+), "([^"]+)"\)', source)}
     wire = {
+        "quota": "quota",
         "interrupted": "interrupted",
         "timedOut": "timed_out",
         "unavailable": "unavailable",

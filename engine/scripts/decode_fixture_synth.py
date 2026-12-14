@@ -347,19 +347,28 @@ def error_fixtures(out: Path) -> list[Entry]:
         )
     for code, kind in RUN_ERROR_PAIRS:
         name = f"error-{_slug(code)}-{_slug(kind)}"
-        body = {
-            "code": code,
-            "message": "Engine fixture text.",
-            "error_detail": {
-                "kind": kind,
-                "required_provider": "claude-api",
-                "configured_provider": "claude-subscription",
-            },
+        detail: JsonObject = {
+            "kind": kind,
+            "required_provider": "claude-api",
+            "configured_provider": "claude-subscription",
         }
+        if kind == "quota":
+            # The reset moment the app words the quota sentence with.
+            detail["resets_at"] = 4102444800
+        body = {"code": code, "message": "Engine fixture text.", "error_detail": detail}
         (out / f"{name}.json").write_text(json.dumps(body, indent=2) + "\n")
+        # The quota sentence with a reset time arrived after the stable
+        # tags: a baseline app does not word that pair, so its fixture is
+        # only decoded, not checked for wording. MaxKit's own tests pin
+        # the words.
+        fixture_kind = "run_error_decode_only" if kind == "quota" else "run_error"
         entries.append(
             _entry(
-                name, f"run error {code}/{kind}", "MessageFailureOut", "run_error", "synthesised"
+                name,
+                f"run error {code}/{kind}",
+                "MessageFailureOut",
+                fixture_kind,
+                "synthesised",
             )
         )
     for code in POLICY_ERROR_CODES:
