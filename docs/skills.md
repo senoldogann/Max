@@ -71,13 +71,25 @@ prose or code is not an invocation. A bare slash is the picker, not a run. Show 
 removed, and changed skills as actionable errors with the draft intact. Provide an
 explicit Send as text option for prose that starts with a slash; do not silently
 reinterpret a failed invocation or dispatch its literal bytes to a command-aware CLI.
+For that explicit choice, use the protected, feature-gated
+`PUT /v1/conversations/{conversation_id}/literal-messages/{message_id}` with the
+original message UUID. An engine without this route must leave the text in the
+outbox for review, not retry it through the ordinary send route.
+
+An edit uses the message-revision route, never the skills picker. A revision
+beginning with a slash stays in the editor: that route also exists on engines
+without the literal-input guarantee. Send the prose as a new message explicitly
+using Send as text instead.
 
 Discover support using the version response's optional features list (Task 453 rule,
 no API version bump): missing or false support is unsupported, not a cue to guess.
 Use distinct protected routes for the catalog, proposal review and an idempotent
 typed invocation instead of new fields on a legacy message request that might silently
 ignore them. Only an authenticated composer request can invoke; model output, tools,
-schedule, memory, and browser content cannot. The invocation sends the message UUID,
+schedule, memory, and browser content cannot. For a new invocation the admission
+transaction also requires an owner conversation (`kind = 'chat'`, literal title, no scheduled
+run), not an engine-generated conversation or a schedule's home chat; a proposal's source
+message must come from the same kind of chat. The invocation sends the message UUID,
 conversation, selected opaque skill ID and observed revision, plus ordinary user text.
 Check existing UUID/request identity first. An identical replay returns its original run
 even after the catalog changes; conflicting request reuse returns a typed error.
@@ -92,7 +104,9 @@ Before provider dispatch, the engine constructs a labeled user-input block from 
 approved text and the owner's optional words. It neither puts raw leading slash syntax
 on the provider wire nor uses the text as arguments, a path, or a CLI option. Preserve
 the visible slash message in chat and attach the resolved instructions to that turn only,
-not to unrelated subsequent messages or scheduled work. At the final command-aware CLI
+not to unrelated subsequent messages or scheduled work. A queued skill run is never taken
+into a running reply as a steering note: the steering claim stops before it, so it and every
+later message start as their own turns, in order. At the final command-aware CLI
 boundary, a fixed engine-generated non-command envelope must also handle slash-leading
 prose from legacy and queued inputs. Do not rely on stdin, argv flags or empty setting
 sources alone to establish that native slash execution is blocked.
@@ -133,3 +147,17 @@ crash replay, older engine after discovery, and no execution from non-owner inpu
 Capture CLI stdin and argv on empty history, resumed/queued turns, refused or reserved
 commands, and input with leading spaces or a BOM; assert no provider command is reached. Use synthetic ordinary prompts to show policy remains effective when saved text
 requests more access. Review the capability check and old-engine refusal before app work.
+
+## Engine pilot rollout gate
+
+The engine implementation is exercised only through an explicit in-process test harness.
+Starting Max normally, including with test mode set in the environment, does not advertise
+`skills`, register the device routes or expose the proposal tool to a live model. Before
+turning it on, integrate the production features list (Task 453), wire verified run
+provenance to the proposal tool, and make all proposal-capable sessions private from their
+first provider byte. Verify native CLI behavior with inert prompts on a test Mac; the
+offline adapter tests capture exact input but do not validate the native parser.
+
+The current engine sends no finished-reply push for an interactive chat. Do not add a
+preview containing a skill body or model-echoed skill content if interactive pushes are
+added later. The assistant's ordinary chat reply remains in the transcript.

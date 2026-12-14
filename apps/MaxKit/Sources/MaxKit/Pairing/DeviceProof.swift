@@ -278,8 +278,6 @@ public func deviceProofFailure(
         return hasLocalKey ? .challengeInvalid : .unenrolled
     case (403, "needs_device_key"):
         return .needsDeviceKey
-    case (401, _):
-        return .revoked
     case (412, "stale_revision"):
         return .staleRevision
     default:

@@ -354,7 +354,7 @@ jobs:
         if: steps.pairing.outputs.same_api == 'true'
         run: >
           uv run --project engine python engine/scripts/capture_decode_fixtures.py
-          --engine-dir engine --out "$RUNNER_TEMP/head-fixtures"
+          --engine-dir engine --out "$RUNNER_TEMP/head-fixtures" --capture-skills-test-harness
           --expect-api "${{ steps.pairing.outputs.head_api }}"
 
       - name: Old app with new engine

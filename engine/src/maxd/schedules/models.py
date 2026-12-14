@@ -372,6 +372,10 @@ class ScheduleOut(ScheduleSpec):
     #: predates home chats), so an old client sees no new key; the
     #: ``schedule_home_chat`` version feature gates reading it.
     conversation_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Whether a signed hook secret exists for this schedule, computed
+    #: at read time from the Keychain; never stored, and the secret
+    #: itself is never on the wire after its one rotation response.
+    hook_enabled: bool = False
     #: ``agent`` when the agent's schedule_create made it (task 326).
     created_by: ScheduleCreator = "owner"
     #: The chat the agent created it from; omitted when null.

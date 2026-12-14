@@ -57,11 +57,12 @@ extension ChatSession {
                 cachedConversationID: cache.load.conversationID, calls: .live(client)
             )
         }
-        if case .success(let info) = round.server {
+        if applies(ticket), case .success(let info) = round.server {
             guard updateSide(compatibility(server: info, client: .current)) == nil else {
                 return round.server
             }
             engineHasQueue = info.chatQueue == true
+            updateSkillCapability(info.supportsSkills)
             engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
@@ -71,6 +72,7 @@ extension ChatSession {
             engineHasLiveRemoteInput = info.features.map {
                 $0.contains(EngineFeature.liveRemoteInput.rawValue)
             }
+            engineInfo = info
             if let liveBrowserModel {
                 syncLiveControl(to: liveBrowserModel)
             }
@@ -120,6 +122,7 @@ extension ChatSession {
         case .live(let messages):
             detachReply()
             conversationID = opened?.id
+            conversationAllowsSkills = opened == nil || opened?.origin == .chat
             landedOnNewConversation = opened == nil
             transcript = .idle(messages: messages)
             restorePendingBubbles()
@@ -201,6 +204,7 @@ extension ChatSession {
         stopSpeaking()
         editingMessageID = nil
         conversationID = id
+        conversationAllowsSkills = fetched.opened.origin == .chat
         landedOnNewConversation = false
         approvalMode = fetched.opened.approvalMode
         approvalModeError = nil
