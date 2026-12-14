@@ -188,7 +188,9 @@ public struct LiveMiniPlayer: View {
             }
         case .desktop:
             if let desktop {
-                DesktopDisplayLayerView(layer: desktop.displayLayer)
+                DesktopDisplayLayerView(
+                    layer: desktop.displayLayer, aspectRatio: desktop.streamAspectRatio
+                )
                     .accessibilityHidden(true)
             } else {
                 placeholder(icon: .monitor)
