@@ -34,6 +34,7 @@ from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.agent.tools.vault_wiring import guarded_vault_registry
 from maxd.agent.tools.web_fetch import WebFetchTools
+from maxd.agent.tools.web_search import WebSearchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -193,6 +194,7 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(WebSearchTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))

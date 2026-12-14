@@ -73,9 +73,7 @@ def test_close_refuses_tidy_and_text_jobs(tmp_path: Path) -> None:
         settings = stop_settings(tmp_path)
         provider = HeldProvider(set(), False, False)
         launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
-        access = RunToolAccess(
-            "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
-        )
+        access = RunToolAccess("http://127.0.0.1:9/memory", RunTokens())
         commit = BlockingCommit()
         commit.release.set()
         conversations = _row_count(settings, "conversations")
@@ -125,9 +123,7 @@ def test_callers_treat_a_closing_engine_as_not_started(tmp_path: Path) -> None:
         consolidation = MemoryConsolidation(
             settings.data_dir, files, PolicyStore(settings.database_path), timedelta(hours=1)
         )
-        access = RunToolAccess(
-            "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
-        )
+        access = RunToolAccess("http://127.0.0.1:9/memory", RunTokens())
         consolidation.start_with(
             lambda snapshot: launcher.consolidate(access, snapshot),
             None,
@@ -384,9 +380,7 @@ def test_a_tidy_refused_during_shutdown_leaves_no_backup(tmp_path: Path) -> None
         consolidation = MemoryConsolidation(
             settings.data_dir, files, PolicyStore(settings.database_path), timedelta(hours=1)
         )
-        access = RunToolAccess(
-            "http://127.0.0.1:9/memory", RunTokens(), False, PolicyStore(settings.database_path)
-        )
+        access = RunToolAccess("http://127.0.0.1:9/memory", RunTokens())
         consolidation.start_with(
             lambda snapshot: launcher.consolidate(access, snapshot),
             None,

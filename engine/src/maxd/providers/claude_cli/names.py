@@ -9,11 +9,6 @@ MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
 MCP_WAIT_MS = 720_000
 
 
-#: The one built-in tool Max lets the CLI use on the owner's behalf: its own web
-#: search. Physical browsing (opening pages, clicking, signing in) stays on Max's
-#: browser tools.
-WEB_SEARCH_TOOL = "WebSearch"
-
 #: The CLI's own lookup for deferred MCP tool definitions (task 343). Tool search
 #: is on by default in Claude Code, but leaving ``ToolSearch`` out of ``--tools``
 #: loads every MCP definition upfront instead, so a run with Max's tools names

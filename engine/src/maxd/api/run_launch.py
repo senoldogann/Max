@@ -518,11 +518,7 @@ class RunLauncher:
         choice: ModelChoice,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
-        base = (
-            TOOL_FREE_BASE_PROMPT
-            if self._access is None
-            else base_system_prompt(self.settings.provider)
-        )
+        base = TOOL_FREE_BASE_PROMPT if self._access is None else base_system_prompt()
         prompt = partial(
             owner_prompt,
             self.settings.data_dir,

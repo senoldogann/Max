@@ -179,7 +179,6 @@ def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
         Path("/opt/homebrew/bin/claude"),
         Path("/data/.system-prompt-1.txt"),
         None,
-        (),
         CLI_DEFAULT,
         False,
     )
@@ -198,7 +197,6 @@ def test_the_run_asks_the_cli_for_the_model_and_effort_it_was_given() -> None:
         Path("/opt/homebrew/bin/claude"),
         Path("/data/.system-prompt-1.txt"),
         None,
-        (),
         ModelChoice("sonnet", "high"),
     )
     assert command[command.index("--model") + 1] == "sonnet"
@@ -210,7 +208,6 @@ def test_the_cli_keeps_its_own_model_and_effort_when_the_owner_left_them_alone()
         Path("/opt/homebrew/bin/claude"),
         Path("/data/.system-prompt-1.txt"),
         None,
-        (),
         CLI_DEFAULT,
     )
     assert "--model" not in command
@@ -302,7 +299,6 @@ def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() ->
         Path("/opt/homebrew/bin/claude"),
         Path("/data/.system-prompt-1.txt"),
         url,
-        (),
         CLI_DEFAULT,
         False,
     )
@@ -323,46 +319,39 @@ def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() ->
     }
 
 
-@pytest.mark.parametrize(
-    ("mcp_url", "tools", "allowed"),
-    [
-        (None, "WebSearch", "WebSearch"),
-        # With Max's MCP tools, ToolSearch joins both lists so the rarely used
-        # definitions stay deferred instead of loading upfront (task 343).
-        (
-            "http://127.0.0.1:8770/mcp",
-            "WebSearch,ToolSearch",
-            "mcp__max__*,WebSearch,ToolSearch",
-        ),
-    ],
-)
-def test_web_search_is_both_available_and_allowed(
-    mcp_url: str | None, tools: str, allowed: str
-) -> None:
-    # Print mode denies a tool that is available but not allowed.
+@pytest.mark.parametrize("mcp_url", [None, "http://127.0.0.1:8770/mcp"])
+def test_the_clis_own_web_search_is_never_offered(mcp_url: str | None) -> None:
+    """Task 351: the CLI's WebSearch ran outside Max's gate, so the conversation was
+    tainted only when the stream was parsed, after the model had read the results.
+    Search is Max's own ``web_search`` tool now; the built-in is in neither list."""
     command = build_command(
         Path("/opt/homebrew/bin/claude"),
         Path("/data/.system-prompt-1.txt"),
         mcp_url,
-        ("WebSearch",),
         CLI_DEFAULT,
         False,
     )
-    assert command[command.index("--tools") + 1] == tools
-    assert command[command.index("--allowedTools") + 1] == allowed
-    assert command.count("--allowedTools") == 1
+    offered = command[command.index("--tools") + 1].split(",")
+    assert "WebSearch" not in offered
+    assert offered == (["ToolSearch"] if mcp_url else [""])
+    if mcp_url is not None:
+        allowed = command[command.index("--allowedTools") + 1].split(",")
+        assert allowed == ["mcp__max__*", "ToolSearch"]
+    assert not any("WebSearch" in part for part in command)
 
 
-def test_a_recorded_web_search_run_is_a_web_search_step_then_the_reply() -> None:
+def test_a_recorded_cli_web_search_is_never_taken_for_max_web_search() -> None:
     """A real ``claude -p --tools WebSearch`` run (CLI 2.1.337): the search is a top-level
-    ``tool_use`` named ``WebSearch`` and its results come back as a ``user`` tool result."""
+    ``tool_use`` named ``WebSearch`` and its results come back as a ``user`` tool result.
+    Max no longer offers it (task 351); should a CLI ever run it anyway, the call keeps
+    its own name and is never recorded as Max's gated ``web_search``."""
     recording = Path(__file__).parent / "fixtures" / "claude_web_search.jsonl"
     stream = ReplyStream()
     lines = recording.read_text(encoding="utf-8").splitlines()
     events = [event for line in lines for event in stream.parse(line)]
     assert events[0] == ToolCall(
         "toolu_01QjkbFazDiFpmiyL7zQMvG3",
-        "web_search",
+        "WebSearch",
         '{"query": "Ankara weather today", "mode": "standard"}',
     )
     # Task 338: the search result echoes back as an internal ToolResult,

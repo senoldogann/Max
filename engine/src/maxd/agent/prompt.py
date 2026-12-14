@@ -3,7 +3,7 @@
 The two files are read from the data dir on every run (see
 :mod:`maxd.memory.files`) and joined here, a pure function, so an edit the
 owner makes while maxd runs takes effect on the next run. The base prompt
-depends on the provider only in how Max searches the web; a run without
+is the same for every provider; a run without
 tool access gets ``TOOL_FREE_BASE_PROMPT`` instead, which promises no tool.
 The context block comes last and changes once a day; the time of day goes
 into the latest user turn, so the system prompt stays cacheable.
@@ -23,7 +23,6 @@ from zoneinfo import ZoneInfo
 from maxd.memory.files import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
-from maxd.settings import ProviderName
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -168,24 +167,15 @@ Working rules:
 """
 
 _SEARCH_WITH_TOOL = """\
-- For web research, use your WebSearch tool, not a search engine in the browser. Open the
-  primary source in the browser when you need more than the results show or must act on the page.
-"""
-
-_SEARCH_IN_BROWSER = """\
-- For web research, use https://html.duckduckgo.com/html/?q=... or bing.com rather than
-  google.com, then open the primary source.
+- For web research, call web_search, not a search engine in the browser. Open the primary
+  source in the browser when you need more than the results show or must act on the page.
 """
 
 
-def base_system_prompt(provider: ProviderName) -> str:
-    """The base prompt for a run on ``provider``, then the working rules: the Claude CLI
-    searches with its own web search tool; a provider without one searches in the browser."""
-    match provider:
-        case "claude-subscription":
-            return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
-        case "opencode-go" | "scripted":
-            return _BASE + _SEARCH_IN_BROWSER + _WORKING_RULES
+def base_system_prompt() -> str:
+    """The base prompt, then the working rules. Every provider searches with Max's own
+    ``web_search`` tool (task 351), so the prompt no longer depends on the provider."""
+    return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
 
 
 _WITHOUT_CLARIFICATION = """

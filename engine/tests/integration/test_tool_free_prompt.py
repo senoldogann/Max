@@ -23,7 +23,6 @@ from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import PolicyStore
 from support.waits import HANG_GUARD_SECONDS
 
 
@@ -93,8 +92,6 @@ def test_a_run_with_tools_keeps_the_tool_instructions(tmp_path: Path) -> None:
     access = RunToolAccess(
         "http://127.0.0.1:1/mcp",
         RunTokens(),
-        web_search=False,
-        policy=PolicyStore(tmp_path / "maxd.sqlite3"),
     )
     prompt = _chat_prompt(tmp_path, access)
     assert "memory_append" in prompt

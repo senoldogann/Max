@@ -190,19 +190,21 @@ def prompt_parts() -> tuple[PromptPart, ...]:
     return (
         PromptPart(
             "claude-subscription",
-            fixed_system_prompt(base_system_prompt("claude-subscription")),
+            fixed_system_prompt(base_system_prompt()),
             True,
         ),
         PromptPart(
             "claude-full-auto",
-            fixed_system_prompt(
-                chat_working_prompt(base_system_prompt("claude-subscription"), "full_auto")
-            ),
+            fixed_system_prompt(chat_working_prompt(base_system_prompt(), "full_auto")),
             True,
         ),
-        PromptPart("browser-search", fixed_system_prompt(base_system_prompt("opencode-go")), True),
         PromptPart("opencode-go-chat", GO_CHAT_PROMPT, False),
-        PromptPart("opencode-go-public-read", GO_PUBLIC_PROMPT, True, frozenset({"web_fetch"})),
+        PromptPart(
+            "opencode-go-public-read",
+            GO_PUBLIC_PROMPT,
+            True,
+            frozenset({"web_search", "web_fetch"}),
+        ),
         PromptPart("tool-free", fixed_system_prompt(TOOL_FREE_BASE_PROMPT), False),
         PromptPart("scheduled-frame", scheduled, False),
         PromptPart(

@@ -7,8 +7,9 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - ``stream_event`` / ``content_block_delta`` / ``text_delta`` at the top level → ``TextDelta``
 - ``rate_limit_event`` whose status is ``rejected`` → ``Error(quota)`` naming the window
 - top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
-  ``mcp__max__`` prefix, the CLI's own ``WebSearch`` becomes ``web_search``, and its
-  ``ToolSearch`` definition lookups are dropped (internal, not an owner-facing step)
+  ``mcp__max__`` prefix (web search is Max's own ``web_search`` since task 351; the
+  CLI's search is never offered), and its ``ToolSearch`` definition lookups are
+  dropped (internal, not an owner-facing step)
 - top-level ``tool_result`` blocks → ``ToolResult``, the internal event run execution
   folds into the assistant message's tool digest (task 338); never a run event
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
@@ -49,7 +50,6 @@ from maxd.providers.claude_cli.names import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
     TOOL_SEARCH_TOOL,
-    WEB_SEARCH_TOOL,
 )
 from maxd.providers.claude_cli.recovery_steps import RecoverySteps
 from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
@@ -59,7 +59,6 @@ __all__ = [
     "MCP_WAIT_MS",
     "MINIMUM_CLAUDE_VERSION",
     "TOOL_SEARCH_TOOL",
-    "WEB_SEARCH_TOOL",
     "ReplyStream",
     "build_command",
     "build_prompt",
@@ -71,10 +70,6 @@ __all__ = [
 JsonObject = dict[str, object]
 
 _STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "quota"}
-
-
-#: The CLI's built-in tool names as Max's run events and apps name them.
-_BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
 
 
 def _object(value: object) -> JsonObject | None:
@@ -108,8 +103,6 @@ def _text_delta(line: JsonObject) -> list[ProviderEvent]:
 
 
 def _tool_name(raw_name: str) -> str:
-    if raw_name in _BUILT_IN_TOOL_NAMES:
-        return _BUILT_IN_TOOL_NAMES[raw_name]
     return raw_name.removeprefix("mcp__max__")
 
 

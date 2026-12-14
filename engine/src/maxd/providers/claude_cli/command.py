@@ -44,27 +44,26 @@ def build_command(
     executable: Path,
     system_prompt_file: Path,
     mcp_url: str | None,
-    built_in_tools: Sequence[str],
     choice: ModelChoice,
     stream_json_input: bool = False,
 ) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
     prompt from a private file (never argv, where any local process could read
-    SOUL and MEMORY), only the named built-in tools, no settings from the owner's
+    SOUL and MEMORY), none of the CLI's own working tools, no settings from the owner's
     Claude Code setup, and no saved session. The prompt itself goes to stdin;
     ``stream_json_input`` makes stdin one JSON user message, which a run with
     an attached image or PDF needs (a plain prompt carries text only).
 
-    Print mode denies any tool that is not allowed, so each built-in tool is both made
-    available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
+    Every tool the model acts with is Max's, over MCP: web search included, so its
+    results pass Max's gate and taint hook (task 351), and the CLI's ``WebSearch``
+    is never in ``--tools``. The only built-in is ``ToolSearch`` (see
+    :data:`TOOL_SEARCH_TOOL`), for a run with Max's MCP tools, so the rarely used
+    definitions stay deferred out of the prompt; it is both made available
+    (``--tools``) and allowed (``--allowedTools``), since print mode denies any tool
+    that is not allowed. A tool-free run gets ``--tools ""``: no tool at all.
     The run's model and effort are flags of their own: an unset one is left to the CLI.
-    A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
-    so the rarely used definitions stay deferred out of the prompt; a tool-free run
-    gets neither it nor any other built-in the caller did not name.
     """
-    tools = list(built_in_tools)
-    if mcp_url is not None and TOOL_SEARCH_TOOL not in tools:
-        tools.append(TOOL_SEARCH_TOOL)
+    tools = [TOOL_SEARCH_TOOL] if mcp_url is not None else []
     command = [
         str(executable),
         "-p",
