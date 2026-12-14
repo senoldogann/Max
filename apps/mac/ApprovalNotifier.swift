@@ -56,9 +56,7 @@ final class ApprovalNotifier: NSObject {
     private static let notifiedIDsKey = "approvalNotifier.notifiedIDs"
 
     private nonisolated static let categoryID = "approval-waiting"
-    /// The category of an approval that does not offer Allow
-    /// (`approvalOffersAllow`): it covers a category this build does not
-    /// know, so its notification carries Deny only.
+    /// For an approval that does not offer Allow (`approvalOffersAllow`).
     private nonisolated static let denyOnlyCategoryID = "approval-waiting-deny-only"
     private static let allowActionID = "approval-allow"
     private static let denyActionID = "approval-deny"
@@ -307,11 +305,9 @@ final class ApprovalNotifier: NSObject {
         decisionCount += 1
     }
 
-    /// Reads the pending approvals and decides whether a notification's
-    /// Allow may go out. A refusal sends nothing and opens the Approvals
-    /// panel, where the row offers Deny only. A read that cannot reach maxd
-    /// queues the allow again, to be checked on the next successful poll;
-    /// any other failed read sends nothing. Neither counts as offering Allow.
+    /// Whether a notification's Allow may go out. A refusal sends nothing and
+    /// opens Approvals; an unreachable maxd queues the allow again; any other
+    /// failed read sends nothing. None of them counts as offering Allow.
     private func allowIsOffered(
         _ decision: (id: String, allow: Bool), with client: MaxClient
     ) async -> Bool {
@@ -321,15 +317,11 @@ final class ApprovalNotifier: NSObject {
                 status: .pending, limit: notificationAllowLookupLimit
             )
         } catch where isConnectionError(error) {
-            logger.warning(
-                "approval allow queued, maxd unreachable for its lookup: \(error.localizedDescription, privacy: .public)"
-            )
+            logger.warning("approval allow queued, lookup unreachable: \(error.localizedDescription, privacy: .public)")
             queuedDecisions.append(decision)
             return false
         } catch {
-            logger.warning(
-                "approval allow not sent, reading the pending approvals failed: \(error.localizedDescription, privacy: .public)"
-            )
+            logger.warning("approval allow not sent, lookup failed: \(error.localizedDescription, privacy: .public)")
             return false
         }
         switch notificationAllowDecision(approvalID: decision.id, pending: pending) {
