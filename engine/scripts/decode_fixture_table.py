@@ -163,7 +163,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("PUT", "/v1/settings"): "settings are written by the Mac app, not MaxKit",
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
-    ("PUT", "/v1/schedules/{schedule_id}/claude"): "no MaxKit call site sets a schedule's model yet",
+    ("PUT", "/v1/schedules/{schedule_id}/claude"): (
+        "no MaxKit call site sets a schedule's model yet"
+    ),
 }
 
 
