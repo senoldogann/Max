@@ -2,8 +2,8 @@ import MaxKit
 import SwiftUI
 
 /// The ideas column: Max's suggestions from the owner's goals, following
-/// `docs/design.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
-/// title and a subtitle, separated by dividers, in the readable column.
+/// `docs/design.md` "Ideas / Feed" at Mac size: a bare icon in the 40 pt
+/// column, a two-line title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer
 /// (`IdeasSession`, `ideaRowModel`, `ideaComposerText`). Each row is one
@@ -98,7 +98,7 @@ struct MacIdeasScreen: View {
     }
 }
 
-/// One idea row: the tile, the title and the why, as one plain button over
+/// One idea row: the bare icon, the title and the why, as one plain button over
 /// the whole row. A right click, or a VoiceOver action, hides the idea.
 private struct MacIdeaRow: View {
     let row: IdeaRowModel
@@ -109,7 +109,7 @@ private struct MacIdeaRow: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
-                MacRowTile(icon: row.icon, tint: row.tint)
+                MacRowIcon(icon: row.icon, ink: row.ink, statusDot: row.statusDot)
                 VStack(alignment: .leading, spacing: 4) {
                     MaxTheme.verbatim(row.title, style: .rowTitle)
                         .lineLimit(2)

@@ -34,7 +34,7 @@ public enum AvatarState: String, CaseIterable, Sendable {
     public var accent: MaxTheme.ColorToken {
         switch self {
         case .idle, .completed: return .statusGreen
-        case .askRisky, .goalAchieved: return .badgeYellow
+        case .askRisky, .goalAchieved: return .statusAmber
         case .sleeping: return .textTertiary
         case .blocked: return .destructive
         default: return .statusBlue

@@ -57,7 +57,7 @@ bottom:
   centered. Clicking it opens the inspector on its header segment (below). One place per thing
   (the owner's decision, task 262): on the pages where the status pill is not visible (Feed,
   Ideas, Goals, Activity, Schedules) a status dot on its lower-right edge carries connection
-  state: `statusGreen` connected, `badgeYellow` reconnecting, `destructive` not running. In
+  state: `statusGreen` connected, `statusAmber` reconnecting, `destructive` not running. In
   chat the status pill carries the state instead, and the inspector header while the inspector
   is open, so the dot stands down there.
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
@@ -174,7 +174,8 @@ appears when the owner asks from the menu bar, unchanged.
 Feed, Ideas, Goals, Activity and Schedules share one page frame: a centered column, maximum
 900 pt wide; a large bold title (~34 pt, a new Mac title style) top-left; a round `ellipsis`
 button top-right holding the page's actions (refresh, filters, create where the page has one);
-content below with the soft top scroll edge. Rows are 56 pt leading tiles or avatars where the
+content below with the soft top scroll edge. Rows are bare icons in the 40 pt column (no tiles) or
+avatars where the
 screen already has them, `rowTitle` over `rowSubtitle`, hairline dividers, hover highlight
 (`surfaceMuted`) and right-click menus for row actions that today hide behind swipe or buttons.
 
@@ -187,7 +188,8 @@ screen already has them, `rowTitle` over `rowSubtitle`, hairline dividers, hover
   or avatar left, bold title, relative time and `ellipsis` right, body with accent inline
   links, a large rounded image when the post has one, then heart and Discuss actions — shown
   only when they work. Today's `MacFeedScreen` rows become this layout.
-- **Ideas** keeps its rows (tile, title, detail) in the page frame, with the create actions the
+- **Ideas** keeps its rows (bare icon with its status dot, title, detail) in the page frame, with the
+  create actions the
   screen already has in the `ellipsis` menu and as a filled pill beside the title when the
   list is empty.
 - **Goals** shows a "Tracking" status line with a green dot, then checkbox rows (24 pt square
@@ -258,7 +260,8 @@ status pill showing the disconnected state and its Reconnect action; no toolbar 
 
 ## Menu bar
 
-The menu bar item keeps its contract from `docs/design.md`: status line with glyph and tint,
+The menu bar item keeps its contract from `docs/design.md`: status line with a monochrome glyph and
+its status dot,
 "Open Max", "Show live view", and destructive "Stop everything" with the inline question (no
 dialog over a menu bar panel). The panel restyles to the card language: `surface`, radius 16,
 rows with 24 pt icons, hairline dividers, and the pending-approvals count as a row that opens
@@ -301,7 +304,8 @@ titles (the shared `screenTitle` resolves to the smaller Mac title size and stay
 `macChatBody` is the chat text size: 16 regular with 1.45 line height, between the reference's
 17 and the Mac's 13 pt body, scaling with Dynamic Type like every style. Row titles, subtitles
 and captions keep `rowTitle`, `rowSubtitle` and `caption`. Section captions keep
-`sectionHeader`. No emoji in chrome; Lucide outline icons at 24 pt, stroke 1.75, as everywhere.
+`sectionHeader`. No emoji in chrome; bold monochrome Lucide outline icons at 24 pt, stroke 2.25, bare
+with no tile or circle behind them and status only as a small dot or badge, as everywhere.
 
 Components: reuse `AvatarView`, `Composer` (gains the 64 pt pill height and shadow on the Mac),
 `MessageBubble` (radius and text style become parameters), the MaxKit screens and sessions, and

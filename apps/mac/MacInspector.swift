@@ -50,7 +50,7 @@ struct MacInspector: View {
     }
 
     /// The avatar large, the name bold under it, and the connection
-    /// state in its token color. While this header shows, the status
+    /// state in words beside its dot. While this header shows, the status
     /// pill and the rail avatar's dot stand down (decision 3317).
     private var header: some View {
         ZStack(alignment: .topTrailing) {
@@ -62,10 +62,7 @@ struct MacInspector: View {
                         .fill(connectionState.dotToken.color)
                         .frame(width: 8, height: 8)
                         .accessibilityHidden(true)
-                    MaxTheme.verbatim(
-                        connectionState.title, style: .rowSubtitle,
-                        color: connectionState.dotToken
-                    )
+                    MaxTheme.verbatim(connectionState.title, style: .rowSubtitle)
                 }
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(connectionState.title)

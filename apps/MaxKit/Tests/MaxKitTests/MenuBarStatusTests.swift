@@ -47,7 +47,7 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(status, .unknown)
         XCTAssertEqual(status.title, "Max")
         XCTAssertEqual(status.icon, .circleDot)
-        XCTAssertEqual(status.tint, .textTertiary)
+        XCTAssertNil(status.statusDot)
     }
 
     func testConnectedWithNoRunsIsIdle() {
@@ -57,7 +57,7 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(status, .idle)
         XCTAssertEqual(status.title, String(localized: "Max is idle", bundle: .module))
         XCTAssertEqual(status.icon, .circleDot)
-        XCTAssertEqual(status.tint, .textSecondary)
+        XCTAssertEqual(status.statusDot, .statusGreen)
     }
 
     func testConnectedWithOneRunIsWorkingAndSaysRun() {
@@ -67,7 +67,7 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(status, .working(count: 1))
         XCTAssertEqual(status.title, String(localized: "Max is working · \(1) tasks", bundle: .module))
         XCTAssertEqual(status.icon, .zap)
-        XCTAssertEqual(status.tint, .statusBlue)
+        XCTAssertEqual(status.statusDot, .statusBlue)
     }
 
     func testConnectedWithTwoRunsSaysRuns() {
@@ -88,7 +88,7 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(status, .notRunning)
         XCTAssertEqual(status.title, String(localized: "Max is not running", bundle: .module))
         XCTAssertEqual(status.icon, .alert)
-        XCTAssertEqual(status.tint, .destructive)
+        XCTAssertEqual(status.statusDot, .destructive)
     }
 
     /// A waiting approval is what the owner has to act on, so it outranks the
@@ -103,7 +103,7 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(status, .needsYou(count: 1))
         XCTAssertEqual(status.title, String(localized: "Max needs you · \(1) approvals", bundle: .module))
         XCTAssertEqual(status.icon, .bell)
-        XCTAssertEqual(status.tint, .badgeYellow)
+        XCTAssertEqual(status.statusDot, .statusAmber)
     }
 
     func testTwoWaitingApprovalsCountTwo() {
