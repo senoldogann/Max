@@ -63,7 +63,9 @@ final class ChatLiveBrowserTests: XCTestCase {
     func testCardStaysWhileTheRunWaitsOnTheOwner() {
         var transcript = browsingRun()
         transcript = applying(
-            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
+            .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
             at: now, to: transcript)
         XCTAssertTrue(transcript.hasPendingApproval)
         XCTAssertTrue(showsLiveBrowserCard(transcript))
@@ -130,12 +132,18 @@ final class ChatLiveBrowserTests: XCTestCase {
     func testStatusLineFollowsTheCurrentTool() {
         let transcript = browsingRun()
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: english),
-            ChatStatusLine(text: "Browsing example.com", needsApproval: false)
+            chatStatusLine(for: transcript, pendingCardVisible: false, locale: english),
+            ChatStatusLine(
+                text: "Browsing example.com", needsApproval: false,
+                scrollsToPendingCard: false
+            )
         )
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: turkish),
-            ChatStatusLine(text: "example.com sitesinde geziniyor", needsApproval: false)
+            chatStatusLine(for: transcript, pendingCardVisible: false, locale: turkish),
+            ChatStatusLine(
+                text: "example.com sitesinde geziniyor", needsApproval: false,
+                scrollsToPendingCard: false
+            )
         )
     }
 
@@ -151,24 +159,36 @@ final class ChatLiveBrowserTests: XCTestCase {
             transcript = applying(
                 .toolCall(id: "c1", name: tool, argumentsJSON: nil), at: now, to: transcript)
             XCTAssertEqual(
-                chatStatusLine(for: transcript, locale: english)?.text, englishText, tool)
+                chatStatusLine(
+                    for: transcript, pendingCardVisible: false, locale: english
+                )?.text, englishText, tool)
             XCTAssertEqual(
-                chatStatusLine(for: transcript, locale: turkish)?.text, turkishText, tool)
+                chatStatusLine(
+                    for: transcript, pendingCardVisible: false, locale: turkish
+                )?.text, turkishText, tool)
         }
     }
 
     func testStatusLineNeedsApprovalWhileWaiting() {
         var transcript = browsingRun()
         transcript = applying(
-            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
+            .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
             at: now, to: transcript)
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: english),
-            ChatStatusLine(text: "Approval needed", needsApproval: true)
+            chatStatusLine(for: transcript, pendingCardVisible: false, locale: english),
+            ChatStatusLine(
+                text: "Approval needed", needsApproval: true,
+                scrollsToPendingCard: true
+            )
         )
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: turkish),
-            ChatStatusLine(text: "Onay gerekiyor", needsApproval: true)
+            chatStatusLine(for: transcript, pendingCardVisible: false, locale: turkish),
+            ChatStatusLine(
+                text: "Onay gerekiyor", needsApproval: true,
+                scrollsToPendingCard: true
+            )
         )
     }
 
@@ -177,27 +197,70 @@ final class ChatLiveBrowserTests: XCTestCase {
     /// chat, and opens the approvals list only for another chat's card.
     func testApprovalStatusTapScrollsToTheOpenChatsCard() {
         XCTAssertEqual(
-            approvalStatusTap(hasPendingInOpenChat: true, pendingApprovals: 1), .scrollToCard)
+            approvalStatusTap(hasPendingInOpenChat: true, pendingApprovalsElsewhere: 0), .scrollToCard)
         XCTAssertEqual(
-            approvalStatusTap(hasPendingInOpenChat: true, pendingApprovals: 3), .scrollToCard)
+            approvalStatusTap(hasPendingInOpenChat: true, pendingApprovalsElsewhere: 2), .scrollToCard)
         XCTAssertEqual(
-            approvalStatusTap(hasPendingInOpenChat: false, pendingApprovals: 2), .openApprovals)
+            approvalStatusTap(hasPendingInOpenChat: false, pendingApprovalsElsewhere: 2), .openApprovals)
         XCTAssertEqual(
-            approvalStatusTap(hasPendingInOpenChat: false, pendingApprovals: 0), .none)
+            approvalStatusTap(hasPendingInOpenChat: false, pendingApprovalsElsewhere: 0), .none)
     }
 
     /// The scroll aims at the oldest card still waiting in this chat;
     /// decided cards and other chats never count.
-    func testFirstPendingApprovalIDNamesTheOldestWaitingCard() {
+    func testPendingCardNamesTheOldestWaitingCard() {
         var transcript = browsingRun()
-        XCTAssertNil(transcript.firstPendingApprovalID)
+        XCTAssertNil(transcript.pendingCard)
         transcript = applying(
             .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
             at: now, to: transcript)
         transcript = applying(
             .approvalRequested(ApprovalRequestedEvent(id: "a2", category: .send, categories: [.send], summary: "Send another")),
             at: now, to: transcript)
-        XCTAssertEqual(transcript.firstPendingApprovalID, "a1")
+        XCTAssertEqual(transcript.pendingCard, .approval("a1"))
+    }
+
+    /// One place per thing (decision 3317): while the pending card is on
+    /// screen the caption reads the normal status, and the waiting
+    /// caption, which scrolls to the card, shows only out of sight.
+    func testWaitingCaptionShowsOnlyWhileTheCardIsOutOfSight() {
+        var transcript = browsingRun()
+        transcript = applying(
+            .approvalRequested(
+                ApprovalRequestedEvent(
+                    id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
+            at: now, to: transcript)
+        XCTAssertEqual(transcript.pendingCard, .approval("a1"))
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, pendingCardVisible: true, locale: english),
+            ChatStatusLine(
+                text: "Browsing example.com", needsApproval: false,
+                scrollsToPendingCard: false
+            )
+        )
+        let waiting = chatStatusLine(for: transcript, pendingCardVisible: false, locale: english)
+        XCTAssertEqual(waiting?.text, "Approval needed")
+        XCTAssertEqual(waiting?.scrollsToPendingCard, true)
+
+        // A secret request follows the same rule, and wins the caption
+        // over an approval.
+        transcript = applying(
+            .secretRequested(
+                SecretRequestedEvent(
+                    id: "s1", label: "Example password", reason: "To sign in",
+                    site: "example.com", kind: .password
+                )
+            ),
+            at: now, to: transcript)
+        XCTAssertEqual(transcript.pendingCard, .secret("s1"))
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, pendingCardVisible: true, locale: turkish)?.text,
+            "example.com sitesinde geziniyor"
+        )
+        let secretWaiting = chatStatusLine(
+            for: transcript, pendingCardVisible: false, locale: turkish)
+        XCTAssertEqual(secretWaiting?.text, "Bilgi gerekiyor")
+        XCTAssertEqual(secretWaiting?.scrollsToPendingCard, true)
     }
 
     /// A run cut off by a lost connection stops running but keeps its last
@@ -205,7 +268,7 @@ final class ChatLiveBrowserTests: XCTestCase {
     func testStatusLineIsEmptyOnceTheRunStops() {
         var transcript = browsingRun()
         transcript.isRunning = false
-        XCTAssertNil(chatStatusLine(for: transcript, locale: english))
+        XCTAssertNil(chatStatusLine(for: transcript, pendingCardVisible: false, locale: english))
     }
 
     /// The stream dropping with the engine clears everything that says Max
@@ -213,7 +276,7 @@ final class ChatLiveBrowserTests: XCTestCase {
     func testALostStreamLeavesNoStatusLineOrBrowserCard() {
         let running = browsingRun()
         let lost = losingRunStream(running)
-        XCTAssertNil(chatStatusLine(for: lost, locale: english))
+        XCTAssertNil(chatStatusLine(for: lost, pendingCardVisible: false, locale: english))
         XCTAssertFalse(showsLiveBrowserCard(lost))
         XCTAssertNil(lost.browserHost)
         XCTAssertEqual(lost.messages.map(\.runState), running.messages.map(\.runState))
@@ -223,13 +286,13 @@ final class ChatLiveBrowserTests: XCTestCase {
         var transcript = startingRun(with: "Go", at: now, in: .idle(messages: []))
         transcript = applying(
             .toolCall(id: "c1", name: "teleport", argumentsJSON: nil), at: now, to: transcript)
-        XCTAssertNil(chatStatusLine(for: transcript, locale: english))
+        XCTAssertNil(chatStatusLine(for: transcript, pendingCardVisible: false, locale: english))
     }
 
     func testStatusLineIsEmptyWhileTheReplyStreams() {
         var transcript = browsingRun()
         transcript = applying(.textDelta("Here is what I found."), at: now, to: transcript)
-        XCTAssertNil(chatStatusLine(for: transcript, locale: english))
+        XCTAssertNil(chatStatusLine(for: transcript, pendingCardVisible: false, locale: english))
     }
 
     func testAWebSearchSaysItSearchesWithoutTheBrowserCard() {
@@ -239,12 +302,18 @@ final class ChatLiveBrowserTests: XCTestCase {
             at: now, to: transcript)
         XCTAssertFalse(showsLiveBrowserCard(transcript))
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: english),
-            ChatStatusLine(text: "Searching the web", needsApproval: false)
+            chatStatusLine(for: transcript, pendingCardVisible: false, locale: english),
+            ChatStatusLine(
+                text: "Searching the web", needsApproval: false,
+                scrollsToPendingCard: false
+            )
         )
         XCTAssertEqual(
-            chatStatusLine(for: transcript, locale: turkish),
-            ChatStatusLine(text: "Web’de arıyor", needsApproval: false)
+            chatStatusLine(for: transcript, pendingCardVisible: false, locale: turkish),
+            ChatStatusLine(
+                text: "Web’de arıyor", needsApproval: false,
+                scrollsToPendingCard: false
+            )
         )
     }
 
@@ -252,12 +321,15 @@ final class ChatLiveBrowserTests: XCTestCase {
         var transcript = browsingRun()
         transcript = applying(
             .toolCall(id: "c2", name: "web_search", argumentsJSON: nil), at: now, to: transcript)
-        XCTAssertEqual(chatStatusLine(for: transcript, locale: english)?.text, "Searching the web")
+        XCTAssertEqual(
+            chatStatusLine(for: transcript, pendingCardVisible: false, locale: english)?.text,
+            "Searching the web")
         XCTAssertTrue(showsLiveBrowserCard(transcript))
     }
 
     func testStatusLineIsEmptyWhenIdle() {
-        XCTAssertNil(chatStatusLine(for: .idle(messages: []), locale: english))
+        XCTAssertNil(
+            chatStatusLine(for: .idle(messages: []), pendingCardVisible: false, locale: english))
     }
 
     // MARK: - The tool to kind map

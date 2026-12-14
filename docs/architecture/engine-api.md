@@ -62,8 +62,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   gets a base prompt that names no tool and says it cannot browse or save in this mode.
   `GET /v1/conversations` lists chats with at least one message by last message time,
   with a display title (null when the chat has neither a name nor a first user message, so the apps show their own localized placeholder),
-  last-message preview, and `origin` (`chat` or `scheduled`, derived from whether any run in the conversation
-  carries a `schedule_id`; each scheduled slot gets its own conversation). A chat the owner opened but never sent in
+  last-message preview, and `origin` (`chat` or `scheduled`, mapped from the conversation's stored
+  `kind` — `chat`, `schedule` or `engine`, set at creation and never changed by the runs inside it;
+  each scheduled slot gets its own conversation). Engine conversations (the one ideas and the one
+  memory-tidy conversation each job kind reuses) are not listed; their Activity rows open them by id.
+  A chat the owner opened but never sent in
   is not listed: the apps create the conversation on the first send. A scheduled conversation has no
   stored title, so the list shows the schedule's prompt as its display title; when there is no prompt left
   the apps show their localized "Scheduled work" for a `scheduled` origin. A stored "Scheduled work" from
@@ -108,6 +111,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   It also carries `categories`, the nonempty array of every applicable permission category in catalog
   order (the same array `approval_requested` events carry); the single `category` is the most specific
   one, kept for older readers.
+  **Secret cards:** the `request_secret` tool asks the owner for a password, API key or code on a
+  private card in chat (task 576); the run waits like it waits for an approval, with the same timeout
+  and stop behavior, and the `secret_requested` / `secret_resolved` run events carry the card's copy
+  and outcome only. `GET /v1/secret-requests?status=pending` lists open cards,
+  `POST /v1/secret-requests/{id}/save` takes `{"value": ..., "proof": ...}` and
+  `POST /v1/secret-requests/{id}/cancel` cancels. A save is proved like an approval allow (target
+  `secret_request:{id}`, purpose `secret_save`); a cancel needs no proof. The value crosses only into
+  the vault seam (`maxd/secret_requests/vault_seam.py`): it is never stored, evented, logged, pushed
+  or returned, and the model learns only the saved entry ref or the cancellation. Until tasks 309/310
+  wire the signed vault helper behind the seam, a save answers 503 `vault_unavailable` and the card
+  stays pending.
   **Pairing and devices:** the Mac's local token can create a five-minute, single-use code at
   `POST /v1/pairing`, list offers at `GET /v1/pairing/pending` (each with `expires_at`, when silence revokes it), and approve or deny at
   `POST /v1/pairing/pending/{id}/decision`. The local `GET /v1/pairing/events` stream sends
@@ -159,7 +173,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   repo or the phone.
 - **Settings:** each setting comes from its `MAX_*` environment variable, then `<data_dir>/settings.json`
   (version 1, strict schema), then the default; an empty environment variable or file value counts as unset.
-  The file holds only `provider`, `opencode_go_model`, `public_url`, `tailnet_port` and the three APNs ids; it
+  The file holds only `provider`, `opencode_go_model`, `claude_model`, `claude_effort`, `public_url`, `tailnet_port` and the three APNs ids; it
   never holds `data_dir`, `log_dir`, `host`, `port`, a key or a token, which stay in the environment or the
   Keychain. Only maxd writes it: `GET /v1/settings` returns the values, their source and `file_problem` (null
   when the file is fine; otherwise `path`, `setting` and `reason`, never a value; the name is `setting`, not
@@ -188,28 +202,40 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
-  If one run cannot be stopped, every other run is still stopped, the request answers 500, and that run's
-  chat starts none of its waiting messages by itself. While that run is still running, a message the owner
-  sends that chat queues behind it; the waiting messages move when that run is stopped or maxd restarts.
-  If the run that could not be stopped is itself a waiting message, the owner's next message to that chat
-  starts the oldest waiting message first. A stop-everything
-  request is cancelled only when maxd shuts down while it runs (requests still running two seconds into a
-  shutdown are cancelled; a client that disconnects or times out cancels nothing, and the clients do not
-  retry it). Its remaining stops then finish before the shutdown does, as if it had not been cancelled: no
-  waiting message of a chat in its snapshot starts, then or after the restart. Only the answer is lost, and
-  a stop that fails is logged. A queue advance that
-  fails on a transient store error (locked, busy, I/O) is tried again after 1, 5 and 15 seconds, then logged
-  as `chat_advance_failed`; the same schedule retries ending a claimed run whose start failed and listing
-  the waiting chats when the queue resumes, and that resume drains the scheduled queue whatever its chat
-  part did, with a chat held back by a failed stop everything staying held across resume retries. If stop
-  everything held a chat whose failed start's end write is still retrying, that retry still ends the row
-  but starts none of the chat's waiting messages by itself: they then wait for the owner's next message
-  (the oldest waiting message first), a stop or a restart. A message the owner sends inside that retry
-  window, after stop everything has finished, un-holds the chat, so the retry that ends the row advances
-  the oldest waiting message first and the owner's new message after it. A claimed run that still cannot
-  be ended is logged as
-  `chat_failed_start_end_failed` with its run id; its chat then moves only when the owner stops that run
-  by hand or maxd restarts, because a next message queues behind the still-running row.
+  If reading its snapshot of in-flight runs fails, nothing is stopped, no chat is resumed and no scheduled
+  slot drains, so no queued message starts as a side effect of the failure; the pause lifts, the error
+  answers the request, and the waiting messages stay waiting until the next advance or the owner presses
+  Stop everything again. If one run cannot be stopped, every other run is still stopped, including that chat's waiting messages,
+  which end with the same `interrupted` event as in a successful stop everything; the failed run stays
+  active and visible, and the request answers 500 naming it. A message the owner sends that chat afterwards
+  is new work: it queues behind the run that could not be stopped and starts when that run ends. Only a
+  double failure, where ending a waiting message fails too, leaves that message waiting, held in memory:
+  none of the held waiting messages starts by itself, and none ever starts afterwards. The next advance of
+  the chat, whether from the owner's next message, a hand stop, or the end retry below after an owner
+  message has un-held the chat, ends each held waiting message with the same `interrupted` event instead
+  of claiming it; the owner's new message itself still queues and runs, and a second stop everything ends
+  held waiting messages too. If that end write fails again, the message stays waiting, no claim passes it,
+  and the advance retry tries again. The held mark is in memory only, with no store column: it does not
+  survive a restart, so a leftover held waiting message is ordinary queued work to the resume after a
+  restart and may start then. A stop-everything request is cancelled only when maxd shuts down while it
+  runs (requests still running two seconds into a shutdown are cancelled; a client that disconnects or
+  times out cancels nothing, and the clients do not retry it). Its remaining stops then finish before the
+  shutdown does, as if it had not been cancelled: no waiting message they end starts, then or after the
+  restart. Only the answer is lost, and a stop that fails is logged; a waiting message whose end also
+  failed is held as above, and its mark is lost on that restart. A queue advance that fails on a transient
+  store error (locked, busy, I/O) is tried again after 1, 5 and 15 seconds, then logged as
+  `chat_advance_failed`; the same schedule retries ending a claimed run whose start failed and listing the
+  waiting chats when the queue resumes, and that resume drains the scheduled queue whatever its chat part
+  did, with a chat held back by a failed stop everything staying held across resume retries, so its held
+  waiting messages stay waiting through them. If stop everything held a chat whose failed start's end
+  write is still retrying, that retry still ends the row but starts none of the chat's waiting messages by
+  itself: a held waiting message then waits for the owner's next message, a hand stop, a second stop
+  everything or a restart, and the first three end it instead of starting it. A message the owner sends
+  inside that retry window, after stop everything has finished, un-holds the chat and ends any held
+  waiting message at once; the retry that ends the row then advances the chat so the owner's new message
+  runs. A claimed run that still cannot be ended is logged as `chat_failed_start_end_failed` with its run
+  id; new work in its chat then moves only when the owner stops that run by hand or maxd restarts, because
+  a next message queues behind the still-running row.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a
@@ -233,12 +259,27 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   first (the message revision routes). An engine that predates `features` omits it, and every feature
   then reads as off. The contract gate classes a route added to the schema as compatible for both
   pairs on that rule, and records that it cannot read the app's gating.
+  The optional `goal_hierarchy` capability enables goal create and patch requests
+  with `parent_id`; a client must omit that field unless the capability is true (including an explicit
+  null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.
+  The compatibility gate permits only these two optional request-field additions when the engine
+  advertises the capability; client tests cover omission against earlier API 3 builds.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
   `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the
   sentence names the side to update: a higher header value says Max on the Mac is older than the
   app, a lower, missing or unparseable one keeps "This app is too old for your Mac. Update Max and
   try again." The apps show their own localized text.
+  The four app and engine pairings also run for real in the `probe-pairs` job in
+  `.github/workflows/apps.yml`: a headless probe (`apps/MaxProbe`, its own Swift package over
+  MaxKit's public API, built against the baseline tag's MaxKit and against HEAD's) runs one
+  scripted session against each engine (version check, list, open, send, stream a reply, answer
+  an approval, read the policy) and prints one JSON verdict line. While both sides speak the
+  same API version every pairing must pass the session; once they differ, the probe must report
+  update-needed naming the side the versions say to update, and the engine's 426 must carry
+  `api_version_mismatch`, its own `api_version` and a sentence naming that same side
+  (`engine/scripts/run_probe_pairs.py` derives the expected side from the versions, so a wrong
+  side in either message turns the job red).
   Exempt from the header: `GET /v1/version` (still device-authenticated, so an older app
   can discover the version and ask for an update), the public `GET /v1/health`, pairing
   exchange, the Mac listener's local pairing and settings routes, and the run-token MCP

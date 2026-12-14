@@ -19,7 +19,7 @@ extension MacRootView {
         case (.chat, .ready(let session, let live, let desktop, _, let client)):
             liveChat(session: session, live: live, desktop: desktop, client: client)
         case (.goals, .ready(_, _, _, let goals, _)):
-            GoalsScreen(session: goals)
+            GoalsScreen(session: goals, onCompose: composeInChat)
         case (.schedules, .ready(_, _, _, _, _)):
             schedulesColumn
         case (.chat, .offline(let session)):
@@ -49,8 +49,10 @@ extension MacRootView {
         MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
-    /// The live chat with its inspector; the rail avatar and the status
-    /// pill toggle it, so the chat itself carries no toolbar.
+    /// The live chat with its inspector. The panel's one toggle is the
+    /// floating pill at the column's trailing edge (`MacRootView`), beside
+    /// the panel it opens in both states (task 534); the status pill's menu
+    /// shares the chat, so the chat itself carries no toolbar.
     private func liveChat(
         session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
     ) -> some View {
@@ -106,7 +108,10 @@ extension MacRootView {
     @ViewBuilder
     var schedulesColumn: some View {
         if let schedulesSession {
-            SchedulesScreen(session: schedulesSession)
+            SchedulesScreen(
+                session: schedulesSession,
+                onOpenConversation: { openSideChat($0) }
+            )
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -120,7 +125,7 @@ extension MacRootView {
             ActivityScreen(
                 session: activitySession,
                 onOpenApproval: openApprovalFromActivity,
-                onOpenConversation: openSideChat
+                onOpenConversation: { openSideChat($0) }
             )
         } else {
             ProgressView()
@@ -134,7 +139,7 @@ extension MacRootView {
         if let feedSession {
             MacFeedScreen(
                 session: feedSession,
-                onOpenConversation: openSideChat,
+                onOpenConversation: { openSideChat($0, runID: $1) },
                 onOpenSchedules: { selection = .schedules }
             )
         } else {
@@ -152,5 +157,13 @@ extension MacRootView {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// The inspector belongs to the chat: its toggle shows while a live chat
+    /// is the column on screen, and rides at the trailing edge of the column
+    /// in both of the panel's states (task 534).
+    var showsInspectorToggle: Bool {
+        guard selection == .chat, case .ready = connection else { return false }
+        return true
     }
 }

@@ -26,10 +26,18 @@ enum E2EHarness {
         static let record = "chat-composer-record"
         /// The read-only history line under the composer (MaxKit `ChatScreenParts`).
         static let offlineNotice = "chat-offline-notice"
+        /// The "Waiting to send" caption under a message written offline
+        /// that maxd has not seen yet (MaxKit `ChatScreen`).
+        static let waitingToSend = "chat-message-waiting-to-send"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
         static let approvalCardDeny = "approval-card-deny"
+        /// The menu bar panel's status line, by the state token it carries
+        /// (Mac `MaxMenuBar`).
+        static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
+        /// The report row only the open menu bar panel holds (Mac `MaxMenuBar`).
+        static let menuBarReportProblem = "menu-bar-report-problem"
         /// Activity toolbar refresh, empty state and rows (MaxKit `ActivityScreen`).
         static let activityRefresh = "activity-refresh"
         static let activityEmpty = "activity-empty"
@@ -42,8 +50,13 @@ enum E2EHarness {
         static let inlineErrorAction = "inline-error-action"
         /// Mac rail destination icons, by `Destination` raw value (`MacRail`).
         static func rail(_ destination: String) -> String { "rail-\(destination)" }
-        /// Mac rail avatar, the inspector toggle while it is closed (`MacRail`).
+        /// The one Settings entry, at the foot of the Mac rail (`MacRail`).
+        static let railSettings = "rail-settings"
+        /// The floating inspector toggle at the chat column's trailing edge
+        /// while the inspector is closed (`MacFloatingPill`).
         static let showInspector = "inspector-show"
+        /// The same toggle while the inspector is open (`MacFloatingPill`).
+        static let hideInspector = "inspector-hide"
         /// Mac inspector Approvals segment (`MacInspector`).
         static let inspectorApprovals = "inspector-segment-approvals"
         /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
@@ -52,6 +65,8 @@ enum E2EHarness {
         /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
         static let openMenu = "chrome-open-menu"
         static let openProfile = "chrome-context"
+        /// On the chat screen the context circle is a menu; this is its profile item.
+        static let openProfileMenuItem = "chrome-context-open-profile"
         /// iOS profile: its Approvals segment and its close button.
         static let profileApprovals = "profile-segment-approvals"
         static let closeProfile = "profile-close"
@@ -68,6 +83,25 @@ enum E2EHarness {
     /// The first element anywhere in `app` with `identifier`.
     static func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    /// Waits until `element` is in the page and enabled, and says the app is
+    /// not connected to maxd when it never is.
+    ///
+    /// iOS dims the chat controls while the engine is unreachable
+    /// (`DrawerView.footer`) and does not build the chrome's context button
+    /// (`ScreenChrome.chrome`), so a tap on either does nothing.
+    static func requireConnected(
+        _ element: XCUIElement, what: String, in app: XCUIApplication, timeout: TimeInterval = 30
+    ) {
+        let usable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND isEnabled == true"), object: element
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [usable], timeout: timeout), .completed,
+            "the app is not connected to maxd: \(what) never became usable. "
+                + "Accessibility tree:\n\(app.debugDescription)"
+        )
     }
 
     /// The reply `apps/uitests/fixtures/chat-reply.json` scripts. Keep the
@@ -120,6 +154,9 @@ enum E2EHarness {
             "-AppleLanguages", "(tr)",
             "-AppleLocale", "tr_TR",
             "-onboardingDismissed", "YES",
+            // The first connection otherwise asks the owner's name in a sheet
+            // that covers the drawer and Settings (`OwnerNotesSession`).
+            "-ownerNotesSkipped", "YES",
         ]
         if dark {
             app.launchArguments += ["-appearance", "dark"]
@@ -175,6 +212,19 @@ enum E2EHarness {
             )
             activate(row)
         }
+
+        /// Opens the Settings window from the Settings icon at the foot of
+        /// the rail (`MacRail`), the app's one entry point beside the app
+        /// menu's Settings item.
+        static func openSettings(in app: XCUIApplication) {
+            let row = element(ID.railSettings, in: app)
+            XCTAssertTrue(
+                row.waitForExistence(timeout: 10),
+                "no Settings icon at the foot of the rail. Accessibility tree:\n"
+                    + app.debugDescription
+            )
+            activate(row)
+        }
     #endif
 
     /// Starts a new chat, so a test never lands in the chat an earlier test
@@ -185,7 +235,12 @@ enum E2EHarness {
         #else
             openDrawer(in: app)
             let newChat = app.buttons[ID.newChat].firstMatch
-            XCTAssertTrue(newChat.waitForExistence(timeout: 10), "no new chat button")
+            XCTAssertTrue(
+                newChat.waitForExistence(timeout: 10),
+                "no new chat button. Accessibility tree:\n\(app.debugDescription)"
+            )
+            // While the engine is unreachable the button is there and dimmed.
+            requireConnected(newChat, what: "the drawer's new chat button (\(ID.newChat))", in: app)
             activate(newChat)
         #endif
     }
@@ -200,12 +255,26 @@ enum E2EHarness {
         #if os(macOS)
             let opener = app.buttons[ID.showInspector].firstMatch
             let segment = app.buttons[ID.inspectorApprovals].firstMatch
+            XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         #else
             let opener = app.buttons[ID.openProfile].firstMatch
             let segment = app.buttons[ID.profileApprovals].firstMatch
+            // The chrome builds its context button only while connected.
+            requireConnected(
+                opener,
+                what: "the profile opener (\(ID.openProfile))",
+                in: app,
+                timeout: 20
+            )
         #endif
-        XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         activate(opener)
+        #if os(iOS)
+            // On a chat the circle opens a menu (share, profile) instead of the profile.
+            let profileItem = app.buttons[ID.openProfileMenuItem].firstMatch
+            if profileItem.waitForExistence(timeout: 3) {
+                activate(profileItem)
+            }
+        #endif
         XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
         activate(segment)
         let toggle = element(ID.askFirstSwitch, in: app)

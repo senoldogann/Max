@@ -1,0 +1,275 @@
+#if os(macOS)
+    import XCTest
+
+    /// The screen tour: one screenshot of every Mac page, named after the page,
+    /// so the lead can compare the real app with `docs/design.md` (macOS) and
+    /// the Mac mockup without launching it (task 578).
+    ///
+    /// The tour takes two passes against a real scripted maxd. `chat` walks the
+    /// seeded chat and the pages around it; `approvals` has a card waiting and
+    /// walks it with the Approvals inspector. `MAX_E2E_TOUR` picks the pass, and
+    /// each test runs both appearances, so one `xcodebuild` run keeps one
+    /// language's pages in light and dark. `apps/scripts/mac-screen-tour.sh`
+    /// runs the four combinations and exports the PNGs.
+    ///
+    /// The stops assert accessibility identifiers only, never words: a page is
+    /// reached when its own identifier is there, so the tour does not fail on a
+    /// wording change. The screenshots are what the reader compares.
+    final class MaxMacTourUITests: XCTestCase {
+
+        /// The stops' names; the exported file is `<name>-<appearance>-<language>`.
+        private enum Page {
+            static let onboarding = "onboarding"
+            static let chat = "chat-history"
+            static let approvalCard = "approval-card"
+            static let approvalsInspector = "approvals-inspector"
+            static let liveInspector = "live-inspector"
+            static let memoryInspector = "memory-inspector"
+            static let activity = "activity"
+            static let feed = "feed"
+            static let ideas = "ideas"
+            static let goals = "goals"
+            static let schedules = "schedules"
+            static let settingsDevices = "settings-devices"
+            static let settingsPermissions = "settings-permissions"
+            static let settingsAppearance = "settings-appearance"
+            static let menuBar = "menu-bar"
+        }
+
+        /// The two appearances, in the order the tour keeps them.
+        private enum Appearance: String, CaseIterable {
+            case light
+            case dark
+
+            var launchArgument: [String] { ["-appearance", rawValue] }
+        }
+
+        /// The menu bar item's own identifier (`MaxMacApp`), because its label
+        /// is the status line and the tour must not look for words.
+        private static let menuBarExtra = "menu-bar-extra"
+
+        private var language: String {
+            let value = ProcessInfo.processInfo.environment["MAX_E2E_TOUR_LANGUAGE"] ?? ""
+            return value == "tr" ? "tr" : "en"
+        }
+
+        private var locale: String { language == "tr" ? "tr_TR" : "en_US" }
+
+        /// The appearance the current launch runs in; every screenshot's name
+        /// ends with it.
+        private var appearance = Appearance.light
+
+        override func setUpWithError() throws {
+            continueAfterFailure = false
+        }
+
+        /// The pages around the seeded chat: onboarding, the chat with history,
+        /// the three inspectors, the five destinations, Settings and the menu bar.
+        @MainActor
+        func testChatPagesInBothAppearances() async throws {
+            try requireTour("chat")
+            for appearance in Appearance.allCases {
+                self.appearance = appearance
+                let dataDirectory = try E2EHarness.requireDataDirectory()
+                captureOnboarding(dataDirectory: dataDirectory)
+                let app = launch(dataDirectory: dataDirectory, onboardingDismissed: true)
+                try await walkChatPages(in: app)
+                app.terminate()
+            }
+        }
+
+        /// The card, then the same card in the Approvals inspector. The pass runs
+        /// against the approvals fixture with `MAX_E2E_APPROVALS=1`.
+        @MainActor
+        func testApprovalPagesInBothAppearances() throws {
+            try requireTour("approvals")
+            for appearance in Appearance.allCases {
+                self.appearance = appearance
+                let dataDirectory = try E2EHarness.requireDataDirectory()
+                let app = launch(dataDirectory: dataDirectory, onboardingDismissed: true)
+                E2EHarness.turnOnAskFirst(in: app)
+                E2EHarness.startNewChat(in: app)
+                E2EHarness.composer(in: app).typeText(E2EHarness.outgoingText)
+                E2EHarness.activate(app.buttons[E2EHarness.ID.send].firstMatch)
+                E2EHarness.assertExists(E2EHarness.ID.approvalCardTitle, in: app)
+                capture(Page.approvalCard)
+                openInspector(app)
+                clickInspectorSegment("inspector-segment-approvals", in: app)
+                E2EHarness.assertExists(E2EHarness.ID.approvalRowSummary, in: app)
+                capture(Page.approvalsInspector)
+                app.terminate()
+            }
+        }
+
+        // MARK: - The walk
+
+        @MainActor
+        private func walkChatPages(in app: XCUIApplication) async throws {
+            E2EHarness.assertExists(E2EHarness.ID.composer, in: app)
+            E2EHarness.sendMessageAndAwaitReply(in: app)
+            capture(Page.chat)
+
+            openInspector(app)
+            clickInspectorSegment("inspector-segment-live", in: app)
+            capture(Page.liveInspector)
+            clickInspectorSegment("inspector-segment-approvals", in: app)
+            capture(Page.approvalsInspector)
+            clickInspectorSegment("inspector-segment-memory", in: app)
+            E2EHarness.assertExists("memory-card-soul", in: app)
+            E2EHarness.assertExists("memory-card-memory", in: app)
+            capture(Page.memoryInspector)
+            closeInspector(app)
+
+            captureDestination("activity", Page.activity, in: app)
+            captureDestination("feed", Page.feed, in: app)
+            captureDestination("ideas", Page.ideas, in: app)
+            captureDestination("goals", Page.goals, in: app)
+            captureDestination("schedules", Page.schedules, in: app)
+
+            captureSettings(in: app)
+            captureMenuBar(in: app)
+        }
+
+        /// One rail destination: its icon must carry the selected trait, which
+        /// the icon sets from the app's own selection, so the page is the one the
+        /// screenshot shows.
+        @MainActor
+        private func captureDestination(
+            _ destination: String, _ page: String, in app: XCUIApplication
+        ) {
+            E2EHarness.openRailDestination(destination, in: app)
+            let row = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
+            XCTAssertTrue(
+                row.waitForExistence(timeout: 10),
+                "the rail icon '\(destination)' is missing"
+            )
+            XCTAssertTrue(
+                row.isSelected,
+                "the rail icon '\(destination)' is not the selected one"
+            )
+            capture(page)
+        }
+
+        /// Settings is a `Settings` scene: ⌘, opens it, and each section is its
+        /// own row with an identifier.
+        @MainActor
+        private func captureSettings(in app: XCUIApplication) {
+            app.typeKey(",", modifierFlags: .command)
+            for (section, page) in [
+                ("devices", Page.settingsDevices),
+                ("permissions", Page.settingsPermissions),
+                ("appearance", Page.settingsAppearance),
+            ] {
+                let row = app.descendants(matching: .any)["settings-section-\(section)"]
+                    .firstMatch
+                XCTAssertTrue(
+                    row.waitForExistence(timeout: 20),
+                    "the Settings section '\(section)' is missing"
+                )
+                row.click()
+                capture(page)
+            }
+            app.typeKey("w", modifierFlags: .command)
+        }
+
+        /// The menu bar panel: the app's own status item, found by identifier,
+        /// opens the panel that holds the kill switch.
+        @MainActor
+        private func captureMenuBar(in app: XCUIApplication) {
+            let item = app.statusItems[Self.menuBarExtra].firstMatch
+            XCTAssertTrue(
+                item.waitForExistence(timeout: 20),
+                "the menu bar item '\(Self.menuBarExtra)' is missing"
+            )
+            item.click()
+            E2EHarness.assertExists("menu-bar-report-problem", in: app)
+            capture(Page.menuBar)
+            app.typeKey(.escape, modifierFlags: [])
+        }
+
+        // MARK: - Launching and capturing
+
+        /// The app in the tour's language and the current appearance, without the
+        /// windows of an earlier launch. `onboardingDismissed` false leaves the
+        /// first-launch window to open, which is the tour's first stop.
+        @MainActor
+        private func launch(dataDirectory: String, onboardingDismissed: Bool) -> XCUIApplication {
+            let app = XCUIApplication()
+            E2EHarness.pointAtTestMaxd(app, dataDirectory: dataDirectory)
+            app.launchArguments += [
+                "-AppleLanguages", "(\(language))",
+                "-AppleLocale", locale,
+                "-ApplePersistenceIgnoreState", "YES",
+            ] + appearance.launchArgument
+            if onboardingDismissed {
+                app.launchArguments += ["-onboardingDismissed", "YES"]
+            }
+            app.launch()
+            return app
+        }
+
+        /// The first-launch window on its own, before the pages: the tour's
+        /// launch leaves the saved state alone, so the window is the app's.
+        @MainActor
+        private func captureOnboarding(dataDirectory: String) {
+            let app = launch(dataDirectory: dataDirectory, onboardingDismissed: false)
+            let window = app.windows.matching(
+                NSPredicate(format: "identifier BEGINSWITH 'onboarding'")
+            ).firstMatch
+            XCTAssertTrue(
+                window.waitForExistence(timeout: 20),
+                "the onboarding window did not open. Accessibility tree:\n\(app.debugDescription)"
+            )
+            capture(Page.onboarding)
+            app.terminate()
+        }
+
+        @MainActor
+        private func openInspector(_ app: XCUIApplication) {
+            let show = app.buttons[E2EHarness.ID.showInspector].firstMatch
+            XCTAssertTrue(show.waitForExistence(timeout: 10), "no inspector toggle")
+            show.click()
+        }
+
+        /// The floating toggle's other identifier while the inspector is open
+        /// (`MacFloatingPill` sets one or the other).
+        @MainActor
+        private func closeInspector(_ app: XCUIApplication) {
+            let hide = app.buttons["inspector-hide"].firstMatch
+            XCTAssertTrue(hide.waitForExistence(timeout: 10), "no inspector close toggle")
+            hide.click()
+        }
+
+        @MainActor
+        private func clickInspectorSegment(_ identifier: String, in app: XCUIApplication) {
+            let segment = app.buttons[identifier].firstMatch
+            XCTAssertTrue(
+                segment.waitForExistence(timeout: 10),
+                "the inspector segment '\(identifier)' is missing"
+            )
+            segment.click()
+        }
+
+        /// One screenshot of the whole screen, named after the page, the
+        /// appearance and the language, kept whatever the test's outcome.
+        @MainActor
+        private func capture(_ page: String) {
+            let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            attachment.name = "\(page)-\(appearance.rawValue)-\(language)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
+        /// The pass this run is for; a plain `xcodebuild test` skips the tour, so
+        /// the shared chat phase stays as it was.
+        private func requireTour(_ pass: String) throws {
+            let value = ProcessInfo.processInfo.environment["MAX_E2E_TOUR"] ?? ""
+            guard value == pass else {
+                throw XCTSkip(
+                    "MAX_E2E_TOUR is '\(value)', not '\(pass)'; "
+                        + "apps/scripts/mac-screen-tour.sh runs the tour."
+                )
+            }
+        }
+    }
+#endif

@@ -32,7 +32,6 @@ final class MaxMacUITests: XCTestCase {
         )
     }
 
-
     /// The rail replaces the sidebar (task 262): every destination icon
     /// switches the column and carries the selection, ⌘1 to ⌘6 do the
     /// same from the keyboard, the "Chats" pill opens the chat list
@@ -53,7 +52,9 @@ final class MaxMacUITests: XCTestCase {
         // One place per thing (decision 3317): opening the inspector
         // stands the status pill down, closing it brings the pill back.
         let inspectorShow = app.buttons["inspector-show"].firstMatch
-        XCTAssertTrue(inspectorShow.waitForExistence(timeout: 10), "rail avatar did not appear")
+        XCTAssertTrue(
+            inspectorShow.waitForExistence(timeout: 10), "inspector toggle pill did not appear"
+        )
         E2EHarness.activate(inspectorShow)
         XCTAssertTrue(
             app.buttons["mac-status-pill"].waitForNonExistence(timeout: 10),
@@ -98,6 +99,54 @@ final class MaxMacUITests: XCTestCase {
         XCTAssertTrue(
             app.buttons["chats-panel-new-chat"].waitForNonExistence(timeout: 10),
             "chat list panel did not close on Esc"
+        )
+    }
+
+    /// The inspector's toggle floats at the trailing edge of the chat
+    /// column, beside the panel it opens, and stays there in both states
+    /// (task 534); the one Settings entry sits at the foot of the rail.
+    /// The toggle is the only control that says it opens a panel, so a
+    /// window-width midpoint is enough to tell the sides apart.
+    @MainActor
+    func testInspectorToggleStaysAtTheTrailingEdge() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear; the chat is the landing screen"
+        )
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "no main window")
+
+        let settings = app.buttons[E2EHarness.ID.railSettings].firstMatch
+        XCTAssertTrue(settings.waitForExistence(timeout: 10), "no Settings icon on the rail")
+        XCTAssertLessThan(
+            settings.frame.midX, window.frame.midX,
+            "the Settings entry is not on the rail side of the window"
+        )
+        XCTAssertGreaterThan(
+            settings.frame.midY, window.frame.midY,
+            "the Settings entry is not at the foot of the rail"
+        )
+
+        let closed = app.buttons[E2EHarness.ID.showInspector].firstMatch
+        XCTAssertTrue(closed.waitForExistence(timeout: 10), "no inspector toggle while closed")
+        XCTAssertGreaterThan(
+            closed.frame.midX, window.frame.midX,
+            "the inspector toggle is not on the right side of the window"
+        )
+
+        E2EHarness.activate(closed)
+        let open = app.buttons[E2EHarness.ID.hideInspector].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the inspector did not open")
+        XCTAssertGreaterThan(
+            open.frame.midX, window.frame.midX,
+            "the inspector toggle moved off the right side while the panel is open"
+        )
+
+        E2EHarness.activate(open)
+        XCTAssertTrue(
+            app.buttons[E2EHarness.ID.showInspector].waitForExistence(timeout: 10),
+            "the inspector did not close"
         )
     }
 
