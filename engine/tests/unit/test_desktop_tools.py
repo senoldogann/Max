@@ -64,7 +64,9 @@ class Driver:
             raise self.restore_error
         return self.restore_to
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity(self.front, "AXButton", self.title, ()),
             lambda: self.applied.append(step.action),
