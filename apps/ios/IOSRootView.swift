@@ -26,6 +26,8 @@ struct IOSRootView: View {
     @State var goalsSession: GoalsSession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
+    /// The "What should I call you?" question; nil until the first usable connection.
+    @State var ownerNotes: OwnerNotesSession?
     /// Internal, not private, because the report logic in
     /// `IOSRootView+Reports.swift` reads the visible screen and
     /// dismisses sheets before the report sheet opens.
@@ -125,6 +127,9 @@ struct IOSRootView: View {
         ))
         .onReceive(NotificationCenter.default.publisher(for: .maxShakeToReport)) {
             openReport(screenshotJPEG: $0.object as? Data)
+        }
+        .sheet(isPresented: ownerNotesPresented) {
+            if let ownerNotes { OwnerNotesSheet(session: ownerNotes) }
         }
         .sheet(item: reportCenter.presentationBinding) { reportSheet($0) }
         .environment(toastAnchor)
