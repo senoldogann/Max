@@ -362,11 +362,15 @@ extension MessageBubble: Equatable {
     /// Bubbles compare by what they draw, so a transcript change elsewhere
     /// skips this body. The callbacks are left out: the screen builds new
     /// closures on every body, and what they do depends only on the
-    /// message's id.
+    /// message's id. Which hover buttons show is drawn, though: the
+    /// `ellipsis` comes and goes with the session (an owner message can
+    /// be revised only once its run ends), not with the message.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
             && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID
+            && (lhs.hoverActions == nil) == (rhs.hoverActions == nil)
+            && (lhs.hoverActions?.menu == nil) == (rhs.hoverActions?.menu == nil)
     }
 }
 
