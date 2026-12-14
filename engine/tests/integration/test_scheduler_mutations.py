@@ -111,6 +111,15 @@ def test_rescheduled_one_off_fires_once_more_at_its_newparse_time(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Found flaky in the runner full suite of PR #516, task 622.
+
+    The first run streams and persists its reply on worker threads, in
+    real time. Under load it was still in flight when the fake clock
+    reached 10:00, so the moved slot waited its turn (one run per
+    schedule at a time) and only one run existed at the check. The test
+    now waits for the first run to end before moving the clock.
+    """
+
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
         provider = RecordingProvider()
@@ -142,7 +151,10 @@ def test_rescheduled_one_off_fires_once_more_at_its_newparse_time(
             assert await clock.slept() == 10.0
             await clock.advance("2026-12-10T09:00:00Z")
             assert await clock.slept() == 60.0
-            assert len(run_ids(settings)) == 1
+            (first_run,) = run_ids(settings)
+            # The next slot must not find this run still in flight, and its
+            # history must hold this run's reply.
+            await wait_done(settings, first_run)
             # Pausing the spent one-off still works and keeps its slot.
             paused = await client.patch(url, json={"enabled": False})
             assert paused.status_code == 200, paused.text
