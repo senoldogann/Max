@@ -36,14 +36,15 @@ from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.settings import Settings
 from maxd.store import ConversationStore, RunStore
 from maxd.store.run_queue import MessageRun, enqueue
+from maxd.store.runs import Run
 from support.policy_fixture import PolicyFixture
 from support.waits import HANG_GUARD_SECONDS
 
 _CLAUDE = shutil.which("claude")
 _LIVE_TIMEOUT_SECONDS = 300
 _PROMPT = (
-    "Start exactly one sub-agent with the Agent tool. Tell it to call the goal_list tool "
-    "and report the goal it returns. Then tell me that goal in one short sentence."
+    "Start exactly one max-worker sub-agent with the Agent tool. Tell it to call the "
+    "goal_list tool and report the goal it returns. Then tell me that goal in one short sentence."
 )
 
 
@@ -73,14 +74,8 @@ async def _serve(
         await task
 
 
-@pytest.mark.live
-@pytest.mark.skipif(_CLAUDE is None, reason="the Claude Code CLI is not installed")
-def test_a_live_sub_agent_calls_max_and_its_step_is_stored_under_its_agent(
-    tmp_path: Path,
-) -> None:
-    assert _CLAUDE is not None
-    fixture = PolicyFixture(tmp_path, 30)
-    reached: list[str] = []
+def _goal_mcp(tmp_path: Path, fixture: PolicyFixture, reached: list[str]) -> LocalMcp:
+    """Max's MCP server with one ``goal_list`` that records the run each call came from."""
 
     async def goal_list(run: RunContext, _arguments: JsonObject) -> ToolResult:
         reached.append(run.run_id)
@@ -92,48 +87,63 @@ def test_a_live_sub_agent_calls_max_and_its_step_is_stored_under_its_agent(
     browser = BrowserService(
         BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
     )
-    mcp = LocalMcp(browser, registry, fixture.tokens)
-    chat = ConversationStore(fixture.settings.database_path).create_conversation("live")
+    return LocalMcp(browser, registry, fixture.tokens)
+
+
+def _plan(fixture: PolicyFixture, port: int) -> RunPlan:
+    return RunPlan(
+        prompt=lambda: ProviderPrompt(
+            [ChatMessage("user", _PROMPT)], base_system_prompt("claude-subscription")
+        ),
+        access=RunToolAccess(
+            f"http://127.0.0.1:{port}{MCP_PATH}", fixture.tokens, True, fixture.policy
+        ),
+        keep=keep_event,
+        choice=fixture.settings.claude_choice,
+    )
+
+
+async def _run_live(tmp_path: Path, fixture: PolicyFixture, mcp: LocalMcp, record: Run) -> None:
+    """Serve Max's MCP tools and run the queued chat run on the owner's CLI."""
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = int(listener.getsockname()[1])
+        # The server only serves MCP; its own data dir keeps its start-up
+        # recovery away from the run this test queued.
+        served = Settings(data_dir=tmp_path / "server", port=port)
+        async with _serve(listener, served, mcp), asyncio.timeout(_LIVE_TIMEOUT_SECONDS):
+            await execute_run(
+                fixture.settings,
+                ClaudeSubscriptionProvider(Path(_CLAUDE or "claude"), tmp_path),
+                fixture.broker,
+                record,
+                _plan(fixture, port),
+                None,
+                None,
+                True,
+                finish_existing_run,
+            )
+
+
+@pytest.mark.live
+@pytest.mark.skipif(_CLAUDE is None, reason="the Claude Code CLI is not installed")
+def test_a_live_sub_agent_calls_max_and_its_step_is_stored_under_its_agent(
+    tmp_path: Path,
+) -> None:
+    assert _CLAUDE is not None
+    fixture = PolicyFixture(tmp_path, 30)
+    reached: list[str] = []
+    mcp = _goal_mcp(tmp_path, fixture, reached)
+    database = fixture.settings.database_path
+    chat = ConversationStore(database).create_conversation("live")
     record = enqueue(
-        fixture.settings.database_path,
-        MessageRun(chat.id, _PROMPT, "claude-subscription", "full_auto", None),
+        database, MessageRun(chat.id, _PROMPT, "claude-subscription", "full_auto", None)
     )
     assert record is not None
 
-    async def scenario() -> None:
-        with socket.socket() as listener:
-            listener.bind(("127.0.0.1", 0))
-            port = int(listener.getsockname()[1])
-            # The server only serves MCP; its own data dir keeps its start-up
-            # recovery away from the run this test queued.
-            served = Settings(data_dir=tmp_path / "server", port=port)
-            settings = fixture.settings
-            plan = RunPlan(
-                prompt=lambda: ProviderPrompt(
-                    [ChatMessage("user", _PROMPT)], base_system_prompt("claude-subscription")
-                ),
-                access=RunToolAccess(
-                    f"http://127.0.0.1:{port}{MCP_PATH}", fixture.tokens, True, fixture.policy
-                ),
-                keep=keep_event,
-                choice=settings.claude_choice,
-            )
-            async with _serve(listener, served, mcp), asyncio.timeout(_LIVE_TIMEOUT_SECONDS):
-                await execute_run(
-                    settings,
-                    ClaudeSubscriptionProvider(Path(_CLAUDE or "claude"), tmp_path),
-                    fixture.broker,
-                    record,
-                    plan,
-                    None,
-                    None,
-                    True,
-                    finish_existing_run,
-                )
+    asyncio.run(_run_live(tmp_path, fixture, mcp, record))
 
-    asyncio.run(scenario())
-
-    events = RunStore(fixture.settings.database_path).list_events(record.id, 0)
+    events = RunStore(database).list_events(record.id, 0)
     assert events[-1].type == "done", events[-1].data
     calls = [event.data for event in events if event.type == "tool_call"]
     assert any(call["name"] == "subagent" and "agent" not in call for call in calls)
@@ -143,6 +153,6 @@ def test_a_live_sub_agent_calls_max_and_its_step_is_stored_under_its_agent(
     [goal_step] = [step for step in steps if step["kind"] == "goal_read"]
     assert _index(goal_step["agent"]) >= 1 and _index(goal_step["depth"]) >= 1
     assert any(event.type == "usage" and "agent" in event.data for event in events)
-    messages = ConversationStore(fixture.settings.database_path).list_messages(chat.id)
+    messages = ConversationStore(database).list_messages(chat.id)
     [reply] = [message.text for message in messages if message.role == "assistant"]
     assert "turkish" in reply.lower()

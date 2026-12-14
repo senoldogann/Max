@@ -20,7 +20,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.steering import owner_steering_block
 from maxd.agent.tools.dispatch import dispatch_tool
-from maxd.agent.tools.registry import JsonObject, ToolRegistry
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
 from maxd.store.chat_queue import claim_steered_messages
@@ -54,6 +54,33 @@ CORE_TOOLS = frozenset(
         "present_items",
     }
 )
+
+
+def _provider_call_id(server: Server) -> str | None:
+    """The CLI's id for this call, from the request's ``_meta`` (task 547).
+
+    Claude Code sends ``claudecode/toolUseId``: the ``tool_use`` id the
+    stream shows, which is how a sub-agent's call is told from the main
+    agent's. A client that sends none leaves the call on the main agent.
+    """
+    meta = server.request_context.meta
+    extra = meta.model_extra if meta is not None else None
+    value = extra.get(PROVIDER_CALL_ID_META) if extra is not None else None
+    return value if isinstance(value, str) and 0 < len(value) <= 200 else None
+
+
+def _result_content(result: ToolResult) -> list[types.ContentBlock]:
+    """A call's result as MCP content: its text, then each image the model can see."""
+    content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
+    content.extend(
+        types.ImageContent(
+            type="image",
+            data=base64.b64encode(image.data).decode(),
+            mimeType=image.mime_type,
+        )
+        for image in result.images
+    )
+    return content
 
 
 class LocalMcp:
@@ -103,33 +130,13 @@ class LocalMcp:
                     isError=True,
                 )
             result = await dispatch_tool(
-                run, registry, name, cast(JsonObject, arguments), _provider_call_id()
+                run, registry, name, cast(JsonObject, arguments), _provider_call_id(server)
             )
-            content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
-            content.extend(
-                types.ImageContent(
-                    type="image",
-                    data=base64.b64encode(image.data).decode(),
-                    mimeType=image.mime_type,
-                )
-                for image in result.images
-            )
+            content = _result_content(result)
             note = await self._steering_note(run)
             if note is not None:
                 content.append(types.TextContent(type="text", text=note))
             return types.CallToolResult(content=content, isError=result.is_error)
-
-        def _provider_call_id() -> str | None:
-            """The CLI's id for this call, from the request's ``_meta`` (task 547).
-
-            Claude Code sends ``claudecode/toolUseId``: the ``tool_use`` id the
-            stream shows, which is how a sub-agent's call is told from the main
-            agent's. A client that sends none leaves the call on the main agent.
-            """
-            meta = server.request_context.meta
-            extra = meta.model_extra if meta is not None else None
-            value = extra.get(PROVIDER_CALL_ID_META) if extra is not None else None
-            return value if isinstance(value, str) and 0 < len(value) <= 200 else None
 
         self.sessions = StreamableHTTPSessionManager(
             app=server,

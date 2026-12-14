@@ -95,8 +95,7 @@ def _tool_names(events: Iterable[RunEvent]) -> list[str]:
         if event.type != "tool_call":
             continue
         name = event.data.get("name")
-        # A sub-agent start is no tool of the row's own (task 547): its work
-        # shows through the tools the sub-agent used.
+        # A sub-agent start is no tool of its own (task 547); its tools are.
         if isinstance(name, str) and name and name not in names and name not in NON_ACTION_TOOLS:
             names.append(name)
     return names
@@ -382,7 +381,6 @@ def activity_items(
     for event in sorted(events, key=lambda event: event.id):
         events_by_run.setdefault(event.run_id, []).append(event)
     items = [
-        # How many sub-agents the run started (task 547).
         replace(item, subagents=sum(_starts_subagent(event) for event in run_events))
         for run in runs
         if (

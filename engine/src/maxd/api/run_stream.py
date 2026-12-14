@@ -228,6 +228,33 @@ class ToolLedger:
         return digest_tool_uses(self.uses) if self.keep else None
 
 
+async def _keep_event(
+    store: RunStore, run: RunContext, plan: RunPlan, ledger: ToolLedger, event: StreamEvent
+) -> StreamEvent | None:
+    """Persist what the plan keeps of one stream event, and return it."""
+    if isinstance(event, ToolCall):
+        # Before anything awaits: the MCP call this names may
+        # already be running, and its step reads the agent here.
+        run.activity.note_call_agent(event.id, event.agent, event.depth)
+    kept = plan.keep(event)
+    if isinstance(kept, ToolCall):
+        # The digest records the kept call, so a redacted
+        # replay (keep_event) keeps its field values out of
+        # the digest too, not only out of the journal.
+        ledger.note_call(kept)
+    if kept is None:
+        return None
+    await persist_event(store, run.run_id, kept)
+    if isinstance(kept, ToolCall) and kept.name in STREAM_STEP_TOOLS:
+        # The CLI's own search and a sub-agent start never reach
+        # the MCP server, so their step is built here from the
+        # stream's tool call: outcome unknown, no duration, never
+        # the query or the sub-agent's instructions.
+        step = stream_step(kept.id, kept.name, utc_now_iso(), agent=kept.agent, depth=kept.depth)
+        await persist_event(store, run.run_id, step)
+    return kept
+
+
 async def stream_run(
     settings: Settings,
     provider: Provider,
@@ -285,28 +312,7 @@ async def stream_run(
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
                     continue
-                if isinstance(event, ToolCall):
-                    # Before anything awaits: the MCP call this names may
-                    # already be running, and its step reads the agent here.
-                    run.activity.note_call_agent(event.id, event.agent, event.depth)
-                kept = plan.keep(event)
-                if isinstance(kept, ToolCall):
-                    # The digest records the kept call, so a redacted
-                    # replay (keep_event) keeps its field values out of
-                    # the digest too, not only out of the journal.
-                    ledger.note_call(kept)
-                if kept is None:
-                    continue
-                await persist_event(store, run.run_id, kept)
-                if isinstance(kept, ToolCall) and kept.name in STREAM_STEP_TOOLS:
-                    # The CLI's own search and a sub-agent start never reach
-                    # the MCP server, so their step is built here from the
-                    # stream's tool call: outcome unknown, no duration, never
-                    # the query or the sub-agent's instructions.
-                    step = stream_step(
-                        kept.id, kept.name, utc_now_iso(), agent=kept.agent, depth=kept.depth
-                    )
-                    await persist_event(store, run.run_id, step)
+                kept = await _keep_event(store, run, plan, ledger, event)
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"
