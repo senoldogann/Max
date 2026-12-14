@@ -78,7 +78,7 @@ def test_try_end_queued_run_ends_only_a_queued_run(tmp_path: Path) -> None:
     assert runs.list_events(running.id, 0) == []
 
     queued_id = accept_chat_message(
-        tmp_path / "maxd.sqlite3", conversation.id, "waiting", "fixture", None
+        tmp_path / "maxd.sqlite3", conversation.id, "waiting", "fixture", None, ()
     )
     assert queued_id is not None
     assert runs.try_end_queued_run(queued_id, event)

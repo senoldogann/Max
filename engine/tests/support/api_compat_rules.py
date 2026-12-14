@@ -170,3 +170,89 @@ def default_changed(where: str, direction: Direction) -> list[Difference]:
         "compatible",
         f"{where}: default changed",
     )
+
+
+#: Schema keys that bound a string's length or an array's count.
+_BOUND_KEYS: tuple[str, ...] = ("minLength", "maxLength", "minItems", "maxItems")
+
+#: Bounds where a smaller value is the wider one.
+_LOWER_BOUNDS = frozenset({"minLength", "minItems"})
+
+#: Request fields whose wider bound the new app sends only behind a
+#: ``GET /v1/version`` feature, so an old engine never receives it. Today only
+#: the empty ``text`` beside ``attachment_ids``, guarded by ``attachments``
+#: (docs/composer-attachments.md). The added-route rule needs no such list:
+#: every added route is behind a listed feature (support.api_compat.classify).
+GUARDED_REQUEST_BOUNDS = frozenset(
+    {"POST /v1/conversations/{conversation_id}/messages request.text"}
+)
+
+
+def bounds(
+    where: str, direction: Direction, base: JsonObject, head: JsonObject
+) -> list[Difference]:
+    """A request's length or count bound moving.
+
+    A wider request bound accepts everything the older app sends, so it is
+    compatible for that pair. For the newer app it is breaking: an older
+    engine answers the wider value with 422. The one exception is a field in
+    :data:`GUARDED_REQUEST_BOUNDS`, which the newer app sends only after the
+    version answer listed the feature that widened it. A narrower bound
+    refuses values the older app already sends, and is breaking for it. A
+    response bound stays unclassified: this rule reasons about what a client
+    may send, and nothing has needed the other direction yet.
+    """
+    differences: list[Difference] = []
+    for key in _BOUND_KEYS:
+        base_value, head_value = base.get(key), head.get(key)
+        if base_value == head_value:
+            continue
+        if (
+            direction != "request"
+            or not isinstance(base_value, int)
+            or not isinstance(head_value, int)
+        ):
+            differences += both("unclassified", "unclassified", f"{where}: {key} changed")
+            continue
+        wider = head_value <= base_value if key in _LOWER_BOUNDS else head_value >= base_value
+        if not wider:
+            differences += both("breaking", "compatible", f"{where}: {key} narrowed")
+        elif where in GUARDED_REQUEST_BOUNDS:
+            differences += both(
+                "compatible", "compatible", f"{where}: {key} widened (capability-guarded)"
+            )
+        else:
+            differences += both("compatible", "breaking", f"{where}: {key} widened")
+    return differences
+
+
+def additional_forbidden(
+    where: str, direction: Direction, base: JsonObject, head: JsonObject
+) -> list[Difference] | None:
+    """A fixed request record that starts refusing unknown fields.
+
+    ``extra="forbid"`` on a request body is how a new engine answers an
+    unknown field it would otherwise ignore (``attachment_ids`` on an engine
+    without composer attachments). The older app sends only fields it knows,
+    so nothing it does becomes an error; the newer app's extra field is either
+    understood or refused, never silently dropped. ``None`` sends the caller
+    back to its unclassified answer, which is where a free-form map belongs: a
+    dict field's arbitrary keys are a client's data, and refusing them breaks
+    what the older app sends.
+
+    The old-app verdict rests on one assumption: no shipped app sends a field
+    the engine ignores. While that holds, refusing unknown fields refuses
+    nothing an older app sends. A shipped app that starts sending an extra
+    field (a typo, a field an older engine dropped) makes this rule wrong for
+    that body, and the rule must then compare the fields that app sends.
+    """
+    if direction != "request":
+        return None
+    if (
+        base.get("additionalProperties") is not None
+        or head.get("additionalProperties") is not False
+    ):
+        return None
+    if "properties" not in base:
+        return None
+    return both("compatible", "compatible", f"{where}: unknown fields refused")
