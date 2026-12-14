@@ -28,6 +28,28 @@ _RUN_STATE = "max_run_context"
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "ask_owner"})
+#: Tools whose full definition loads into the prompt at run start (task 343):
+#: the browser and memory tools, asking and presenting to the owner, and
+#: looking at the Mac. Every other served tool stays deferred behind the CLI's
+#: ``ToolSearch`` lookup, which returns its full schema before the first call;
+#: the handlers are unchanged, so a deferred tool is callable exactly as before.
+CORE_TOOLS = frozenset(
+    {
+        "ask_owner",
+        "browser_navigate",
+        "browser_look",
+        "browser_find",
+        "browser_act",
+        "browser_check",
+        "browser_upload",
+        "browser_screenshot",
+        "desktop_look",
+        "memory_write",
+        "memory_append",
+        "memory_recall",
+        "present_items",
+    }
+)
 
 
 def _sink_step(
@@ -56,7 +78,13 @@ class LocalMcp:
         async def list_tools() -> list[types.Tool]:
             return [
                 types.Tool(
-                    name=spec.name, description=spec.description, inputSchema=spec.input_schema
+                    name=spec.name,
+                    description=spec.description,
+                    inputSchema=spec.input_schema,
+                    # Claude Code reads this _meta key: a core tool loads upfront,
+                    # the rest stay deferred until ToolSearch loads them. A client
+                    # that does not know the key simply ignores it.
+                    _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
                 )
                 for spec in registry.specs
             ]

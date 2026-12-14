@@ -46,6 +46,10 @@ def _child_env(connection: McpConnection | None) -> dict[str, str]:
     }
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
     if connection is not None:
+        # Defer rarely used MCP definitions out of the prompt (task 343): pin tool
+        # search on for Max's runs instead of inheriting whatever the owner's shell
+        # set. An unsupported model still falls back to loading definitions upfront.
+        env["ENABLE_TOOL_SEARCH"] = "true"
         env[MCP_TOKEN_ENV] = connection.token
         env["MCP_TOOL_TIMEOUT"] = str(MCP_WAIT_MS)
         no_proxy = [env[key] for key in ("NO_PROXY", "no_proxy") if env.get(key)]
