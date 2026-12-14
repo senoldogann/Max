@@ -22,6 +22,7 @@
             static let onboarding = "onboarding"
             static let chat = "chat-history"
             static let approvalCard = "approval-card"
+            static let activityInspector = "activity-inspector"
             static let approvalsInspector = "approvals-inspector"
             static let liveInspector = "live-inspector"
             static let memoryInspector = "memory-inspector"
@@ -64,7 +65,7 @@
         }
 
         /// The pages around the seeded chat: onboarding, the chat with history,
-        /// the three inspectors, the five destinations, Settings and the menu bar.
+        /// the four inspector segments, the five destinations, Settings and the menu bar.
         @MainActor
         func testChatPagesInBothAppearances() async throws {
             try requireTour("chat")
@@ -95,7 +96,9 @@
                 capture(Page.approvalCard)
                 openInspector(app)
                 clickInspectorSegment("inspector-segment-approvals", in: app)
-                E2EHarness.assertExists(E2EHarness.ID.approvalRowSummary, in: app)
+                // The card is on screen in the chat, so the segment
+                // stands down for it and says where it is (task 265).
+                E2EHarness.assertExists("approval-on-screen-note", in: app)
                 capture(Page.approvalsInspector)
                 app.terminate()
             }
@@ -110,6 +113,9 @@
             capture(Page.chat)
 
             openInspector(app)
+            clickInspectorSegment("inspector-segment-activity", in: app)
+            E2EHarness.assertExists("inspector-schedules-summary", in: app)
+            capture(Page.activityInspector)
             clickInspectorSegment("inspector-segment-live", in: app)
             capture(Page.liveInspector)
             clickInspectorSegment("inspector-segment-approvals", in: app)

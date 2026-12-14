@@ -25,6 +25,9 @@ final class ApprovalNotifier: NSObject {
     /// while no root view was on screen to hear the bump.
     private(set) var openRequestCount = 0
     private(set) var pendingOpenRequest = false
+    /// The approval a notification click named, so the panel opens on
+    /// its row; nil for a plain open.
+    private var pendingOpenApprovalID: String?
     /// Bumped when a finished run's notification is clicked, so the
     /// root view can open its home chat scrolled to that run (task
     /// 567); the pending request covers a click with no root view up.
@@ -93,6 +96,12 @@ final class ApprovalNotifier: NSObject {
     func consumeOpenRequest() -> Bool {
         defer { pendingOpenRequest = false }
         return pendingOpenRequest
+    }
+
+    /// The approval the last notification click named, once.
+    func consumeOpenApprovalID() -> String? {
+        defer { pendingOpenApprovalID = nil }
+        return pendingOpenApprovalID
     }
 
     /// The finished run whose notification was clicked, once.
@@ -253,7 +262,7 @@ final class ApprovalNotifier: NSObject {
             logger.warning(
                 "approval allow needs a device proof that failed: \(String(describing: failure), privacy: .public)"
             )
-            openApprovals()
+            openApprovals(approvalID: id)
             return
         } catch {
             logger.warning(
@@ -265,7 +274,8 @@ final class ApprovalNotifier: NSObject {
 
     /// A click on the notification itself: focus the main window and ask the
     /// root view to open the Approvals panel.
-    private func openApprovals() {
+    private func openApprovals(approvalID: String? = nil) {
+        pendingOpenApprovalID = approvalID
         pendingOpenRequest = true
         openRequestCount += 1
         NSApp.activate()
@@ -320,7 +330,7 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             case Self.denyActionID:
                 if let approvalID { await self.decide(id: approvalID, allow: false) }
             default:
-                self.openApprovals()
+                self.openApprovals(approvalID: approvalID)
             }
         }
         completionHandler()

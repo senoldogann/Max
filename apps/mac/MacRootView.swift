@@ -30,6 +30,8 @@ struct MacRootView: View {
     /// current and flushes its outbox whenever Max is usable.
     let reportCenter: MacReportCenter
     @State private var sideChatList: SideChatList?
+    /// Whether New chat can start, for the rail in `MacRootView+Columns.swift`.
+    var sideChatListAvailable: Bool { sideChatList != nil }
     @State private var chatSearchText = ""
     @State private var isChatsPanelShown = false
     @State private var isConfirmingStop = false
@@ -39,29 +41,19 @@ struct MacRootView: View {
     @State private var spotlightIndex = SpotlightChatIndex(sink: CoreSpotlightChatIndex())
     @State var isRetrying = false
     @Binding var showInspector: Bool
-    @Binding var inspectorPanel: InspectorPanel
+    /// Bumped by the menu bar's "Show live view": the segment choice
+    /// is this window's own, so the menu bar asks instead of setting.
+    let liveViewRequestCount: Int
+    @State private var seenLiveViewRequests = 0
+    /// The inspector segment this window last showed, remembered per
+    /// window (`docs/mac-design.md` step 4).
+    @SceneStorage("macInspectorPanel") var storedInspectorPanel =
+        InspectorPanel.activity.rawValue
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     var body: some View {
-        HStack(spacing: 0) {
-            MacRail(
-                selection: selection,
-                session: connection.session,
-                connectionState: railConnectionState,
-                pendingApprovals: approvalNotifier.pendingCount,
-                showsAvatarStatus: selection != .chat,
-                isInspectorShown: showInspector,
-                canStartNewChat: sideChatList != nil,
-                onSelect: { selection = $0 },
-                onSearch: openChatsPanel,
-                onNewChat: startNewChat,
-                onAvatar: toggleInspector,
-                onStopEverything: stopEverythingAction
-            )
-            Rectangle()
-                .fill(MaxTheme.ColorToken.separator.color)
-                .frame(width: 1)
-                .accessibilityHidden(true)
-            column
+        GeometryReader { geometry in
+            windowFrame(width: geometry.size.width)
         }
         .background(MaxTheme.ColorToken.background.color)
         .toolbar(removing: .title)
@@ -82,8 +74,9 @@ struct MacRootView: View {
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
-                openApprovalsPanel(approvalID: nil)
+                openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
             }
+            consumeLiveViewRequest()
             if let request = approvalNotifier.consumeRunOpenRequest() {
                 openSideChat(request.conversationID, runID: request.runID)
             }
@@ -93,8 +86,9 @@ struct MacRootView: View {
         .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
-            openApprovalsPanel(approvalID: nil)
+            openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
         }
+        .onChange(of: liveViewRequestCount) { _, _ in consumeLiveViewRequest() }
         .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
             if let request = approvalNotifier.consumeRunOpenRequest() {
                 openSideChat(request.conversationID, runID: request.runID)
@@ -124,52 +118,8 @@ struct MacRootView: View {
         }
     }
 
-    /// The column beside the rail, with the floating pills over the chat:
-    /// "Chats" top-left; top-right the status pill while the inspector is
-    /// closed (its header shows the status while it is open, so the pill
-    /// stands down, decision 3317) and the inspector's one toggle at the
-    /// trailing edge in both states (task 534). Other destinations carry
-    /// their own titles until the page frame lands (step 5), and the rail
-    /// avatar's dot and badge carry the state there.
-    private var column: some View {
-        detail
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(MaxTheme.ColorToken.background.color)
-            .overlay(alignment: .topLeading) {
-                if selection == .chat, sideChatList != nil {
-                    chatsPill
-                        .padding(.leading, 16)
-                        .padding(.top, 12)
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if selection == .chat {
-                    HStack(spacing: 8) {
-                        if !showInspector {
-                            MacStatusPill(
-                                session: connection.session,
-                                connectionState: railConnectionState,
-                                pendingApprovals: approvalNotifier.pendingCount,
-                                isInspectorShown: showInspector,
-                                onOpenInspector: toggleInspector,
-                                onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
-                                onReconnect: retry
-                            )
-                        }
-                        if showsInspectorToggle {
-                            MacInspectorTogglePill(
-                                isInspectorShown: showInspector, action: toggleInspector
-                            )
-                        }
-                    }
-                    .padding(.trailing, 16)
-                    .padding(.top, 12)
-                }
-            }
-    }
-
     /// The "Chats" pill and the panel it opens, anchored under it.
-    private var chatsPill: some View {
+    var chatsPill: some View {
         MacChatsPill { isChatsPanelShown.toggle() }
             .popover(isPresented: $isChatsPanelShown, arrowEdge: .bottom) {
                 if let sideChatList {
@@ -194,13 +144,13 @@ struct MacRootView: View {
 
     /// Search from the rail: the chat, with the panel open on its search
     /// field, after the column has switched and the pill is on screen.
-    private func openChatsPanel() {
+    func openChatsPanel() {
         selection = .chat
         DispatchQueue.main.async { isChatsPanelShown = true }
     }
 
     /// The connection state the rail dot and the status pill carry.
-    private var railConnectionState: MacConnectionState {
+    var railConnectionState: MacConnectionState {
         switch connection {
         case .ready: return .connected
         case .starting, .offline: return .reconnecting
@@ -209,7 +159,7 @@ struct MacRootView: View {
     }
 
     /// Stop everything from the rail menu, nil while maxd is unreachable.
-    private var stopEverythingAction: (() -> Void)? {
+    var stopEverythingAction: (() -> Void)? {
         guard case .ready = connection else { return nil }
         return { isConfirmingStop = true }
     }
@@ -262,7 +212,7 @@ struct MacRootView: View {
     /// the chat it replaced shows up there once it has a message. The rail
     /// and the chat list panel are its entry points; there is no toolbar
     /// button for it.
-    private func startNewChat() {
+    func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()
         Task {
@@ -394,6 +344,17 @@ struct MacRootView: View {
         openApprovalsPanel(approvalID: id)
     }
 
+    /// The menu bar asked for the live view: the chat, with the Live
+    /// segment showing. A request that arrived before this window
+    /// existed is answered on appear, once.
+    private func consumeLiveViewRequest() {
+        guard liveViewRequestCount != seenLiveViewRequests else { return }
+        seenLiveViewRequests = liveViewRequestCount
+        selection = .chat
+        inspectorPanel = .live
+        showInspector = true
+    }
+
     /// Shows or hides the inspector. Opening it while approvals wait shows
     /// them, since the avatar's badge is what invited the click.
     func toggleInspector() {
@@ -414,6 +375,6 @@ struct MacRootView: View {
         engineConnectionGeneration: 0,
         reportCenter: MacReportCenter(),
         showInspector: .constant(false),
-        inspectorPanel: .constant(.live)
+        liveViewRequestCount: 0
     )
 }

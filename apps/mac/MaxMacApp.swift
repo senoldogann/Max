@@ -9,8 +9,10 @@ struct MaxMacApp: App {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     /// Shared so "Show live view" in the menu bar opens the main window's inspector.
+    /// The segment itself is remembered per window; the menu bar bumps
+    /// the request count and the window answers on its Live segment.
     @State private var showInspector = false
-    @State private var inspectorPanel: InspectorPanel = .live
+    @State private var liveViewRequestCount = 0
     /// Owned by the app and started with it, so the menu bar glyph, the Dock
     /// badge and the news about work that ends follow maxd whichever window is
     /// open, and with none open at all.
@@ -71,7 +73,7 @@ struct MaxMacApp: App {
                     engineConnectionGeneration: engineInstall.connectionGeneration,
                     reportCenter: reportCenter,
                     showInspector: $showInspector,
-                    inspectorPanel: $inspectorPanel
+                    liveViewRequestCount: liveViewRequestCount
                 )
             }
                 .modifier(OnboardingLauncher(session: onboardingSession))
@@ -147,7 +149,7 @@ struct MaxMacApp: App {
                 engineInstall: engineInstall,
                 reportCenter: reportCenter,
                 showInspector: $showInspector,
-                inspectorPanel: $inspectorPanel
+                liveViewRequestCount: $liveViewRequestCount
             )
             .appearanceSettings(appearance)
             .macAppearance(appearance.settings.mode)
