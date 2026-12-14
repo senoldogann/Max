@@ -10,8 +10,6 @@ import shlex
 from collections.abc import Callable
 from typing import Literal
 
-from maxd.shell.command_word import command_word as _command_word
-
 type ShellKind = Literal["safe", "run_commands", "delete", "send", "always_ask", "refused"]
 
 _DELETE_COMMANDS = frozenset({"rm", "rmdir", "unlink", "shred", "srm", "trash", "truncate"})
@@ -73,51 +71,108 @@ def redirect_writes(segment: list[str]) -> bool:
     return False
 
 
-def _find_deletes(arguments: list[str]) -> bool:
+def find_kinds(
+    arguments: list[str], classify_line: Callable[[str], frozenset[ShellKind]]
+) -> set[ShellKind]:
+    """The kinds a ``find`` call carries: ``-delete``, plus whatever
+    each ``-exec``/``-ok`` inner command does, read as a line of its
+    own so ``-exec sh -c 'rm x; sudo ls'`` refuses like the payload
+    (review-424-r5; r3 read only the inner command word)."""
+    kinds: set[ShellKind] = set()
     if "-delete" in arguments:
-        return True
+        kinds.add("delete")
     for index, argument in enumerate(arguments):
-        if argument in _FIND_RUN_PRIMARIES and index + 1 < len(arguments):
-            # ``-exec unlink``, ``-execdir rmdir`` and ``-exec env rm``
-            # delete just as ``-exec rm`` does (review-424-r3).
-            inner, _ = _command_word(arguments[index + 1 :])
-            if inner in _DELETE_COMMANDS:
-                return True
-    return False
+        if argument not in _FIND_RUN_PRIMARIES:
+            continue
+        inner: list[str] = []
+        for word in arguments[index + 1 :]:
+            if word in ("+", ";"):
+                break
+            inner.append(word)
+        if inner:
+            kinds |= classify_line(shlex.join(inner))
+    return kinds
 
 
 def _sed_deletes(arguments: list[str]) -> bool:
-    """``sed -i`` edits in place: a destructive write (review-424-r4)."""
-    for argument in arguments:
+    """``sed -i`` edits in place: a destructive write (review-424-r4),
+    in any flag order: ``sed s/a/b/ -i f`` still edits ``f`` in place
+    where getopt permutes (review-424-r5)."""
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        index += 1
         if argument == "--":
             return False
         if argument.startswith("--in-place"):
             return True
-        if argument.startswith("-") and not argument.startswith("--"):
-            # The script itself may carry an ``i``; only a flag cluster
-            # before any positional counts, and ``-e``/``-f`` take the
-            # next word as script/file, ending the flag scan.
-            letters = argument[1:]
-            if "i" in letters.split("e")[0].split("f")[0]:
-                return True
-            if "e" in letters or "f" in letters:
-                return False
-        elif argument:
+        if not argument.startswith("-") or argument == "-" or argument.startswith("--"):
+            continue
+        # The script itself may carry an ``i``; only a flag cluster
+        # counts, and ``-e``/``-f`` take the rest of the cluster or
+        # the next word as script/file, which is not a flag.
+        letters = argument[1:]
+        head = letters.split("e")[0].split("f")[0]
+        if "i" in head:
+            return True
+        if ("e" in letters or "f" in letters) and letters[-1] in "ef":
+            index += 1  # the script/file word that follows
+    return False
+
+
+def _perl_deletes(arguments: list[str]) -> bool:
+    """``perl -pi``/``perl -i`` edits in place (review-424-r5).
+    Switches may follow an ``-e`` script; a script file positional
+    ends the scan, so ``perl script.pl -i`` passes ``-i`` to the
+    script and does not count."""
+    seen_script = False
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        index += 1
+        if argument == "--":
             return False
+        if not argument.startswith("-") or argument == "-":
+            if not seen_script:
+                return False
+            continue
+        letters = argument[1:]
+        # Switches taking a value (``-Mstrict``, ``-Ilib``, ``-e``)
+        # end the cluster: an ``i`` inside their value is not ``-i``.
+        head = letters
+        for switch in "eMmIxDF":
+            head = head.split(switch)[0]
+        if "i" in head:
+            return True
+        if "e" in letters:
+            seen_script = True
+            if letters[-1] == "e":
+                index += 1  # the script word that follows
     return False
 
 
 def is_delete(name: str, arguments: list[str]) -> bool:
     if name in _DELETE_COMMANDS:
         return True
-    if name == "find":
-        return _find_deletes(arguments)
-    return name == "sed" and _sed_deletes(arguments)
+    if name == "sed":
+        return _sed_deletes(arguments)
+    return name == "perl" and _perl_deletes(arguments)
 
 
 #: curl long flags that send; the ``--data-*``/``--form-*`` families
 #: send under every suffix, and ``--config`` can carry any of them.
-_CURL_SEND_LONG = ("--data", "--form", "--upload", "--json", "--request", "--config")
+_CURL_SEND_LONG = (
+    "--data",
+    "--form",
+    "--upload",
+    "--json",
+    "--request",
+    "--config",
+    # ``--variable``/``--expand-*`` build values (a token, a header)
+    # into the request, so they send like the flags they feed (r5).
+    "--variable",
+    "--expand",
+)
 #: curl long flags whose value sends when it reads a file (``@file``).
 _CURL_FILE_VALUE_LONG = ("--header", "--cookie")
 #: curl short flags that send; each takes a value, so the rest of its
@@ -161,13 +216,31 @@ def _curl_sends(arguments: list[str]) -> bool:
     return False
 
 
+def _wget_sends(arguments: list[str]) -> bool:
+    """``wget`` sends with a request body or a writing method:
+    ``--post-*``, ``--body-*`` and ``--method=POST`` (review-424-r5)."""
+    for index, argument in enumerate(arguments):
+        if argument.startswith(("--post-data", "--post-file", "--body-")):
+            return True
+        name, separator, value = argument.partition("=")
+        if name == "--method":
+            method = value if separator else _next(arguments, index)
+            if method.upper() not in ("", "GET", "HEAD"):
+                return True
+    return False
+
+
+def _next(arguments: list[str], index: int) -> str:
+    return arguments[index + 1] if index + 1 < len(arguments) else ""
+
+
 def is_send(name: str, arguments: list[str]) -> bool:
     if name in _SEND_COMMANDS:
         return True
     if name == "curl":
         return _curl_sends(arguments)
     if name == "wget":
-        return any(argument.startswith(("--post-data", "--post-file")) for argument in arguments)
+        return _wget_sends(arguments)
     return name == "rsync" and any(":" in argument for argument in arguments)
 
 
@@ -219,8 +292,16 @@ def _git_subcommand_kinds(
     if alias is None or subcommand in seen:
         return set()
     if alias.startswith("!"):
-        # ``git -c alias.x='!rm x' x`` runs the shell line (r4).
-        return set(classify_line(alias[1:]))
+        # ``git -c alias.x='!rm x' x`` runs the shell line (r4), with
+        # the call's trailing arguments appended, as git appends
+        # them: ``alias.a='!sort' a -o victim in`` writes victim
+        # (review-424-r5). Rest is appended raw, so a
+        # trailing redirect or separator over-refuses rather than leaks.
+        line = alias[1:]
+        if rest:
+            joined = " ".join(rest)
+            line = f"{line} {joined}" if line.strip() else joined
+        return set(classify_line(line))
     try:
         expanded = shlex.split(alias)
     except ValueError:

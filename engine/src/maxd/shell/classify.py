@@ -5,36 +5,35 @@ Pure policy, ported in spirit from Dot's safe-command list
 to ``docs/architecture/hands.md``: Dot's 5,230-line parser is not ported.
 The boundary is taint plus the sandbox profile; this classification only
 labels the approval card and decides whether a command may run without
-asking. It is therefore conservative in one direction only: anything it
-cannot read as a single simple allowlisted command asks.
+asking, so anything it cannot read as one simple allowlisted command asks.
 
-Kinds:
-
-- ``safe``: one simple command from the allowlist, no shell metacharacters
-  (``$ \\ ; | & < >``, backtick, parentheses, newline), no denied flag.
-  Runs without asking in a clean chat; in a tainted chat every command
-  asks, safe ones included (lead decision on task 321), and the sandbox
-  denies the network.
-- ``run_commands``: everything else. The ``run_commands`` permission
-  category is task 320; until it lands the gate interim-maps this kind
-  (see ``maxd.agent.tools.approval_gate``).
-- ``delete`` / ``send``: delete patterns (destructive writes included:
-  ``truncate``, ``sed -i``, ``git reset --hard``, a redirect into a
-  file) and network senders, mapped to the existing categories of
-  those names. A line carries the union of its segments' kinds
-  (review-424-r4), so one kind's Allow cannot wave another through.
-- ``always_ask``: ``osascript``, which can drive other apps; it asks in
-  every mode.
-- ``refused``: ``sudo`` (the owner runs it) and an empty command. Refused
-  before the gate, so no approval can allow it.
+Kinds: ``safe`` (one allowlisted command, no metacharacters, no denied
+flag; runs without asking only in a clean chat), ``run_commands``
+(everything else), ``delete``/``send`` (destructive writes and network
+senders, mapped to those categories), ``always_ask`` (``osascript``) and
+``refused`` (an empty command, and ``sudo`` by a raw ``\\bsudo\\b`` sweep
+over the whole line, so ``$'...'`` or a quoted ``$()`` cannot hide it;
+over-refusing ``echo sudo`` is the accepted cost, review-424-r5). A line
+carries the union of its segments' kinds (r4), and an embedded line
+(``sh -c``, ``env -S``, ``script -c``, ``eval``, ``find -exec``, a git
+``!`` alias) is classified as a full line and unioned in, never
+flattened (r5). ``safe`` is whole-line only: a nested ``ls`` contributes
+no kind, so its wrapper still asks.
 """
 
 import re
 import shlex
 from dataclasses import dataclass
 
-from maxd.shell.command_word import command_word as _command_word
-from maxd.shell.patterns import ShellKind, git_kinds, is_delete, is_send, redirect_writes
+from maxd.shell.command_word import Embedded, unwrap
+from maxd.shell.patterns import (
+    ShellKind,
+    find_kinds,
+    git_kinds,
+    is_delete,
+    is_send,
+    redirect_writes,
+)
 
 __all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
 
@@ -53,12 +52,9 @@ class ShellVerdict:
         return primary if primary is not None else "run_commands"
 
 
-#: Read-only commands that may run without asking. Trimmed from Dot's
-#: ``_SAFE_COMMANDS``: no ``awk``, ``less``, ``more`` or ``printenv``
-#: (hands.md), no ``open``/``say``/``afplay`` (they act on the Mac), no
-#: shell builtins that mutate shell state, no ``ps`` (macOS starts no
-#: root program inside the sandbox) and no ``sysctl`` (it writes with a
-#: value argument).
+#: Read-only commands that may run without asking, trimmed from Dot's
+#: list: no ``awk``/``less``/``more``/``printenv``, no ``open``/``say``,
+#: no state-mutating builtins, no ``ps``, no ``sysctl``.
 SAFE_COMMANDS: frozenset[str] = frozenset(
     {
         "ls",
@@ -130,59 +126,50 @@ SAFE_COMMANDS: frozenset[str] = frozenset(
     }
 )
 
-#: Flags that turn an allowlisted reader into a writer or a program
-#: runner, per command: long flags by prefix (``--pre`` also refuses
-#: ``--pre=...``) and short-flag letters, read inside a cluster
-#: (``sort -ro out`` carries ``o``).
+#: Flags turning an allowlisted reader into a writer or program runner:
+#: long flags by prefix, short letters inside a cluster (``sort -ro``).
 _DENIED_LONG_FLAGS: dict[str, tuple[str, ...]] = {
     "rg": ("--pre", "--pre-glob", "--search-zip", "--hostname-bin"),
     "fd": ("--exec", "--exec-batch"),
     "sort": ("--output", "--compress-program", "--files0-from"),
-    "yq": ("--inplace",),
+    "yq": ("--inplace", "--split-exp"),
     "tail": ("--follow",),
     "base64": ("--output",),
     "xxd": ("--revert",),
     "file": ("--compile",),
-    "tree": ("--output",),
+    "tree": ("--output", "--recursive"),
 }
 _DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
     "rg": frozenset("z"),
     "fd": frozenset("xX"),
     "sort": frozenset("o"),
-    "yq": frozenset("i"),
+    "yq": frozenset("is"),
     "tail": frozenset("fF"),
     "base64": frozenset("o"),
     "xxd": frozenset("r"),
     "file": frozenset("C"),
-    "tree": frozenset("o"),
+    "tree": frozenset("oR"),
 }
 
-#: Allowlisted commands whose extra positional argument writes a file
-#: (``xxd in out``, ``uniq in out``) or sets state (``hostname name``):
-#: the most positional arguments a safe call may carry.
+#: Most positional arguments a safe call may carry, where an extra one
+#: writes a file (``xxd in out``) or sets state (``hostname name``);
+#: value flags below keep their value out of the count (r4).
 _MAX_POSITIONAL: dict[str, int] = {"xxd": 1, "hostname": 0, "uniq": 1}
-#: Flags taking a value, for the positional count above: ``uniq -f 2 in``
-#: carries one positional, not two (review-424-r4).
 _POSITIONAL_VALUE_FLAGS: dict[str, frozenset[str]] = {
     "uniq": frozenset({"-f", "-s", "-w", "--skip-fields", "--skip-chars", "--check-chars"}),
     "xxd": frozenset({"-c", "-g", "-l", "-o", "-s"}),
 }
 
-#: Characters that make a line more than one simple command, or expand
-#: something the classification cannot read. A line holding any of them
-#: is never ``safe``.
+#: Characters making a line more than one simple command; never safe.
 _METACHARACTERS = frozenset("$\\;|&<>\n\r`(){}")
 
-#: Segment separators, the zsh stderr pipes and process substitution
-#: included: ``ls |& rm x`` and ``diff <(ls) <(rm x)`` run the ``rm``
-#: (review-424-r4). Backticks separate too, so a command substitution
-#: classifies as what it runs; quoted backticks stay one word.
+#: Segment separators, zsh stderr pipes, process substitution and
+#: backticks included: ``diff <(ls) <(rm x)`` runs the ``rm`` (r4).
 _SEPARATORS = frozenset(
     {";", "|", "&", "&&", "||", "(", ")", "\n", "|&", "&|", ";;", ";&", ";;&", "<(", ">(", "`"}
 )
 
-#: Primary-kind precedence when a line carries several kinds: the most
-#: specific card summary first (review-424-r4).
+#: Primary-kind precedence: most specific card summary first (r4).
 _PRIMARY_ORDER: tuple[ShellKind, ...] = (
     "refused",
     "delete",
@@ -215,12 +202,8 @@ def _verdict(kinds: frozenset[ShellKind]) -> ShellVerdict:
 
 
 def _segments(command: str) -> list[list[str]] | None:
-    """The command's segments of words, split on shell separators.
-
-    ``None`` when the line does not tokenize (an unbalanced quote): the
-    caller falls back to a raw scan for the refused and always-ask
-    names, and nothing unreadable is ever safe.
-    """
+    """Segments of words split on shell separators; ``None`` when the
+    line does not tokenize (nothing unreadable is ever safe)."""
     lexer = shlex.shlex(command, posix=True, punctuation_chars=";|&<>()`")
     lexer.whitespace_split = True
     lexer.commenters = ""
@@ -255,9 +238,8 @@ def _flag_denied(name: str, arguments: list[str]) -> bool:
             continue
         if argument.startswith("--"):
             flag_name = argument.partition("=")[0]
-            # getopt_long accepts abbreviations: ``sort --out=f`` and
-            # ``sort --compress-prog=cat`` are the denied flags spelled
-            # short (review-424-r4). Either prefix direction refuses.
+            # getopt_long abbreviations (``sort --out=f``) refuse too:
+            # either prefix direction (review-424-r4).
             if any(flag.startswith(flag_name) or flag_name.startswith(flag) for flag in long_flags):
                 return True
             if flag_name in value_flags and "=" not in argument:
@@ -276,23 +258,17 @@ def _flag_denied(name: str, arguments: list[str]) -> bool:
 
 
 def _is_safe_segment(words: list[str]) -> bool:
-    """Whether one segment alone is a simple allowlisted command.
-
-    The program must be spelled as a bare name: ``./ls`` or ``/bin/ls``
-    could be any binary wearing a safe name, so a path asks. A safe
-    segment inside a longer line contributes no kind to the union
-    (``ls && rm x`` is delete only); ``safe`` itself is whole-line only.
-    """
+    """Whether one segment alone is a simple allowlisted command. The
+    program must be a bare name (``/bin/ls`` could be any binary), and
+    a safe segment in a longer line contributes no kind (r4)."""
     if not words or words[0] not in SAFE_COMMANDS:
         return False
     if any(not _METACHARACTERS.isdisjoint(word) for word in words):
         return False
     name, arguments = words[0], words[1:]
     if any(any(char in argument for char in "*?[") for argument in arguments):
-        # A glob expands to file names the classification cannot see,
-        # and a name like ``-o`` then reads as an option: ``sort *``
-        # in a folder holding ``-o`` and a victim writes the victim
-        # (review-424).
+        # A glob can expand to a name like ``-o`` that reads as an
+        # option and writes a victim (review-424).
         return False
     if _flag_denied(name, arguments):
         return False
@@ -316,9 +292,34 @@ def _is_safe(command: str, segments: list[list[str]]) -> bool:
     )
 
 
-def _segment_kinds(segment: list[str]) -> set[ShellKind]:
+#: Embedded-line nesting cap; with the seen guard it bounds recursion
+#: from a crafted ``eval``/alias chain (review-424-r5).
+_MAX_NESTING = 16
+
+
+def _nested_kinds(line: str, depth: int, seen: frozenset[str]) -> frozenset[ShellKind]:
+    """Kinds of an embedded line, ``safe`` stripped (whole-line only,
+    so a nested ``ls`` contributes nothing and its wrapper asks). A
+    line seen on this path, or nesting past the cap, asks unread."""
+    if not line.strip():
+        return frozenset()
+    if depth >= _MAX_NESTING or line in seen:
+        return frozenset({"run_commands"})
+    kinds = _classify(line, depth + 1, seen | {line}).kinds
+    return kinds - {"safe"}
+
+
+def _embedded_kinds(embedded: Embedded, depth: int, seen: frozenset[str]) -> frozenset[ShellKind]:
+    line = embedded.line
+    if embedded.rest:
+        joined = " ".join(embedded.rest)  # raw: over-refuse, never leak
+        line = f"{line} {joined}" if line.strip() else joined
+    return _nested_kinds(line, depth, seen)
+
+
+def _segment_kinds(segment: list[str], depth: int, seen: frozenset[str]) -> set[ShellKind]:
     """The kinds one segment carries; empty for a safe or empty segment."""
-    name, arguments = _command_word(segment)
+    name, arguments, embedded = unwrap(segment)
     if name == "sudo":
         return {"refused"}
     kinds: set[ShellKind] = set()
@@ -328,8 +329,12 @@ def _segment_kinds(segment: list[str]) -> set[ShellKind]:
         kinds.add("delete")
     if is_send(name, arguments):
         kinds.add("send")
+    if embedded is not None:
+        kinds |= _embedded_kinds(embedded, depth, seen)
     if name == "git":
-        kinds |= git_kinds(arguments, lambda line: classify_shell(line).kinds)
+        kinds |= git_kinds(arguments, lambda line: _nested_kinds(line, depth, seen))
+    if name == "find":
+        kinds |= find_kinds(arguments, lambda line: _nested_kinds(line, depth, seen))
     if redirect_writes(segment):
         kinds.add("delete")
         if not kinds - {"delete"} and name not in SAFE_COMMANDS and name[:1].isalnum():
@@ -347,15 +352,21 @@ def classify_shell(command: str) -> ShellVerdict:
     A line carries the union of its segments' kinds (review-424-r4):
     ``rm x; python3 evil.py`` is delete and run_commands, so a Delete
     Allow cannot wave the second command through and a Delete Block
-    still blocks the line. ``refused`` stands alone: the gate refuses
-    the whole line before anything runs.
+    still blocks the line. Embedded lines union in the same way
+    (review-424-r5). ``refused`` stands alone: the gate refuses the
+    whole line before anything runs.
     """
+    return _classify(command, 0, frozenset())
+
+
+def _classify(command: str, depth: int, seen: frozenset[str]) -> ShellVerdict:
     if not command.strip():
         return ShellVerdict(frozenset({"refused"}), "The command is empty.")
+    if re.search(r"\bsudo\b", command):
+        # Raw sweep (r5): unreadable quoting cannot hide sudo.
+        return _verdict(frozenset({"refused"}))
     segments = _segments(command)
     if segments is None:
-        if re.search(r"\bsudo\b", command):
-            return _verdict(frozenset({"refused"}))
         if re.search(r"\bosascript\b", command):
             return _verdict(frozenset({"always_ask"}))
         return ShellVerdict(
@@ -364,8 +375,20 @@ def classify_shell(command: str) -> ShellVerdict:
     if _is_safe(command, segments):
         return _verdict(frozenset({"safe"}))
     kinds: set[ShellKind] = set()
+    find_open = False
     for segment in segments:
-        kinds |= _segment_kinds(segment)
+        # ``find -exec echo {} \; -delete``: the escaped terminator
+        # splits segments, so a following find primary still belongs
+        # to the find call (review-424-r5).
+        if find_open and segment[0].startswith("-"):
+            kinds |= find_kinds(segment, lambda line: _nested_kinds(line, depth, seen))
+        else:
+            kinds |= _segment_kinds(segment, depth, seen)
+        name, arguments, _embedded = unwrap(segment)
+        find_open = (name == "find" or (find_open and segment[0].startswith("-"))) and any(
+            word in arguments or word in segment for word in ("-exec", "-execdir", "-ok", "-okdir")
+        )
+    kinds.discard("safe")  # safe is whole-line only (review-424-r5)
     if "refused" in kinds:
         return _verdict(frozenset({"refused"}))
     return _verdict(frozenset(kinds or {"run_commands"}))

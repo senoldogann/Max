@@ -6,12 +6,14 @@ assignments, reserved words, prefix commands (``env``, ``nice``,
 modifiers (``noglob``, ``command``, ``exec``) are unwrapped so a segment
 classifies as what it actually runs, flag clusters, ``--`` and prefix
 flag values included (review-424-r2, r3, r4). An embedded command line
-(``env -S 'rm x'``, ``sh -c 'rm x'``) is spliced in and unwrapped the
-same way.
+(``env -S 'rm x'``, ``sh -c 'rm x'``, ``eval 'rm x'``) is handed back
+whole as :class:`Embedded`, never flattened into one word list: the
+classifier reads it as a full command line of its own, segments,
+redirects and all (review-424-r5).
 """
 
 import re
-import shlex
+from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 #: Prefix words that run the command after them; the scan unwraps them so
@@ -74,22 +76,28 @@ _SHELLS = frozenset({"sh", "bash", "zsh", "dash", "ksh"})
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
 
-def _splice(payload: str, rest: list[str]) -> list[str] | None:
-    """An embedded command line's words ahead of ``rest``, or ``None``
-    when the payload does not tokenize."""
-    try:
-        return shlex.split(payload) + rest
-    except ValueError:
-        return None
+@dataclass(frozen=True, slots=True)
+class Embedded:
+    """A command line embedded in a segment, to classify as a line.
+
+    ``rest`` holds words the wrapper appends after the payload
+    (``env -S 'sort' -o victim`` appends ``-o victim`` to the split
+    string's argv); a shell's ``-c`` trailing words are positional
+    parameters, not appended, so they never land here.
+    """
+
+    line: str
+    rest: tuple[str, ...] = ()
 
 
-def _skip_prefix_flags(name: str, words: list[str]) -> list[str] | None:
+def _skip_prefix_flags(name: str, words: list[str]) -> list[str] | Embedded:
     """``words`` past a prefix command's flags and assignments.
 
-    ``None`` when an embedded command line (``env -S``) does not
-    tokenize. A value flag at the end of a cluster takes the next word
-    (``xargs -0J % rm``); with text after it in the cluster, that text
-    is its value (``env -uFOO rm``).
+    An ``env -S`` split string comes back as :class:`Embedded` with
+    the words after it, which env appends to the split argv. A value
+    flag at the end of a cluster takes the next word (``xargs -0J %
+    rm``); with text after it in the cluster, that text is its value
+    (``env -uFOO rm``).
     """
     value_flags = _PREFIX_VALUE_FLAGS.get(name, frozenset())
     while words and (words[0].startswith("-") or _ASSIGNMENT.match(words[0])):
@@ -100,7 +108,7 @@ def _skip_prefix_flags(name: str, words: list[str]) -> list[str] | None:
             continue
         if name == "env" and (flag == "--split-string" or flag.startswith("--split-string=")):
             payload = flag.partition("=")[2] or (words.pop(0) if words else "")
-            return _splice(payload, words)
+            return Embedded(payload, tuple(words))
         if flag in value_flags:
             if words:
                 words.pop(0)
@@ -113,7 +121,7 @@ def _skip_prefix_flags(name: str, words: list[str]) -> list[str] | None:
                 # ``env -S 'rm x'`` runs the split string; the rest of
                 # the cluster, or the next word, is that string (r4).
                 payload = letters[index + 1 :] or (words.pop(0) if words else "")
-                return _splice(payload, words)
+                return Embedded(payload, tuple(words))
             if f"-{letter}" in value_flags:
                 if index == len(letters) - 1 and words:
                     words.pop(0)
@@ -121,12 +129,12 @@ def _skip_prefix_flags(name: str, words: list[str]) -> list[str] | None:
     return words
 
 
-def _script_command(words: list[str]) -> list[str] | None:
+def _script_command(words: list[str]) -> list[str] | Embedded:
     """``words`` past ``script``'s flags and typescript file.
 
     ``script -q /dev/null rm x`` runs ``rm``; ``script log`` alone runs
     an interactive shell and answers just ``script`` (review-424-r4).
-    A ``-c`` payload (GNU script) is spliced like ``sh -c``.
+    A ``-c`` payload (GNU script) is embedded like ``sh -c``.
     """
     while words and words[0].startswith("-") and words[0] != "-":
         flag = words.pop(0)
@@ -135,7 +143,7 @@ def _script_command(words: list[str]) -> list[str] | None:
         if "c" in flag[1:] and not flag.startswith("--"):
             rest = flag[flag.index("c") + 1 :]
             payload = rest or (words.pop(0) if words else "")
-            return _splice(payload, [])
+            return Embedded(payload)
         if flag.endswith("t") and words:
             words.pop(0)
     if words:
@@ -143,29 +151,34 @@ def _script_command(words: list[str]) -> list[str] | None:
     return words
 
 
-def _shell_command(words: list[str]) -> list[str] | None:
-    """A shell's ``-c`` payload spliced in, or ``None`` without one."""
+def _shell_command(words: list[str]) -> Embedded | None:
+    """A shell's ``-c`` payload as an embedded line, ``None`` without one."""
     index = 0
     while index < len(words):
         flag = words[index]
         if flag.startswith("-") and not flag.startswith("--") and "c" in flag[1:]:
             rest = flag[flag.index("c") + 1 :]
             if rest:
-                return _splice(rest, [])
+                return Embedded(rest)
             if index + 1 < len(words):
-                return _splice(words[index + 1], [])
+                return Embedded(words[index + 1])
             return None
         index += 1
     return None
 
 
-def command_word(segment: list[str]) -> tuple[str, list[str]]:
-    """The program a segment runs (basename) and its arguments.
+def unwrap(segment: list[str]) -> tuple[str, list[str], Embedded | None]:
+    """The program a segment runs (basename), its arguments, and the
+    command line embedded in it, if any.
 
     Leading assignments, reserved words and prefix commands are
     unwrapped; a prefix's own flags and assignments are skipped with
-    it. An empty segment or one of only assignments runs nothing and
-    answers ``""``.
+    it. When the command position resolves to an embedded line
+    (``sh -c``, ``env -S``, ``script -c``, ``eval``) the wrapper's
+    name and arguments come back with the payload whole, for the
+    classifier to read as a line of its own (review-424-r5). An empty
+    segment or one of only assignments runs nothing and answers
+    ``""``.
     """
     words = list(segment)
     while words:
@@ -176,7 +189,7 @@ def command_word(segment: list[str]) -> tuple[str, list[str]]:
         if word in _RESERVED_CLOSERS:
             words.pop(0)
             if not words:
-                return "", []
+                return "", [], None
             continue
         if word == "function":
             words.pop(0)
@@ -201,7 +214,7 @@ def command_word(segment: list[str]) -> tuple[str, list[str]]:
                     if flag == "--":
                         break
                     if any(letter in flag[1:] for letter in "vV"):
-                        return "command", words
+                        return "command", words, None
             elif name == "exec":
                 # ``exec -cl rm``, ``exec -- rm`` and ``exec -a name rm``
                 # all run rm (review-424-r3); flags may follow the
@@ -213,23 +226,25 @@ def command_word(segment: list[str]) -> tuple[str, list[str]]:
                     if "a" in flag[1:] and flag.endswith("a") and words:
                         words.pop(0)  # argv[0]; more flags may follow
             continue
+        if name == "eval" and len(words) > 1:
+            # ``eval`` joins its arguments with spaces and runs the
+            # result as a command line (review-424-r5).
+            return name, words[1:], Embedded(" ".join(words[1:]))
         if name == "script":
-            spliced = _script_command(words[1:])
-            if not spliced:
-                return "script", words[1:]
-            words = spliced
+            inner = _script_command(words[1:])
+            if isinstance(inner, Embedded):
+                return name, words[1:], inner
+            if not inner:
+                return "script", words[1:], None
+            words = inner
             continue
         if name in _SHELLS:
-            spliced = _shell_command(words[1:])
-            if spliced is None:
-                return name, words[1:]
-            words = spliced
-            continue
+            return name, words[1:], _shell_command(words[1:])
         if name in _PREFIX_COMMANDS:
-            spliced = _skip_prefix_flags(name, words[1:])
-            if spliced is None:
-                return name, words[1:]
-            words = spliced
+            inner = _skip_prefix_flags(name, words[1:])
+            if isinstance(inner, Embedded):
+                return name, words[1:], inner
+            words = inner
             continue
-        return name, words[1:]
-    return "", []
+        return name, words[1:], None
+    return "", [], None

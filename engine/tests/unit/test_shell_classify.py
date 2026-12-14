@@ -127,7 +127,9 @@ def test_delete_send_osascript_and_sudo_map_to_their_kinds(command: str, kind: S
 
 
 def test_a_quoted_name_is_not_a_command() -> None:
-    assert _kind("echo sudo") == "safe"
+    # review-424-r5: the raw sudo sweep over-refuses a mere mention,
+    # so quoting cannot hide a real sudo; osascript stays readable.
+    assert _kind("echo sudo") == "refused"
     assert _kind("grep osascript notes.txt") == "safe"
 
 

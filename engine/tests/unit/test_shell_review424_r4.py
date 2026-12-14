@@ -71,8 +71,10 @@ from support.waits import HANG_GUARD_SECONDS
         ("while true; do sudo ls; done", {"refused"}),
         ("! sudo ls", {"refused"}),
         ("echo `sudo ls`", {"refused"}),
-        ("echo sudo", {"safe"}),
-        ("for sudo in a; do echo $sudo; done", {"run_commands"}),
+        # review-424-r5 overruled these two rows: the raw sudo sweep
+        # refuses a mere mention so quoting cannot hide a real sudo.
+        ("echo sudo", {"refused"}),
+        ("for sudo in a; do echo $sudo; done", {"refused"}),
         ("ls |& rm x", {"delete"}),
         ("ls &| sudo ls", {"refused"}),
         ("{ rm x; }", {"delete"}),
