@@ -7796,6 +7796,302 @@
           }
         }
       }
+    },
+    "%lld days ago" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 day ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days ago"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 gün önce"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld gün önce"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld hours ago" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 hour ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld hours ago"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 sa önce"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld sa önce"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld weeks ago" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 week ago"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld weeks ago"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "1 hafta önce"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld hafta önce"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Can’t reach Max on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can’t reach Max on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’teki Max’e ulaşılamıyor."
+          }
+        }
+      }
+    },
+    "It was last seen %@ and has gone quiet, so your Mac is probably asleep. Wake it, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was last seen %@ and has gone quiet, so your Mac is probably asleep. Wake it, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son %@ görüldü ve artık yanıt vermiyor, bu yüzden Mac’in muhtemelen uyuyor. Uyandır, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "It was last seen %@, so the Mac is off or off the network, or Max is not running. Check the Mac, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It was last seen %@, so the Mac is off or off the network, or Max is not running. Check the Mac, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son %@ görüldü; Mac ya kapalı ya ağdan kopmuş ya da Max çalışmıyor. Mac’i kontrol et, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Max couldn’t read this Mac’s power settings. Check that it stays awake while it’s plugged in." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t read this Mac’s power settings. Check that it stays awake while it’s plugged in."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu Mac’in güç ayarlarını okuyamadı. Güç takılıyken uyanık kaldığını kontrol et."
+          }
+        }
+      }
+    },
+    "Showing the chat saved %@." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing the chat saved %@."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ kaydedilen sohbet gösteriliyor."
+          }
+        }
+      }
+    },
+    "Sleep when idle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sleep when idle"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Boştayken uyku"
+          }
+        }
+      }
+    },
+    "Tailscale is off on this iPhone. Turn it on, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale is off on this iPhone. Turn it on, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone’da Tailscale kapalı. Tailscale’i aç, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "This iPhone hasn’t reached it yet. Check that the Mac is awake, running Max, and on Tailscale, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone hasn’t reached it yet. Check that the Mac is awake, running Max, and on Tailscale, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone ona henüz ulaşamadı. Mac’in uyanık, Max’in çalışıyor ve Tailscale’in açık olduğundan emin ol, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "This iPhone is offline. Connect it to the internet, then try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This iPhone is offline. Connect it to the internet, then try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu iPhone çevrimdışı. İnternete bağla, sonra tekrar dene."
+          }
+        }
+      }
+    },
+    "Your Mac goes to sleep when it sits idle on power, so this iPhone can’t reach it while it sleeps. Turn that off in System Settings." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac goes to sleep when it sits idle on power, so this iPhone can’t reach it while it sleeps. Turn that off in System Settings."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’in güç takılıyken boşta kalınca uyuyor, bu yüzden uyurken bu iPhone ona ulaşamıyor. Sistem Ayarları’nda bunu kapat."
+          }
+        }
+      }
+    },
+    "Your Mac never sleeps while it’s plugged in, so this iPhone can reach it whenever it’s on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac never sleeps while it’s plugged in, so this iPhone can reach it whenever it’s on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’in güç takılıyken hiç uyumuyor, bu yüzden açık olduğu her an bu iPhone ona ulaşabilir."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
