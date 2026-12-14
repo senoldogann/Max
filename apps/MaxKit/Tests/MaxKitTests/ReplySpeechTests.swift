@@ -57,6 +57,28 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertEqual(speaker.stopCount, 2)
     }
 
+    /// Reading a finished reply aloud speaks its spoken text sentence by
+    /// sentence, stopping whatever was speaking first.
+    func testReadAloudSpeaksAFinishedReply() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [])
+        defer { session.stopWatching() }
+        let stopsBefore = speaker.stopCount
+
+        session.readAloud(
+            ChatMessage(
+                id: UUID(), role: .assistant,
+                text: "**Found it.** It leaves at nine. See `messages`.",
+                date: .now, failure: nil
+            ),
+            language: "en-US"
+        )
+
+        XCTAssertEqual(speaker.stopCount, stopsBefore + 1)
+        XCTAssertEqual(speaker.sentences.map(\.text), ["Found it.", "It leaves at nine.", "See messages."])
+        XCTAssertEqual(Set(speaker.sentences.map(\.language)), ["en-US"])
+    }
+
     /// A send that never reaches maxd keeps the message on screen and in the
     /// queue, waiting for the connection, and marks the chat lost. The
     /// composer stays empty: the same PUT repeats once maxd is back.
