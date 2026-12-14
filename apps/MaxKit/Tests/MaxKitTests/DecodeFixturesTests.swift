@@ -131,6 +131,39 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    /// The privacy summary and erase answer, mirrored here because this file
+    /// also compiles against older apps that have no privacy models.
+    private struct PrivacySummaryMirror: Decodable {
+        let conversations: Int
+        let messages: Int
+        let goals: Int
+        let schedules: Int
+        let pairedDevices: Int
+        let memoryBytes: Int
+
+        enum CodingKeys: String, CodingKey {
+            case conversations, messages, goals, schedules
+            case pairedDevices = "paired_devices"
+            case memoryBytes = "memory_bytes"
+        }
+    }
+
+    private struct EraseReportMirror: Decodable {
+        let erased: Bool
+        let removedRows: Int
+        let removedPaths: Int
+        let unpairedDevices: Int
+        let failedPaths: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case erased
+            case removedRows = "removed_rows"
+            case removedPaths = "removed_paths"
+            case unpairedDevices = "unpaired_devices"
+            case failedPaths = "failed_paths"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
@@ -288,8 +321,8 @@ final class DecodeFixturesTests: XCTestCase {
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
-        case "PrivacySummary": _ = try decoder.decode(PrivacySummary.self, from: data)
-        case "EraseReport": _ = try decoder.decode(EraseReport.self, from: data)
+        case "PrivacySummary": _ = try decoder.decode(PrivacySummaryMirror.self, from: data)
+        case "EraseReport": _ = try decoder.decode(EraseReportMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }
