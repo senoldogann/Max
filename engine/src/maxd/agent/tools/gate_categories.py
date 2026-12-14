@@ -30,6 +30,12 @@ _RISK_CATEGORIES: dict[RiskCategory, CategoryId] = {
 #: card (review-522-r1). A Block on Mac control still refuses them.
 MAIL_TOOLS = frozenset({"mail_search", "mail_read", "mail_draft"})
 
+#: Reading the Mail or Messages app through the screen shows the same
+#: strangers' words a ``mail_*`` tool gates, so ``desktop_look`` and
+#: ``desktop_act`` on either also ask in every mode (review-522-r2,
+#: finding 2). A Block on Mac control still refuses them.
+_SCREEN_MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
+
 
 def line_category(tool: str, target: ToolTarget) -> CategoryId | None:
     """The category the sink's gate line names: the primary one, else the first.
@@ -158,10 +164,16 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     another site harvesting a file from a signed-in one. Both reach the
     gate as ``upload``; only a download going back to its own origin
     reaches it as ``upload_run_file``. The Mail tools ask too
-    (``MAIL_TOOLS``)."""
+    (``MAIL_TOOLS``), and so does a desktop look or act aimed at the
+    Mail or Messages app (``_SCREEN_MAIL_BUNDLES``), because reading the
+    screen there shows the same strangers' words a Mail read gates."""
     if tool == "memory_write" and target.name == "soul":
         return True
     if tool in MAIL_TOOLS:
+        return True
+    if tool in ("desktop_look", "desktop_act") and (target.app_bundle_id or "").casefold() in (
+        _SCREEN_MAIL_BUNDLES
+    ):
         return True
     if tool == "shell_run":
         # osascript always asks, and so does every command in a tainted

@@ -10,6 +10,7 @@ drops what it cannot read and returns nothing rather than raising.
 """
 
 import json
+import unicodedata
 from collections.abc import Sequence
 from typing import Annotated, Literal
 
@@ -285,7 +286,14 @@ def page_item(tool_call_id: str, title: str, html: str) -> PageItem:
 
 
 def _bounded(text: str, limit: int) -> str:
-    flat = " ".join(text.split())
+    """One card value, bounded: invisible and bidi characters read as
+    ``\\uNNNN`` escapes, so a stranger's subject or sender cannot reorder
+    the card, then whitespace collapses and the value is cut (review-522-r2,
+    finding 3)."""
+    shown = "".join(
+        f"\\u{ord(char):04x}" if unicodedata.category(char)[0] == "C" else char for char in text
+    )
+    flat = " ".join(shown.split())
     return flat if len(flat) <= limit else flat[: limit - 1].rstrip() + "…"
 
 
@@ -301,7 +309,7 @@ def mail_draft_item(
 ) -> MailDraftItem:
     """Build the stored entry for one saved draft."""
     clean_subject = _bounded(subject, MAX_MAIL_SUBJECT)
-    recipients = [address[:MAX_MAIL_ADDRESS] for address in to[:MAX_MAIL_RECIPIENTS]]
+    recipients = [_bounded(address, MAX_MAIL_ADDRESS) for address in to[:MAX_MAIL_RECIPIENTS]]
     return MailDraftItem(
         id=tool_call_id,
         type="mail_draft",

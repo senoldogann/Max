@@ -229,6 +229,56 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
     )
 
 
+def _mail(category: ApprovalCategory, target: ToolTarget, tool: str) -> ApprovalPresentation:
+    """The card for a Mail call: exactly what the owner is approving.
+
+    A draft's recipients, subject and body, a search's query, or the
+    message a read names reach the card whole, with invisible and bidi
+    characters made visible (``visible_command``, like the shell card),
+    so nothing the owner approves is hidden and no override can
+    reorder the rows. The body chunks across rows under the stored-row
+    limit; the tool's length cap keeps the chunks bounded.
+    """
+    bundle = clean_label(target.app_bundle_id, 160)
+    action = clean_label(target.action, 32) or "act"
+    rows: list[ApprovalDetail] = [
+        ApprovalDetail("App", bundle),
+        ApprovalDetail("Action", action),
+    ]
+    if tool == "mail_draft":
+        for row in (
+            _row("To", ", ".join(visible_command(a) for a in target.mail_to)),
+            _row("Cc", ", ".join(visible_command(a) for a in target.mail_cc)),
+            _row("Subject", visible_command(target.mail_subject)),
+        ):
+            if row is not None:
+                rows.append(row)
+        if target.mail_reply_to:
+            rows.append(ApprovalDetail("Reply to", visible_command(target.mail_reply_to)))
+            rows.append(ApprovalDetail("Reply all", "yes" if target.mail_reply_all else "no"))
+        body = visible_command(target.mail_body)
+        chunks = [
+            body[index : index + _EXCERPT_LIMIT] for index in range(0, len(body), _EXCERPT_LIMIT)
+        ]
+        for index, chunk in enumerate(chunks, start=1):
+            label = "Body" if len(chunks) == 1 else f"Body {index}/{len(chunks)}"
+            rows.append(ApprovalDetail(label, chunk))
+    elif tool == "mail_search":
+        rows.append(ApprovalDetail("Mailbox", visible_command(target.mail_mailbox)))
+        rows.append(ApprovalDetail("Query", visible_command(target.mail_query)))
+        rows.append(
+            ApprovalDetail("Days", str(target.mail_days) if target.mail_days is not None else "")
+        )
+    else:
+        rows.append(ApprovalDetail("Mailbox", visible_command(target.mail_mailbox)))
+        rows.append(ApprovalDetail("Message-ID", visible_command(target.mail_message_id)))
+    rows.append(_category(category))
+    key: ApprovalTitleKey = (
+        "desktop_read_app" if tool in ("mail_search", "mail_read") else "desktop_control_app"
+    )
+    return ApprovalPresentation(key, ApprovalTitleArgs(app=bundle), "mail", tuple(rows))
+
+
 def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     """A shell command's card: the command itself, whole.
 
@@ -320,10 +370,8 @@ def approval_presentation(
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
-        case "mail_search" | "mail_read":
-            return _desktop(category, target, look=True)
-        case "mail_draft":
-            return _desktop(category, target, look=False)
+        case "mail_search" | "mail_read" | "mail_draft":
+            return _mail(category, target, tool)
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return _memory(category, target)
         case "goal_list" | "schedule_list":

@@ -226,3 +226,28 @@ def test_a_cross_site_upload_card_names_where_the_download_came_from() -> None:
         "unknown site",
     ]
     assert ("Files", "statement.csv, notes.csv, mystery.csv") in rows
+
+
+def test_a_mail_draft_card_shows_the_whole_body_chunked_and_round_trips() -> None:
+    """review-522-r2, finding 1: the body is shown in full across rows, and the
+    card survives the store's round trip unchanged."""
+    body = "x" * 600
+    target = ToolTarget(
+        "",
+        "draft",
+        app_bundle_id="com.apple.mail",
+        mail_to=("a@b.example",),
+        mail_subject="Lunch",
+        mail_body=body,
+    )
+    card = approval_presentation("mail_draft", "desktop_control", target)
+    rows = {detail.label: detail.value for detail in card.details}
+    assert rows["To"] == "a@b.example" and rows["Subject"] == "Lunch"
+    body_rows = [detail.value for detail in card.details if detail.label.startswith("Body")]
+    assert "".join(body_rows) == body and len(body_rows) == 3
+    assert (
+        presentation_from_stored(
+            "mail_draft", "desktop_control", {"presentation": presentation_json(card)}
+        )
+        == card
+    )

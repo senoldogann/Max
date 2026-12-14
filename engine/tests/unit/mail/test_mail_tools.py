@@ -130,6 +130,19 @@ def test_draft_shapes_are_checked_before_mail_is_touched(tmp_path: Path) -> None
     assert runner.scripts == []
 
 
+def test_a_draft_refuses_addresses_with_invisible_or_bidi_characters(tmp_path: Path) -> None:
+    """review-522-r2, finding 3: a bidi override in a recipient read as one
+    address on the card and resolved as another in Mail's address field."""
+    database, chat, run_id = _store(tmp_path)
+    runner = FakeRunner()
+    tools = MailTools(FullAutoGate(), AppleMail(runner), MailDraftStore(database))
+    run = RunContext(run_id, "full_auto", None, chat)
+    for bad in ("boss@corp\u202em\u202eoc.live.example", "a\u200b@b.example", "a@b.ex\u00adample"):
+        result = _call(tools, run, "mail_draft", {"to": [bad], "subject": "s", "body": "b"})
+        assert result.is_error
+    assert runner.scripts == []
+
+
 def test_a_reply_draft_names_the_original_and_never_sends(tmp_path: Path) -> None:
     database, chat, run_id = _store(tmp_path)
     runner = FakeRunner(_DRAFT_OK)

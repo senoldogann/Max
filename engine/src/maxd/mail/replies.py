@@ -41,6 +41,10 @@ SWEEP_TIMEOUT_SECONDS = 90.0
 #: How far before the last sweep the next one looks again, for a reply
 #: Mail filed late or a clock step.
 SWEEP_OVERLAP = timedelta(hours=1)
+#: How far back the first-ever sweep looks, before a high-water mark
+#: exists (review-522-r2, finding 4): a big inbox must not make the
+#: first batch of ``allHeaders`` time out forever.
+FIRST_SWEEP_WINDOW = timedelta(hours=24)
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,11 +103,18 @@ def reply_notice(routed: RoutedReply) -> ReplyNotice:
     return ReplyNotice(MAIL_REPLY_TEXT, encode_items([item]), ITEMS_SCHEMA)
 
 
-def sweep_since(drafts: Sequence[PendingDraft], last_sweep: datetime | None) -> datetime:
-    """Where a sweep starts: the last sweep less the overlap, never before the oldest draft."""
+def sweep_since(
+    drafts: Sequence[PendingDraft], last_sweep: datetime | None, now: datetime
+) -> datetime:
+    """Where a sweep starts: the last sweep less the overlap, never before the oldest draft.
+
+    With no persisted mark (a fresh engine or a first draft), the window is
+    capped to ``FIRST_SWEEP_WINDOW``, so the first batch stays bounded
+    (review-522-r2, finding 4); each pass that completes advances the mark.
+    """
     oldest = drafts[0].created_at
     if last_sweep is None:
-        return oldest
+        return max(oldest, now - FIRST_SWEEP_WINDOW)
     return max(oldest, last_sweep - SWEEP_OVERLAP)
 
 
@@ -120,7 +131,6 @@ class MailReplyWatch:
         self._now = now
         self._guard = guard
         self._closed = threading.Event()
-        self._last_sweep: datetime | None = None
 
     def close(self) -> None:
         """Stop the sweep in flight before its next Mail call or chat write."""
@@ -131,7 +141,14 @@ class MailReplyWatch:
         return not (self._closed.is_set() or guard.stopping() or guard.held() or guard.blocked())
 
     def _cut_short(self, stops: int) -> bool:
-        return self._closed.is_set() or self._guard.stops() != stops
+        # A Block or the scheduler hold landing mid-sweep is re-read before
+        # each deliver (review-522-r2, finding 5), not only at the start.
+        return (
+            self._closed.is_set()
+            or self._guard.stops() != stops
+            or self._guard.blocked()
+            or self._guard.held()
+        )
 
     def sweep(self) -> int:
         """One blocking pass; how many replies it posted."""
@@ -143,7 +160,8 @@ class MailReplyWatch:
         if not drafts or self._cut_short(stops):
             return 0
         found = self._mail.replies(
-            tuple(draft.message_id for draft in drafts), sweep_since(drafts, self._last_sweep)
+            tuple(draft.message_id for draft in drafts),
+            sweep_since(drafts, self._store.last_sweep(), started),
         )
         if found is None:
             return 0
@@ -153,7 +171,7 @@ class MailReplyWatch:
                 return posted
             if self._store.deliver(routed.draft, routed.reply.message_id, reply_notice(routed)):
                 posted += 1
-        self._last_sweep = started
+        self._store.set_last_sweep(started)
         return posted
 
     async def sweep_once(self) -> None:

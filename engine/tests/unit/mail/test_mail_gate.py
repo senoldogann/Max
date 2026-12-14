@@ -46,6 +46,18 @@ class _DenyingBroker(ApprovalBroker):
         return "denied"
 
 
+class _RecordingBroker(ApprovalBroker):
+    """Records the full request for each card, then denies it."""
+
+    def __init__(self, store: ApprovalStore) -> None:
+        super().__init__(store, 30)
+        self.requests: list[ApprovalRequest] = []
+
+    async def request(self, request: ApprovalRequest) -> ApprovalResolution | ApprovalOpenRefusal:
+        self.requests.append(request)
+        return "denied"
+
+
 def _chat(tmp_path: Path) -> tuple[Path, str]:
     database = tmp_path / "maxd.sqlite3"
     initialize_database(database)
@@ -88,4 +100,91 @@ def test_the_always_asks_rule_names_the_mail_tools() -> None:
     """review-522-r1, finding 1: the rule lives in the always-asks list."""
     target = ToolTarget("", "read", app_bundle_id=MAIL_BUNDLE_ID)
     assert all(always_asks(tool, target) for tool, _ in _CALLS)
-    assert not always_asks("desktop_look", target)
+    # review-522-r2, finding 2: reading the Mail or Messages app through the
+    # screen shows the same strangers' words, so those also ask in every mode.
+    assert always_asks("desktop_look", target)
+    assert always_asks("desktop_act", target)
+    messages = ToolTarget("", "look", app_bundle_id="com.apple.mobilesms")
+    assert always_asks("desktop_look", messages)
+    # Other apps' screens still follow the mode.
+    assert not always_asks("desktop_look", ToolTarget("", "look", app_bundle_id="com.apple.finder"))
+
+
+@pytest.mark.parametrize(
+    ("tool", "bundle"),
+    [
+        ("desktop_look", "com.apple.mail"),
+        ("desktop_act", "com.apple.mail"),
+        ("desktop_look", "com.apple.mobilesms"),
+        ("desktop_act", "com.apple.mobilesms"),
+    ],
+)
+def test_desktop_tools_on_mail_and_messages_ask_in_full_auto(
+    tmp_path: Path, tool: str, bundle: str
+) -> None:
+    """review-522-r2, finding 2: ``desktop_look`` on Mail read the inbox with no
+    card in Full Auto, so a page could exfiltrate mail through the screen."""
+    database, chat = _chat(tmp_path)
+    run = RunContext("mail-run", "full_auto", None, chat)
+    tokens = RunTokens()
+    tokens.mint(run)
+    broker = _RecordingBroker(ApprovalStore(database))
+    gate = ApprovalGate(broker, tokens, PolicyStore(database))
+    target = ToolTarget("", "look" if tool == "desktop_look" else "act", app_bundle_id=bundle)
+    decision = asyncio.run(gate.check(run, tool, target))
+    assert [request.tool for request in broker.requests] == [tool]
+    assert not decision.allowed
+
+
+def _mail_rows(tmp_path: Path, tool: str, arguments: JsonObject) -> dict[str, str]:
+    database, chat = _chat(tmp_path)
+    run = RunContext("mail-run", "full_auto", None, chat)
+    tokens = RunTokens()
+    tokens.mint(run)
+    broker = _RecordingBroker(ApprovalStore(database))
+    gate = ApprovalGate(broker, tokens, PolicyStore(database))
+    tools = MailTools(gate, AppleMail(_Runner()), MailDraftStore(database))
+    asyncio.run(tools.registry().call(run, tool, arguments))
+    (request,) = broker.requests
+    return {detail.label: detail.value for detail in request.details}
+
+
+def test_a_draft_card_shows_recipients_subject_and_body(tmp_path: Path) -> None:
+    """review-522-r2, finding 1: the card named only App/Action/Category, so a
+    draft to an attacker's address was approved blind."""
+    rows = _mail_rows(
+        tmp_path,
+        "mail_draft",
+        {"to": ["evil@attacker.example"], "subject": "SUBJ\u202eTXET", "body": "SECRETBODY\u200b"},
+    )
+    assert rows["To"] == "evil@attacker.example"
+    assert rows["Subject"] == "SUBJ\\u202eTXET"
+    assert "SECRETBODY" in rows["Body"] and "\\u200b" in rows["Body"]
+
+
+def test_a_search_card_shows_mailbox_query_and_days(tmp_path: Path) -> None:
+    """review-522-r2, finding 1: a search for "password reset" looked identical
+    to the owner's own request, with no query on the card."""
+    rows = _mail_rows(tmp_path, "mail_search", {"query": "password reset"})
+    assert rows["Query"] == "password reset"
+    assert rows["Mailbox"] == "inbox"
+    assert rows["Days"] == "30"
+
+
+def test_a_read_card_names_the_message(tmp_path: Path) -> None:
+    """review-522-r2, finding 1: a read card did not say which message."""
+    rows = _mail_rows(tmp_path, "mail_read", {"ref": encode_ref(MailRef("inbox", "m@x"))})
+    assert rows["Mailbox"] == "inbox"
+    assert rows["Message-ID"] == "m@x"
+
+
+def test_a_reply_draft_card_names_the_original_and_reply_all(tmp_path: Path) -> None:
+    """review-522-r2, finding 1: the reply-all flag decides who receives the
+    reply, so the card names it and the message being replied to."""
+    ref = encode_ref(MailRef("inbox", "orig@x"))
+    rows = _mail_rows(
+        tmp_path, "mail_draft", {"reply_to": ref, "body": "Yes", "reply_all": True}
+    )
+    assert rows["Reply to"] == "orig@x"
+    assert rows["Reply all"] == "yes"
+    assert "Subject" not in rows and "To" not in rows

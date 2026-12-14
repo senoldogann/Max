@@ -16,6 +16,7 @@ import asyncio
 import logging
 import re
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta, tzinfo
 from secrets import token_hex
@@ -53,6 +54,20 @@ _ADDRESS = re.compile(r"[^@\s<>,;:\"()\[\]]+@[^@\s<>,;:\"()\[\]]+\.[^@\s<>,;:\"(
 _SAVED = (
     "Draft saved in Mail's Drafts, not sent. The owner sends it from Mail; Max cannot send mail."
 )
+
+
+def _unsafe_address(address: str) -> bool:
+    """An address the tool refuses: over-long, malformed, or holding an
+    invisible, zero-width or bidi character (review-522-r2, finding 3).
+
+    A zero-width or bidi character would otherwise read as one address
+    on the card and resolve as another in Mail's address field.
+    """
+    return (
+        len(address) > MAX_MAIL_ADDRESS
+        or not _ADDRESS.match(address)
+        or any(unicodedata.category(char)[0] == "C" for char in address)
+    )
 
 
 class MailReader(Protocol):
@@ -99,7 +114,7 @@ class _Draft(BaseModel):
             raise ValueError("a new mail needs to and subject")
         if self.reply_to is not None and (self.to or self.cc or self.subject):
             raise ValueError("a reply takes body only")
-        if any(len(a) > MAX_MAIL_ADDRESS or not _ADDRESS.match(a) for a in self.to + self.cc):
+        if any(_unsafe_address(a) for a in self.to + self.cc):
             raise ValueError("bad address")
         return self
 
@@ -198,7 +213,15 @@ class MailTools:
             args = _Search.model_validate(arguments)
         except ValidationError:
             return ToolResult("mail_search takes query, mailbox and days (1 to 365).", True)
-        if refusal := await self._refusal(run, "mail_search", "read"):
+        target = ToolTarget(
+            "",
+            "search",
+            app_bundle_id=MAIL_BUNDLE_ID,
+            mail_query=args.query,
+            mail_mailbox=args.mailbox,
+            mail_days=args.days,
+        )
+        if refusal := await self._refusal(run, "mail_search", target):
             return ToolResult(refusal, True)
         now = _now()
         # A draft may have no received date, so Drafts are listed whole.
@@ -217,7 +240,14 @@ class MailTools:
         ref = decode_ref(args.ref)
         if ref is None:
             return ToolResult("That is not a mail_search ref. Search again and copy the ref.", True)
-        if refusal := await self._refusal(run, "mail_read", "read"):
+        target = ToolTarget(
+            "",
+            "read",
+            app_bundle_id=MAIL_BUNDLE_ID,
+            mail_mailbox=ref.scope,
+            mail_message_id=ref.message_id,
+        )
+        if refusal := await self._refusal(run, "mail_read", target):
             return ToolResult(refusal, True)
         found = await _off_loop(lambda: self._mail.read(ref))
         if isinstance(found, ToolResult):
@@ -238,7 +268,18 @@ class MailTools:
         reply_to = decode_ref(args.reply_to) if args.reply_to is not None else None
         if args.reply_to is not None and reply_to is None:
             return ToolResult("reply_to must be a mail_search ref.", True)
-        if refusal := await self._refusal(run, "mail_draft", "draft"):
+        target = ToolTarget(
+            "",
+            "draft",
+            app_bundle_id=MAIL_BUNDLE_ID,
+            mail_to=tuple(args.to),
+            mail_cc=tuple(args.cc),
+            mail_subject=args.subject.strip(),
+            mail_body=args.body,
+            mail_reply_to=reply_to.message_id if reply_to is not None else None,
+            mail_reply_all=args.reply_all,
+        )
+        if refusal := await self._refusal(run, "mail_draft", target):
             return ToolResult(refusal, True)
         saved = await _off_loop(
             lambda: self._mail.draft(
@@ -270,8 +311,7 @@ class MailTools:
         except sqlite3.Error as error:
             logger.warning("mail_draft_record_failed", extra={"error": error.__class__.__name__})
 
-    async def _refusal(self, run: RunContext, tool: str, action: str) -> str | None:
-        target = ToolTarget("", action, app_bundle_id=MAIL_BUNDLE_ID)
+    async def _refusal(self, run: RunContext, tool: str, target: ToolTarget) -> str | None:
         decision = await self._gate.check(run, tool, target)
         return await refusal_off_loop(decision, "Mail access denied.")
 

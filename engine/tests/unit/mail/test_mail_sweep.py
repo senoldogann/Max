@@ -210,7 +210,60 @@ def test_the_next_sweep_starts_from_the_last_one(tmp_path: Path) -> None:
 def test_a_sweep_never_starts_before_the_oldest_draft() -> None:
     oldest = datetime(2026, 12, 20, 8, 30, tzinfo=UTC)
     drafts = (PendingDraft("d", "c", "m", oldest),)
-    assert sweep_since(drafts, None) == oldest
-    assert sweep_since(drafts, oldest + timedelta(minutes=10)) == oldest
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+    assert sweep_since(drafts, None, now) == max(oldest, now - timedelta(hours=24))
+    assert sweep_since(drafts, oldest + timedelta(minutes=10), now) == oldest
     later = oldest + timedelta(hours=3)
-    assert sweep_since(drafts, later) == later - timedelta(hours=1)
+    assert sweep_since(drafts, later, now) == later - timedelta(hours=1)
+
+
+def test_the_first_sweep_after_a_fresh_engine_is_capped_to_24_hours() -> None:
+    """review-522-r2, finding 4: with no persisted mark the first sweep went all
+    the way back to the oldest draft, up to 30 days, so a busy inbox made the
+    first ``allHeaders`` batch time out forever."""
+    old = datetime(2026, 12, 1, tzinfo=UTC)
+    drafts = (PendingDraft("d", "c", "m", old),)
+    now = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
+    assert sweep_since(drafts, None, now) == now - timedelta(hours=24)
+
+
+def test_the_last_sweep_mark_survives_a_restart(tmp_path: Path) -> None:
+    """review-522-r2, finding 4: ``_last_sweep`` lived in memory only, so every
+    engine start re-scanned from the oldest draft instead of paging forward."""
+    database, _ = _chat_with_draft(tmp_path)
+    first = MailReplyWatch(
+        MailDraftStore(database),
+        AppleMail(_Mail(json.dumps({"running": True, "messages": []}))),
+        lambda: datetime(2026, 12, 20, 9, tzinfo=UTC),
+        SweepGuard(lambda: False, lambda: False, lambda: False, lambda: 0),
+    )
+    _ = first.sweep()
+    assert MailDraftStore(database).last_sweep() == datetime(2026, 12, 20, 9, tzinfo=UTC)
+    # A fresh watch (a restart) starts from the persisted mark, not the 24 h cap.
+    restarted_mail = _Mail(json.dumps({"running": True, "messages": []}))
+    restarted = MailReplyWatch(
+        MailDraftStore(database),
+        AppleMail(restarted_mail),
+        lambda: datetime(2026, 12, 20, 9, 10, tzinfo=UTC),
+        SweepGuard(lambda: False, lambda: False, lambda: False, lambda: 0),
+    )
+    _ = restarted.sweep()
+    (script,) = restarted_mail.scripts
+    since = json.loads(script.splitlines()[0][14:-1])["since_ms"]
+    assert since == int(datetime(2026, 12, 20, 8, tzinfo=UTC).timestamp() * 1000)
+
+
+def test_a_block_landing_mid_sweep_stops_the_deliver(tmp_path: Path) -> None:
+    """review-522-r2, finding 5: a Block landing while Mail answered was only
+    read at the start, so the reply found was still posted."""
+    database, chat = _chat_with_draft(tmp_path)
+    blocked = [False]
+
+    def block() -> None:
+        blocked[0] = True
+
+    mail = _Mail(_found("r1@y"), during=block)
+    guard = SweepGuard(lambda: blocked[0], lambda: False, lambda: False, lambda: 0)
+    watch = MailReplyWatch(MailDraftStore(database), AppleMail(mail), datetime.now, guard)
+    assert watch.sweep() == 0
+    assert ConversationStore(database).list_messages(chat) == []
