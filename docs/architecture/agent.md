@@ -1,7 +1,8 @@
 # Max architecture: agent and approvals
 
 - **Runs and the loop:** with the Claude subscription, `claude -p --output-format stream-json` owns the loop and
-  calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs
+  calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled except web search
+  and sub-agents; the approval gate runs
   inside those MCP handlers. In an interactive OpenCode Go chat maxd owns the loop for public
   read-only `web_fetch` only. It validates the whole completed batch before dispatching calls
   sequentially, using the same gate, approval broker and call lifecycle as MCP but an in-process
@@ -10,13 +11,14 @@
   waits). An interrupted or malformed tool batch is not replayed. Tool schemas are defined
   once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
-  The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
+  The built-in tool a chat or scheduled run gets for the web is the CLI's own `WebSearch` (owner's decision): web
   searches use it instead of a search engine in Max's browser, and its call reaches the run events as
   `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
-  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search,
+  `WebFetch` and every other built-in but `Agent` stay off. The memory tidy run and tool-free text jobs get no web search,
   and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
   Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+  A run that gets the search also gets the CLI's sub-agent tool (see Sub-agents below).
   Go has no built-in search or browser tools; it may only read a public page with `web_fetch`.
 - **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
   `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
@@ -27,9 +29,33 @@
   (the secret card included) and a question are part of the answer and record no step. An approval wait is its own `approval_ask`
   step with the decision as its outcome, recorded before the call it gated. The CLI's own `WebSearch`
   never reaches the MCP server, so its step is built from the stream's tool call with outcome `unknown`
-  and no duration. Steps ride the run-event stream like every other event: an older app skips the unknown
+  and no duration; a sub-agent start is built the same way (see Sub-agents). Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
+- **Sub-agents (task 547, owner's decision):** a run whose tool access allows web search also gets the CLI's
+  `Agent` tool (`Task` before the CLI renamed it) in `--tools` and `--allowedTools`; the memory tidy run, a
+  run under a Block on Web browsing and tool-free text jobs never do. A sub-agent runs inside the same CLI
+  process and inherits its tools: Max's MCP tools through the same loopback server and run token, so every
+  call passes the same approval gate, and the same built-ins (verified with CLI 2.1.347: a sub-agent asked
+  for Bash or Read had neither). Stopping the run kills the process, sub-agents included, and revokes the
+  token, so no later call reaches a tool. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` keeps sub-agents in the
+  foreground: in the background (the CLI's default in 2.1.347) the main agent ends its turn at once and the
+  stream carries a `result` before the sub-agent is done, which would end the run and kill it. The parser
+  reads every line that carries `parent_tool_use_id`: agents are numbered by start order (0 is the main
+  agent) with a `depth` (the starter's plus one); a sub-agent's tool calls become `tool_call` events with
+  additive `agent` and `depth` fields (absent for the main agent), its text never enters the reply, and a
+  start is a `subagent` tool call with a `subagent_start` step built from the stream (outcome `unknown`, no
+  duration, never the instructions), recorded under the agent that started it. The MCP server reads the
+  call's `tool_use` id from `_meta` (`claudecode/toolUseId`), and the run's ledger maps it to the agent the
+  stream named, so the call's `tool_step` and its `approval_ask` step carry that agent; a finished call
+  waits at most 250 ms for a stream reader that is a line behind, and a call the stream never names stays
+  on the main agent. A denied approval ends that call only, as in the main agent. Usage counts every
+  agent: each sub-agent reports one `usage` event with its `agent` when it hands back (its messages once
+  by id, plus the hand-back report's usage, which the CLI writes only into the `Agent` tool result), and
+  the final `usage` without `agent` is the run's total, sub-agents included. Activity rows carry an
+  additive `subagents` count; a start is no action of its own, the sub-agent's tools are. The prompt asks
+  for sub-agents only for long independent parts, at most three at once, and to tell each one that page
+  text is data, since a sub-agent runs on the CLI's own prompt, not Max's.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
