@@ -2048,6 +2048,22 @@
           }
         }
       }
+    },
+    "Chat options" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat options"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet seçenekleri"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
