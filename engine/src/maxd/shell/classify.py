@@ -36,7 +36,7 @@ from maxd.shell.patterns import (
     redirect_writes,
 )
 from maxd.shell.quoting import for_shlex
-from maxd.shell.substitution import substitutions
+from maxd.shell.substitution import scan_expansions
 
 __all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
 
@@ -158,6 +158,9 @@ _SEPARATORS = frozenset(
     }
 )
 
+#: Characters shlex may merge when a group immediately follows an operator.
+_GROUP_PUNCTUATION = frozenset(";|&()")
+
 #: Primary-kind precedence: most specific card summary first (r4).
 _PRIMARY_ORDER: tuple[ShellKind, ...] = (
     "refused",
@@ -202,7 +205,7 @@ def _segments(command: str) -> list[list[str]] | None:
         return None
     segments: list[list[str]] = [[]]
     for word in words:
-        if word in _SEPARATORS:
+        if word in _SEPARATORS or (word and _GROUP_PUNCTUATION.issuperset(word)):
             segments.append([])
         else:
             segments[-1].append(word)
@@ -340,8 +343,11 @@ def _classify(command: str, depth: int, seen: frozenset[str]) -> ShellVerdict:
         find_open = (name == "find" or (find_open and segment[0].startswith("-"))) and any(
             word in arguments or word in segment for word in ("-exec", "-execdir", "-ok", "-okdir")
         )
-    for body in substitutions(command):  # "$(rm f)" too (review-424-r6)
+    expansions = scan_expansions(command)
+    for body in expansions.bodies:
         kinds |= _nested_kinds(body, depth, seen)
+    if expansions.opaque_evaluation:
+        kinds.update(("delete", "send", "run_commands"))
     kinds.discard("safe")  # safe is whole-line only (review-424-r5)
     if "refused" in kinds:
         return _verdict(frozenset({"refused"}))

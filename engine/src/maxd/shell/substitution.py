@@ -13,8 +13,9 @@ since its text may hold the ``)`` that seems to close it (review-424-r7).
 """
 
 import re
+from dataclasses import dataclass
 
-from maxd.shell.quoting import ansi_c_end
+from maxd.shell.quoting import ansi_c_end, without_comments
 
 #: Inside backticks bash drops the backslash before these (review-424-r7).
 _BACKTICK_ESCAPE = re.compile(r"\\([\\`$])")
@@ -82,12 +83,17 @@ def _take(line: str, start: int, end: int, bodies: list[str]) -> int:
 
 
 def _eval_flag(line: str, index: int) -> bool:
-    """Whether the ``${(`` starting at ``index`` carries the ``e`` flag,
-    which re-evaluates the expansion's result as shell code."""
+    """Whether the flag group can cause opaque runtime evaluation.
+
+    Alphabetic flags without evaluation can be read locally. Punctuation
+    (including prompt escapes and flags with their own delimiters) is
+    opaque; in this case the first right paren need not end the flag group.
+    """
     close = line.find(")", index + 3)
     if close < 0:
-        return False
-    return "e" in line[index + 3 : close]
+        return True
+    flags = line[index + 3 : close]
+    return "e" in flags or not (flags.isascii() and flags.isalpha())
 
 
 def _eval_substitutions(line: str, start: int) -> list[str]:
@@ -117,10 +123,31 @@ def _eval_substitutions(line: str, start: int) -> list[str]:
     return bodies
 
 
-def substitutions(line: str) -> list[str]:
-    """The bodies of ``line``'s command substitutions, outermost first;
-    nested ones are found when each body is classified in turn."""
+@dataclass(frozen=True, slots=True)
+class ShellExpansions:
+    bodies: list[str]
+    opaque_evaluation: bool
+
+
+def _is_code_qualifier(line: str, index: int) -> bool:
+    """An executable zsh glob qualifier following a pattern word."""
+    return (
+        index > 0
+        and line[index - 1] not in " \t\n;|&()<>`"
+        and line.startswith(("(e", "(+"), index)
+    )
+
+
+def scan_expansions(line: str) -> ShellExpansions:
+    """Recognize embedded commands and require review for opaque evaluation.
+
+    Command and backtick substitutions still get their specific labels.
+    Dynamic expansions can depend on runtime values, so their effect
+    cannot be inferred just from the embedded text.
+    """
+    line = without_comments(line)
     bodies: list[str] = []
+    opaque = False
     in_double = False
     index = 0
     while index < len(line):
@@ -136,9 +163,7 @@ def substitutions(line: str) -> list[str]:
         elif line.startswith("$'", index) and not in_double:
             index = ansi_c_end(line, index + 2)
         elif line.startswith("${(", index) and _eval_flag(line, index):
-            # zsh's (e) flag re-evaluates the expansion, so single
-            # quotes inside are shell syntax again: scan the rest of the
-            # line for substitutions with quotes re-opened (review-531-r1).
+            opaque = True
             bodies.extend(_eval_substitutions(line, index))
             break
         elif line.startswith("$(", index) and not line.startswith("$((", index):
@@ -148,5 +173,11 @@ def substitutions(line: str) -> list[str]:
             end = _closing_backtick(line, index + 1)
             index = _take(line, index + 1, end, bodies)
         else:
+            opaque = opaque or (not in_double and _is_code_qualifier(line, index))
             index += 1
-    return bodies
+    return ShellExpansions(bodies, opaque)
+
+
+def substitutions(line: str) -> list[str]:
+    """The outermost command bodies, for the grammar tests."""
+    return scan_expansions(line).bodies
