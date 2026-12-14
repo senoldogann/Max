@@ -398,6 +398,44 @@ final class ApprovalTests: XCTestCase {
         XCTAssertEqual(rows.map(\.value), ["Mac control", "com.apple.Safari", "Click", "Act"])
     }
 
+    func testCalendarTitlesNameTheItemInEnglishAndTurkish() {
+        let english = Locale(identifier: "en_US")
+        let turkish = Locale(identifier: "tr")
+        let event = ApprovalTitleArgs(control: "Dentist")
+        let reminder = ApprovalTitleArgs(control: "Buy milk")
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateEvent, args: event, category: .systemSettings, locale: english
+            ),
+            "Allow Max to add “Dentist” to your calendar?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateEvent, args: event, category: .systemSettings, locale: turkish
+            ),
+            "Max, takvimine “Dentist” etkinliğini eklesin mi?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateReminder, args: reminder, category: .systemSettings,
+                locale: english
+            ),
+            "Allow Max to add “Buy milk” to your reminders?"
+        )
+        XCTAssertEqual(
+            approvalTitleText(
+                key: .calendarCreateReminder, args: ApprovalTitleArgs(), category: .systemSettings,
+                locale: turkish
+            ),
+            "Max bir anımsatıcı eklesin mi?"
+        )
+        XCTAssertEqual(approvalIconGlyph(.calendar), .calendar)
+        let rows = approvalDetailRows(
+            [ApprovalDetail(label: "When", value: "2026-12-17 15:00-16:00")], locale: turkish
+        )
+        XCTAssertEqual(rows[0].label, "Zaman")
+    }
+
     func testDetailRowsMaskSensitiveValuesAndLocalizeLabels() {
         let rows = approvalDetailRows(
             [

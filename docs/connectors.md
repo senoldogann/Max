@@ -4,7 +4,7 @@
 and rebased onto current `main`; revised after OAuth and tool-policy review. No behavior changes.
 [Permissions](permissions.md) does not show a Connectors area yet: areas without a policy ID are
 not shown until they have one, so this note also proposes the connector policy IDs. The device
-API is API 3 on `main` now. Implementation stays paused until stabilization ends, the owner
+API is API 4 on `main` now. Implementation stays paused until stabilization ends, the owner
 approves scope and the first connectors (open questions at the end), and independent reviewers
 clear the release gates below.
 
@@ -162,7 +162,7 @@ rather than make a second grant. Idempotent `DELETE /v1/connectors/{id}/connecti
 returns local and provider revoke states separately and warns about shared grants.
 These routes never return tokens. Authorization and rule mutations are not agent tools.
 
-Do not register connector tools until the connector policy IDs above are part of the API 3
+Do not register connector tools until the connector policy IDs above are part of the API 4
 policy's complete trusted registry. Missing, corrupt or incompatible policy fails closed. Use the same
 [Permissions policy/revision](permissions.md) and conditional editor, with IDs such as
 `connector.google_calendar.read` and Inherit/Allow/Ask/Block. Inherit is Ask for connector

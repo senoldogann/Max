@@ -12,6 +12,7 @@ import pytest
 from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -121,7 +122,7 @@ def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://test",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
         ) as client:
             chat = await client.post("/v1/conversations", json={"title": "My chat"})
             assert chat.status_code == 201
@@ -287,7 +288,7 @@ def test_follow_up_in_a_scheduled_chat_keeps_the_schedule_approval_mode(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0

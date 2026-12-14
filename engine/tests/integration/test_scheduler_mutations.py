@@ -8,6 +8,7 @@ import pytest
 
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -39,7 +40,7 @@ def test_schedule_mutations_reschedule_without_advancing_clock(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -82,7 +83,7 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 60.0
@@ -136,7 +137,7 @@ def test_rescheduled_one_off_fires_once_more_at_its_newparse_time(
             httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app),
                 base_url="http://test",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
             ) as client,
         ):
             assert await clock.slept() == 10.0

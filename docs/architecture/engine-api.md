@@ -206,7 +206,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the process ends, so a second maxd on the same data directory writes one `data_dir_in_use` log line and
   exits with status 1 before it opens the store.
   Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange one shared API version, currently API 3. Only tagged
+- **Versions:** maxd and the apps exchange one shared API version, currently API 4. Only tagged
   builds are a supported pair: the contract gate (`engine/tests/support/api_compat.py`) compares
   `engine/openapi.json` with the newest `stable-*` tag's own committed copy for both pairs (old
   app with new engine, new app with old engine), and breaking differences need the API version
@@ -217,9 +217,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
   and `chat_queue`.
-  Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
+  Protected device routes (SSE included) require the header `X-Max-API: 4` exactly; a
   missing or different value answers 426 with
-  `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the
+  `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 4}}`, where the
   sentence names the side to update: a higher header value says Max on the Mac is older than the
   app, a lower, missing or unparseable one keeps "This app is too old for your Mac. Update Max and
   try again." The apps show their own localized text.
@@ -228,7 +228,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   exchange, the Mac listener's local pairing and settings routes, and the run-token MCP
   endpoint. The live-view WebSocket (`/v1/live`) is a protected device route too; on a
   header mismatch it cannot answer HTTP 426, so it sends
-  `{"code": "api_version_mismatch", "error": "...", "api_version": 3}` with the same sentence rule
+  `{"code": "api_version_mismatch", "error": "...", "api_version": 4}` with the same sentence rule
   and closes with code 4426 before reading any token. Conversation responses carry
   `title_kind`. A mismatch is handled before loading conversation data.
   Open enums: the engine may grow an enum without the apps shipping a new

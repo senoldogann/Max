@@ -16,6 +16,12 @@ type AuthorizationState = Literal["granted", "denied", "not_asked", "restricted"
 MAX_RANGE_DAYS = 366
 #: Rows one result may carry; the rest are counted, not shown.
 MAX_ROWS = 200
+#: A title, location, calendar or list name longer than this is a dictation
+#: accident, not a name; EventKit would accept it and the owner would hunt it.
+MAX_TEXT_CHARS = 200
+#: How long an event lasts when the owner gave a start but no end: "at 3" is
+#: still a one-hour appointment, and an all-day event covers its whole day.
+DEFAULT_EVENT_MINUTES = 60
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +39,45 @@ class Reminder:
     title: str
     due: datetime | None
     list_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class EventPlan:
+    """One event Max is about to add, resolved to plain values.
+
+    ``calendar`` is the name the owner gave, matched case-insensitively;
+    empty means the Mac's default calendar for new events.
+    """
+
+    title: str
+    start: datetime
+    end: datetime
+    all_day: bool
+    location: str | None
+    calendar: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReminderPlan:
+    """One reminder Max is about to add; ``list_name`` empty means the default."""
+
+    title: str
+    due: datetime | None
+    list_name: str
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedEvent:
+    """What EventKit saved, and the identifier the Mac tests remove it by."""
+
+    identifier: str
+    event: CalendarEvent
+
+
+@dataclass(frozen=True, slots=True)
+class CreatedReminder:
+    identifier: str
+    reminder: Reminder
 
 
 def parse_range(from_text: str, to_text: str, zone: tzinfo) -> tuple[datetime, datetime]:
@@ -63,6 +108,76 @@ def _parse_moment(text: str, zone: tzinfo, field: str) -> datetime:
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=zone)
     return moment
+
+
+def plan_event(
+    title: str,
+    start_text: str,
+    end_text: str,
+    all_day: bool,
+    location: str,
+    calendar: str,
+    zone: tzinfo,
+) -> EventPlan:
+    """The validated plan behind ``calendar_create_event``.
+
+    A bare date is local midnight and a naive datetime is read in ``zone``,
+    exactly as the read tools read their window, so "Thursday at 3" resolves
+    to the owner's own wall clock. With no end, a timed event lasts
+    ``DEFAULT_EVENT_MINUTES`` and an all-day one covers its day.
+    """
+    cleaned = _title(title, "calendar_create_event")
+    start = _parse_moment(start_text, zone, "start")
+    end = (
+        _default_end(start, all_day)
+        if not end_text.strip()
+        else _parse_moment(end_text, zone, "end")
+    )
+    if end <= start:
+        raise ValueError("end must be after start.")
+    if end - start > timedelta(days=MAX_RANGE_DAYS):
+        raise ValueError(f"That event is over {MAX_RANGE_DAYS} days; give a shorter one.")
+    return EventPlan(
+        title=cleaned,
+        start=start,
+        end=end,
+        all_day=all_day,
+        location=_optional(location, "location"),
+        calendar=_optional(calendar, "calendar name") or "",
+    )
+
+
+def plan_reminder(title: str, due_text: str, list_name: str, zone: tzinfo) -> ReminderPlan:
+    """The validated plan behind ``reminders_create``; no due date is allowed."""
+    cleaned = _title(title, "reminders_create")
+    due = None if not due_text.strip() else _parse_moment(due_text, zone, "due")
+    return ReminderPlan(
+        title=cleaned,
+        due=due,
+        list_name=_optional(list_name, "list name") or "",
+    )
+
+
+def _default_end(start: datetime, all_day: bool) -> datetime:
+    return start + (timedelta(days=1) if all_day else timedelta(minutes=DEFAULT_EVENT_MINUTES))
+
+
+def _title(text: str, tool: str) -> str:
+    cleaned = text.strip()
+    if not cleaned:
+        raise ValueError(f"{tool} needs a nonempty title, like Dentist.")
+    return _bounded(cleaned, "title")
+
+
+def _optional(text: str, field: str) -> str | None:
+    cleaned = text.strip()
+    return _bounded(cleaned, field) if cleaned else None
+
+
+def _bounded(text: str, field: str) -> str:
+    if len(text) > MAX_TEXT_CHARS:
+        raise ValueError(f"The {field} is over {MAX_TEXT_CHARS} characters; shorten it.")
+    return text
 
 
 def authorization_state(status: int) -> AuthorizationState:
@@ -107,15 +222,28 @@ def format_events(events: tuple[CalendarEvent, ...], zone: tzinfo) -> str:
     return "\n".join(lines)
 
 
+def moment_text(start: datetime, end: datetime, all_day: bool, zone: tzinfo) -> str:
+    """One start and end in the owner's zone, as a result row or a card says it.
+
+    The same words on the approval card and in the tool's result, so what the
+    owner approved reads back identically after the write.
+    """
+    local_start = start.astimezone(zone)
+    local_end = end.astimezone(zone)
+    if all_day:
+        return f"{local_start:%Y-%m-%d} all day"
+    if local_start.date() == local_end.date():
+        return f"{local_start:%Y-%m-%d %H:%M}-{local_end:%H:%M}"
+    return f"{local_start:%Y-%m-%d %H:%M} to {local_end:%Y-%m-%d %H:%M}"
+
+
+def due_text(due: datetime, zone: tzinfo) -> str:
+    """One due date in the owner's zone, for the card and the result."""
+    return f"{due.astimezone(zone):%Y-%m-%d %H:%M}"
+
+
 def _event_line(event: CalendarEvent, zone: tzinfo) -> str:
-    start = event.start.astimezone(zone)
-    end = event.end.astimezone(zone)
-    if event.all_day:
-        when = f"{start:%Y-%m-%d} all day"
-    elif start.date() == end.date():
-        when = f"{start:%Y-%m-%d %H:%M}-{end:%H:%M}"
-    else:
-        when = f"{start:%Y-%m-%d %H:%M} to {end:%Y-%m-%d %H:%M}"
+    when = moment_text(event.start, event.end, event.all_day, zone)
     line = f"- {when} {event.title} ({event.calendar})"
     if event.location:
         line += f" @ {event.location}"
@@ -139,7 +267,7 @@ def format_reminders(reminders: tuple[Reminder, ...], now: datetime, zone: tzinf
 def _reminder_line(reminder: Reminder, now: datetime, zone: tzinfo) -> str:
     line = f"- {reminder.title} ({reminder.list_name})"
     if reminder.due is not None:
-        line += f", due {reminder.due.astimezone(zone):%Y-%m-%d %H:%M}"
+        line += f", due {due_text(reminder.due, zone)}"
         if reminder.due < now:
             line += " (overdue)"
     return line

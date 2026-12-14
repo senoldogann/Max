@@ -284,7 +284,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hedef oluşturma"
+            "value" : "Bir hedef oluştur"
           }
         }
       }
@@ -332,7 +332,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zamanlama oluşturma"
+            "value" : "Zamanlama oluştur"
           }
         }
       }
@@ -2313,22 +2313,6 @@
         }
       }
     },
-    "Create a goal" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a goal"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bir hedef oluştur"
-          }
-        }
-      }
-    },
     "Create a goal: %@" : {
       "localizations" : {
         "en" : {
@@ -2341,22 +2325,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bir hedef oluştur: %@"
-          }
-        }
-      }
-    },
-    "Create a schedule" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Create a schedule"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zamanlama oluştur"
           }
         }
       }
@@ -7505,6 +7473,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "En son mesaja git"
+          }
+        }
+      }
+    },
+    "Allow Max to add “%@” to your calendar?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add “%@” to your calendar?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, takvimine “%@” etkinliğini eklesin mi?"
+          }
+        }
+      }
+    },
+    "Allow Max to add an event to your calendar?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add an event to your calendar?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max takvimine bir etkinlik eklesin mi?"
+          }
+        }
+      }
+    },
+    "Allow Max to add “%@” to your reminders?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add “%@” to your reminders?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, anımsatıcılarına “%@” eklesin mi?"
+          }
+        }
+      }
+    },
+    "Allow Max to add a reminder?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to add a reminder?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bir anımsatıcı eklesin mi?"
+          }
+        }
+      }
+    },
+    "When" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaman"
+          }
+        }
+      }
+    },
+    "Calendar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calendar"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takvim"
+          }
+        }
+      }
+    },
+    "List" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "List"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste"
           }
         }
       }

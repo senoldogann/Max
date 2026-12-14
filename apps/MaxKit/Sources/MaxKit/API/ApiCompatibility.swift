@@ -22,7 +22,7 @@ public struct ClientVersion: Equatable, Sendable {
     }
 
     /// The API version this build of MaxKit speaks.
-    public static let current = ClientVersion(apiVersion: 3)
+    public static let current = ClientVersion(apiVersion: 4)
 
     /// The header every protected device request carries, so the engine can
     /// refuse a build that speaks another API version with 426 instead of

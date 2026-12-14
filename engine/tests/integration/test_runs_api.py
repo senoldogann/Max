@@ -19,6 +19,7 @@ from fastapi import FastAPI
 
 from maxd.agent.prompt import PROMPT_VERSION
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.json_types import JsonObject
 from maxd.providers.base import (
     ChatMessage,
@@ -77,7 +78,7 @@ def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading
 
 
 def _auth_headers(token: str) -> dict[str, str]:
-    return {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    return {"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
 
 
 def _parse_frames(lines: Iterator[str]) -> Iterator[tuple[int, JsonObject]]:

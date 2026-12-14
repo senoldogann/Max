@@ -80,12 +80,21 @@ def _line_category(tool: str, target: ToolTarget) -> CategoryId | None:
     return categories[0] if categories else None
 
 
+#: The tools that add to the owner's Mac calendar or reminders. They change
+#: the owner's own data through an OS framework, outside a web page or an
+#: app window, so they are System settings (docs/architecture/calendar.md);
+#: reading the calendar stays uncategorised.
+_CALENDAR_WRITES = frozenset({"calendar_create_event", "reminders_create"})
+
+
 def _tool_category(tool: str) -> CategoryId | None:
     """The tool's own category; goal tools have none, risk only.
 
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
     """
+    if tool in _CALENDAR_WRITES:
+        return "system_settings"
     if tool.startswith("browser_") or tool == "web_fetch":
         return "web_browsing"
     if tool.startswith("desktop_"):

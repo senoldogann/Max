@@ -15,6 +15,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.json_types import JsonObject
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, ToolCall
 from maxd.recovery import recover_interrupted_runs
@@ -44,7 +45,9 @@ def _client(tmp_path: Path) -> tuple[Settings, httpx.Client]:
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
     return settings, client
 

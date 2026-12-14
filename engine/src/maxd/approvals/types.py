@@ -34,7 +34,7 @@ type DecidedCredentialKind = Literal["bearer", "device_proof"]
 #: kind to their own icon; an unknown kind from a newer engine reads as
 #: generic there, so adding a kind here never breaks an older app.
 type ApprovalIcon = Literal[
-    "browser", "desktop", "mail", "github", "memory", "goal", "settings", "generic"
+    "browser", "desktop", "mail", "github", "memory", "goal", "settings", "calendar", "generic"
 ]
 #: The closed set of card-title kinds. The engine sends the kind plus typed
 #: arguments and the apps word the question through their catalog (en + tr),
@@ -52,6 +52,8 @@ type ApprovalTitleKey = Literal[
     "memory_edit",
     "goal_read",
     "goal_update",
+    "calendar_create_event",
+    "calendar_create_reminder",
     "generic",
 ]
 
@@ -201,6 +203,8 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
             | "memory_edit"
             | "goal_read"
             | "goal_update"
+            | "calendar_create_event"
+            | "calendar_create_reminder"
         ):
             return cast(ApprovalTitleKey, raw)
         case _:
@@ -209,7 +213,9 @@ def title_key_of(raw: object) -> ApprovalTitleKey:
 
 def icon_of(raw: object) -> ApprovalIcon:
     match raw:
-        case "browser" | "desktop" | "mail" | "github" | "memory" | "goal" | "settings":
+        case (
+            "browser" | "desktop" | "mail" | "github" | "memory" | "goal" | "settings" | "calendar"
+        ):
             return cast(ApprovalIcon, raw)
         case _:
             return "generic"

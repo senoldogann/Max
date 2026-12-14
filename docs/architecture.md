@@ -18,3 +18,5 @@ The contract is the set of these files; this index only links them:
 - [Memory](architecture/memory.md)
 - [Hands](architecture/hands.md): shell, files and app launch behind the gate (planned).
 - [Apps](architecture/apps.md): Mac packaging and permissions, the iOS and Mac apps.
+- [Calendar and reminders](architecture/calendar.md): the Mac's own Calendar and Reminders through
+  EventKit, read and add, and how a write is approved.

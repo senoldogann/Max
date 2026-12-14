@@ -12,6 +12,7 @@ public enum ApprovalIcon: OpenEnum {
     case memory
     case goal
     case settings
+    case calendar
     case generic
     case unknown(String)
 
@@ -24,6 +25,7 @@ public enum ApprovalIcon: OpenEnum {
         case "memory": self = .memory
         case "goal": self = .goal
         case "settings": self = .settings
+        case "calendar": self = .calendar
         case "generic": self = .generic
         default: self = .unknown(rawValue)
         }
@@ -39,6 +41,7 @@ public enum ApprovalIcon: OpenEnum {
         case .memory: return "memory"
         case .goal: return "goal"
         case .settings: return "settings"
+        case .calendar: return "calendar"
         case .generic: return "generic"
         case .unknown(let raw): return raw
         }
@@ -68,6 +71,8 @@ public enum ApprovalTitleKey: OpenEnum {
     case memoryEdit
     case goalRead
     case goalUpdate
+    case calendarCreateEvent
+    case calendarCreateReminder
     case generic
     case unknown(String)
 
@@ -84,6 +89,8 @@ public enum ApprovalTitleKey: OpenEnum {
         case "memory_edit": self = .memoryEdit
         case "goal_read": self = .goalRead
         case "goal_update": self = .goalUpdate
+        case "calendar_create_event": self = .calendarCreateEvent
+        case "calendar_create_reminder": self = .calendarCreateReminder
         case "generic": self = .generic
         default: self = .unknown(rawValue)
         }
@@ -103,6 +110,8 @@ public enum ApprovalTitleKey: OpenEnum {
         case .memoryEdit: return "memory_edit"
         case .goalRead: return "goal_read"
         case .goalUpdate: return "goal_update"
+        case .calendarCreateEvent: return "calendar_create_event"
+        case .calendarCreateReminder: return "calendar_create_reminder"
         case .generic: return "generic"
         case .unknown(let raw): return raw
         }

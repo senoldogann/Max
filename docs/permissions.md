@@ -6,7 +6,7 @@ enforces the stored policy in the approval gate: explicit Ask and Block apply in
 mode, Block beats Ask beats Allow across the applicable categories, an unreadable policy
 fails closed for categorized tools, a mid-run change to Block expires pending cards in
 that category, Memory Block/Ask reaches the nightly consolidation, and `desktop_act`
-against Max or MaxAgent is hard-denied. The device API is API 3 (see
+against Max or MaxAgent is hard-denied. The device API is API 4 (see
 [Architecture](architecture/engine-api.md), Versions).
 Loosening needs a biometric device proof ([Device proof](device-proof.md)): a `PATCH` that
 would loosen any mode without a valid proof answers 403 `needs_device_proof` and writes
@@ -31,7 +31,7 @@ under the rows says what Default means in each chat mode.
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |
 | `delete` | Deleting / Silme işlemleri | A resolved destructive control or deletion shortcut. Editing text with Backspace is not deleting a file. |
-| `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
+| `system_settings` | System settings / Sistem ayarları | A resolved mutation in System Settings; also Return in a terminal, or Run or Cmd+R in a script app, which runs code; opening or reading a browser page on the owner's own network (loopback, private, link-local or tailnet addresses, `localhost` and `.local` names); an event or reminder Max adds to the Mac's own Calendar or Reminders through EventKit, which changes the owner's data outside any web page or app window (reading that calendar and those reminders is not gated); and a SOUL.md write, which changes standing behavior; it is Memory too, so a Block on either refuses it. A SOUL.md write asks in every mode, Full Auto included; Allow cannot relax it below Ask. |
 
 The choice labels are “Default” / “Varsayılan” (Inherit), “Allow” / “İzin ver,”
 “Ask” / “Sor,” and “Block” / “Engelle.” Inherit uses the saved mode: Ask Risky

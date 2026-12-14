@@ -12,6 +12,7 @@ import httpx
 from fastapi import FastAPI
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.api.listeners import serve_sockets
 from maxd.api.settings import RestartSignal
 from maxd.settings import FILE_KEYS, Settings
@@ -36,7 +37,10 @@ def _app(tmp_path: Path) -> tuple[FastAPI, dict[str, str]]:
     settings = Settings.load({"MAX_DATA_DIR": str(tmp_path)})
     application = create_app(settings, None)
     token = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
-    return application, {"X-Max-API": "3", "Authorization": f"Bearer {token.read_text().strip()}"}
+    return application, {
+        "X-Max-API": str(API_VERSION),
+        "Authorization": f"Bearer {token.read_text().strip()}",
+    }
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
@@ -92,7 +96,10 @@ def _put_restarts(tmp_path: Path, local: socket.socket, phone: socket.socket) ->
             time.sleep(0.05)
         response = client.put(
             "/v1/settings",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token.read_text().strip()}"},
+            headers={
+                "X-Max-API": str(API_VERSION),
+                "Authorization": f"Bearer {token.read_text().strip()}",
+            },
             json={"apns_topic": "prod.max.engine"},
             timeout=HANG_GUARD_SECONDS,
         )
@@ -135,7 +142,7 @@ def test_only_the_mac_listener_and_the_local_device_reach_settings(tmp_path: Pat
     tail = cast(FastAPI, app.state.tailnet_app)
     paired = DeviceTokenStore(cast(Settings, app.state.settings).database_path)
     paired_auth = {
-        "X-Max-API": "3",
+        "X-Max-API": str(API_VERSION),
         "Authorization": f"Bearer {paired.create_device_token('phone')}",
     }
 

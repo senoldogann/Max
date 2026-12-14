@@ -23,6 +23,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.api.app import MemoryMaintenance, create_app_with_maintenance
+from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -93,7 +94,7 @@ class _Setup:
         )
         devices = DeviceTokenStore(self.settings.database_path)
         self.headers = {
-            "X-Max-API": "3",
+            "X-Max-API": str(API_VERSION),
             "Authorization": f"Bearer {devices.create_device_token('phone')}",
         }
 

@@ -27,6 +27,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.api import create_app_with_browser
+from maxd.api.auth import API_VERSION
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
@@ -179,7 +180,8 @@ def test_owner_control_refuses_actions_until_released_and_looked_again(tmp_path:
                 before = _add_ref(opened.text)
                 assert not (await tools.call(RUN, "desktop_look", {})).is_error
                 async with connect(
-                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+                    f"ws://127.0.0.1:{port}/v1/live",
+                    additional_headers={"X-Max-API": str(API_VERSION)},
                 ) as live:
                     await live.send(json.dumps({"token": token}))
                     await _hand(live, Holder.OWNER)
@@ -227,7 +229,8 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
             async with _running(app) as port:
                 assert not (await tools.call(RUN, "desktop_look", {})).is_error
                 async with connect(
-                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+                    f"ws://127.0.0.1:{port}/v1/live",
+                    additional_headers={"X-Max-API": str(API_VERSION)},
                 ) as live:
                     await live.send(json.dumps({"token": token}))
                     await _hand(live, Holder.OWNER)

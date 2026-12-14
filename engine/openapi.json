@@ -3,7 +3,7 @@
   "info": {
     "title": "Max engine",
     "version": "0.1.0",
-    "x-max-api-version": 3
+    "x-max-api-version": 4
   },
   "paths": {
     "/v1/health": {
@@ -2267,6 +2267,7 @@
           "memory",
           "goal",
           "settings",
+          "calendar",
           "generic"
         ]
       },
@@ -2600,6 +2601,8 @@
           "memory_edit",
           "goal_read",
           "goal_update",
+          "calendar_create_event",
+          "calendar_create_reminder",
           "generic"
         ]
       },

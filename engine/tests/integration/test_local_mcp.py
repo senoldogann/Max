@@ -27,6 +27,7 @@ from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app_with_mcp
+from maxd.api.auth import API_VERSION
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.providers.base import ChatMessage, Done, Provider, StreamEvent, TextDelta, ToolCall
@@ -329,7 +330,7 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             asyncio.timeout(HANG_GUARD_SECONDS),
             httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{settings.port}",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"},
                 timeout=HANG_GUARD_SECONDS,
                 trust_env=False,
             ) as client,

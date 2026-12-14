@@ -219,6 +219,28 @@ def _goal(category: ApprovalCategory, target: ToolTarget, update: bool) -> Appro
     )
 
 
+def _calendar_write(
+    category: ApprovalCategory, target: ToolTarget, event: bool
+) -> ApprovalPresentation:
+    """Adding one event or reminder: its title, when, and where it lands.
+
+    The headline names the item so the owner recognizes the request; the
+    When row is built by the engine from the resolved instants, never from
+    the model's words, and the calendar or list row appears only when the
+    owner named one (the default is the Mac's own).
+    """
+    return ApprovalPresentation(
+        "calendar_create_event" if event else "calendar_create_reminder",
+        ApprovalTitleArgs(control=clean_label(target.name, 100)),
+        "calendar",
+        _rows(
+            _row("When", clean_label(target.when, 80)),
+            _row("Calendar" if event else "List", clean_label(target.place, 100)),
+            _category(category),
+        ),
+    )
+
+
 def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     return ApprovalPresentation(
         "generic",
@@ -269,6 +291,10 @@ def approval_presentation(
             return _goal(category, target, update=False)
         case "goal_create" | "goal_update_progress" | "schedule_create":
             return _goal(category, target, update=True)
+        case "calendar_create_event":
+            return _calendar_write(category, target, event=True)
+        case "reminders_create":
+            return _calendar_write(category, target, event=False)
         case _:
             return _generic(category, target)
 
@@ -368,6 +394,8 @@ def presentation_from_stored(
         if isinstance(target.get("bundle_id"), str)
         else None,
         key=str(target["key"]) if isinstance(target.get("key"), str) else None,
+        when=str(target["when"]) if isinstance(target.get("when"), str) else None,
+        place=str(target["place"]) if isinstance(target.get("place"), str) else None,
         text="•" * text_length if isinstance(text_length, int) else None,
         fields=tuple(field for field in fields if isinstance(field, str))
         if isinstance(fields, list)

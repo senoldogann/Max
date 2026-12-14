@@ -63,6 +63,9 @@ def target_details(target: ToolTarget) -> JsonObject:
         "role": clean_label(target.role, 32),
         "name": clean_label(target.name, 100),
         "key": clean_label(target.key, 40),
+        # A calendar write's resolved window and its calendar or list name.
+        "when": clean_label(target.when, 80),
+        "place": clean_label(target.place, 100),
         # Do not put typed passwords, card details, or private text in API/event logs.
         "text_length": len(target.text) if target.text is not None else None,
         # Form field names only, never their values.
@@ -87,7 +90,7 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         "system_settings": "System settings",
     }[category]
     parts = [f"{title}: {quoted('action')}"]
-    for field in ("host", "bundle_id", "role", "name", "key"):
+    for field in ("host", "bundle_id", "role", "name", "key", "when", "place"):
         if value := quoted(field):
             parts.append(f"{field.replace('_', ' ')} {value}")
     if isinstance(length := details["text_length"], int):

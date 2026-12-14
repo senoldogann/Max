@@ -153,6 +153,7 @@ public func approvalIconGlyph(_ icon: ApprovalIcon) -> MaxIcon {
     case .memory: return .fileText
     case .goal: return .goals
     case .settings: return .settings
+    case .calendar: return .calendar
     case .generic: return .shieldCheck
     case .unknown: return .shieldCheck
     }
@@ -211,6 +212,9 @@ private func approvalDetailLabel(_ label: String, locale: Locale) -> String {
     case "Typed text": key = "Typed text"
     case "File": key = "File"
     case "Goal": key = "Goal"
+    case "When": key = "When"
+    case "Calendar": key = "Calendar"
+    case "List": key = "List"
     case "Category": key = "Category"
     default: key = nil
     }

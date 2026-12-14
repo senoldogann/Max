@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
+from maxd.api.auth import API_VERSION
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName, Settings
 from maxd.store import MIGRATIONS, DeviceTokenStore, connect
@@ -20,7 +21,9 @@ def _client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     return cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(
+            app, headers={"X-Max-API": str(API_VERSION), "Authorization": f"Bearer {token}"}
+        ),
     )
 
 
