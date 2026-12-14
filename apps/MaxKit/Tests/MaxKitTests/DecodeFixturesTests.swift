@@ -288,6 +288,8 @@ final class DecodeFixturesTests: XCTestCase {
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "PrivacySummary": _ = try decoder.decode(PrivacySummary.self, from: data)
+        case "EraseReport": _ = try decoder.decode(EraseReport.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }
