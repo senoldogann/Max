@@ -42,6 +42,11 @@ public struct SchedulesScreen: View {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, 8)
                 }
+                // Only beside rows to hold, or while a hold is on and
+                // there is no other way to release it.
+                if let holdPaused = session.holdPaused, holdPaused || !session.schedules.isEmpty {
+                    holdRow
+                }
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,6 +112,54 @@ public struct SchedulesScreen: View {
             rows
             createRow
         }
+    }
+
+    /// "Pause all schedules": the scheduler-wide hold, above the rows it
+    /// holds. On stops new starts only; a task already running keeps
+    /// going (Stop everything is the way to end those).
+    private var holdRow: some View {
+        HStack(alignment: .center, spacing: 12) {
+            MaxIcon.clockThree.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxTheme.Spacing.rowIconSize, height: MaxTheme.Spacing.rowIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(width: MaxTheme.Spacing.rowIconColumn)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                MaxTheme.text(localized("Pause all schedules"), style: .rowTitle)
+                if session.holdPaused == true {
+                    MaxTheme.text(
+                        localized("No schedule will start. Tasks already running keep going."),
+                        style: .caption
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: holdBinding) {
+                Text(localized("Pause all schedules"))
+            }
+            .toggleStyle(.maxSwitch)
+            .labelsHidden()
+            .disabled(session.isHoldChanging)
+            .accessibilityIdentifier("schedules-pause-all")
+        }
+        .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+    }
+
+    /// The hold switch; flipping it asks the session to pause or resume
+    /// every schedule at once.
+    private var holdBinding: Binding<Bool> {
+        Binding(
+            get: { session.holdPaused ?? false },
+            set: { isOn in
+                if isOn != (session.holdPaused ?? false) {
+                    Task { await session.setHoldPaused(isOn) }
+                }
+            }
+        )
     }
 
     private var rows: some View {

@@ -350,4 +350,16 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    # Migration 21 (task 448): the scheduler-wide hold. One singleton row,
+    # like permission_policy, so "pause all schedules" survives a restart
+    # instead of silently resuming on the next launch. No row is inserted:
+    # a missing row reads as not paused, and the first PUT creates it.
+    # Additive only.
+    """
+    CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
+    """,
 )

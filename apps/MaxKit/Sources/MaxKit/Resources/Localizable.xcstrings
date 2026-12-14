@@ -3067,6 +3067,22 @@
         }
       }
     },
+    "No schedule will start. Tasks already running keep going." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No schedule will start. Tasks already running keep going."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbir zamanlama başlamaz. Zaten çalışan görevler devam eder."
+          }
+        }
+      }
+    },
     "Not asked" : {
       "localizations" : {
         "en" : {
@@ -6465,6 +6481,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“%@” silinecek."
+          }
+        }
+      }
+    },
+    "Pause all schedules" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause all schedules"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tüm zamanlamaları duraklat"
           }
         }
       }

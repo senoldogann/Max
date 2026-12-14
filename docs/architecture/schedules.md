@@ -11,7 +11,11 @@
   zone, never UTC by default; if that zone cannot be read the request gets a 503 with the reason. A cron whose
   wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
   too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
-  localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
+  localize. A scheduler-wide hold, `GET` and `PUT /v1/schedules/hold`, pauses every schedule at once and
+  survives a restart: while it is on the scheduler starts nothing, built-in checks included, and each schedule
+  keeps its own on/off state. Releasing it fires only the latest missed slot, like a wake. A hold that cannot be
+  read counts as on (the tick is logged) rather than starting work the owner paused.
+  A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
   the task, do not set up a schedule.") that is never stored in its conversation. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its

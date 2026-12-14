@@ -18,6 +18,8 @@ from maxd.schedules.models import (
     ScheduleCreate,
     ScheduleOut,
     SchedulePatch,
+    SchedulerHoldIn,
+    SchedulerHoldOut,
     schedule_blocked,
 )
 from maxd.schedules.scheduler import Clock
@@ -200,6 +202,16 @@ def register_schedules(
     @router.get("/v1/schedules")
     def list_schedules(filters: Annotated[ScheduleFilter, Query()]) -> list[ScheduleOut]:
         return [_out(schedule, configured_provider) for schedule in store.list(filters.goal_id)]
+
+    # The hold routes come before /v1/schedules/{schedule_id}: "hold"
+    # would otherwise read as a schedule id.
+    @router.get("/v1/schedules/hold")
+    def get_scheduler_hold() -> SchedulerHoldOut:
+        return store.scheduler_hold()
+
+    @router.put("/v1/schedules/hold")
+    async def set_scheduler_hold(body: SchedulerHoldIn) -> SchedulerHoldOut:
+        return await _change(changed, lambda: store.set_scheduler_hold(body.paused))
 
     @router.post("/v1/schedules", status_code=201)
     async def create_schedule(

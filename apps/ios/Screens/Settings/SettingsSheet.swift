@@ -54,6 +54,11 @@ struct SettingsSheet: View {
                     ReportSettingsCard(
                         center: reportCenter, onReportProblem: onReportProblem
                     )
+                    // The kill switch needs a live engine to talk to;
+                    // without one there is nothing it could stop.
+                    if case .connected(let client, _) = connection {
+                        StopEverythingCard(client: client)
+                    }
                 }
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                 .padding(.bottom, MaxTheme.Spacing.screenMargin)

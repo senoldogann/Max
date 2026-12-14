@@ -56,6 +56,10 @@ private struct SchedulePatchRequest: Encodable {
     }
 }
 
+private struct SchedulerHoldRequest: Encodable {
+    var paused: Bool
+}
+
 private struct ApprovalModeRequest: Encodable {
     var approvalMode: ApprovalMode
     /// Nil sends no field at all: tightening needs no proof.
@@ -281,6 +285,19 @@ public actor MaxClient {
 
     public func listSchedules() async throws -> [Schedule] {
         try await perform(.get, path: "v1/schedules")
+    }
+
+    /// The scheduler-wide hold: whether every schedule is paused at once.
+    public func schedulerHold() async throws -> SchedulerHold {
+        try await perform(.get, path: "v1/schedules/hold")
+    }
+
+    /// Pauses or resumes every schedule at once and returns the hold as
+    /// maxd stored it. Individual schedules keep their own on/off state.
+    public func setSchedulerHold(paused: Bool) async throws -> SchedulerHold {
+        try await perform(
+            .put, path: "v1/schedules/hold", body: SchedulerHoldRequest(paused: paused)
+        )
     }
 
     /// Creates a schedule. One born in Full Auto carries the device

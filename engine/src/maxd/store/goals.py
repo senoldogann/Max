@@ -16,6 +16,7 @@ from maxd.schedules.models import (
     GoalSpec,
     ScheduleOut,
     SchedulePatch,
+    SchedulerHoldOut,
     ScheduleSpec,
     schedule_create_proof_target,
 )
@@ -342,6 +343,32 @@ class ScheduleStore:
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:
             return db.execute("DELETE FROM schedules WHERE id=?", (schedule_id,)).rowcount == 1
+
+    def scheduler_hold(self) -> SchedulerHoldOut:
+        """The scheduler-wide hold; no stored row yet reads as not paused."""
+        with _connection(self.database_path) as db:
+            row = db.execute(
+                "SELECT paused, updated_at FROM scheduler_state WHERE id = 1"
+            ).fetchone()
+            if row is None:
+                return SchedulerHoldOut(paused=False, updated_at=None)
+            data = dict(row)
+            data["paused"] = bool(data["paused"])
+            return SchedulerHoldOut.model_validate(data)
+
+    def set_scheduler_hold(self, paused: bool) -> SchedulerHoldOut:
+        """Store the hold and read it back, stamped at the write."""
+        with _connection(self.database_path) as db:
+            row = db.execute(
+                """INSERT INTO scheduler_state(id, paused, updated_at) VALUES (1, ?, ?)
+                   ON CONFLICT(id) DO UPDATE SET paused = excluded.paused,
+                       updated_at = excluded.updated_at
+                   RETURNING paused, updated_at""",
+                (int(paused), _now()),
+            ).fetchone()
+            data = dict(_required(row))
+            data["paused"] = bool(data["paused"])
+            return SchedulerHoldOut.model_validate(data)
 
     def record_success(self, schedule_id: str) -> None:
         """A scheduled run finished: its failure streak is over."""

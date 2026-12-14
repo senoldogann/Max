@@ -269,7 +269,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
   and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
   with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
-  edits it. With none, a muted clock circle, one
+  edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
+  with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
+  title says that no schedule will start and that tasks already running keep going, and the row is not
+  drawn at all while the engine does not answer the hold route. With none, a muted clock circle, one
   sentence and a primary Create capsule. Creating and editing share one large sheet: a navigation bar with
   Cancel and Create or Save and no title, then the centered `sheetTitle` heading the page (it wraps, never
   truncates, at every Dynamic Type size), then `groupedSurface` cards on `groupedBackground` — the prompt,
@@ -285,7 +288,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
   start 52 pt from the card's edge, a `body` label, and a 20 pt `textSecondary` `chevron-right` on rows that push a
   page (a row that opens a sheet has none). Dividers are hairlines inset 16 pt on both sides. A destructive action
-  is its own one-row card a section below, its label in `destructiveText`. Notes about a card are `caption` footers
+  is its own one-row card a section below, its label in `destructiveText`. Settings ends with the report card and,
+  while the engine is connected, that destructive "Stop everything" card: it asks in an alert first, then stops
+  every run and says in a `caption` footer how many tasks it stopped or that nothing was running; schedules keep
+  their own on/off state, so the hold above is what stops future starts. Notes about a card are `caption` footers
   under it, inset 16 pt. The system navigation bar stays hidden on the root and on every pushed page; the same
   header (centered title, one 44 pt circle: close on the root, back on a pushed page) is pinned above the scroll
   view, so the top inset never changes during a push or pop and the header never scrolls away. The header has no

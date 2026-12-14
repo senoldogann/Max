@@ -13,6 +13,12 @@ public final class SchedulesSession {
     public private(set) var schedules: [Schedule] = []
     public private(set) var isLoading = false
     public private(set) var failure: String?
+    /// Whether every schedule is paused at once, or nil while unknown
+    /// (not loaded yet, or the engine does not answer the hold route):
+    /// the screen then shows no pause-all switch.
+    public private(set) var holdPaused: Bool?
+    /// True while a pause-all change is in flight.
+    public private(set) var isHoldChanging = false
     /// The editor sheet's own error, kept apart from the list's `failure`
     /// so a refused create or edit does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
@@ -42,7 +48,33 @@ public final class SchedulesSession {
         } catch {
             failure = scheduleErrorMessage(for: error)
         }
+        // The hold rides along: an engine before the hold route answers 404
+        // and leaves the switch hidden, while the schedules above still
+        // show. Any other failure is the screen's, not a silent one.
+        do {
+            holdPaused = try await client.schedulerHold().paused
+        } catch MaxClientError.http(statusCode: 404, body: _) {
+            holdPaused = nil
+        } catch {
+            if failure == nil {
+                failure = scheduleErrorMessage(for: error)
+            }
+        }
         isLoading = false
+    }
+
+    /// Pauses or resumes every schedule at once. A failure keeps the
+    /// stored state and lands in `failure`, like a row switch.
+    public func setHoldPaused(_ paused: Bool) async {
+        guard !isHoldChanging, holdPaused != paused else { return }
+        isHoldChanging = true
+        failure = nil
+        do {
+            holdPaused = try await client.setSchedulerHold(paused: paused).paused
+        } catch {
+            failure = scheduleErrorMessage(for: error)
+        }
+        isHoldChanging = false
     }
 
     /// Loads when the screen appears, unless the last load is younger than

@@ -95,6 +95,66 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
     asyncio.run(scenario())
 
 
+def test_scheduler_hold_blocks_firing_until_released_and_survives_restart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        provider = RecordingProvider()
+        clock = FakeClock("2026-12-10T08:59:50Z")
+        monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+        app = create_app(settings, provider)
+        token = DeviceTokenStore(settings.database_path).create_device_token("test")
+        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+        seed_schedule(
+            settings,
+            ScheduleSpec(prompt="Summarize", kind="cron", cron="0 9 * * *"),
+        )
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://test", headers=headers
+            ) as client,
+        ):
+            assert await clock.slept() == 10.0
+            held = await client.put("/v1/schedules/hold", json={"paused": True})
+            assert held.status_code == 200 and held.json()["paused"] is True
+            await clock.advance("2026-12-10T09:00:00Z")
+            assert await clock.slept() == 60.0
+            assert run_ids(settings) == []
+            await clock.advance("2026-12-10T09:05:00Z")
+            assert await clock.slept() == 60.0
+            assert run_ids(settings) == []
+
+        # The hold is stored, so a restart does not resume the schedules.
+        restarted = create_app(settings, provider)
+        async with (
+            restarted.router.lifespan_context(restarted),
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=restarted),
+                base_url="http://test",
+                headers=headers,
+            ) as client,
+        ):
+            assert await clock.slept() == 60.0
+            await clock.advance("2026-12-10T09:06:00Z")
+            assert await clock.slept() == 60.0
+            assert run_ids(settings) == []
+
+            released = await client.put("/v1/schedules/hold", json={"paused": False})
+            assert released.status_code == 200 and released.json()["paused"] is False
+            assert await clock.slept() == 60.0
+            [run_id] = run_ids(settings)
+            await wait_done(settings, run_id)
+            assert provider.messages == [[ChatMessage(role="user", text="Summarize")]]
+            # Releasing fires the latest missed slot once, not every slot.
+            await clock.advance("2026-12-10T09:07:00Z")
+            assert await clock.slept() == 60.0
+            assert run_ids(settings) == [run_id]
+
+    asyncio.run(scenario())
+
+
 def test_a_finished_schedule_opens_its_own_chat_and_feed_shows_the_final_turn(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

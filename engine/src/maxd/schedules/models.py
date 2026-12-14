@@ -324,6 +324,23 @@ class ScheduleOut(ScheduleSpec):
     blocked: ScheduleBlocked | None = None
 
 
+class SchedulerHoldIn(_Model):
+    """The hold body: whether every schedule is paused at once."""
+
+    paused: StrictBool
+
+
+class SchedulerHoldOut(_Model):
+    """The scheduler-wide hold, as read and as written back.
+
+    ``updated_at`` is null until the hold is first set, so a fresh store
+    reads as not paused instead of as left unchanged by someone.
+    """
+
+    paused: StrictBool
+    updated_at: AwareDatetime | None
+
+
 def schedule_blocked(schedule: ScheduleOut, configured_provider: str) -> ScheduleBlocked | None:
     """Why ``schedule`` cannot run while maxd runs ``configured_provider``.
 

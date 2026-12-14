@@ -75,6 +75,18 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(schedules.map(\.kind), [.once, .cron])
     }
 
+    func testSchedulerHoldDecodesFromRealMaxd() throws {
+        let unset = try decode(
+            SchedulerHold.self, from: #"{"paused":false,"updated_at":null}"#
+        )
+        XCTAssertEqual(unset, SchedulerHold(paused: false, updatedAt: nil))
+        let held = try decode(
+            SchedulerHold.self,
+            from: #"{"paused":true,"updated_at":"2026-12-13T09:00:00Z"}"#
+        )
+        XCTAssertEqual(held, SchedulerHold(paused: true, updatedAt: "2026-12-13T09:00:00Z"))
+    }
+
     // MARK: - Encoding requests
 
     func testGoalSpecEncodesSnakeCase() throws {
