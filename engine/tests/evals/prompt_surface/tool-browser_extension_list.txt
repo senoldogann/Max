@@ -1,6 +1,6 @@
 {
   "name": "browser_extension_list",
-  "description": "List the unpacked extensions loaded into Max's own browser, with the id browser_extension_remove takes. Read only.",
+  "description": "List the unpacked extensions loaded into Max's own browser, with the id browser_extension_remove takes.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {},

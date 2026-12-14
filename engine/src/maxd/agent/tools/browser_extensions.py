@@ -100,12 +100,10 @@ class BrowserExtensionTools:
                 (
                     _spec(
                         "browser_extension_load",
-                        "Load an unpacked Chrome extension, from the folder that holds its "
-                        "manifest.json, into Max's own browser. It runs in every tab from then "
-                        "on. The owner approves the install and, separately, whether Max loads "
-                        "it again at each start; without that second approval it is gone at the "
-                        "next start. Chrome runs a copy of the folder, so load it again after "
-                        "changing the folder.",
+                        "Load an unpacked Chrome extension from its folder into Max's own "
+                        "browser. The owner approves the install, then whether Max loads it "
+                        "again at each start; without that second approval it is gone at the "
+                        "next start.",
                         _Load,
                     ),
                     self.load,
@@ -114,7 +112,7 @@ class BrowserExtensionTools:
                     _spec(
                         "browser_extension_list",
                         "List the unpacked extensions loaded into Max's own browser, with the "
-                        "id browser_extension_remove takes. Read only.",
+                        "id browser_extension_remove takes.",
                         _List,
                     ),
                     self.listed,
@@ -122,8 +120,8 @@ class BrowserExtensionTools:
                 (
                     _spec(
                         "browser_extension_remove",
-                        "Remove an extension browser_extension_load loaded. It stays loaded "
-                        "until the next start of Max's browser, and is not loaded again.",
+                        "Remove an extension browser_extension_load loaded; it is not loaded "
+                        "again.",
                         _Remove,
                     ),
                     self.remove,
