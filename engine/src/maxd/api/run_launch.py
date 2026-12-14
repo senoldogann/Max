@@ -46,6 +46,7 @@ from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
 from maxd.api.scheduled_launch import scheduled_claim
 from maxd.api.scheduled_queue import HookCall, QueueItem, ScheduledQueue
+from maxd.api.scheduled_retry import ScheduledRetry
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
@@ -72,6 +73,12 @@ from maxd.store.goals import ScheduleStore
 from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
+from maxd.store.run_resume import (
+    claim_manual_resume,
+    load_cut_off,
+    provider_supports_resume,
+    resume_note_for,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +93,17 @@ class StopAllIncomplete(Exception):
     def __init__(self, run_ids: tuple[str, ...]) -> None:
         super().__init__(f"{len(run_ids)} run(s) could not be stopped: {', '.join(run_ids)}")
         self.run_ids = run_ids
+
+
+def _with_resume_note(plan: RunPlan, note: str) -> RunPlan:
+    """The same plan, with the resume note appended to its system prompt."""
+    prompt = plan.prompt
+
+    def briefed() -> ProviderPrompt:
+        built = prompt()
+        return ProviderPrompt(built.history, built.system.rstrip() + "\n\n" + note + "\n")
+
+    return replace(plan, prompt=briefed)
 
 
 class RunLauncher:
@@ -134,6 +152,15 @@ class RunLauncher:
             self._launch_queued,
             self._paused,
             self._scheduler_held,
+        )
+        self._retry = ScheduledRetry(
+            settings.database_path,
+            settings.provider,
+            limits.scheduled_retry_seconds,
+            limits.scheduled_concurrency,
+            self.advances.advance,
+            self._paused,
+            now,
         )
         self._closing = False
         self._stopping_all = 0
@@ -203,6 +230,11 @@ class RunLauncher:
                 self._scheduled.ended(run.id)
                 if not task.cancelled():
                     self.advances.advance(run.conversation_id)
+                # A scheduled run cut off with no outward call claims its
+                # one retry here, whatever ended it (provider error,
+                # watchdog, crash); a shutdown cancel claims too, and the
+                # pending claim fires after the restart.
+                self._retry.run_ended(run.id, run.schedule_id)
             finally:
                 self._keep_awake.run_ended()
 
@@ -840,9 +872,16 @@ class RunLauncher:
             )
             plan = RunPlan(prompt, self._go_tools, keep_event, self.settings.claude_choice)
         else:
+            note = resume_note_for(self.settings.database_path, run.id)
+            if note is not None and (not history or history[-1].role != "user"):
+                # A resume stores no owner message; the provider still needs
+                # the history to end with a user turn.
+                history.append(ChatMessage("user", "Continue the interrupted task."))
             plan = self._chat_plan(
                 system_zone, history, run.approval_mode, False, self.settings.claude_choice
             )
+            if note is not None:
+                plan = _with_resume_note(plan, note)
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def _start_claimed_schedule(self, run: Run) -> None:
@@ -866,8 +905,13 @@ class RunLauncher:
         plan = claim.plan
         if self.settings.provider == "opencode-go":
             # Go gets only the snapshotted schedule prompt and no tools
-            # (task 374); the claim's desktop/provider failure stands.
+            # (task 374); the claim's desktop/provider failure stands. A
+            # resume run stores no prompt of its own: it never runs empty.
             current = current_chat_text(self.settings.database_path, run)
+            if current is None and claim.failure is None:
+                claim = replace(
+                    claim, failure=StartFailure("No current Go schedule prompt was found.", False)
+                )
             plan = RunPlan(
                 PublicGoPrompt(
                     current or "",
@@ -888,7 +932,37 @@ class RunLauncher:
         self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:
+        self._retry.startup()
         self._resume_queue_except(frozenset(), 1)
+
+    def resume_run(self, run_id: str) -> tuple[str, str | None]:
+        """Resume a cut-off run at the owner's request (task 333).
+
+        Returns ``(outcome, new_run_id)``: ``created``, ``unknown``,
+        ``not_resumable``, ``provider_mismatch`` or ``provider_unsupported``
+        (neither of the last two consumes the once-only resume). Raises
+        ``EngineClosing`` while closing.
+        """
+        self.refuse_when_closing()
+        cut_off = load_cut_off(self.settings.database_path, run_id)
+        if cut_off is None:
+            return "unknown", None
+        if not provider_supports_resume(self.settings.provider):
+            # Refused before the claim, so switching back keeps the resume.
+            return "provider_unsupported", None
+        if not cut_off.eligible:
+            return "not_resumable", None
+        if cut_off.run.provider not in (None, self.settings.provider):
+            return "provider_mismatch", None
+        new_run_id = claim_manual_resume(
+            self.settings.database_path, run_id, cut_off.note, self.settings.provider
+        )
+        if new_run_id is None:
+            return "not_resumable", None
+        # The owner's resume un-holds the chat, as an owner message does.
+        self.advances.release(cut_off.run.conversation_id)
+        self._advance(cut_off.run.conversation_id)
+        return "created", new_run_id
 
     def _resume_queue_except(self, held: frozenset[str], attempt: int) -> None:
         """Advance every waiting chat not in ``held``, then drain the scheduled queue.
@@ -910,6 +984,7 @@ class RunLauncher:
                     self.advances.advance(chat)
         finally:
             self._scheduled.drain()
+            self._retry.poke()
 
     def scheduled(self, due: DueSlot) -> None:
         """Fire one due slot, unless its provider is not the configured one.
@@ -1084,6 +1159,7 @@ class RunLauncher:
 
     async def close(self) -> None:
         self.begin_closing()
+        self._retry.close()
         # A run being finalized is already cancelled once by its
         # finalization; cancelling it again could cut its cleanup short.
         # Wait for the finalization instead, so shutdown returns only

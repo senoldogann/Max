@@ -68,6 +68,8 @@ class ActivityItemOut(BaseModel):
     actions: list[ActivityActionKind]
     conversation_title: str | None
     is_main_chat: bool
+    #: The run was cut off and may be resumed (task 333); additive.
+    can_resume: bool = False
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -102,6 +104,7 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 actions=list(item.actions),
                 conversation_title=item.conversation_title,
                 is_main_chat=item.is_main_chat,
+                can_resume=item.can_resume,
             )
             for item in items
         ]

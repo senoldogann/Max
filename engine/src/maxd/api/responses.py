@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from maxd.approvals.types import (
     ApprovalCategory,
+    ApprovalDetailKind,
     ApprovalIcon,
     ApprovalResolution,
     ApprovalTitleKey,
@@ -60,11 +61,17 @@ class ConversationChangeOut(BaseModel):
 
 
 class MessageFailureOut(BaseModel):
-    """The error that ended the run a user message started, when it left no reply."""
+    """The error that ended the run a user message started, when it left no reply.
+
+    ``can_resume`` says the run was cut off and the owner may resume it
+    through ``POST /v1/runs/{run_id}/resume`` (task 333); additive, and
+    false for every failure an older engine would have shown.
+    """
 
     code: ErrorCode
     message: str
     error_detail: RunErrorDetail | None = None
+    can_resume: bool = False
 
 
 ChatRunState = Literal["queued", "running", "done", "error"]
@@ -262,6 +269,7 @@ class ApprovalDetailEvent(BaseModel):
     label: str
     value: str
     sensitive: bool = False
+    kind: ApprovalDetailKind = "detail"
 
 
 class ApprovalTitleArgsEvent(BaseModel):
