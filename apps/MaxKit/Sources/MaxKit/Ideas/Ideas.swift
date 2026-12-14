@@ -178,9 +178,9 @@ public func ideaIcon(_ kind: IdeaKind) -> MaxIcon {
     case .schedule: return .clockThree
     case .tracking: return .bell
     case .travel: return .globe
-    case .learning: return .lightbulb
+    case .learning: return .ideas
     case .documents: return .fileText
-    case .goals: return .squareCheck
+    case .goals: return .goals
     case .unknown: return .more
     }
 }

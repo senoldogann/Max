@@ -11,9 +11,9 @@ final class IdeaIconTests: XCTestCase {
         XCTAssertEqual(ideaIcon(.schedule), .clockThree)
         XCTAssertEqual(ideaIcon(.tracking), .bell)
         XCTAssertEqual(ideaIcon(.travel), .globe)
-        XCTAssertEqual(ideaIcon(.learning), .lightbulb)
+        XCTAssertEqual(ideaIcon(.learning), .ideas)
         XCTAssertEqual(ideaIcon(.documents), .fileText)
-        XCTAssertEqual(ideaIcon(.goals), .squareCheck)
+        XCTAssertEqual(ideaIcon(.goals), .goals)
     }
 
     func testAnUnknownKindKeepsTheNeutralGlyph() {
