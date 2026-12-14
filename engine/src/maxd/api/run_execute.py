@@ -20,6 +20,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
+from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.go_run import GoTools, PublicGoPrompt
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.text_job import TextJobInvalid
@@ -40,17 +41,20 @@ from maxd.providers.base import (
     RunEvent,
     StreamEvent,
     TextDelta,
+    ToolCall,
     event_to_dict,
 )
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import MessageItem, stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
+from maxd.schedules.due import DueSlot
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
+from maxd.tool_steps import ToolStepEvent, utc_now_iso, web_search_step
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -72,6 +76,7 @@ class RunToolAccess:
     tokens: RunTokens
     web_search: bool
     policy: PolicyStore
+    scheduled_actions: ScheduledActions | None = None
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
@@ -111,6 +116,7 @@ class RunPlan:
     choice: ModelChoice
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
+    due: DueSlot | None = None
 
 
 def owner_prompt(
@@ -141,7 +147,9 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """A chat or scheduled run records every provider event as it came."""
+    """Preserve tool identity, but never journal newly supplied replay field values."""
+    if isinstance(event, ToolCall) and event.name == "browser_action_run":
+        return ToolCall(event.id, event.name)
     return event
 
 
@@ -189,18 +197,23 @@ async def _stream_run(
     run: RunContext,
     plan: RunPlan,
     mcp: McpConnection | None,
+    prompt: ProviderPrompt | None = None,
+    attempt: ScheduleAttempt | None = None,
 ) -> _Outcome:
     store = RunStore(settings.database_path)
+    prompt = prompt if prompt is not None else plan.prompt()
     text: list[str] = []
-    prompt = plan.prompt()
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
+    system = prompt.system
+    if attempt is not None:
+        system += "\n\n" + attempt.provider_note()
     go = plan.access if isinstance(plan.access, GoTools) else None
     events = (
-        go.stream(provider, prompt, run)
+        go.stream(provider, ProviderPrompt(prompt.history, system), run)
         if go is not None and isinstance(provider, OpenCodeGo)
-        else provider.stream(prompt.history, prompt.system, mcp, plan.choice)
+        else provider.stream(prompt.history, system, mcp, plan.choice)
     )
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
@@ -235,6 +248,11 @@ async def _stream_run(
                 if kept is None:
                     continue
                 await persist_event(store, run.run_id, kept)
+                if isinstance(kept, ToolCall) and kept.name == "web_search":
+                    # The CLI's own search never reaches the MCP server, so
+                    # its step is built here from the stream's tool call:
+                    # outcome unknown, no duration, never the query.
+                    await persist_event(store, run.run_id, web_search_step(kept.id, utc_now_iso()))
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"
@@ -348,18 +366,66 @@ def _valid_go_plan(settings: Settings, provider: Provider, record: Run, plan: Ru
 
 
 async def _stream_with_lease(
-    settings: Settings, provider: Provider, run: RunContext, plan: RunPlan
-) -> _Outcome:
+    settings: Settings,
+    provider: Provider,
+    run: RunContext,
+    plan: RunPlan,
+    prompt: ProviderPrompt,
+    scheduled: ScheduledActions | None,
+) -> tuple[_Outcome, ScheduleAttempt | None]:
+    """Stream under the run's tool lease, replaying a schedule first.
+
+    The scheduled replay runs inside the lease, before the provider
+    turn, and its attempt comes back for the schedule bookkeeping.
+    A Go run has no scheduled actions (its access is ``GoTools`` or
+    nothing), so the replay can never reach it; its whole stream,
+    tool rounds included, stays inside the Go deadline.
+    """
     go = isinstance(provider, OpenCodeGo)
     deadline = asyncio.timeout(GO_TOTAL_SECONDS if go else None)
+    attempt: ScheduleAttempt | None = None
     try:
         async with deadline:
             with _tool_lease(plan.access, run) as connection:
-                return await _stream_run(settings, provider, run, plan, connection)
+                if scheduled is not None and plan.due is not None:
+                    attempt = await scheduled.before(run, plan.due)
+                    if attempt is not None:
+                        await persist_event(
+                            RunStore(settings.database_path),
+                            run.run_id,
+                            ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
+                        )
+                outcome = await _stream_run(
+                    settings, provider, run, plan, connection, prompt, attempt
+                )
+                return outcome, attempt
     except TimeoutError:
         if not deadline.expired():
             raise
-        return _Outcome(Error("timed_out", "OpenCode Go reached Max's 15-minute run limit."))
+        outcome = _Outcome(Error("timed_out", "OpenCode Go reached Max's 15-minute run limit."))
+        return outcome, attempt
+
+
+def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], None]:
+    """Persist a run's tool steps as they finish, in call order.
+
+    The write is synchronous, like the approval store's: a step lands
+    before the tool result returns to the model, so it can never race
+    the terminal event and be dropped after it. A store failure is
+    logged and never fails the call the step accounts for.
+    """
+    store = RunStore(database_path)
+
+    def record(step: ToolStepEvent) -> None:
+        try:
+            store.append_event(run_id, step)
+        except Exception as error:
+            logger.warning(
+                "tool_step_persist_failed",
+                extra={"run_id": run_id, "error": type(error).__name__},
+            )
+
+    return record
 
 
 async def execute_run(
@@ -374,7 +440,16 @@ async def execute_run(
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
+    run = RunContext(
+        record.id,
+        record.approval_mode,
+        record.schedule_id,
+        conversation_id=record.conversation_id,
+        schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
+    )
+    run.activity.step_sink = _step_sink(settings.database_path, record.id)
+    scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
+    attempt = None
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
@@ -382,7 +457,10 @@ async def execute_run(
         outcome = _Outcome(Error("unavailable", "This run cannot use OpenCode Go."))
     else:
         try:
-            outcome = await _stream_with_lease(settings, provider, run, plan)
+            prompt = plan.prompt()
+            outcome, attempt = await _stream_with_lease(
+                settings, provider, run, plan, prompt, scheduled
+            )
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
             outcome = _Outcome(Error("malformed", str(error)), "")
@@ -409,6 +487,13 @@ async def execute_run(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
     )
     if finalized:
+        if (
+            scheduled is not None
+            and plan.due is not None
+            and isinstance(outcome.event, Done)
+            and not run.activity.turn_ended()
+        ):
+            await scheduled.done(run, plan.due, attempt)
         await _notify_ended(
             notify, record, outcome, owner_visible, desktop_failure, schedule_failures
         )

@@ -133,7 +133,9 @@ def test_go_tools_use_real_policy_and_preserve_fences(tmp_path: Path, choice: Ch
     async def scenario() -> None:
         async with _start(tmp_path, choice) as run:
             await run.task
-            assert run.events() == ["tool_call", "text_delta", "done"]
+            # The web_fetch call records its tool_step (task 548) through
+            # the shared dispatch, exactly like an MCP call.
+            assert run.events() == ["tool_call", "tool_step", "text_delta", "done"]
             assert len(run.wire.bodies) == 2
             assert not run.broker.store.list(("pending",), 1)
             if choice == "inherit":
@@ -167,7 +169,16 @@ def test_stop_expires_go_approval_without_dispatch_or_continuation(tmp_path: Pat
                 noop,
             )
             assert await stopper.end(run.record.id, Error("interrupted", "Stopped.")) == "stopped"
-            assert run.events() == ["tool_call", "approval_requested", "approval_resolved", "error"]
+            # The cancelled approval wait and the stopped call each
+            # record a tool_step (task 548) before the terminal error.
+            assert run.events() == [
+                "tool_call",
+                "approval_requested",
+                "approval_resolved",
+                "tool_step",
+                "tool_step",
+                "error",
+            ]
             assert run.broker.store.list(("expired",), 1)
             assert not run.garden.reads
             assert len(run.wire.bodies) == 1

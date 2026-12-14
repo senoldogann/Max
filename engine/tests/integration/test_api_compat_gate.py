@@ -241,6 +241,25 @@ def test_a_planted_unclassifiable_difference_fails_even_with_a_bump() -> None:
     )
 
 
+def test_goal_parent_addition_remains_breaking_without_advertised_capability() -> None:
+    baseline, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _ = _properties(_component(head, "VersionOut")).pop("goal_hierarchy")
+    failures = _gate_failures(baseline, baseline_api, head, frozenset())
+    for method in ("POST", "PATCH"):
+        assert any(method + " /v1/goals" in issue and "parent_id" in issue for issue in failures)
+
+
+def test_goal_capability_does_not_exempt_other_request_fields() -> None:
+    baseline, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _properties(_component(head, "GoalSpec"))["unrelated"] = {"type": "string"}
+    failures = _gate_failures(baseline, baseline_api, head, frozenset())
+    assert any("POST /v1/goals request.unrelated: field added" in issue for issue in failures)
+
+
 def test_stable_tag_selection_ignores_no_stray_name() -> None:
     """Round-2 finding 2: a version sort over any stable-* name put
     stable-test above stable-20261212, so a stray tag silently

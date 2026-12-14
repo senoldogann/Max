@@ -17,6 +17,7 @@ a locked database waits in a thread and never holds the loop
 import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
+from time import perf_counter
 from typing import Protocol
 
 from maxd.agent.gate.classifier import RiskCategory, classify
@@ -47,6 +48,19 @@ from maxd.store.policy import (
     PolicyStore,
     effective_result,
 )
+from maxd.tool_step_targets import record_approval_step, record_cancelled_approval_step
+from maxd.tool_steps import ToolStepReason, note_step_refusal, utc_now_iso
+
+#: The step reason each gate refusal records on the tool call it stopped.
+_STEP_REASONS: dict[GateReason, ToolStepReason] = {
+    "owner": "owner_denied",
+    "block": "policy_blocked",
+    "expired": "approval_expired",
+    "already_asking": "already_asking",
+    "policy_unreadable": "policy_unreadable",
+    "ended": "run_ended",
+    "hard_deny": "hard_denied",
+}
 
 #: Set while a check is showing the owner a card, so the sink's line can say
 #: ``asked`` rather than a plain ``allowed`` or ``refused``.
@@ -227,6 +241,8 @@ class ApprovalGate:
             self._write_line(run, tool, target, False)
             raise
         else:
+            if not decision.allowed and (reason := _REASON.get()) is not None:
+                note_step_refusal(_STEP_REASONS[reason])
             self._write_line(run, tool, target, decision.allowed)
         finally:
             _ASKED.reset(tokens[0])
@@ -321,30 +337,42 @@ class ApprovalGate:
         live: Callable[[], bool],
     ) -> GateDecision:
         _ASKED.set(True)
+        started = perf_counter()
+        started_at = utc_now_iso()
         details = target_details(target)
         summary = approval_summary(primary, details)
         presentation = approval_presentation(tool, primary, target)
         details["presentation"] = presentation_json(presentation)
-        status = await self.broker.request(
-            ApprovalRequest(
-                run.run_id,
-                tool,
-                primary,
-                summary,
-                details,
-                categories=categories,
-                title_key=presentation.title_key,
-                title_args=presentation.title_args,
-                icon=presentation.icon,
-                details=presentation.details,
+        try:
+            status = await self.broker.request(
+                ApprovalRequest(
+                    run.run_id,
+                    tool,
+                    primary,
+                    summary,
+                    details,
+                    categories=categories,
+                    title_key=presentation.title_key,
+                    title_args=presentation.title_args,
+                    icon=presentation.icon,
+                    details=presentation.details,
+                )
             )
-        )
+        except asyncio.CancelledError:
+            record_cancelled_approval_step(run, tool, target, started_at, started)
+            raise
         if status not in ("allowed", "denied", "expired"):
             # No card opened, so the owner was never asked: the line must
             # not say ``asked`` and the answer must not claim a decision.
+            # There was no wait to record either, except a card that could
+            # not open because the run ended: that records as stopped,
+            # like the refusal it answers with.
             _ASKED.set(False)
+            if status == "not_running":
+                record_approval_step(run, tool, target, None, started_at, started)
             return await self._refused_without_card(run, categories, primary, summary, status)
         _RESOLUTION.set(status)
+        record_approval_step(run, tool, target, status, started_at, started)
         # One fresh snapshot after the wait, off the loop. A Block that
         # landed while waiting (expiring this card) refuses as a Block,
         # not as an owner decision, and never dispatches.

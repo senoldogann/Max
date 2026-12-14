@@ -21,6 +21,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.steering import owner_steering_block
 from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
+from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
 from maxd.store.chat_queue import claim_steered_messages
 
@@ -59,12 +60,15 @@ class LocalMcp:
         browser: BrowserService,
         registry: ToolRegistry,
         tokens: RunTokens,
+        *,
+        scheduled_actions: ScheduledActions | None = None,
         steering_database: Path | None = None,
     ) -> None:
         """``steering_database`` is the store owner steering claims from
         (task 340): the chat endpoint passes it, so a queued owner message
         joins the running run at its next tool boundary. The memory-tidy
         endpoint passes nothing and can never steer."""
+        self.scheduled_actions = scheduled_actions
         self.browser = browser
         self.tokens = tokens
         self.steering_database = steering_database

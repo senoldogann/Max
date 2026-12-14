@@ -104,6 +104,7 @@ public func messageOut(from message: ChatMessage, conversationID: String) -> Mes
     cached.textKind = message.engineCopy?.kind
     cached.runID = message.runID
     cached.runState = message.runState
+    cached.kind = message.messageKind
     return cached
 }
 

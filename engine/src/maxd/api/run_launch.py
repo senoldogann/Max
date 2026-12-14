@@ -4,6 +4,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable, ValuesView
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 
@@ -741,6 +742,7 @@ class RunLauncher:
                 claim.plan.choice,
             )
         self._scheduled.track(run.id)
+        plan = replace(plan, due=self._scheduled.take_due(run.id))
         self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:
@@ -831,7 +833,7 @@ class RunLauncher:
         # and fail its start, ending it and freeing the place, all
         # before this returns, so registering the returned id in the
         # queue would leak that place until restart.
-        self._scheduled.track(run.id)
+        self._scheduled.track(run.id, due)
         self.advances.advance(run.conversation_id)
         return run.id
 

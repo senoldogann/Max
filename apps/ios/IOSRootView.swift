@@ -87,13 +87,7 @@ struct IOSRootView: View {
             }
             ZStack(alignment: .leading) {
                 mainScreen
-                if isDrawerPresented {
-                    drawerScrim
-                }
-                MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
-                if isDrawerPresented {
-                    drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
-                }
+                drawerLayer
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
@@ -170,6 +164,26 @@ struct IOSRootView: View {
             .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
+    }
+
+    /// The scrim, the live screen's corners and the drawer, in that order. While the drawer is
+    /// open the layer is modal for VoiceOver, so the scrim's "Close the menu" element and the
+    /// drawer are all it reaches (task 301). While it is closed the layer holds only the corners
+    /// and is out of the accessibility tree, so it never stands between an accessibility hit
+    /// test and the live screen under it.
+    private var drawerLayer: some View {
+        ZStack(alignment: .leading) {
+            if isDrawerPresented {
+                drawerScrim
+            }
+            MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
+            if isDrawerPresented {
+                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(DrawerLayout.drawerLayerTraits(isDrawerOpen: isDrawerPresented))
+        .accessibilityHidden(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: isDrawerPresented))
     }
 
     /// How far the live screen and its corners slide right: the drawer's width while it is open.
@@ -284,7 +298,7 @@ struct IOSRootView: View {
             }
         case .goals:
             if let goalsSession {
-                MaxKit.GoalsScreen(session: goalsSession)
+                MaxKit.GoalsScreen(session: goalsSession, onCompose: composeInChat)
             } else {
                 unavailableView
             }
