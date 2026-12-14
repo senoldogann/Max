@@ -214,6 +214,33 @@ final class OpenResponseFieldsTests: XCTestCase {
             )
             guard case .error(_, _, let detail) = event else { return false }
             return detail?.kind == "a_value_from_the_future"
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].kind":
+            let decoded = try rows(
+                MessageOut.self,
+                """
+                [{"id":"0123456789abcdef0123456789abcdef","conversation_id":"home-1",
+                  "role":"user","text":"Morning summary",
+                  "created_at":"2026-12-14T08:30:00Z","failure":null,
+                  "kind":"a_value_from_the_future"}]
+                """
+            )
+            return decoded.count == 1 && decoded.first?.kind?.isUnknown == true
+        case "GET /v1/schedules response 200[].conversation_id":
+            // A plain id, not an enum: the row proof is that a schedule
+            // row carrying its home chat decodes whole, id included, so
+            // the editor can open it. An older row without the key is
+            // covered in ScheduleHomeChatTests.
+            let decoded = try rows(
+                Schedule.self,
+                """
+                [{"id":"s1","goal_id":null,"prompt":"Morning summary","kind":"cron",
+                  "cron":"30 8 * * *","run_at":null,"timezone":"Europe/Helsinki",
+                  "needs_desktop":false,"approval_mode":"ask_risky",
+                  "provider":"claude-subscription","enabled":true,"last_slot":null,
+                  "created_at":"2026-12-10T03:30:15Z","conversation_id":"home-1"}]
+                """
+            )
+            return decoded.count == 1 && decoded.first?.conversationID == "home-1"
         case "GET /v1/version response 200.features[]":
             // This route answers one object, so the object is its own row: an
             // unknown feature name from a newer engine must leave the list
