@@ -47,6 +47,7 @@ EXPECTED_TOOLS = {
     "present_page",
     "ask_owner",
     "calendar_events",
+    "contacts_lookup",
     "reminders_list",
     "web_fetch",
     "request_secret",

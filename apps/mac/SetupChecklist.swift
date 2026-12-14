@@ -325,6 +325,7 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .accessibility: return .hand
     case .screenRecording: return .monitor
     case .automation: return .zap
+    case .contacts: return .list
     }
 }
 

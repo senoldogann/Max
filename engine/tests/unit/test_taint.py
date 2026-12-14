@@ -23,6 +23,7 @@ from maxd.agent.taint import CONDITIONAL_TAINT, TOOL_TRUST, asks_when_tainted, t
         "browser_upload",
         "calendar_events",
         "reminders_list",
+        "contacts_lookup",
     ],
 )
 def test_untrusted_sources_taint(tool: str) -> None:

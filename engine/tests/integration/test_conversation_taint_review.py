@@ -66,8 +66,8 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
     registry = tool_registry(settings, browser, desktop, gate, memory)
     names = [spec.name for spec in registry.specs]
     # 31 at the #312 merge base, plus vault_list, fill_secret and
-    # present_page from main.
-    assert len(names) == 34
+    # present_page from main, and contacts_lookup from task 459.
+    assert len(names) == 35
     unclassified = [name for name in names if name not in TOOL_TRUST]
     assert unclassified == [], f"classify these in TOOL_TRUST: {unclassified}"
     # Conditional cannot park a tool: each one names its rule and the

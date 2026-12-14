@@ -101,6 +101,7 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "schedule_create",
         "calendar_events",
         "reminders_list",
+        "contacts_lookup",
         "web_fetch",
         "vault_list",
         "fill_secret",
