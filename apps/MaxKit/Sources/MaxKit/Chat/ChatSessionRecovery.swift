@@ -23,6 +23,7 @@ extension ChatSession {
     func postFailed(_ post: PendingChatSend, error: any Error) async {
         // The live session that replaced this one handles the journal entry.
         guard !isDiscarded else { return }
+        if post.slash != nil, await handleSlashPostFailure(post, error: error) { return }
         if chatLoadFailure(for: error) == .gone {
             await leaveDeletedChat(id: post.conversationID)
             return
