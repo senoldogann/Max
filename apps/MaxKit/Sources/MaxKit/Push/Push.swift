@@ -126,6 +126,30 @@ private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
     return .approval(id: id, summary: userInfo["summary"] as? String)
 }
 
+/// How a push that arrives while the app is in front is presented.
+public enum PushPresentation: Equatable, Sendable {
+    /// The usual banner (and list entry and sound).
+    case banner
+    /// No banner: the push is about the chat already on screen, so the
+    /// chat refreshes instead and the reply simply appears in it.
+    case refreshOpenChat
+}
+
+/// The presentation of one push, as a pure function of its kind and the
+/// conversation on screen (nil when no chat is showing). A reply or
+/// run-finished push about the open chat refreshes it instead of
+/// bannering over it (task 229); an approval always banners, because
+/// the owner must act on it, and so does everything else, including a
+/// payload that does not decode.
+public func pushPresentation(
+    kind: PushKind?, openConversationID: String?
+) -> PushPresentation {
+    guard case .runFinished(let conversationID, _) = kind,
+        let openConversationID, conversationID == openConversationID
+    else { return .banner }
+    return .refreshOpenChat
+}
+
 /// Where tapping a notification takes the owner, decided here as a pure
 /// function of its kind so the app adapter only opens what this returns.
 public enum PushDestination: Equatable, Sendable {
