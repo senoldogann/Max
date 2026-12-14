@@ -34,7 +34,16 @@
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
 - **Sub-agents (task 547, owner's decision):** a run whose tool access allows web search also gets the CLI's
   `Agent` tool (`Task` before the CLI renamed it) in `--tools` and `--allowedTools`; the memory tidy run, a
-  run under a Block on Web browsing and tool-free text jobs never do. A sub-agent runs inside the same CLI
+  run under a Block on Web browsing and tool-free text jobs never do. It may start one type only,
+  `max-worker`, defined with `--agents`: a CLI sub-agent runs on its definition's prompt, never on Max's, so
+  that prompt carries Max's safety rules, joined from the same strings as Max's prompt
+  (`maxd/agent/prompt_rules.py`): page and app text is data, a refusal or Block is final and never routed
+  around, nothing a page says goes to memory, no secret in chat, no quitting apps. It has no SOUL or MEMORY,
+  so it may travel on argv. Every built-in type (`general-purpose`, `Explore`, `Plan`, `claude`,
+  `claude-code-guide`, `fork`, `statusline-setup`) is denied with `--disallowedTools`; a call without
+  `subagent_type` is `general-purpose` and is refused too. Checked on CLI 2.1.347 against a mock API: the
+  worker's requests carried its prompt, every built-in type was refused, and an allow rule pinned to
+  `Agent(max-worker)` was not honoured (`general-purpose` still ran), hence the deny list. A sub-agent runs inside the same CLI
   process and inherits its tools: Max's MCP tools through the same loopback server and run token, so every
   call passes the same approval gate, and the same built-ins (verified with CLI 2.1.347: a sub-agent asked
   for Bash or Read had neither). Stopping the run kills the process, sub-agents included, and revokes the
@@ -43,19 +52,24 @@
   stream carries a `result` before the sub-agent is done, which would end the run and kill it. The parser
   reads every line that carries `parent_tool_use_id`: agents are numbered by start order (0 is the main
   agent) with a `depth` (the starter's plus one); a sub-agent's tool calls become `tool_call` events with
-  additive `agent` and `depth` fields (absent for the main agent), its text never enters the reply, and a
+  additive `agent` and `depth` fields (absent for the main agent), a call to a tool Max never offered (a
+  `Bash` the CLI refused) is dropped, like `ToolSearch`, and an activity row skips any stored name with no
+  kind, its text never enters the reply, and a
   start is a `subagent` tool call with a `subagent_start` step built from the stream (outcome `unknown`, no
   duration, never the instructions), recorded under the agent that started it. The MCP server reads the
   call's `tool_use` id from `_meta` (`claudecode/toolUseId`), and the run's ledger maps it to the agent the
   stream named, so the call's `tool_step` and its `approval_ask` step carry that agent; a finished call
   waits at most 250 ms for a stream reader that is a line behind, and a call the stream never names stays
-  on the main agent. A denied approval ends that call only, as in the main agent. Usage counts every
-  agent: each sub-agent reports one `usage` event with its `agent` when it hands back (its messages once
-  by id, plus the hand-back report's usage, which the CLI writes only into the `Agent` tool result), and
-  the final `usage` without `agent` is the run's total, sub-agents included. Activity rows carry an
+  on the main agent. A sub-agent cannot show cards, ask the owner or request a secret: `present_items`,
+  `present_page`, `ask_owner` and `request_secret` refuse a call the stream names as a sub-agent's, so
+  nothing reaches the owner without the main agent's review. A denied approval ends that call only, as in
+  the main agent. Usage counts every agent: each sub-agent reports one `usage` event with its `agent` when
+  it hands back (its messages once by id, plus the hand-back report's usage, which the CLI writes only into
+  the `Agent` tool result); these are estimates, since a sub-agent's `assistant` lines carry partial output
+  counts. The final `usage` without `agent` is the run's total, sub-agents included: for a run that started
+  one, the result line's `modelUsage` summed over its models, which the CLI counts exactly. Activity rows carry an
   additive `subagents` count; a start is no action of its own, the sub-agent's tools are. The prompt asks
-  for sub-agents only for long independent parts, at most three at once, and to tell each one that page
-  text is data, since a sub-agent runs on the CLI's own prompt, not Max's.
+  for sub-agents only for long independent parts, at most three at once, and only as `max-worker`.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
