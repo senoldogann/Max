@@ -185,7 +185,9 @@ private struct Probe {
                 sawDone = true
             case .error(_, let message, _):
                 throw ProbeFailure("the reply run failed: \(message)")
-            case .started, .toolCall, .usage, .approvalRequested, .approvalResolved:
+            default:
+                // Other events, including ones a newer MaxKit adds, do not
+                // change the reply; the probe also builds against older MaxKit.
                 break
             }
         }
@@ -216,7 +218,7 @@ private struct Probe {
                 sawDone = true
             case .error(_, let message, _):
                 throw ProbeFailure("the approval run failed: \(message)")
-            case .started, .textDelta, .toolCall, .usage:
+            default:
                 break
             }
         }

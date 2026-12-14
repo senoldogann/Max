@@ -343,7 +343,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved:
+        case .started, .usage, .approvalResolved, .recoveryStep:
             break
         }
     }

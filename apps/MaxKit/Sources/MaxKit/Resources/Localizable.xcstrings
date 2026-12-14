@@ -8092,6 +8092,56 @@
           }
         }
       }
+    },
+    "Reading a page" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayfa okunuyor"
+          }
+        }
+      }
+    },
+    "Searching the web" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İnternette aranıyor"
+          }
+        }
+      }
+    },
+    "Checking an app on the Mac" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’te uygulama kontrol ediliyor"
+          }
+        }
+      }
+    },
+    "Checking the calendar" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Takvim kontrol ediliyor"
+          }
+        }
+      }
+    },
+    "Trying another route" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir yol deneniyor"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
