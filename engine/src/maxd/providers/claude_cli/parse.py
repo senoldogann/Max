@@ -34,6 +34,7 @@ from maxd.providers.base import (
     ToolCall,
     Usage,
 )
+from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
 
 JsonObject = dict[str, object]
 
@@ -308,16 +309,6 @@ def _message_start(line: JsonObject) -> JsonObject | None:
     return _object(event.get("message"))
 
 
-def _common_prefix_len(first: str, second: str) -> int:
-    """How many leading characters the two texts share."""
-    length = 0
-    for left, right in zip(first, second, strict=False):
-        if left != right:
-            break
-        length += 1
-    return length
-
-
 class ReplyStream:
     """One CLI run's text boundaries; streaming stays incremental within a turn.
 
@@ -325,7 +316,10 @@ class ReplyStream:
     message repeats the text already streamed (a fragment, then the full answer, or the
     whole answer twice); a new message that follows no tool call is such a retry, so its
     deltas emit only the text past what already went out and never start a new turn.
-    A message that follows a tool call is a genuine later turn and starts one.
+    A message whose text departs from what went out (neither is a prefix of the other)
+    is no repeat of it, so it starts a new turn with its whole text: the two are never
+    spliced into one reply. A message that follows a tool call is a genuine later turn
+    and starts one.
     A message that streamed no deltas still yields its whole assistant text, from its
     ``assistant`` line or, failing that, from the ``result`` line.
     """
@@ -334,6 +328,7 @@ class ReplyStream:
         self._message_id: str | None = None
         self._has_message_starts = False
         self._has_text = False
+        #: A turn break waiting for the next text: set by a message start or a tool call.
         self._starts_turn = False
         self._tool_call_since_text = False
         #: Text emitted for the current turn group, across retried messages.
@@ -341,6 +336,9 @@ class ReplyStream:
         #: Raw deltas of the current message, and how many of them already went out.
         self._buffer = ""
         self._buffer_emitted = 0
+        #: The current message's text blocks from its ``assistant`` lines, joined in order.
+        self._assistant_id: str | None = None
+        self._assistant_text = ""
 
     def parse(self, raw: str) -> list[StreamEvent]:
         line = _decode_line(raw)
@@ -349,7 +347,7 @@ class ReplyStream:
         message = _message_start(line)
         if message is not None:
             self._start_message(message.get("id"))
-        return [self._with_boundary(event) for event in self._events_for_line(line)]
+        return self._events_for_line(line)
 
     def _events_for_line(self, line: JsonObject) -> list[StreamEvent]:
         match line.get("type"):
@@ -369,24 +367,41 @@ class ReplyStream:
                 result = line.get("result")
                 if not isinstance(result, str) or not result:
                     return events
-                text_events, _ = self._emit_text(result, 0)
+                aligned = align_leading_whitespace(self._emitted_text, result)
+                text_events, _ = self._emit_text(aligned, 0)
                 return [*text_events, *events]
             case _:
                 return _line_events(line)
 
     def _emit_text(self, raw: str, emitted: int) -> tuple[list[StreamEvent], int]:
-        """Emit the part of ``raw`` not already out for this turn group.
+        """Emit the part of ``raw`` not already out for this turn group (see ``plan_emission``).
 
-        Returns the events and how many characters of ``raw`` have now been emitted.
-        Text already out is the turn group's emitted text; a retried message repeats it,
-        so only the part past the shared prefix goes out.
+        Returns the events and how many characters of ``raw`` have now been emitted. A text
+        that departs from what went out carries its own turn break.
         """
-        start = max(_common_prefix_len(self._emitted_text, raw), emitted)
-        if start >= len(raw):
-            return [], emitted
-        text = raw[start:]
-        self._emitted_text += text
-        return [TextDelta(text=text)], len(raw)
+        plan = plan_emission(self._emitted_text, raw, emitted)
+        self._emitted_text = plan.emitted_text
+        if not plan.text:
+            return [], plan.consumed
+        return [self._text_event(plan.text, plan.starts_turn)], plan.consumed
+
+    def _text_event(self, text: str, diverges: bool) -> TextDelta:
+        starts_turn = diverges or self._starts_turn
+        self._starts_turn = False
+        self._has_text = True
+        return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
+
+    def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        # Some CLI streams omit message starts. A top-level tool call then
+        # gives us the boundary before the next assistant text.
+        self._tool_call_since_text = True
+        if not self._has_message_starts and self._has_text:
+            self._starts_turn = True
+            self._emitted_text = ""
+            self._buffer = ""
+            self._buffer_emitted = 0
+            self._assistant_text = ""
+        return call
 
     def _assistant_events(self, line: JsonObject) -> list[StreamEvent]:
         if line.get("parent_tool_use_id") is not None:
@@ -395,16 +410,24 @@ class ReplyStream:
         content = message.get("content") if message is not None else None
         if not isinstance(content, list):
             return []
-        message_id = message.get("id") if message is not None else None
+        raw_id = message.get("id") if message is not None else None
+        message_id = raw_id if isinstance(raw_id, str) and raw_id else None
         if (
             self._message_id is not None
-            and isinstance(message_id, str)
-            and message_id
+            and message_id is not None
             and message_id != self._message_id
         ):
             # An assistant line for another message: its text belongs to that turn,
             # not this one. Its tool calls are still exposed, as before.
-            return _tool_calls(line)
+            return [
+                self._tool_call_event(event) if isinstance(event, ToolCall) else event
+                for event in _tool_calls(line)
+            ]
+        if message_id is None or message_id != self._assistant_id:
+            # A message's text blocks, one line or one per block, are one text, as its
+            # deltas are; a line naming no message stands on its own.
+            self._assistant_text = ""
+        self._assistant_id = message_id
         events: list[StreamEvent] = []
         for value in cast("list[object]", content):
             block = _object(value)
@@ -413,12 +436,13 @@ class ReplyStream:
             if block.get("type") == "text":
                 text = block.get("text")
                 if isinstance(text, str) and text:
-                    text_events, _ = self._emit_text(text, 0)
+                    self._assistant_text += text
+                    text_events, _ = self._emit_text(self._assistant_text, 0)
                     events.extend(text_events)
             else:
                 call = _tool_call(block)
                 if call is not None:
-                    events.append(call)
+                    events.append(self._tool_call_event(call))
         return events
 
     def _start_message(self, message_id: object) -> None:
@@ -430,23 +454,10 @@ class ReplyStream:
         self._tool_call_since_text = False
         self._buffer = ""
         self._buffer_emitted = 0
+        self._assistant_id = None
+        self._assistant_text = ""
         if is_retry:
             self._starts_turn = False
         else:
             self._emitted_text = ""
             self._starts_turn = self._has_text
-
-    def _with_boundary(self, event: StreamEvent) -> StreamEvent:
-        # Some CLI streams omit message starts. A top-level tool call then
-        # gives us the boundary before the next assistant text.
-        if isinstance(event, ToolCall):
-            self._tool_call_since_text = True
-            if not self._has_message_starts:
-                self._starts_turn = self._has_text
-        if not isinstance(event, TextDelta):
-            return event
-        self._has_text = True
-        if not self._starts_turn:
-            return event
-        self._starts_turn = False
-        return TextDelta("\n\n" + event.text, starts_turn=True)
