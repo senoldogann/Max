@@ -29,6 +29,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     var failureSource: MessageFailureOut? = nil
     var needsSendReview = false
     var runID: String?
+    var skillProposalID: String?
     var runState: ChatRunState?
     /// The wire role when the engine sent one this build does not know;
     /// nil for `user` and `assistant`. The message still shows on the

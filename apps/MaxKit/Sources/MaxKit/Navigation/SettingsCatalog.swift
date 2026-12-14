@@ -33,6 +33,15 @@ public enum SettingsCatalog {
         ],
     ]
 
+    public static let skillsItem = SettingsItem(
+        id: "Skills", title: String(localized: "Skills", bundle: .module), icon: .listChecks
+    )
+
+    /// Both apps opt in only after the current compatible engine advertises the feature.
+    public static func groups(supportsSkills: Bool) -> [[SettingsItem]] {
+        supportsSkills ? groups + [[skillsItem]] : groups
+    }
+
     /// Every row, in the order the sheet shows them.
     public static var rows: [SettingsItem] {
         groups.flatMap { $0 }

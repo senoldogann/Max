@@ -80,7 +80,7 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
 def test_a_run_without_tools_gets_the_tool_free_prompt(tmp_path: Path) -> None:
     prompt = _chat_prompt(tmp_path, None)
     assert prompt.startswith(TOOL_FREE_BASE_PROMPT.rstrip())
-    assert "memory_append" not in prompt
+    assert "memory_edit" not in prompt
     assert "browser_check" not in prompt
     assert "<soul revision=" in prompt and "<memory revision=" in prompt
     # It gets the owner's day and zone too, but no per-minute text.
@@ -97,5 +97,5 @@ def test_a_run_with_tools_keeps_the_tool_instructions(tmp_path: Path) -> None:
         policy=PolicyStore(tmp_path / "maxd.sqlite3"),
     )
     prompt = _chat_prompt(tmp_path, access)
-    assert "memory_append" in prompt
+    assert "memory_edit" in prompt
     assert "WebSearch" in prompt

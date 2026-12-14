@@ -68,6 +68,10 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
         mapped.engineCopy = EngineMessageCopy(kind: kind, rawText: message.text)
     }
     mapped.messageKind = message.kind
+    if role.isOwner, !mapped.isScheduledEvent, let proposal = message.skillProposal,
+       (try? uuid(fromHex: proposal.proposalID)) != nil {
+        mapped.skillProposalID = proposal.proposalID
+    }
     mapped.runID = message.runID
     mapped.runState = message.runState
     mapped.rawRole = rawRole

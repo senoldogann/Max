@@ -63,6 +63,7 @@ OWN_TEXT_TOOLS: frozenset[str] = frozenset(
         "goal_update_progress",
         "mail_draft",
         "memory_append",
+        "memory_edit",
         "memory_write",
         "present_items",
         "present_page",
