@@ -306,7 +306,7 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
                 if not view.is_error:
                     break
                 await asyncio.sleep(0.06)
-            # The open step already returns the window's view (task 330), so
+            # The open step already returns the window's view (#319), so
             # this look may be a diff against it instead of a full view; either
             # way it names TextEdit and carries a fenced view, not an error.
             # Found on main's macOS engine job after #403 landed (2026-12-14).
