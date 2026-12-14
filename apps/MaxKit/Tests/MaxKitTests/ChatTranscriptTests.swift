@@ -26,6 +26,21 @@ final class ChatTranscriptTests: XCTestCase {
         XCTAssertNil(transcript.activeToolName)
     }
 
+    func testMemoryToolCallPlaysTheMemoryReaction() {
+        var transcript = startingRun(with: "Remember I like tea", at: now, in: .idle(messages: []))
+        transcript = applying(
+            .toolCall(id: "c1", name: "mcp__max__memory_append", argumentsJSON: nil), at: now, to: transcript
+        )
+        XCTAssertEqual(transcript.pendingReactions, [.memorySaving])
+        XCTAssertEqual(resolveAvatarState(avatarSnapshot(of: transcript, isConnected: true)), .memorySaving)
+
+        let browsing = applying(
+            .toolCall(id: "c2", name: "browser_navigate", argumentsJSON: nil),
+            at: now, to: startingRun(with: "Hi", at: now, in: .idle(messages: []))
+        )
+        XCTAssertEqual(browsing.pendingReactions, [])
+    }
+
     func testDoneAndErrorEndTheRunWithAReaction() {
         let running = startingRun(with: "Hi", at: now, in: .idle(messages: []))
 

@@ -152,9 +152,9 @@ class VersionOut(BaseModel):
     is true, so a Mac that sends no pushes says so instead of asking. The
     engine always sends it; the field carries a schema default only so that
     adding it is compatible with an app built against an engine without it.
-    ``features`` lists the optional
-    route families this engine serves; an app hides a feature whose name is
-    missing, because an older engine would ignore its fields.
+    ``features`` names the optional route families this engine has, so an app
+    reaches one of those routes only when its name is listed and hides the
+    action on a Mac that has not updated; an engine that predates it omits it.
     ``attachment_limits`` is set when ``features`` lists ``attachments``.
     """
 
@@ -162,9 +162,9 @@ class VersionOut(BaseModel):
     engine_version: str
     engine_build: str | None
     chat_queue: bool
-    features: list[str] = Field(default_factory=list)
-    attachment_limits: AttachmentLimitsOut | None = None
     push_available: bool = False
+    features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    attachment_limits: AttachmentLimitsOut | None = None
 
 
 class HealthOut(BaseModel):

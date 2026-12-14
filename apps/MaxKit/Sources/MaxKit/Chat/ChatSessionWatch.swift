@@ -70,6 +70,7 @@ extension ChatSession {
             }
             engineHasQueue = info.chatQueue == true
             enginePushAvailable = info.pushAvailable
+            engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
             consecutiveFailures = 0
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
             flushPendingPosts()

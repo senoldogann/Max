@@ -81,13 +81,13 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             # A development checkout has no build-id file.
             "engine_build": None,
             "chat_queue": True,
-            # The optional route families this engine serves; an app hides a
-            # feature its engine does not list.
-            "features": ["attachments"],
-            # The limits the attachments feature enforces, from one place.
-            "attachment_limits": attachment_limits().model_dump(),
             # No APNs settings in this test, so no pushes from this Mac.
             "push_available": False,
+            # The optional route families this engine serves; an app hides a
+            # feature its engine does not list.
+            "features": ["message_edit", "attachments"],
+            # The limits the attachments feature enforces, from one place.
+            "attachment_limits": attachment_limits().model_dump(),
         }
     finally:
         client.close()

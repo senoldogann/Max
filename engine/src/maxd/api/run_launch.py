@@ -49,6 +49,7 @@ from maxd.store.chat_queue import (
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
 logger = logging.getLogger(__name__)
@@ -403,6 +404,28 @@ class RunLauncher:
             # failed start's end write is still retrying: that retry
             # then advances the oldest waiting message first. Only an
             # owner message releases.
+            self.advances.release(conversation_id)
+            self._advance(conversation_id)
+        return run_id
+
+    def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
+        """Cut the chat back to one message and start the run that answers it.
+
+        ``text`` edits the owner's message; ``None`` asks the same turn again.
+        The cut and the new run commit together in ``revise_message``, then the
+        queue claims the run like any other accepted message. Raises
+        ``ChatBusy``, ``MessageNotFound`` or ``NotRevisable`` untouched, so
+        the route can answer with its own words.
+        """
+        self.refuse_when_closing()
+        run_id = revise_message(
+            self.settings.database_path,
+            conversation_id,
+            message_id,
+            text,
+            self.settings.provider,
+        )
+        if run_id is not None:
             self.advances.release(conversation_id)
             self._advance(conversation_id)
         return run_id

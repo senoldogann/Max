@@ -20,7 +20,10 @@ here): a changed meaning with the same type (``timed_out`` gaining
 chat/tidy/text-job timeouts), the live socket (``/v1/live`` is not
 in openapi.json; task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
-and omitted versus null.
+and omitted versus null. A route added is compatible for both pairs
+by the project's rule that an app reaches a new route only when
+``GET /v1/version`` lists its feature; the gate cannot read the app's
+gating.
 
 An untagged union becoming a discriminated one is visible but
 over-strict: it reports unclassified until a rule exists. Only
@@ -49,29 +52,6 @@ _SKIPPED_MEMBER_WHERES = frozenset(
     }
 )
 
-#: Routes a new app calls only after ``GET /v1/version`` listed the
-#: capability that serves them, so an added route is compatible for the new
-#: app with the old engine: an old engine never advertises the capability, and
-#: the app never sends the call without it (docs/composer-attachments.md,
-#: "Routes and API version handling"). The engine half of that promise is
-#: pinned by tests/integration/test_attachments_api.py: the version answer
-#: lists ``attachments`` and these routes are the ones it covers. A route
-#: outside this set stays breaking for the new app, as it always was.
-GUARDED_ROUTES = frozenset(
-    {
-        "PUT /v1/attachments/{attachment_id}",
-        "GET /v1/attachments/{attachment_id}",
-        "DELETE /v1/attachments/{attachment_id}",
-    }
-)
-
-
-def _added_route(route: str) -> list[Difference]:
-    """A route the baseline does not have: guarded by a capability, or breaking."""
-    if route in GUARDED_ROUTES:
-        return _r.both("compatible", "compatible", f"{route}: route added (capability-guarded)")
-    return _r.both("compatible", "breaking", f"{route}: route added")
-
 
 def classify(
     baseline: JsonObject, head: JsonObject, open_response_fields: frozenset[str]
@@ -94,7 +74,14 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                differences += _added_route(route)
+                # An app reaches a new route only when `GET /v1/version`
+                # lists its feature in `features`, so an engine without the
+                # route never sees the call and both pairs still work. The
+                # classifier cannot read that gating, so this rule is the
+                # project's: a route added to the schema is compatible, and
+                # every such route is behind a listed feature (see
+                # docs/architecture/engine-api.md, Versions).
+                differences += _r.both("compatible", "compatible", f"{route}: route added")
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])

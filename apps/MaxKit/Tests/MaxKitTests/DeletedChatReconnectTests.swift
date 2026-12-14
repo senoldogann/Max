@@ -279,7 +279,7 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
     /// read-only on A for as long as the app ran (task 490).
     func testAChatThatStartsOfflineLeavesItsDeletedCachedChatOnTheFirstPoll() async throws {
         let (session, store) = try makeSession()
-        try store.save(cachedChat("A", text: "cached A"))
+        try store.save(cachedChat("A", text: "cached A", scope: session.client.pendingChatScope()))
         session.setForegroundActive(true)
 
         let starting = Task { _ = await session.start() }
@@ -316,14 +316,15 @@ final class DeletedChatReconnectTests: DeletedChatTestCase {
 
     // MARK: - Helpers
 
-    /// A cache on disk naming one chat with one owner message.
-    private func cachedChat(_ id: String, text: String) -> ChatCache {
+    /// A cache on disk naming one chat with one owner message, written by
+    /// the pairing `scope`.
+    private func cachedChat(_ id: String, text: String, scope: String) -> ChatCache {
         let message = MessageOut(
             id: String(repeating: id.lowercased(), count: 32), conversationID: id, role: "user",
             text: text, createdAt: "2026-12-11T01:00:00Z", failure: nil
         )
         return ChatCache(
-            version: ChatCache.currentVersion, conversationID: id, messages: [message],
+            version: ChatCache.currentVersion, scope: scope, conversationID: id, messages: [message],
             savedAt: Date(timeIntervalSince1970: 1_800_000_000)
         )
     }
