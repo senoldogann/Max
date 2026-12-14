@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Scheduled work: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scheduled work: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlanmış iş: %@"
+          }
+        }
+      }
+    },
     "Open System Settings for sleep" : {
       "localizations" : {
         "tr" : {
@@ -1243,6 +1259,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulum"
+          }
+        }
+      }
+    },
+    "Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarlar"
           }
         }
       }
@@ -2589,32 +2621,6 @@
         }
       }
     },
-    "Scrolls to the card" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Karta kaydırır"
-          }
-        }
-      }
-    },
-    "Max needs a secret from you" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max needs a secret from you"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max senden gizli bir bilgi istiyor"
-          }
-        }
-      }
-    },
     "What should I call you?" : {
       "localizations" : {
         "en" : {
@@ -2845,6 +2851,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude modelini ve düşünme düzeyini değiştirmek için bu Mac’te Max’i güncelle."
+          }
+        }
+      }
+    },
+    "Scrolls to the card" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta kaydırır"
+          }
+        }
+      }
+    },
+    "Max needs a secret from you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs a secret from you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senden gizli bir bilgi istiyor"
           }
         }
       }

@@ -197,8 +197,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   only a longer reply shows as two or three bubbles 4 pt apart (separate messages sit 12 pt apart),
   each part about one screen, arriving one after another behind the typing dots with the new part's
   top scrolled to the top of the visible area; history and Reduce Motion show every part at once, and
-  the menu and VoiceOver act on the whole message. Time
-  separators are centered `caption`: the time alone for today, "Dün 11:50"
+  the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
+  centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
+  ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
+  ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
+  home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
@@ -361,9 +364,12 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
   starts at the same inset. A chat row's context menu renames it or deletes it ("Delete chat…"), and ⌫ asks the
   same only while that row has keyboard focus, never while typing in search or the composer; deleting the open
-  chat opens the newest remaining chat, or a new one.
-- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
-  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
+  chat opens the newest remaining chat, or a new one. Settings is one row pinned at the foot of the sidebar, below
+  the chats while they scroll above it: the `settings` glyph and its word at the destinations' metrics, opening
+  the Settings window.
+- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) at the trailing edge of the window toolbar, beside the
+  panel it opens in both its states, with a badge counting waiting approvals; opening it while approvals wait
+  shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.
