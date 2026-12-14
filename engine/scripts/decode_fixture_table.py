@@ -200,6 +200,7 @@ _CATEGORIES = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 _DETAIL_KINDS = (
     "owner_stopped",
@@ -284,6 +285,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
