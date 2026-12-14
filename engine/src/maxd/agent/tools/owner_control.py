@@ -49,9 +49,10 @@ INPUT_TOOLS = frozenset(
         "browser_act",
         "browser_check",
         "browser_upload",
+        "desktop_act",
+        "fill_secret",
         "browser_extension_load",
         "browser_extension_remove",
-        "desktop_act",
     }
 )
 
@@ -62,6 +63,8 @@ VIEW_ACTS: Mapping[str, Surface] = {
     "browser_act": Surface.BROWSER,
     "browser_upload": Surface.BROWSER,
     "desktop_act": Surface.DESKTOP,
+    # A fill acts on a field ref from the view, like an act step.
+    "fill_secret": Surface.BROWSER,
 }
 
 #: Tools whose successful result is a new view of their surface.

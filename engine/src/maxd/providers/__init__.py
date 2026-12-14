@@ -11,9 +11,8 @@ from maxd.providers.base import (
     TextDelta,
     ToolCall,
     Usage,
-    event_from_dict,
-    event_to_dict,
 )
+from maxd.providers.events import event_from_dict, event_to_dict
 
 __all__ = [
     "ERROR_CODES",
