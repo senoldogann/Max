@@ -45,6 +45,33 @@
             XCTAssertGreaterThan(size(of: offlineLine, in: .zero).height, wrapped)
         }
 
+        /// The offline row itself, measured at zero width, stays the height
+        /// it has in the window: its sentence is capped at the two lines it
+        /// takes at the column's width, so it cannot wrap a word per line
+        /// into the detail column's minimum height. Found by the Mac UI
+        /// tests on CI run 49242818033 (PR #432): patch 771 capped the
+        /// window content's own report and the frames did not move, so the
+        /// inflated minimum height reaches the split view through the bar's
+        /// children, not through that report.
+        func testOfflineRowKeepsItsHeightAtZeroWidth() {
+            let row = ChatOfflineRow(savedText: "now", isRetrying: false, onRetry: {})
+            XCTAssertLessThanOrEqual(size(of: row, in: .zero).height, 64)
+        }
+
+        /// The empty composer with the long offline placeholder, measured
+        /// at zero width, stays one line tall for the same reason: the
+        /// placeholder is one line while the draft is empty, so it cannot
+        /// wrap into the field's five lines in a minimum-size measurement
+        /// (CI run 49242818033, PR #432).
+        func testEmptyComposerKeepsItsHeightAtZeroWidth() {
+            let composer = Composer(
+                text: .constant(""),
+                placeholder: localized("Offline. Sends when Max is back."),
+                onSend: {}, onMic: {}, onStop: nil, dictation: .idle
+            )
+            XCTAssertLessThanOrEqual(size(of: composer, in: .zero).height, 56)
+        }
+
         func testWindowContentFillsTheWindow() {
             XCTAssertEqual(size(of: notRunning.windowContent(floor), in: CGSize(width: 900, height: 600)).height, 600)
         }
