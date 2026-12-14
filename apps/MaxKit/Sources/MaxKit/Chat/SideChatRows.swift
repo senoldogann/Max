@@ -9,12 +9,15 @@ public struct DrawerSideChat: Identifiable, Equatable, Sendable {
     public var preview: String?
     /// The last activity, for newest-first ordering. Nil when no date parses.
     public var activityAt: Date?
+    /// Whether the owner pinned this chat: pinned chats list first.
+    public var pinned: Bool
 
-    public init(id: String, title: String, preview: String?, activityAt: Date?) {
+    public init(id: String, title: String, preview: String?, activityAt: Date?, pinned: Bool) {
         self.id = id
         self.title = title
         self.preview = preview
         self.activityAt = activityAt
+        self.pinned = pinned
     }
 }
 
@@ -23,8 +26,8 @@ public enum SideChatSearch {
     public static let debounceMilliseconds = 250
 }
 
-/// The rows for the drawer's list, newest activity first, without the open conversation
-/// and without the idea-generation runs.
+/// The rows for the drawer's list, pinned chats first and then newest activity
+/// first, without the open conversation and without the idea-generation runs.
 ///
 /// The search happens in the engine, which matches the title and the message text. Its
 /// answer is shown as it arrives, minus the open chat, because a local match on the
@@ -37,7 +40,7 @@ public func sideChatRows(
     conversations
         .filter { $0.id != openID && $0.titleKind != .ideas }
         .map { drawerSideChat(from: $0, locale: locale) }
-        .sorted(by: newestActivityFirst)
+        .sorted(by: pinnedFirstThenNewest)
 }
 
 /// The row for one conversation: the display title, else the stored title, else the
@@ -57,7 +60,8 @@ public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -
         id: conversation.id,
         title: title,
         preview: kind?.repeatsTitle == true ? nil : preview,
-        activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt)
+        activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt),
+        pinned: conversation.pinned
     )
 }
 
@@ -95,6 +99,20 @@ public func oneLineText(_ text: String) -> String? {
 /// The conversation's date, or nil when the engine's text does not parse.
 private func conversationDate(_ text: String) -> Date? {
     try? isoDate(text)
+}
+
+/// The pin toggle's words: pinning an unpinned chat, or unpinning a pinned one.
+public func pinToggleTitle(pinned: Bool, locale: Locale) -> String {
+    let key = pinned ? "Unpin chat" : "Pin chat"
+    return String(localized: LocalizedStringResource(
+        String.LocalizationValue(key), locale: locale, bundle: .module))
+}
+
+/// Pinned chats first (the engine orders the same way), then newest activity
+/// first within each group.
+private func pinnedFirstThenNewest(_ lhs: DrawerSideChat, _ rhs: DrawerSideChat) -> Bool {
+    if lhs.pinned != rhs.pinned { return lhs.pinned }
+    return newestActivityFirst(lhs, rhs)
 }
 
 /// Newest activity first. Rows without a date come last, and equal dates fall back

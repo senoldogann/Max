@@ -93,7 +93,7 @@ class _Setup:
         )
         devices = DeviceTokenStore(self.settings.database_path)
         self.headers = {
-            "X-Max-API": "3",
+            "X-Max-API": "4",
             "Authorization": f"Bearer {devices.create_device_token('phone')}",
         }
 

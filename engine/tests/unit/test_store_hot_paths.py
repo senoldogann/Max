@@ -52,7 +52,7 @@ def test_migration_15_backfills_folded_search_and_indexes(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
 
-    assert _version(path) == 20
+    assert _version(path) == 21
     with sqlite3.connect(path) as connection:
         indexes = {
             row[0]
@@ -96,7 +96,7 @@ def test_summaries_pick_first_user_last_message_and_origin(tmp_path: Path) -> No
     assert summary.preview == "the answer"
     assert summary.origin == "chat"
     # A single empty conversation still reads back through the summary path.
-    renamed = store.update_conversation(empty.id, "renamed İSTANBUL", None)
+    renamed = store.update_conversation(empty.id, "renamed İSTANBUL", None, None)
     assert renamed is not None and renamed.title == "renamed İSTANBUL"
     assert [item.id for item in store.list_conversations("istanbul")] == []
     store.add_message(empty.id, "user", "hello")

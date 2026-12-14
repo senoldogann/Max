@@ -24,7 +24,7 @@ def api(tmp_path: Path) -> tuple[httpx.Client, ConversationStore]:
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
-    client = TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"})
+    client = TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"})
     return cast(httpx.Client, client), ConversationStore(settings.database_path)
 
 
@@ -50,6 +50,7 @@ def test_lists_by_last_message_newest_first(
             "origin": "chat",
             "title_kind": "literal",
             "display_title": "Çay planı ☕",
+            "pinned": False,
             "last_message_at": reply.created_at,
             "preview": "One two",
         },
@@ -116,7 +117,7 @@ def test_rename_keeps_activity_and_requires_device_auth(
     store.add_message(newer.id, "user", "Newer")
     path = f"{PATH}/{chat.id}"
     with client:
-        invalid_auth = {"X-Max-API": "3", "Authorization": "Bearer invalid"}
+        invalid_auth = {"X-Max-API": "4", "Authorization": "Bearer invalid"}
         assert client.get(PATH, headers=invalid_auth).status_code == 401
         assert client.patch(path, json={"title": "New"}, headers=invalid_auth).status_code == 401
         invalid = [{"title": " \t"}, {"title": "x" * 121}, {"title": 3}, {}]
@@ -134,6 +135,7 @@ def test_rename_keeps_activity_and_requires_device_auth(
             "origin": "chat",
             "title_kind": "literal",
             "display_title": "Çay 🍵",
+            "pinned": False,
             "last_message_at": message.created_at,
             "preview": "History",
         }
@@ -153,6 +155,52 @@ def test_rename_keeps_activity_and_requires_device_auth(
         assert created.status_code == 201
         assert created.json()["display_title"] is None
         assert created.json()["origin"] == "chat"
+
+
+def test_pinned_chats_come_first_and_patch_toggles_the_pin(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    old = store.create_conversation("Old")
+    store.add_message(old.id, "user", "Old")
+    new = store.create_conversation("New")
+    store.add_message(new.id, "user", "New")
+    path = f"{PATH}/{old.id}"
+    with client:
+        assert [row["id"] for row in client.get(PATH).json()] == [new.id, old.id]
+        assert all(row["pinned"] is False for row in client.get(PATH).json())
+        pinned = client.patch(path, json={"pinned": True})
+        assert pinned.status_code == 200
+        assert pinned.json()["pinned"] is True
+        # A pinned chat lists first even though its last message is older,
+        # and being pinned does not move its activity time.
+        rows = client.get(PATH).json()
+        assert [row["id"] for row in rows] == [old.id, new.id]
+        assert client.get(f"{PATH}/{old.id}").json()["pinned"] is True
+        assert client.patch(path, json={"pinned": "yes"}).status_code == 422
+        assert client.patch(f"{PATH}/missing", json={"pinned": True}).status_code == 404
+        unpinned = client.patch(path, json={"pinned": False})
+        assert unpinned.json()["pinned"] is False
+        assert [row["id"] for row in client.get(PATH).json()] == [new.id, old.id]
+        # Pinning may ride along with a rename or a tightening.
+        both = client.patch(path, json={"title": "Both", "pinned": True})
+        assert (both.json()["title"], both.json()["pinned"]) == ("Both", True)
+
+
+def test_a_loosening_with_a_pin_changes_nothing(
+    api: tuple[httpx.Client, ConversationStore],
+) -> None:
+    client, store = api
+    chat = store.create_conversation("Guarded")
+    store.add_message(chat.id, "user", "Guarded")
+    path = f"{PATH}/{chat.id}"
+    with client:
+        assert client.patch(path, json={"approval_mode": "ask_risky"}).status_code == 200
+        refused = client.patch(path, json={"approval_mode": "full_auto", "pinned": True})
+        assert refused.status_code == 422
+        row = client.get(path).json()
+        assert row["approval_mode"] == "ask_risky"
+        assert row["pinned"] is False
 
 
 def test_origin_is_scheduled_only_for_a_scheduled_slots_conversation(

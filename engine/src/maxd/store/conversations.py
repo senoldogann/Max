@@ -43,6 +43,7 @@ class Conversation:
     approval_mode: ApprovalMode
     origin: ConversationOrigin
     title_kind: ConversationTitleKind
+    pinned: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,12 +75,12 @@ class Message:
 
 
 type _ConversationRow = tuple[
-    str, str | None, str, ApprovalMode, ConversationOrigin, ConversationTitleKind
+    str, str | None, str, ApprovalMode, ConversationOrigin, ConversationTitleKind, int
 ]
 
 
 def _row_to_conversation(row: _ConversationRow) -> Conversation:
-    return Conversation(*row)
+    return Conversation(row[0], row[1], row[2], row[3], row[4], row[5], bool(row[6]))
 
 
 type _MessageRow = tuple[
@@ -115,7 +116,8 @@ SELECT c.id, c.title, c.created_at, c.approval_mode,
        (SELECT m.role FROM messages m
            WHERE m.conversation_id = c.id
            ORDER BY m.created_at DESC, m.id DESC LIMIT 1),
-       (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id)
+       (SELECT count(*) FROM messages m WHERE m.conversation_id = c.id),
+       c.pinned
 FROM conversations c
 WHERE (:id IS NULL OR c.id = :id)
     AND (:query = ''
@@ -124,7 +126,7 @@ WHERE (:id IS NULL OR c.id = :id)
          OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
              AND (instr(m.search_text, :query) > 0
                   OR instr(m.search_text_tr, :turkish_query) > 0)))
-ORDER BY coalesce(last_at, c.created_at) DESC, c.id DESC
+ORDER BY c.pinned DESC, coalesce(last_at, c.created_at) DESC, c.id DESC
 """
 
 
@@ -141,6 +143,7 @@ _SummaryRow = tuple[
     str | None,
     str | None,
     int | None,
+    int,
 ]
 
 
@@ -181,7 +184,7 @@ def _has_messages(row: _SummaryRow) -> bool:
 
 
 def _summary(row: _SummaryRow) -> ConversationSummary:
-    key, title, created, mode, origin, title_kind, first, last_at, last, role, count = row
+    key, title, created, mode, origin, title_kind, first, last_at, last, role, count, pinned = row
     stored = _stored_title(title, origin)
     return ConversationSummary(
         id=key,
@@ -190,6 +193,7 @@ def _summary(row: _SummaryRow) -> ConversationSummary:
         approval_mode=mode,
         origin=origin,
         title_kind=title_kind,
+        pinned=bool(pinned),
         display_title=display_title(stored, first),
         last_message_at=last_at,
         preview=message_preview(last),
@@ -224,6 +228,7 @@ class ConversationStore:
             approval_mode="full_auto",
             origin="chat",
             title_kind=kind,
+            pinned=False,
         )
         with closing(connect(self.database_path)) as connection, connection:
             folded, turkish = search_keys(title) if title is not None else (None, None)
@@ -258,25 +263,32 @@ class ConversationStore:
         return _summary(rows[0]) if rows else None
 
     def update_conversation(
-        self, conversation_id: str, title: str | None, approval_mode: ApprovalMode | None
+        self,
+        conversation_id: str,
+        title: str | None,
+        approval_mode: ApprovalMode | None,
+        pinned: bool | None,
     ) -> ConversationSummary | None:
-        """Change the name and/or approval mode; ``None`` keeps the current value.
+        """Change the name, approval mode and/or pin; ``None`` keeps the current value.
 
-        Neither change touches the conversation's activity time. A
+        No change touches the conversation's activity time. A
         loosening is refused here, not only in the API layer, so no
         caller can widen the mode without the device proof a later
         method carries.
         """
-        return self.update_conversation_with_proof(conversation_id, title, approval_mode, None)
+        return self.update_conversation_with_proof(
+            conversation_id, title, approval_mode, pinned, None
+        )
 
     def update_conversation_with_proof(
         self,
         conversation_id: str,
         title: str | None,
         approval_mode: ApprovalMode | None,
+        pinned: bool | None,
         proof: DeviceProof | None,
     ) -> ConversationSummary | None:
-        """Change the name and/or approval mode, proving a loosening.
+        """Change the name, approval mode and/or pin, proving a loosening.
 
         Ask Risky to Full Auto is a loosening (``docs/device-proof.md``
         section 4): it needs a valid proof, and a loosening PATCH carries
@@ -300,7 +312,7 @@ class ConversationStore:
             current = row[0]
             new_mode = approval_mode if approval_mode is not None else current
             if current == "ask_risky" and new_mode == "full_auto":
-                if title is not None:
+                if title is not None or pinned is not None:
                     raise ValueError("a loosening changes only the approval mode")
                 if proof is None:
                     raise DeviceProofError("loosening needs device proof")
@@ -319,8 +331,9 @@ class ConversationStore:
                 " title_search = coalesce(?, title_search),"
                 " title_search_tr = coalesce(?, title_search_tr),"
                 " title_kind = CASE WHEN ? IS NULL THEN title_kind ELSE 'literal' END,"
-                " approval_mode = coalesce(?, approval_mode) WHERE id = ?",
-                (title, folded, turkish, title, approval_mode, conversation_id),
+                " approval_mode = coalesce(?, approval_mode),"
+                " pinned = coalesce(?, pinned) WHERE id = ?",
+                (title, folded, turkish, title, approval_mode, pinned, conversation_id),
             ).rowcount
             return (
                 _summary(_summary_rows(connection, None, conversation_id)[0]) if changed else None
@@ -337,7 +350,7 @@ class ConversationStore:
                     " CASE WHEN EXISTS (SELECT 1 FROM runs r"
                     " WHERE r.conversation_id = conversations.id"
                     " AND r.schedule_id IS NOT NULL)"
-                    " THEN 'scheduled' ELSE 'chat' END, title_kind"
+                    " THEN 'scheduled' ELSE 'chat' END, title_kind, pinned"
                     " FROM conversations WHERE id = ?",
                     (conversation_id,),
                 ).fetchone(),

@@ -12,7 +12,7 @@ WAITING = "waiting for approval on your Mac"
 
 #: The device API version this engine speaks (docs/permissions.md,
 #: release N+1). Protected device routes require it exactly.
-API_VERSION = 3
+API_VERSION = 4
 API_VERSION_HEADER = "x-max-api"
 API_VERSION_MISMATCH = "api_version_mismatch"
 API_VERSION_ERROR = "This app is too old for your Mac. Update Max and try again."

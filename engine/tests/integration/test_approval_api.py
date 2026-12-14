@@ -85,7 +85,7 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             unauthorized = await client.post(
                 decision_path,
                 json={"allow": True},
-                headers={"X-Max-API": "3", "Authorization": "Bearer invalid"},
+                headers={"X-Max-API": "4", "Authorization": "Bearer invalid"},
             )
             assert unauthorized.status_code == 401
             # A change in the conversation cannot change the run already waiting.
@@ -199,7 +199,7 @@ def test_startup_expires_pending_approval_before_interrupted_event(tmp_path: Pat
     create_app(settings, None)
     conversations = ConversationStore(settings.database_path)
     conversation = conversations.create_conversation("Interrupted")
-    conversations.update_conversation(conversation.id, None, "ask_risky")
+    conversations.update_conversation(conversation.id, None, "ask_risky", None)
     record = enqueue(
         settings.database_path,
         MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
@@ -227,7 +227,7 @@ def test_listing_returns_the_newest_approvals_first(tmp_path: Path) -> None:
     opened: list[str] = []
     for index in range(3):
         conversation = conversations.create_conversation(f"Chat {index}")
-        conversations.update_conversation(conversation.id, None, "ask_risky")
+        conversations.update_conversation(conversation.id, None, "ask_risky", None)
         record = enqueue(
             settings.database_path,
             MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
@@ -252,7 +252,7 @@ def test_listing_accepts_a_status_list_in_one_request(tmp_path: Path) -> None:
     opened: list[str] = []
     for index in range(2):
         conversation = conversations.create_conversation(f"Chat {index}")
-        conversations.update_conversation(conversation.id, None, "ask_risky")
+        conversations.update_conversation(conversation.id, None, "ask_risky", None)
         record = enqueue(
             settings.database_path,
             MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
@@ -273,7 +273,7 @@ def test_listing_accepts_a_status_list_in_one_request(tmp_path: Path) -> None:
     assert approvals.list([], 10) == []
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
     )
     with client:
         rows: list[dict[str, Any]] = client.get(
@@ -295,7 +295,7 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     conversations = ConversationStore(settings.database_path)
     approvals = ApprovalStore(settings.database_path)
     chat = conversations.create_conversation("Trip plan")
-    conversations.update_conversation(chat.id, None, "ask_risky")
+    conversations.update_conversation(chat.id, None, "ask_risky", None)
     chat_run = enqueue(
         settings.database_path,
         MessageRun(chat.id, "Plan the trip", "claude-subscription", "ask_risky", None),
@@ -335,7 +335,7 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
     assert scheduled_approval is not None
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
     )
     with client:
         rows: list[dict[str, Any]] = client.get("/v1/approvals?status=pending&limit=10").json()
@@ -377,7 +377,7 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
         create_app(settings, None)
         conversations = ConversationStore(settings.database_path)
         conversation = conversations.create_conversation("SOUL test")
-        conversations.update_conversation(conversation.id, None, "ask_risky")
+        conversations.update_conversation(conversation.id, None, "ask_risky", None)
         record = enqueue(
             settings.database_path,
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),

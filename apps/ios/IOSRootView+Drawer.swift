@@ -27,6 +27,7 @@ extension IOSRootView {
             onOpenSideChat: openSideChat,
             onRenameSideChat: renameSideChat,
             onDeleteSideChat: deleteSideChat,
+            onPinSideChat: pinSideChat,
             onSettings: { openSettingsFromDrawer() },
             onNewChat: { openNewChatFromDrawer() }
         )
@@ -67,6 +68,11 @@ extension IOSRootView {
 
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
+    }
+
+    /// Pins or unpins one side chat; the list reloads so the row moves at once.
+    private func pinSideChat(id: String, pinned: Bool) {
+        Task { await sideChatList?.setPinned(id: id, pinned: pinned) }
     }
 
     /// Deletes one side chat; when it was somehow the open one, the

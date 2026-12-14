@@ -26,6 +26,8 @@ public final class ApprovalsSession {
     /// How a decision signs its device proof when maxd asks for one.
     /// Live against the client and this device's key; tests replace it.
     var proofFlow: DeviceProofFlow
+    /// Plays the haptic for a decided approval. Tests replace it.
+    var haptics: any HapticFeedback = SystemHaptics()
 
     public init(client: MaxClient) {
         self.client = client
@@ -65,6 +67,7 @@ public final class ApprovalsSession {
                     try await client.decideApproval(id: id, allow: allow, proof: proof)
                 }
             )
+            haptics.play(allow ? .approvalAllowed : .approvalDenied)
         } catch {
             failure = looseningFailureText(for: error, locale: .current)
         }

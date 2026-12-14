@@ -31,7 +31,7 @@ class PolicyFixture:
     def run(self, mode: ApprovalMode) -> RunContext:
         conversations = ConversationStore(self.settings.database_path)
         conversation = conversations.create_conversation("policy fixture")
-        conversations.update_conversation(conversation.id, None, mode)
+        conversations.update_conversation(conversation.id, None, mode, None)
         record = enqueue(
             self.settings.database_path,
             MessageRun(conversation.id, "fixture", "claude-subscription", mode, None),

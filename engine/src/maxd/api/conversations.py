@@ -4,7 +4,7 @@ import logging
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from maxd.api.auth import require_device_token
 from maxd.api.messages import message_responses
@@ -32,7 +32,7 @@ class ConversationQuery(BaseModel):
 
 
 class ConversationPatchBody(BaseModel):
-    """Body of PATCH /v1/conversations/{id}: a new name, a new approval mode, or both.
+    """Body of PATCH /v1/conversations/{id}: a new name, approval mode and/or pin.
 
     The name is trimmed before its length is checked. Ask Risky to Full
     Auto is a loosening (``docs/device-proof.md`` section 4): it carries
@@ -43,12 +43,13 @@ class ConversationPatchBody(BaseModel):
 
     title: str | None = Field(default=None, min_length=1, max_length=120)
     approval_mode: ApprovalMode | None = None
+    pinned: StrictBool | None = None
     proof: ProofBody | None = None
 
     @model_validator(mode="after")
     def _one_change(self) -> Self:
-        if self.title is None and self.approval_mode is None:
-            raise ValueError("send title, approval_mode or both")
+        if self.title is None and self.approval_mode is None and self.pinned is None:
+            raise ValueError("send title, approval_mode, pinned or a combination")
         return self
 
 
@@ -58,6 +59,7 @@ def _response(summary: ConversationSummary) -> ConversationOut:
         title=summary.title,
         created_at=summary.created_at,
         approval_mode=summary.approval_mode,
+        pinned=summary.pinned,
         origin=summary.origin,
         title_kind=summary.title_kind,
         display_title=summary.display_title,
@@ -81,7 +83,7 @@ def _apply_patch(
     )
     try:
         summary = conversations.update_conversation_with_proof(
-            conversation_id, body.title, body.approval_mode, proof
+            conversation_id, body.title, body.approval_mode, body.pinned, proof
         )
     except DeviceProofError as error:
         # Every proof failure answers the same 403; the reason goes
@@ -117,6 +119,7 @@ def register_conversations(
             title=conversation.title,
             created_at=conversation.created_at,
             approval_mode=conversation.approval_mode,
+            pinned=conversation.pinned,
             origin=conversation.origin,
             title_kind=conversation.title_kind,
             display_title=display_title(conversation.title, None),

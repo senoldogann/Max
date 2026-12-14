@@ -38,7 +38,8 @@ public enum ConversationOrigin: OpenEnum {
 ///
 /// `displayTitle`, `lastMessageAt`, `preview` and `approvalMode` are optional because
 /// the engine sends them from the conversation-list release onward: an older maxd
-/// can omit them, and the chat falls back to `title`. `titleKind` is required;
+/// can omit them, and the chat falls back to `title`. A missing `pinned` reads as
+/// unpinned. `titleKind` is required;
 /// an older engine without it must not show a system label as owner text.
 public struct ConversationOut: Codable, Equatable, Sendable {
     public var id: String
@@ -51,6 +52,8 @@ public struct ConversationOut: Codable, Equatable, Sendable {
     /// The last message as one line, at most 120 characters.
     public var preview: String?
     public var previewKind: EngineMessageKind?
+    /// Whether the owner pinned this conversation: pinned chats list first.
+    public var pinned: Bool
     /// How risky actions run in this conversation: `full_auto` or `ask_risky`.
     public var approvalMode: String?
     /// `chat` for the owner's own conversations, `scheduled` for a scheduled
@@ -65,6 +68,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         displayTitle: String?,
         lastMessageAt: String?,
         preview: String?,
+        pinned: Bool,
         approvalMode: String?,
         origin: ConversationOrigin,
         titleKind: ConversationTitleKind
@@ -75,6 +79,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         self.displayTitle = displayTitle
         self.lastMessageAt = lastMessageAt
         self.preview = preview
+        self.pinned = pinned
         self.approvalMode = approvalMode
         self.origin = origin
         self.titleKind = titleKind
@@ -88,6 +93,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
         case lastMessageAt = "last_message_at"
         case preview
         case previewKind = "preview_kind"
+        case pinned
         case approvalMode = "approval_mode"
         case origin
         case titleKind = "title_kind"
@@ -106,6 +112,7 @@ public struct ConversationOut: Codable, Equatable, Sendable {
             displayTitle: try container.decodeIfPresent(String.self, forKey: .displayTitle),
             lastMessageAt: try container.decodeIfPresent(String.self, forKey: .lastMessageAt),
             preview: try container.decodeIfPresent(String.self, forKey: .preview),
+            pinned: try container.decodeIfPresent(Bool.self, forKey: .pinned) ?? false,
             approvalMode: try container.decodeIfPresent(String.self, forKey: .approvalMode),
             origin: try container.decode(ConversationOrigin.self, forKey: .origin),
             titleKind: titleKind

@@ -56,6 +56,10 @@ private struct SchedulePatchRequest: Encodable {
     }
 }
 
+private struct PinnedRequest: Encodable {
+    var pinned: Bool
+}
+
 private struct ApprovalModeRequest: Encodable {
     var approvalMode: ApprovalMode
     /// Nil sends no field at all: tightening needs no proof.
@@ -211,6 +215,18 @@ public actor MaxClient {
         try await perform(
             .put, path: "v1/conversations/\(conversationID)/messages/\(messageID.uuidString)",
             body: CreateMessageRequest(text: text)
+        )
+    }
+
+    /// Pins or unpins one conversation and returns it as maxd stored it.
+    /// maxd answers 404 for an unknown id.
+    public func setPinned(
+        conversationID: String, pinned: Bool
+    ) async throws -> ConversationOut {
+        try await perform(
+            .patch,
+            path: "v1/conversations/\(conversationID)",
+            body: PinnedRequest(pinned: pinned)
         )
     }
 

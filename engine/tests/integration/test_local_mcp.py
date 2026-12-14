@@ -329,7 +329,7 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             asyncio.timeout(HANG_GUARD_SECONDS),
             httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{settings.port}",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
                 timeout=HANG_GUARD_SECONDS,
                 trust_env=False,
             ) as client,

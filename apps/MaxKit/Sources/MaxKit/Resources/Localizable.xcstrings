@@ -3253,6 +3253,16 @@
         }
       }
     },
+    "Pin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbeti sabitle"
+          }
+        }
+      }
+    },
     "Productivity" : {
       "localizations" : {
         "en" : {
@@ -3931,6 +3941,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Türkçe"
+          }
+        }
+      }
+    },
+    "Unpin chat" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sabitlemeyi kaldır"
           }
         }
       }

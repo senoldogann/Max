@@ -16,6 +16,7 @@ struct MacSidebarChats: View {
     let onOpen: (String) -> Void
     let onRename: (String, String) -> Void
     let onDelete: (String) -> Void
+    let onPin: (String, Bool) -> Void
 
     /// The chat being renamed, and the title the alert's field holds.
     @State private var renamingID: String?
@@ -139,15 +140,26 @@ struct MacSidebarChats: View {
         return Button {
             onOpen(chat.id)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(chat.title, style: .body)
-                    .lineLimit(1)
-                if let preview = chat.preview {
-                    MaxTheme.verbatim(preview, style: .caption)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                VStack(alignment: .leading, spacing: 2) {
+                    MaxTheme.verbatim(chat.title, style: .body)
                         .lineLimit(1)
+                    if let preview = chat.preview {
+                        MaxTheme.verbatim(preview, style: .caption)
+                            .lineLimit(1)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                if chat.pinned {
+                    MaxIcon.pin.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 11, height: 11)
+                        .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                        .accessibilityHidden(true)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, MacSidebarMetrics.labelInset)
             .padding(.trailing, MacSidebarMetrics.rowPadding)
             .padding(.vertical, 6)
@@ -156,6 +168,9 @@ struct MacSidebarChats: View {
         }
         .buttonStyle(.plain)
         .contextMenu {
+            Button(pinToggleTitle(pinned: chat.pinned, locale: .current)) {
+                onPin(chat.id, !chat.pinned)
+            }
             Button("Rename…") { beginRename(chat) }
             Button("Delete chat…", role: .destructive) { deletingChat = chat }
         }
@@ -165,6 +180,9 @@ struct MacSidebarChats: View {
         .accessibilityLabel(chat.preview.map { "\(chat.title). \($0)" } ?? chat.title)
         .accessibilityHint("Opens the chat")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityAction(named: Text(pinToggleTitle(pinned: chat.pinned, locale: .current))) {
+            onPin(chat.id, !chat.pinned)
+        }
         .accessibilityAction(named: "Rename") {
             beginRename(chat)
         }

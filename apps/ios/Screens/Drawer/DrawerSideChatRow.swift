@@ -16,6 +16,7 @@ import MaxKit
 struct DrawerSideChatRow: View {
     let chat: DrawerSideChat
     let onOpen: () -> Void
+    let onPin: () -> Void
     let onRename: () -> Void
     let onDelete: () -> Void
 
@@ -130,9 +131,13 @@ struct DrawerSideChatRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(chat.preview.map { "\(chat.title). \($0)" } ?? chat.title)
         .accessibilityHint("Opens the chat")
+        .accessibilityAction(named: Text(pinToggleTitle(pinned: chat.pinned, locale: .current))) {
+            onPin()
+        }
         .accessibilityAction(named: "Rename") { onRename() }
         .accessibilityAction(named: "Delete chat") { requestDelete() }
         .contextMenu {
+            Button(pinToggleTitle(pinned: chat.pinned, locale: .current)) { onPin() }
             Button("Rename…") { onRename() }
             Button("Delete chat", role: .destructive) { requestDelete() }
         }
@@ -158,6 +163,15 @@ struct DrawerSideChatRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if chat.pinned {
+                MaxIcon.pin.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 14, height: 14)
+                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.vertical, 8)
         .frame(minHeight: DrawerMetrics.rowTouchHeight)

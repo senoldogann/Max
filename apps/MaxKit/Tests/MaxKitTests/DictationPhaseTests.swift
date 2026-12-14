@@ -115,6 +115,46 @@ final class DictationPhaseTests: XCTestCase {
         XCTAssertEqual(session.draft, "note: buy milk")
     }
 
+    /// Push-to-talk start and end each play their haptic (task 462); a
+    /// denied microphone plays none, because recording never began.
+    func testDictationStartAndStopPlayHapticsAndADeniedStartPlaysNone() async {
+        let recorder = RecordingHaptics()
+        let capturing = FakeDictationCapturing()
+        let session = makeSession(capturing: capturing)
+        session.haptics = recorder
+
+        let tapToStart = Task { await session.toggleDictation() }
+        await signal(capturing.firstMicrophoneRequest)
+        capturing.answerFirstMicrophoneRequest(granted: true)
+        await tapToStart.value
+        XCTAssertEqual(recorder.events, [.pushToTalkStarted])
+
+        capturing.captures.first?.endFirstFinish()
+        await session.toggleDictation()
+        XCTAssertEqual(recorder.events, [.pushToTalkStarted, .pushToTalkEnded])
+
+        let deniedRecorder = RecordingHaptics()
+        let deniedCapturing = FakeDictationCapturing()
+        let deniedSession = makeSession(capturing: deniedCapturing)
+        deniedSession.haptics = deniedRecorder
+        let deniedTap = Task { await deniedSession.toggleDictation() }
+        await signal(deniedCapturing.firstMicrophoneRequest)
+        deniedCapturing.answerFirstMicrophoneRequest(granted: false)
+        await deniedTap.value
+        XCTAssertEqual(deniedRecorder.events, [])
+    }
+
+    /// A finished reply plays its haptic once; a text delta plays none.
+    func testAFinishedReplyPlaysItsHaptic() {
+        let recorder = RecordingHaptics()
+        let session = makeSession(capturing: FakeDictationCapturing())
+        session.haptics = recorder
+        session.receive(.textDelta("hi"))
+        XCTAssertEqual(recorder.events, [])
+        session.receive(.done)
+        XCTAssertEqual(recorder.events, [.replyFinished])
+    }
+
     /// Waits for the fake's next signal.
     private func signal(_ stream: AsyncStream<Void>) async {
         for await _ in stream { return }

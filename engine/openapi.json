@@ -3,7 +3,7 @@
   "info": {
     "title": "Max engine",
     "version": "0.1.0",
-    "x-max-api-version": 3
+    "x-max-api-version": 4
   },
   "paths": {
     "/v1/health": {
@@ -2834,6 +2834,10 @@
             ],
             "title": "Preview"
           },
+          "pinned": {
+            "type": "boolean",
+            "title": "Pinned"
+          },
           "approval_mode": {
             "$ref": "#/components/schemas/ApprovalMode"
           },
@@ -2879,6 +2883,7 @@
           "display_title",
           "last_message_at",
           "preview",
+          "pinned",
           "approval_mode",
           "origin",
           "title_kind"
@@ -2911,6 +2916,17 @@
               }
             ]
           },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
           "proof": {
             "anyOf": [
               {
@@ -2925,7 +2941,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "ConversationPatchBody",
-        "description": "Body of PATCH /v1/conversations/{id}: a new name, a new approval mode, or both.\n\nThe name is trimmed before its length is checked. Ask Risky to Full\nAuto is a loosening (``docs/device-proof.md`` section 4): it carries\na proof and no other change."
+        "description": "Body of PATCH /v1/conversations/{id}: a new name, approval mode and/or pin.\n\nThe name is trimmed before its length is checked. Ask Risky to Full\nAuto is a loosening (``docs/device-proof.md`` section 4): it carries\na proof and no other change."
       },
       "CreateConversationBody": {
         "properties": {

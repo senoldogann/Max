@@ -152,7 +152,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         let conversation = ConversationOut(
             id: "c1", title: nil, createdAt: "2026-12-10T00:00:00Z",
             displayTitle: nil, lastMessageAt: nil, preview: nil,
-            approvalMode: nil, origin: .unknown("kiosk"), titleKind: .literal
+            pinned: false, approvalMode: nil, origin: .unknown("kiosk"), titleKind: .literal
         )
         XCTAssertEqual(
             drawerSideChat(from: conversation, locale: Locale(identifier: "en_US")).title,
@@ -175,7 +175,7 @@ final class UnknownEnumsRoundTripTests: XCTestCase {
         ConversationOut(
             id: "c1", title: nil, createdAt: "2026-12-10T00:00:00Z",
             displayTitle: nil, lastMessageAt: nil, preview: nil,
-            approvalMode: mode, origin: .chat, titleKind: .literal
+            pinned: false, approvalMode: mode, origin: .chat, titleKind: .literal
         )
     }
 }

@@ -61,6 +61,10 @@ public final class ChatSession {
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
     var proofFlow: DeviceProofFlow
+    /// Plays the haptics for approval decisions, finished replies and
+    /// push-to-talk edges. Live against the system generators; tests
+    /// replace it with a recorder.
+    var haptics: any HapticFeedback = SystemHaptics()
     let speaker: any ReplySpeaking
     /// The reply text not yet spoken, held back until a sentence completes.
     var speechBuffer = ""

@@ -34,6 +34,7 @@ class ConversationOut(BaseModel):
     display_title: str | None
     last_message_at: str | None
     preview: str | None
+    pinned: bool
     approval_mode: ApprovalMode
     #: ``chat`` for the owner's own conversations, ``scheduled`` for the
     #: conversation a scheduled slot created. Derived from the runs.

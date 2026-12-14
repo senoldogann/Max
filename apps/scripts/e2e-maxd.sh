@@ -126,7 +126,7 @@ maxd_ready() {
   [ -n "$token" ] || return 1
   curl -fsS --connect-timeout 2 --max-time 2 \
     -H "Authorization: Bearer $token" \
-    -H "X-Max-API: 3" \
+    -H "X-Max-API: 4" \
     "http://127.0.0.1:$port/v1/conversations" >/dev/null 2>&1
 }
 

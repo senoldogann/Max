@@ -50,8 +50,8 @@ def service(path: Path) -> tuple[Listeners, Settings, dict[str, str], dict[str, 
     return (
         Listeners(app, tailnet, settings.tailnet_port),
         settings,
-        {"X-Max-API": "3", "Authorization": f"Bearer {local}"},
-        {"X-Max-API": "3", "Authorization": f"Bearer {paired}"},
+        {"X-Max-API": "4", "Authorization": f"Bearer {local}"},
+        {"X-Max-API": "4", "Authorization": f"Bearer {paired}"},
     )
 
 

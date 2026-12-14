@@ -268,7 +268,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 "/v1/policy/categories/send",
                 json={"choice": "block"},
                 headers={
-                    "X-Max-API": "3",
+                    "X-Max-API": "4",
                     "Authorization": f"Bearer {token}",
                     "If-Match": f'"{revision}"',
                 },

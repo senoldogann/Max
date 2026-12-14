@@ -89,7 +89,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
         settings = Settings(data_dir=tmp_path)
         conversations = ConversationStore(settings.database_path)
         chat = conversations.create_conversation("act")
-        assert conversations.update_conversation(chat.id, None, mode) is not None
+        assert conversations.update_conversation(chat.id, None, mode, None) is not None
         record = enqueue(
             settings.database_path, MessageRun(chat.id, "save twice", "scripted", mode, None)
         )

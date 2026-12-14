@@ -350,4 +350,11 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    # Migration 21 (task 462): a chat the owner pinned lists ahead of the
+    # unpinned ones in the drawer and the sidebar. Additive only; existing
+    # conversations start unpinned.
+    """
+    ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0
+        CHECK (pinned IN (0, 1));
+    """,
 )

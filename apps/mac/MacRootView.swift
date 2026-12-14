@@ -107,7 +107,8 @@ struct MacRootView: View {
                         selectedChatID: selectedChatID,
                         onOpen: openSideChat,
                         onRename: renameSideChat,
-                        onDelete: deleteSideChat
+                        onDelete: deleteSideChat,
+                        onPin: pinSideChat
                     )
                 } header: {
                     MaxTheme.text("Chats", style: .sectionHeader)
@@ -175,6 +176,11 @@ struct MacRootView: View {
     /// The list owns the reload and any rename failure.
     private func renameSideChat(id: String, title: String) {
         Task { await sideChatList?.rename(id: id, title: title) }
+    }
+
+    /// Pins or unpins one chat; the list reloads so the row moves at once.
+    private func pinSideChat(id: String, pinned: Bool) {
+        Task { await sideChatList?.setPinned(id: id, pinned: pinned) }
     }
 
     /// Deletes one chat; when it was the open one, the session opens the

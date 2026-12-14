@@ -11,7 +11,7 @@ final class ChatOpeningTests: XCTestCase {
 
         let round = await fetchChatStart(cachedConversationID: "c1", calls: engine.calls)
 
-        XCTAssertEqual(try round.server.get().apiVersion, 3)
+        XCTAssertEqual(try round.server.get().apiVersion, 4)
         let opened = try XCTUnwrap(try round.opened.get())
         XCTAssertEqual(opened.id, "c1")
         XCTAssertEqual(opened.approvalMode, .askRisky)
@@ -111,7 +111,7 @@ private struct FakeOpeningEngine {
         return ChatOpeningCalls(
             serverInfo: {
                 await log.run(
-                    "version", VersionOut(apiVersion: 3, engineVersion: "test")
+                    "version", VersionOut(apiVersion: 4, engineVersion: "test")
                 )
             },
             conversations: { await log.run("list", listed) },

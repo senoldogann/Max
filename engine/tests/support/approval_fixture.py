@@ -116,7 +116,7 @@ def device_client(app: FastAPI, token: str) -> httpx.AsyncClient:
     return httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),
         base_url="http://test",
-        headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+        headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
     )
 
 

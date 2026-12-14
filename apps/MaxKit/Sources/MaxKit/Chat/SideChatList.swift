@@ -58,6 +58,18 @@ public final class SideChatList {
         }
     }
 
+    /// Pins or unpins one conversation through `PATCH` and reloads the list,
+    /// so the row moves to its pinned place at once.
+    public func setPinned(id: String, pinned: Bool) async {
+        do {
+            _ = try await client.setPinned(conversationID: id, pinned: pinned)
+            failure = nil
+            await fetch()
+        } catch {
+            failure = ownerFacingErrorText(for: error)
+        }
+    }
+
     /// Deletes one conversation through `DELETE` and reloads the list,
     /// answering whether the chat is gone. A 404 means another device
     /// already deleted it, which is the outcome asked for. A chat with a

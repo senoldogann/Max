@@ -35,6 +35,7 @@ extension ChatSession {
                 }
             )
             transcript = decidedApproval(decided, in: transcript)
+            haptics.play(allow ? .approvalAllowed : .approvalDenied)
         } catch {
             transcript = failingApprovalDecision(
                 id: id, message: approvalDecisionErrorText(for: error), in: transcript

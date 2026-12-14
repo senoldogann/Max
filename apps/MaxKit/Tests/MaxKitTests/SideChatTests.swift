@@ -198,6 +198,7 @@ final class SideChatTests: XCTestCase {
         displayTitle: String? = nil,
         lastMessageAt: String? = nil,
         preview: String? = nil,
+        pinned: Bool = false,
         approvalMode: String? = nil,
         origin: ConversationOrigin = .chat,
         titleKind: ConversationTitleKind = .literal
@@ -209,6 +210,7 @@ final class SideChatTests: XCTestCase {
             displayTitle: displayTitle,
             lastMessageAt: lastMessageAt,
             preview: preview,
+            pinned: pinned,
             approvalMode: approvalMode,
             origin: origin,
             titleKind: titleKind

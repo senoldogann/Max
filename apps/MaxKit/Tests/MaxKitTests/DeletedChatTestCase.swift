@@ -10,7 +10,7 @@ class DeletedChatTestCase: StaleLoadTestCase {
     /// maxd's own answer for a conversation it does not have.
     let notFound = #"{"detail":"conversation not found"}"#
     /// The version a current engine with the chat queue answers.
-    let versionJSON = #"{"api_version":3,"engine_version":"1.0","chat_queue":true}"#
+    let versionJSON = #"{"api_version":4,"engine_version":"1.0","chat_queue":true}"#
 
     /// One reconnect whose reload of A gets this answer.
     func reconnect(_ session: ChatSession, answering status: Int, body: String) async throws {

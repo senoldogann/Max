@@ -115,7 +115,7 @@ def _accept(
         raise HTTPException(503, detail="No provider is available.")
     conversations = ConversationStore(launcher.settings.database_path)
     chat = conversations.create_conversation(spec.title)
-    if conversations.update_conversation(chat.id, None, "ask_risky") is None:
+    if conversations.update_conversation(chat.id, None, "ask_risky", None) is None:
         raise HTTPException(409, detail="The new conversation is unavailable.")
     run_id = launcher.interactive(chat.id, spec.prompt, None)
     if run_id is None:

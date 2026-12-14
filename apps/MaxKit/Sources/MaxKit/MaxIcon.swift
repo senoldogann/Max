@@ -98,6 +98,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     /// down to its latest message.
     case collapse = "chevron-down"
     case circlePlay = "circle-play"
+    /// A pinned chat's marker in the drawer and the Mac sidebar.
+    case pin = "pin"
     case zap = "zap"
     case check = "check"
     /// Asking Max for a fresh batch, such as "New ideas".

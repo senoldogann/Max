@@ -122,7 +122,7 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent
     database = tmp_path / "maxd.sqlite3"
     conversations = ConversationStore(database)
     chat = conversations.create_conversation("e2e")
-    assert conversations.update_conversation(chat.id, None, "ask_risky") is not None
+    assert conversations.update_conversation(chat.id, None, "ask_risky", None) is not None
     run = enqueue(database, MessageRun(chat.id, "Send reply", "scripted", "ask_risky", None))
     assert run is not None
     devices = DeviceTokenStore(database)

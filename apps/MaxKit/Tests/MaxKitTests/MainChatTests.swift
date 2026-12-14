@@ -70,6 +70,7 @@ final class MainChatTests: XCTestCase {
             displayTitle: nil,
             lastMessageAt: lastMessageAt,
             preview: nil,
+            pinned: false,
             approvalMode: nil,
             origin: origin,
             titleKind: .literal

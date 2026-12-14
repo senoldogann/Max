@@ -29,9 +29,10 @@ private struct DrawerViewPreview: View {
                     id: "1",
                     title: "Invoice reconciliation",
                     preview: "The three March invoices add up to 4,120 TL.",
-                    activityAt: .now
+                    activityAt: .now,
+                    pinned: true
                 ),
-                DrawerSideChat(id: "2", title: "New chat", preview: nil, activityAt: nil),
+                DrawerSideChat(id: "2", title: "New chat", preview: nil, activityAt: nil, pinned: false),
             ],
             sideChatsFailure: nil,
             chatsAvailability: .available,
@@ -41,6 +42,7 @@ private struct DrawerViewPreview: View {
             onOpenSideChat: { _ in },
             onRenameSideChat: { _, _ in },
             onDeleteSideChat: { _ in },
+            onPinSideChat: { _, _ in },
             onSettings: {},
             onNewChat: {}
         )
