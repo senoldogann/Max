@@ -132,7 +132,7 @@ def test_expand_after_desktop_act_recovers_on_the_next_look() -> None:
             refresh = _region_ref(expanded.text, "Refresh")
             # An act with no look after it: the held snapshot is stale.
             step = Step(action="click", ref=refresh)
-            await service.apply(service.resolve(step), step)
+            await service.apply(service.resolve(step, _RUN.run_id), step)
             refused = await tools.call(_RUN, "desktop_look", {"expand": messages})
             assert refused.is_error
             # A fresh look makes the regions still present expandable again.

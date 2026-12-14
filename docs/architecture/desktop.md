@@ -41,7 +41,8 @@
   Text values over 4,000 characters are counted for display but fingerprinted privately for scope
   comparison. Secure field and protected dialog values are excluded. The bounded view walk does not
   descend beyond 40 levels. A scope with unseen descendants at that cutoff is incomplete and cannot
-  carry refs. A diff never crosses runs or windows.
+  carry refs. A diff never crosses runs or windows. An issued ref acts only for the run it was issued
+  to: another run naming it is refused like a stale ref, until it looks itself (task 353).
 
   Acting on a withdrawn ref returns “Look again.” The next look at that window shows a fresh full
   view or skeleton once, even if the screen keeps changing. An unchanged repeat look also refreshes
