@@ -50,6 +50,7 @@ class OwnerEditsWhileAsking:
 def _files(tmp_path: Path) -> MemoryFiles:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("template memory\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
@@ -290,7 +291,7 @@ def test_a_missing_or_malformed_revision_says_where_it_comes_from(tmp_path: Path
         ]
         for arguments in calls:
             result = await registry.call(_RUN, "memory_write", arguments)
-            assert result.is_error and "16-hex revision attribute of the <soul>" in result.text
+            assert result.is_error and "16-hex revision attribute of the <identity>" in result.text
             assert "last memory tool result" in result.text
 
     asyncio.run(scenario())

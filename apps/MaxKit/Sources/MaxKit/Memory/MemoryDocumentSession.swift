@@ -1,12 +1,12 @@
 import Foundation
 import Observation
 
-/// One Soul or Memory document: loading it, editing a draft, and saving
+/// One Identity, Soul or Memory document: loading it, editing a draft, and saving
 /// the draft back through `MaxClient`.
 ///
 /// Shared by the Mac inspector and the iOS profile segment, so both save
 /// the same way: a conflict (409) keeps the draft and offers a reload,
-/// an oversized file (413) and an empty SOUL.md (422) name their cause,
+/// an oversized file (413) and an empty IDENTITY.md or SOUL.md (422) name their cause,
 /// and any other failure keeps the draft with a plain message.
 @MainActor
 @Observable
@@ -23,6 +23,10 @@ public final class MemoryDocumentSession: Identifiable {
     public private(set) var conflict = false
     /// Why the last load or save failed, or nil.
     public private(set) var issue: String?
+    /// True when the engine does not serve this document yet: an older
+    /// engine without IDENTITY.md, discovered from `GET /v1/version`
+    /// before the document is ever asked for (task 540).
+    public private(set) var unsupported = false
 
     private let client: MaxClient
 
@@ -60,6 +64,17 @@ public final class MemoryDocumentSession: Identifiable {
         working = true
         defer { working = false }
         do {
+            if file == .identity {
+                let info = try await client.serverInfo()
+                guard info.identityFile == true else {
+                    unsupported = true
+                    issue = String(
+                        localized: "Update Max on your Mac to edit Identity.", bundle: .module
+                    )
+                    return
+                }
+            }
+            unsupported = false
             let loaded = try await client.readMemory(file: file)
             guard !Task.isCancelled else { return }
             document = loaded
@@ -95,6 +110,8 @@ public final class MemoryDocumentSession: Identifiable {
                 issue = String(localized: "Max changed this file while you were editing.", bundle: .module)
             case 413:
                 issue = String(localized: "This file is over 64 KB. Shorten it before saving.", bundle: .module)
+            case 422 where file == .identity:
+                issue = String(localized: "Identity can’t be empty.", bundle: .module)
             case 422 where file == .soul:
                 issue = String(localized: "Soul can’t be empty.", bundle: .module)
             default:

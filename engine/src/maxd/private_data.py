@@ -1,6 +1,6 @@
 """Private modes for the data dir and the files that hold the owner's data.
 
-The data dir holds the store, SOUL.md and MEMORY.md. It is created 0700 and
+The data dir holds the store, IDENTITY.md, SOUL.md and MEMORY.md. It is created 0700 and
 those files are kept 0600; existing installs are tightened on start, so a
 dir or file created by an older maxd with wider modes does not stay wide.
 """
@@ -11,12 +11,13 @@ from pathlib import Path
 DATA_DIR_MODE = 0o700
 PRIVATE_FILE_MODE = 0o600
 
-# The store plus its SQLite sidecars, and the owner's two memory files.
+# The store plus its SQLite sidecars, and the owner's three memory files.
 PRIVATE_FILE_NAMES = (
     "maxd.sqlite3",
     "maxd.sqlite3-journal",
     "maxd.sqlite3-wal",
     "maxd.sqlite3-shm",
+    "IDENTITY.md",
     "SOUL.md",
     "MEMORY.md",
 )
@@ -46,8 +47,8 @@ def tighten_private_files(data_dir: Path) -> None:
 
 
 # A run writes its system prompt to one of these in the data dir and
-# deletes it when the run ends; a crash leaves it behind holding SOUL.md
-# and MEMORY.md.
+# deletes it when the run ends; a crash leaves it behind holding IDENTITY.md,
+# SOUL.md and MEMORY.md.
 SYSTEM_PROMPT_FILE_PREFIX = ".system-prompt-"
 SYSTEM_PROMPT_FILE_SUFFIX = ".txt"
 

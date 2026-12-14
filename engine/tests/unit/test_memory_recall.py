@@ -155,6 +155,7 @@ def test_under_budget_prompt_is_unchanged() -> None:
 def test_truncated_prompt_write_gets_full_text_then_proceeds(tmp_path: Path) -> None:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("memory\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)

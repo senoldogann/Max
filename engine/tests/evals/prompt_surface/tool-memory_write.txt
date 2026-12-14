@@ -1,11 +1,12 @@
 {
   "name": "memory_write",
-  "description": "Replace SOUL.md (file='soul') or MEMORY.md (file='memory') with new nonempty Markdown content, at most 64 KB. Pass the revision you last read; if the file changed since, nothing is written and you get its current text to read again. Make one small SOUL.md change per write: the owner must see all of it.",
+  "description": "Replace IDENTITY.md (file='identity'), SOUL.md (file='soul') or MEMORY.md (file='memory') with new nonempty Markdown content, at most 64 KB. Pass the revision you last read; if the file changed since, nothing is written and you get its current text to read again. Make one small IDENTITY.md or SOUL.md change per write: the owner must see all of it.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
       "file": {
         "enum": [
+          "identity",
           "soul",
           "memory"
         ],
@@ -13,7 +14,7 @@
         "type": "string"
       },
       "revision": {
-        "description": "The revision of the <soul> or <memory> tag you read, or the newer one a memory tool result gave you.",
+        "description": "The revision of the <identity>, <soul> or <memory> tag you read, or the newer one a memory tool result gave you.",
         "pattern": "^[0-9a-f]{16}$",
         "title": "Revision",
         "type": "string"

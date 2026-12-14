@@ -1,14 +1,15 @@
-"""SOUL.md and MEMORY.md in the data dir: seeded from ``defaults/``, read per run.
+"""IDENTITY.md, SOUL.md and MEMORY.md in the data dir: seeded from ``defaults/``, read per run.
 
 The copies in the data dir are the source of truth and the owner may edit
 them while maxd runs, so seeding never overwrites an existing file and
 :meth:`MemoryFiles.read` goes back to disk on every run. Agent writes go
 through the same adapter and replace a file atomically, so a run never
-reads a half-written SOUL.md or MEMORY.md.
+reads a half-written identity, soul or memory file.
 """
 
 import logging
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -28,9 +29,13 @@ MEMORY_BUDGET_BYTES = 16 * 1024
 
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "defaults"
 
-type MemoryFile = Literal["soul", "memory"]
+type MemoryFile = Literal["identity", "soul", "memory"]
 
-_FILE_NAME_BY_KEY: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
+_FILE_NAME_BY_KEY: dict[MemoryFile, str] = {
+    "identity": "IDENTITY.md",
+    "soul": "SOUL.md",
+    "memory": "MEMORY.md",
+}
 _FILE_NAMES = tuple(_FILE_NAME_BY_KEY.values())
 
 #: Serializes every read-check-replace of a memory file in this process. Tool
@@ -87,19 +92,59 @@ def append_bullet_line(existing: str, text: str) -> str:
     return f"{existing}{separator}{bullet}"
 
 
+#: The Name line of IDENTITY.md, with or without its list marker.
+_NAME_LINE = re.compile(r"^(?P<prefix>\s*(?:[-*]\s*)?\*\*Name:\*\*)\s*(?P<value>.*?)\s*$")
+
+
+def identity_name(content: str) -> str | None:
+    """The filled Name of IDENTITY.md, or None while it is a placeholder.
+
+    The template seeds the name the apps used to hardcode, so a fresh
+    or upgraded install reads that name from the file; an owner edit
+    that blanks the line or leaves the template's placeholder reads
+    as no name, and callers fall back instead of showing raw markup.
+    """
+    for line in content.splitlines():
+        match = _NAME_LINE.match(line)
+        if match is None:
+            continue
+        value = match.group("value").strip("*_` ")
+        if value and not (value.startswith("(") and value.endswith(")")):
+            return value
+        return None
+    return None
+
+
+def with_identity_name(content: str, name: str) -> str:
+    """``content`` with its Name line set to ``name``, added when missing.
+
+    Only that line changes; the rest of the owner's file is kept as
+    written, so the profile's rename and the file stay one source.
+    """
+    lines = content.splitlines()
+    for index, line in enumerate(lines):
+        match = _NAME_LINE.match(line)
+        if match is not None:
+            lines[index] = f"{match.group('prefix')} {name.strip()}"
+            return "\n".join(lines) + "\n"
+    return normalize_trailing_newline(content) + f"- **Name:** {name.strip()}\n"
+
+
 def _keep_nothing(_replaced: bytes) -> None:
     """A replace that keeps no copy of what it replaced."""
 
 
 @dataclass(frozen=True, slots=True)
 class MemoryContents:
-    """The current text of the owner's SOUL.md and MEMORY.md, with the
-    revision of each, so a later agent write can prove what it read."""
+    """The current text of the owner's IDENTITY.md, SOUL.md and MEMORY.md,
+    with the revision of each, so a later agent write can prove what it read."""
 
     soul: str
     memory: str
     soul_revision: str
     memory_revision: str
+    identity: str = ""
+    identity_revision: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +170,7 @@ class MemoryChangedError(Exception):
 
 
 class MemoryFiles:
-    """Adapter over the owner's SOUL.md and MEMORY.md in the data dir."""
+    """Adapter over the owner's IDENTITY.md, SOUL.md and MEMORY.md in the data dir."""
 
     def __init__(self, data_dir: Path, templates_dir: Path) -> None:
         self._data_dir = data_dir
@@ -151,7 +196,8 @@ class MemoryFiles:
                 target.chmod(PRIVATE_FILE_MODE)
 
     def read(self) -> MemoryContents:
-        """Read both files from disk, warning when MEMORY.md is over budget."""
+        """Read the three files from disk, warning when MEMORY.md is over budget."""
+        identity_bytes = (self._data_dir / "IDENTITY.md").read_bytes()
         soul_bytes = (self._data_dir / "SOUL.md").read_bytes()
         memory_path = self._data_dir / "MEMORY.md"
         memory_bytes = memory_path.read_bytes()
@@ -169,6 +215,8 @@ class MemoryFiles:
             memory=memory_bytes.decode("utf-8"),
             soul_revision=revision_of(soul_bytes),
             memory_revision=revision_of(memory_bytes),
+            identity=identity_bytes.decode("utf-8"),
+            identity_revision=revision_of(identity_bytes),
         )
 
     def snapshot(self, file: MemoryFile) -> MemorySnapshot:

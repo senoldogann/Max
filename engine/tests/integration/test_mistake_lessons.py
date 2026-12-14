@@ -63,7 +63,8 @@ def test_a_correction_saves_one_lesson_inside_the_memory_fence(tmp_path: Path) -
     files.ensure_seeded()
     soul_before = files.snapshot("soul").data
     system = build_system_prompt(base_system_prompt("scripted"), files.read(), "")
-    assert '"yanlış"' in system and "Lessons go to MEMORY.md only, never SOUL.md." in system
+    assert '"yanlış"' in system
+    assert "Lessons go to MEMORY.md only, never SOUL.md or IDENTITY.md." in system
 
     run = fixture.run("ask_risky")
     tools = MemoryTools(files, fixture.gate, tmp_path / "backups").registry()

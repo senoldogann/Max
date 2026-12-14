@@ -1,21 +1,60 @@
 import Foundation
 
-public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Codable {
+/// One of Max's Markdown documents. Mirrors the engine's `MemoryFile`.
+///
+/// An unknown file from a newer engine decodes as `.unknown` instead of
+/// failing the document, so the row still shows (task 540: the engine
+/// may only send a new value once a stable build reads it openly).
+public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
+    case identity
     case soul
     case memory
+    case unknown(String)
+
+    public static var allCases: [MemoryDocumentFile] { [.identity, .soul, .memory] }
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "identity": self = .identity
+        case "soul": self = .soul
+        case "memory": self = .memory
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .identity: return "identity"
+        case .soul: return "soul"
+        case .memory: return "memory"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
 
     public var id: String { rawValue }
 
-    /// The row title: "Soul" or "Memory".
+    /// The row title: "Identity", "Soul" or "Memory".
     public var title: String {
         switch self {
+        case .identity: return String(localized: "Identity", bundle: .module)
         case .soul: return String(localized: "Soul", bundle: .module)
         case .memory: return String(localized: "Memory", bundle: .module)
+        case .unknown(let raw): return raw
         }
     }
 
     public var about: String {
         switch self {
+        case .identity:
+            return String(
+                localized: "Who Max is: name, character, vibe and signature. Max changes this file only together with you.",
+                bundle: .module
+            )
         case .soul:
             return String(
                 localized: "Who Max is and how Max works with you. Max tells you when it changes this file.",
@@ -26,6 +65,8 @@ public enum MemoryDocumentFile: String, CaseIterable, Identifiable, Sendable, Co
                 localized: "What Max remembers about you. Max keeps it under its size budget.",
                 bundle: .module
             )
+        case .unknown:
+            return ""
         }
     }
 }
@@ -103,4 +144,50 @@ public func memoryCardDateText(updatedAt: String, calendar: Calendar) -> String?
 
 private func memoryDocumentDate(updatedAt: String) -> Date? {
     parseISO8601Date(updatedAt)
+}
+
+/// The filled Name line of IDENTITY.md, or nil while it is a
+/// placeholder: the one source for the name the profile shows,
+/// mirroring the engine's `identity_name`.
+public func identityName(content: String) -> String? {
+    for line in content.components(separatedBy: .newlines) {
+        guard let value = identityNameValue(line: line) else { continue }
+        let cleaned = value.trimmingCharacters(in: CharacterSet(charactersIn: "*_` "))
+        if cleaned.isEmpty || (cleaned.hasPrefix("(") && cleaned.hasSuffix(")")) {
+            return nil
+        }
+        return cleaned
+    }
+    return nil
+}
+
+/// `content` with its Name line set to `name`, added when missing.
+/// Only that line changes, so a rename in the profile and the file
+/// stay one source; mirrors the engine's `with_identity_name`.
+public func withIdentityName(content: String, name: String) -> String {
+    var lines = content.components(separatedBy: "\n")
+    for index in lines.indices {
+        if let prefix = identityNamePrefix(line: lines[index]) {
+            lines[index] = "\(prefix) \(name.trimmingCharacters(in: .whitespaces))"
+            return lines.joined(separator: "\n")
+        }
+    }
+    let base = content.hasSuffix("\n") || content.isEmpty ? content : content + "\n"
+    return base + "- **Name:** \(name.trimmingCharacters(in: .whitespaces))\n"
+}
+
+private func identityNamePrefix(line: String) -> String? {
+    var rest = line.trimmingCharacters(in: .whitespaces)
+    if rest.hasPrefix("- ") || rest.hasPrefix("* ") {
+        rest = String(rest.dropFirst(2)).trimmingCharacters(in: .whitespaces)
+    }
+    guard rest.hasPrefix("**Name:**") else { return nil }
+    let marker = line.range(of: "**Name:**")
+    guard let marker else { return nil }
+    return String(line[..<marker.upperBound])
+}
+
+private func identityNameValue(line: String) -> String? {
+    guard let prefix = identityNamePrefix(line: line) else { return nil }
+    return String(line.dropFirst(prefix.count))
 }

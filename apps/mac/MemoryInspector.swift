@@ -1,7 +1,7 @@
 import MaxKit
 import SwiftUI
 
-/// The inspector's Soul and Memory panel: one row per document on a
+/// The inspector's Identity, Soul and Memory panel: one row per document on a
 /// `surface` card, each with its glyph, its name and what it holds. A row
 /// opens the shared editor in a sheet.
 ///
@@ -75,12 +75,14 @@ struct MemoryInspector: View {
         .accessibilityHint("Opens the document")
     }
 
-    /// The iPhone cards' glyphs, as outlines: a heart for who Max is, a
-    /// speech bubble for what Max knows.
+    /// The iPhone cards' glyphs, as outlines: a fingerprint for the
+    /// identity, a heart for who Max is, a speech bubble for what Max knows.
     private func icon(for file: MemoryDocumentFile) -> MaxIcon {
         switch file {
+        case .identity: return .fingerprint
         case .soul: return .heart
         case .memory: return .chat
+        case .unknown: return .chat
         }
     }
 }

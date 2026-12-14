@@ -43,7 +43,7 @@ COOLDOWN = timedelta(minutes=10)
 #: Private copies kept per file in ``BACKUP_DIR_NAME`` under the data dir.
 BACKUP_LIMIT = 10
 BACKUP_DIR_NAME = "memory-backups"
-_BACKUP_STEM: dict[MemoryFile, str] = {"soul": "SOUL", "memory": "MEMORY"}
+_BACKUP_STEM: dict[MemoryFile, str] = {"identity": "IDENTITY", "soul": "SOUL", "memory": "MEMORY"}
 
 _LOG = logging.getLogger(__name__)
 

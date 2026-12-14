@@ -27,6 +27,27 @@ final class MemoryDocumentTests: XCTestCase {
         XCTAssertNil(soul.budgetBytes)
     }
 
+    func testIdentityDecodesAndItsNameLineIsTheOneSource() throws {
+        let wire = """
+        {"file":"identity","content":"# IDENTITY.md\\n\\n- **Name:** Pax\\n","sha256":"abc",
+         "bytes":30,"budget_bytes":null,"updated_at":"2026-12-10T04:30:55Z"}
+        """
+        let identity = try JSONDecoder().decode(MemoryDocument.self, from: Data(wire.utf8))
+        XCTAssertEqual(identity.file, .identity)
+        XCTAssertNil(identity.budgetBytes)
+        XCTAssertEqual(identityName(content: identity.content), "Pax")
+        XCTAssertNil(identityName(content: "- **Name:** _(pick one)_\n"))
+        XCTAssertNil(identityName(content: "# IDENTITY.md\n"))
+        XCTAssertEqual(
+            withIdentityName(content: identity.content, name: "Max"),
+            "# IDENTITY.md\n\n- **Name:** Max\n"
+        )
+        XCTAssertEqual(
+            identityName(content: withIdentityName(content: "# IDENTITY.md\n", name: "Pax")),
+            "Pax"
+        )
+    }
+
     func testFirstLineSkipsBlanksAndHeadingMarks() {
         XCTAssertEqual(memoryFirstLine(content: "# Soul\n\nWords."), "Soul")
         XCTAssertEqual(memoryFirstLine(content: "\n  Plain words.  \nMore"), "Plain words.")

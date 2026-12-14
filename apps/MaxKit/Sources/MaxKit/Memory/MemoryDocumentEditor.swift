@@ -1,9 +1,10 @@
 import Foundation
 import SwiftUI
 
-/// The Soul and Memory document viewer, per `docs/design.md` "Document
-/// viewer": a collapse control on the left, the file's title centered, an
-/// Edit capsule on the right, the italic "About this file" note, and the
+/// The Identity, Soul and Memory document viewer, per `docs/design.md`
+/// "Document viewer": a collapse control on the left, the file's title
+/// centered, an Edit capsule and a more menu on the right, the italic
+/// "About this file" note (above the content, never part of the file), and the
 /// rendered Markdown. Editing opens `MemoryDocumentEditPage` in its own
 /// sheet, so the viewer never flips into raw text.
 ///
@@ -58,8 +59,49 @@ public struct MemoryDocumentEditor: View {
                     showingEditor = true
                 }
                 .disabled(session.document == nil || session.working || session.conflict)
+                moreMenu
             }
         }
+    }
+
+    /// The more menu: the same Edit as the capsule, and a reload for a
+    /// file Max changed while the viewer was open.
+    private var moreMenu: some View {
+        Menu {
+            Button {
+                session.beginEdit()
+                showingEditor = true
+            } label: {
+                Label {
+                    Text(localized("Edit"))
+                } icon: {
+                    MaxIcon.pencil.image
+                }
+            }
+            .disabled(session.document == nil || session.working || session.conflict)
+            Button {
+                Task { await session.load() }
+            } label: {
+                Label {
+                    Text(localized("Reload"))
+                } icon: {
+                    MaxIcon.refresh.image
+                }
+            }
+            .disabled(session.working)
+        } label: {
+            MaxIcon.moreVertical.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(width: MaxTheme.Spacing.chromeButtonSize, height: MaxTheme.Spacing.chromeButtonSize)
+                .background(MaxTheme.ColorToken.surface.color, in: Circle())
+                .overlay { Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
+                .contentShape(Circle())
+        }
+        .accessibilityLabel(Text(localized("More")))
     }
 
     /// "About this file", then what the file holds, both quiet and italic

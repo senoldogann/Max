@@ -1,22 +1,32 @@
 import SwiftUI
 import MaxKit
 
-/// The profile sheet's Soul and Memory segment: the assistant's name, an
-/// Edit capsule for SOUL.md, and the two 4:3 image cards. Each card is a
-/// grainy gradient made in code, with the document's title, subtitle and
-/// updated date. Edit opens SOUL.md's editor page straight away; tapping a
-/// card opens the shared MaxKit viewer. Both run on the segment's session,
-/// so a save updates the card behind them.
+/// The profile sheet's Soul and Memory segment: the assistant's name
+/// from IDENTITY.md with its rename pencil, an Edit capsule that opens
+/// IDENTITY.md in the shared viewer, and the two 4:3 image cards. Each
+/// card is a grainy gradient made in code, with the document's title,
+/// subtitle and updated date. Tapping a card opens the shared MaxKit
+/// viewer. All run on the segment's sessions, so a save updates what is
+/// behind them, and the name and the file stay one source.
 struct SoulAndMemorySegment: View {
 
+    @State private var identity: MemoryDocumentSession
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
-    @State private var editing: MemoryDocumentSession?
+    @State private var renaming = false
+    @State private var renameDraft = ""
 
     init(client: MaxClient) {
+        _identity = State(initialValue: MemoryDocumentSession(file: .identity, client: client))
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
         _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
+    }
+
+    /// The name IDENTITY.md carries, or the seeded name while it loads
+    /// or when its Name line is blank: the file is the one source.
+    private var assistantName: String {
+        identity.document.flatMap { identityName(content: $0.content) } ?? "Max"
     }
 
     var body: some View {
@@ -24,7 +34,11 @@ struct SoulAndMemorySegment: View {
             VStack(alignment: .leading, spacing: 16) {
                 // 22 semibold in the reference, which is profileName;
                 // the rowTitle token is 17 semibold.
-                MaxTheme.text("Max", style: .profileName)
+                HStack(spacing: 8) {
+                    MaxTheme.verbatim(assistantName, style: .profileName)
+                    renameButton
+                    Spacer(minLength: 0)
+                }
                 editButton
                 HStack(alignment: .top, spacing: 12) {
                     card(
@@ -49,37 +63,71 @@ struct SoulAndMemorySegment: View {
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .task { await loadBoth() }
+        .task { await loadAll() }
+        .alert(String(localized: "Rename"), isPresented: $renaming) {
+            TextField(String(localized: "Name"), text: $renameDraft)
+            Button(String(localized: "Cancel"), role: .cancel) {}
+            Button(String(localized: "Save")) { saveRename() }
+        }
         .sheet(item: $viewing) { session in
             MemoryDocumentEditor(session: session) { viewing = nil }
                 .background(MaxTheme.ColorToken.background.color)
         }
-        .sheet(item: $editing) { session in
-            MemoryDocumentEditPage(session: session) { editing = nil }
-                .background(MaxTheme.ColorToken.background.color)
-                .interactiveDismissDisabled(session.editing || session.working)
-        }
     }
 
-    private func loadBoth() async {
+    private func loadAll() async {
+        async let identityLoad: Void = identity.load()
         async let soulLoad: Void = soul.load()
         async let memoryLoad: Void = memory.load()
-        _ = await (soulLoad, memoryLoad)
+        _ = await (identityLoad, soulLoad, memoryLoad)
+    }
+
+    /// The pencil beside the name: rename writes the Name line of
+    /// IDENTITY.md through the same session the viewer edits.
+    private var renameButton: some View {
+        Button {
+            renameDraft = assistantName
+            renaming = true
+        } label: {
+            MaxIcon.pencil.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 18, height: 18)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(
+                    width: MaxTheme.Spacing.minTouchTarget,
+                    height: MaxTheme.Spacing.minTouchTarget
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(MaxPressedOpacityStyle())
+        .disabled(identity.document == nil || identity.working)
+        .accessibilityLabel("Rename")
+    }
+
+    private func saveRename() {
+        let name = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let document = identity.document else { return }
+        identity.draft = withIdentityName(content: document.content, name: name)
+        Task { await identity.save() }
     }
 
     /// True when a file has nothing to show and its last load failed.
     private var loadFailed: Bool {
-        [soul, memory].contains { $0.document == nil && $0.issue != nil && !$0.working }
+        [identity, soul, memory].contains {
+            !$0.unsupported && $0.document == nil && $0.issue != nil && !$0.working
+        }
     }
 
     /// The first failed file's reason, in the owner's words.
     private var failureText: String {
-        [soul, memory].compactMap { $0.document == nil ? $0.issue : nil }.first ?? ""
+        [identity, soul, memory].compactMap { $0.document == nil ? $0.issue : nil }.first ?? ""
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: "Try again", isRunning: soul.working || memory.working) {
-            Task { await loadBoth() }
+        MaxStateAction(title: "Try again", isRunning: identity.working || soul.working || memory.working) {
+            Task { await loadAll() }
         }
     }
 
@@ -104,11 +152,11 @@ struct SoulAndMemorySegment: View {
         startPoint: .topLeading, endPoint: .bottomTrailing
     )
 
-    /// Opens SOUL.md's editor in one tap: the label says what it does.
+    /// Opens IDENTITY.md in the shared viewer in one tap: the About
+    /// note, the Edit capsule and the more menu live there.
     private var editButton: some View {
         Button {
-            soul.beginEdit()
-            editing = soul
+            viewing = identity
         } label: {
             HStack(spacing: 8) {
                 MaxIcon.pencil.image
@@ -125,9 +173,9 @@ struct SoulAndMemorySegment: View {
             .contentShape(Capsule())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .disabled(soul.document == nil || soul.working)
-        .opacity(soul.document == nil ? 0.4 : 1)
-        .accessibilityLabel("Edit Soul")
+        .disabled(identity.document == nil || identity.working)
+        .opacity(identity.document == nil ? 0.4 : 1)
+        .accessibilityLabel("Edit Identity")
     }
 
     private func card(

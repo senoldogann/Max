@@ -3,7 +3,7 @@
 The feed is a read model over what the store already holds, not a parallel
 log: one item per finished run, and one per run still in flight, so
 in-progress work is visible instead of appearing only once it ends. A run
-that edited SOUL.md or MEMORY.md shows up through its ``memory_write`` /
+that edited IDENTITY.md, SOUL.md or MEMORY.md shows up through its ``memory_write`` /
 ``memory_append`` tool calls in the detail, so memory changes need no
 separate item kind.
 

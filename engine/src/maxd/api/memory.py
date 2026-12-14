@@ -52,8 +52,9 @@ def _validate(file: MemoryFile, content: str) -> None:
         raise HTTPException(422, "Use valid UTF-8 text.", headers=_PRIVATE) from error
     if max(submitted, normalized) > _MAX_DOCUMENT_BYTES:
         raise HTTPException(413, "The file must be at most 64 KB.", headers=_PRIVATE)
-    if file == "soul" and not content.strip():
-        raise HTTPException(422, "SOUL.md cannot be empty.", headers=_PRIVATE)
+    if file in ("identity", "soul") and not content.strip():
+        name = "IDENTITY.md" if file == "identity" else "SOUL.md"
+        raise HTTPException(422, f"{name} cannot be empty.", headers=_PRIVATE)
 
 
 def register_memory(router: APIRouter, files: MemoryFiles) -> None:

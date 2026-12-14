@@ -309,6 +309,16 @@
         }
       }
     },
+    "Edit Identity" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimliği düzenle"
+          }
+        }
+      }
+    },
     "Edit Soul" : {
       "localizations" : {
         "en" : {
@@ -337,6 +347,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış"
+          }
+        }
+      }
+    },
+    "Name" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ad"
           }
         }
       }

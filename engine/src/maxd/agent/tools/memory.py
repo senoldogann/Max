@@ -1,10 +1,10 @@
-"""Memory tools: the agent edits SOUL.md and MEMORY.md through the gate.
+"""Memory tools: the agent edits IDENTITY.md, SOUL.md and MEMORY.md through the gate.
 
 A whole-file write names the revision the run read (the prompt's section
 tag or a memory tool result). The file is re-read inside the write and
 replaced only while it still has that revision, the same compare-and-swap
 the owner's editor uses, so an owner edit made since is never silently
-overwritten. A SOUL.md write must be small enough for the approval card to
+overwritten. An IDENTITY.md or SOUL.md write must be small enough for the approval card to
 show every line it adds and removes. Before a replace, the file's previous
 bytes are kept as a private backup, unless they are what this run itself
 last wrote, so one run cannot rotate the owner's copies out.
@@ -39,31 +39,41 @@ MAX_CONTENT_BYTES = 64 * 1024
 #: How many recent (run, file) pairs remember the hash of what the run wrote.
 WRITES_REMEMBERED = 256
 
-_FILE_NAME: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
+_FILE_NAME: dict[MemoryFile, str] = {
+    "identity": "IDENTITY.md",
+    "soul": "SOUL.md",
+    "memory": "MEMORY.md",
+}
 _WRITE_USAGE = (
-    "Give memory_write file='soul' or 'memory', the revision you last read, "
-    "and nonempty content up to 64 KB."
+    "Give memory_write file='identity', 'soul' or 'memory', the revision you "
+    "last read, and nonempty content up to 64 KB."
 )
 _REVISION_USAGE = (
-    "memory_write needs revision: the 16-hex revision attribute of the <soul> or "
-    "<memory> tag you read, or the newer revision your last memory tool result gave. "
+    "memory_write needs revision: the 16-hex revision attribute of the <identity>, "
+    "<soul> or <memory> tag you read, or the newer revision your last memory tool result gave. "
     "Nothing was written."
 )
-_SOUL_TOO_LARGE = (
-    "This SOUL.md change is too large for the owner to see in full on the approval "
-    "card, so nothing was written. Make one small SOUL.md change per memory_write: "
-    "add, edit or remove one short line, then write the next change."
-)
+
+
+def _too_large(file: MemoryFile) -> str:
+    name = _FILE_NAME[file]
+    return (
+        f"This {name} change is too large for the owner to see in full on the approval "
+        f"card, so nothing was written. Make one small {name} change per memory_write: "
+        "add, edit or remove one short line, then write the next change."
+    )
+
+
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
 
 
 class _Write(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    file: Literal["soul", "memory"]
+    file: Literal["identity", "soul", "memory"]
     revision: str = Field(
         pattern=r"^[0-9a-f]{16}$",
-        description="The revision of the <soul> or <memory> tag you read, "
+        description="The revision of the <identity>, <soul> or <memory> tag you read, "
         "or the newer one a memory tool result gave you.",
     )
     content: str = Field(max_length=MAX_CONTENT_BYTES)
@@ -162,11 +172,12 @@ class MemoryTools:
                 (
                     _spec(
                         "memory_write",
-                        "Replace SOUL.md (file='soul') or MEMORY.md (file='memory') "
-                        "with new nonempty Markdown content, at most 64 KB. Pass the "
-                        "revision you last read; if the file changed since, nothing is "
-                        "written and you get its current text to read again. Make one "
-                        "small SOUL.md change per write: the owner must see all of it.",
+                        "Replace IDENTITY.md (file='identity'), SOUL.md (file='soul') "
+                        "or MEMORY.md (file='memory') with new nonempty Markdown "
+                        "content, at most 64 KB. Pass the revision you last read; if "
+                        "the file changed since, nothing is written and you get its "
+                        "current text to read again. Make one small IDENTITY.md or "
+                        "SOUL.md change per write: the owner must see all of it.",
                         _Write,
                     ),
                     self.memory_write,
@@ -199,8 +210,8 @@ class MemoryTools:
             return self._full_text_result(current)
         # Off the loop: comparing even bounded texts can take a while.
         change = await asyncio.to_thread(line_change, previous, request.content)
-        if request.file == "soul" and not change_fits_card(change):
-            return ToolResult(_SOUL_TOO_LARGE, True)
+        if request.file in ("identity", "soul") and not change_fits_card(change):
+            return ToolResult(_too_large(request.file), True)
         target = ToolTarget(
             "", "memory_write", name=request.file, text=request.content, change=change
         )
@@ -275,11 +286,11 @@ class MemoryTools:
         self, run: RunContext, file: MemoryFile, written: MemorySnapshot
     ) -> ToolResult:
         """On the loop: report a write and tell the listeners."""
-        if file == "soul":
-            if self._soul_changed is not None:
+        if file in ("identity", "soul"):
+            if file == "soul" and self._soul_changed is not None:
                 self._soul_changed(run.run_id)
             return ToolResult(
-                f"SOUL.md updated, revision {written.revision}. "
+                f"{_FILE_NAME[file]} updated, revision {written.revision}. "
                 "Tell the owner what changed in one sentence.",
                 False,
             )

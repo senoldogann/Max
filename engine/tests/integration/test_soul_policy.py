@@ -137,3 +137,29 @@ def test_either_block_refuses_a_soul_write(tmp_path: Path, category: CategoryId)
         assert fixture.store.list(["pending"], 10) == []
 
     asyncio.run(scenario())
+
+
+def test_full_auto_still_asks_for_an_identity_write(tmp_path: Path) -> None:
+    """Task 540: IDENTITY.md changes only with the owner, like SOUL.md."""
+
+    async def scenario() -> None:
+        fixture = _Fixture(tmp_path)
+        current = fixture.files.snapshot("identity")
+        content = current.data.decode("utf-8").replace("**Name:** Max", "**Name:** Pax")
+        call = fixture.tools.call(
+            fixture.run(),
+            "memory_write",
+            {"file": "identity", "revision": current.revision, "content": content},
+        )
+        task = asyncio.create_task(call)
+        await asyncio.sleep(0.05)
+        [pending] = fixture.store.list(["pending"], 10)
+        assert pending.categories == ("memory", "system_settings")
+        rows = {detail.label: detail.value for detail in pending.details}
+        assert rows["File"] == "IDENTITY.md"
+        assert "**Name:** Max" in (tmp_path / "IDENTITY.md").read_text(encoding="utf-8")
+        assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
+        assert not (await task).is_error
+        assert "**Name:** Pax" in (tmp_path / "IDENTITY.md").read_text(encoding="utf-8")
+
+    asyncio.run(scenario())

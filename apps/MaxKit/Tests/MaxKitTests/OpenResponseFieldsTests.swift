@@ -151,6 +151,17 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.status?.isUnknown == true
+        case "GET /v1/memory/{file} response 200.file",
+            "PUT /v1/memory/{file} response 200.file":
+            let decoded = try rows(
+                MemoryDocument.self,
+                """
+                [{"file":"a_value_from_the_future","content":"Words.","sha256":"abc",
+                  "bytes":6,"budget_bytes":null,
+                  "updated_at":"2026-12-10T04:30:55Z"}]
+                """
+            )
+            return decoded.count == 1 && decoded.first?.file.isUnknown == true
         case "GET /v1/version response 200.features[]":
             // This route answers one object, so the object is its own row: an
             // unknown feature name from a newer engine must leave the list

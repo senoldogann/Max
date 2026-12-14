@@ -227,7 +227,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
-  `chat_queue` and `features`, the optional route families this engine has. An app reaches a route
+  `chat_queue`, `push_available`, `identity_file` (whether IDENTITY.md is served beside
+  SOUL.md and MEMORY.md; a newer app asks only when it is true) and `features`, the optional route
+  families this engine has. An app reaches a route
   behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
   does not offer the action, and adding such a route needs no API version bump; `message_edit` is the
   first (the message revision routes). An engine that predates `features` omits it, and every feature
@@ -285,7 +287,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 ```text
 engine/            uv project "maxd" (Python 3.13)
   src/maxd/<subsystem>/   one directory per box in the diagram
-  src/maxd/defaults/      SOUL.md and MEMORY.md templates included in the wheel
+  src/maxd/defaults/      IDENTITY.md, SOUL.md and MEMORY.md templates included in the wheel
   tests/unit/             pure functions
   tests/integration/      real Chrome, real API calls; `mac` marker for macOS-only tests
   tests/support/          shared test doubles, imported as `support.<module>`

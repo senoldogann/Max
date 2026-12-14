@@ -163,7 +163,7 @@ class Provider(Protocol):
         """Stream events for a run over the conversation history.
 
         ``system_prompt`` is built fresh for every run (base prompt plus the
-        owner's SOUL.md and MEMORY.md), so it travels per call, not per
+        owner's IDENTITY.md, SOUL.md and MEMORY.md), so it travels per call, not per
         provider. A local MCP connection, when present, belongs only to that run.
         """
         ...

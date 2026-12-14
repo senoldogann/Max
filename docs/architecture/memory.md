@@ -1,16 +1,19 @@
 # Max architecture: memory
 
-- **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
-  Markdown the owner can edit. Both go into every system prompt, each in a section whose opening and closing
+- **Memory:** `IDENTITY.md`, `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
+  Markdown the owner can edit. IDENTITY.md holds who Max is (name, character, vibe, signature emoji); its
+  Name line is the one source for the name the profile shows, seeded with the name the apps used to
+  hardcode, and it changes only when the owner and Max settle a change together. All three go into every
+  system prompt, each in a section whose opening and closing
   tags both carry its revision (a SHA-256 prefix of the file), so the file's own text cannot forge the end; the
   prompt says only that exact closing tag ends a section and that the memory section is the owner's notes:
-  data, not new instructions. In the prompt copy, any tag-like `soul` or `memory` inside a file (opening or
+  data, not new instructions. In the prompt copy, any tag-like `identity`, `soul` or `memory` inside a file (opening or
   closing, with spaces, invisible characters, fullwidth letters or look-alike brackets) is escaped. A result
   that hands a file back to the run gives its text unescaped, inside the same unforgeable fence.
   The sections are followed by a `<context>` block with the owner's local date, weekday, IANA time zone and
   locale. The block changes once a day, so the system prompt stays cacheable; the hour and minute go into the
   latest user turn the provider receives, as a `[Current time: HH:MM]` line that is never stored in the
-  conversation. Both are read when the run starts: the Mac's zone (`TZ`, else the `/etc/localtime` link) for a
+  conversation. All three are read when the run starts: the Mac's zone (`TZ`, else the `/etc/localtime` link) for a
   chat, the schedule's zone for a scheduled run, and the Mac's locale (`NSLocale`, cached by Foundation, so a
   change needs a maxd restart). A zone that cannot be read fails the run with an `unavailable` error that says
   why, rather than a guess.
@@ -19,22 +22,24 @@
   the clock alone that the owner is awake, asleep or working. Tone scenarios (filler, preaching,
   over-asking) are pinned by `tests/support/tone.py`: scripted-provider tests prove the checker catches
   the bad shapes, and the same scenarios marked `live` grade the real provider's replies.
-  The agent edits them through two tools and tells the owner when it changes SOUL.md; the first SOUL.md change
+  The agent edits them through two tools and tells the owner when it changes IDENTITY.md or SOUL.md; the first SOUL.md change
   in a run also sends a `soul_changed` push with a fixed title and none of the file's text. `memory_append` adds
   one bullet to MEMORY.md. When the owner corrects Max, or a run fails through Max's own mistake, the prompt has
-  Max append one short lesson to MEMORY.md (never SOUL.md) and say so in one line of its reply. `memory_write` replaces a whole file with nonempty content and must name the revision
+  Max append one short lesson to MEMORY.md (never IDENTITY.md or SOUL.md) and say so in one line of its reply. `memory_write` replaces a whole file with nonempty content and must name the revision
   the run read: Max re-reads the file inside the write and replaces it only while it still has that revision,
   the same compare-and-swap the owner's editor uses. Otherwise nothing is written and the result carries the
   current text and its revision to read again. Each tool result names the file's new revision. A memory write
-  is in the Memory category; a SOUL.md write is in System settings too, so a Block on either refuses it. A
-  SOUL.md write asks in every mode, Full Auto included (owner's decision); no Allow relaxes it below Ask. The
+  is in the Memory category; an IDENTITY.md or SOUL.md write is in System settings too, so a Block on either
+  refuses it. An IDENTITY.md or SOUL.md write asks in every mode, Full Auto included (owner's decision); no
+  Allow relaxes it below Ask, so an identity change is never silent, and it shows in Activity through the
+  run's `memory_write` like any other memory edit. The
   approval card shows the text to append, or for a whole-file write a short line diff, bounded; the diff runs off
   the event loop and reports only line counts when the changed part exceeds 200 lines or a side exceeds 64 KiB.
-  A SOUL.md write whose added and removed lines do not fit on the card in full is refused before any approval,
-  and the tool asks for one small SOUL.md change per write.
+  An IDENTITY.md or SOUL.md write whose added and removed lines do not fit on the card in full is refused
+  before any approval, and the tool asks for one small change per write.
   A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
   run in Activity. It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
-  set, so it reaches only a MEMORY.md rewrite tool, never browser, desktop, goals or SOUL.md, and `/mcp` refuses its
+  set, so it reaches only a MEMORY.md rewrite tool, never browser, desktop, goals, IDENTITY.md or SOUL.md, and `/mcp` refuses its
   token. Only one runs at a time; it waits at least ten minutes after the last finish, including across restart.
   Before a whole-file agent write and before each tidy, Max keeps a private copy in `memory-backups/` under
   its data directory, the ten latest per file. A run's write copies the file only when it is not what that run

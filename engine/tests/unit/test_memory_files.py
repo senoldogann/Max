@@ -1,4 +1,4 @@
-"""Unit tests for seeding and reading SOUL.md and MEMORY.md."""
+"""Unit tests for seeding and reading IDENTITY.md, SOUL.md and MEMORY.md."""
 
 import logging
 import stat
@@ -19,6 +19,7 @@ from maxd.memory import (
 def _templates(tmp_path: Path) -> Path:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("template memory\n", encoding="utf-8")
     return templates
@@ -42,6 +43,7 @@ def test_ensure_seeded_copies_missing_files_and_never_overwrites(tmp_path: Path)
 def test_ensure_seeded_missing_template_is_an_error_with_the_path(tmp_path: Path) -> None:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
     with pytest.raises(FileNotFoundError, match=r"MEMORY\.md") as error:
@@ -103,7 +105,8 @@ def test_write_and_append_replace_files_without_temp_leftovers(tmp_path: Path) -
     byte_count = len(files.append_memory("Likes tea.").data)
     assert byte_count == len("template memory\n- Likes tea.\n")
     assert files.read().memory == "template memory\n- Likes tea.\n"
-    assert sorted(path.name for path in data_dir.iterdir()) == ["MEMORY.md", "SOUL.md"]
+    names = sorted(path.name for path in data_dir.iterdir())
+    assert names == ["IDENTITY.md", "MEMORY.md", "SOUL.md"]
 
 
 def test_default_memory_text_reads_the_shipped_template_from_the_package() -> None:

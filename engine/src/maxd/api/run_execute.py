@@ -113,7 +113,7 @@ def owner_prompt(
     history: list[ChatMessage],
     scheduled: bool = False,
 ) -> ProviderPrompt:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
+    """Read per run: the owner may edit IDENTITY.md, SOUL.md or MEMORY.md while maxd runs.
 
     ``base`` is the provider's base prompt, or ``TOOL_FREE_BASE_PROMPT``
     for a run without tool access. ``zone`` names the IANA zone the run

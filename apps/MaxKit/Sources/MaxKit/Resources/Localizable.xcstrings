@@ -689,6 +689,38 @@
         }
       }
     },
+    "Identity" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik"
+          }
+        }
+      }
+    },
+    "Identity can’t be empty." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identity can’t be empty."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimlik boş olamaz."
+          }
+        }
+      }
+    },
     "Include screenshot" : {
       "localizations" : {
         "en" : {
@@ -797,6 +829,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu iş bitmeden Max yeniden başladı."
+          }
+        }
+      }
+    },
+    "More" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer"
           }
         }
       }
@@ -1215,6 +1263,22 @@
         }
       }
     },
+    "Update Max on your Mac to edit Identity." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update Max on your Mac to edit Identity."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kimliği düzenlemek için Mac’indeki Max’i güncelle."
+          }
+        }
+      }
+    },
     "Update this app: maxd no longer speaks API version %lld." : {
       "localizations" : {
         "en" : {
@@ -1275,6 +1339,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ne ters gitti?"
+          }
+        }
+      }
+    },
+    "Who Max is: name, character, vibe and signature. Max changes this file only together with you." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who Max is: name, character, vibe and signature. Max changes this file only together with you."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in kim olduğu: adı, karakteri, havası ve imzası. Max bu dosyayı yalnızca seninle birlikte değiştirir."
           }
         }
       }

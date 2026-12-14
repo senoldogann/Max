@@ -117,3 +117,22 @@ def test_file_changed_while_staging_save_is_not_replaced(
         assert result.status_code == 409
         assert target.read_bytes() == b"edited outside Max\n"
         assert not list(tmp_path.glob(".MEMORY.md.*.tmp"))
+
+
+def test_identity_document_reads_saves_and_cannot_be_emptied(tmp_path: Path) -> None:
+    """Task 540: IDENTITY.md rides the same document route as soul and memory."""
+    client, headers = _client(tmp_path)
+    with client:
+        identity = client.get("/v1/memory/identity", headers=headers)
+        assert identity.status_code == 200
+        body = identity.json()
+        assert body["file"] == "identity"
+        assert body["budget_bytes"] is None
+        assert "- **Name:** Max" in body["content"]
+        empty = {"content": " \n", "base_sha256": body["sha256"]}
+        assert client.put("/v1/memory/identity", json=empty, headers=headers).status_code == 422
+        edit = {"content": "# IDENTITY.md\n\n- **Name:** Pax\n", "base_sha256": body["sha256"]}
+        saved = client.put("/v1/memory/identity", json=edit, headers=headers)
+        assert saved.status_code == 200
+        assert saved.json()["content"] == edit["content"]
+        assert (tmp_path / "IDENTITY.md").read_text(encoding="utf-8") == edit["content"]

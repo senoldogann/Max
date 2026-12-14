@@ -44,6 +44,14 @@
     "type": "ActiveRun.Status"
   },
   {
+    "field": "GET /v1/memory/{file} response 200.file",
+    "type": "MemoryDocumentFile"
+  },
+  {
+    "field": "PUT /v1/memory/{file} response 200.file",
+    "type": "MemoryDocumentFile"
+  },
+  {
     "field": "GET /v1/version response 200.features[]",
     "type": "EngineFeature"
   }

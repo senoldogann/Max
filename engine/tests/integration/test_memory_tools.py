@@ -17,6 +17,7 @@ from support.gates import FullAutoGate
 def _templates(tmp_path: Path) -> Path:
     templates = tmp_path / "defaults"
     templates.mkdir()
+    (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("# Memory\n", encoding="utf-8")
     return templates
