@@ -60,7 +60,7 @@ def test_a_failed_route_then_a_distinct_route_exposes_two_redacted_steps() -> No
     ]
     called("a", "mcp__max__web_fetch")
     assert returned("a", True) == []
-    called("b", "WebSearch")
+    called("b", "mcp__max__web_search")
     assert returned("b", False) == [
         {"type": "recovery_step", "id": "b", "channel": "web_search", "failed": False}
     ]

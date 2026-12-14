@@ -14,14 +14,25 @@ struct PairingScreen: View {
     let onPaired: (MaxClient, String) -> Void
 
     @State private var pastedLink = ""
-    @State private var pendingLink: PairingLink?
+    @State private var phase: PairingPhase
     @State private var isScannerPresented = false
     /// The camera is off for Max, so the scan button gives way to the
     /// way to Settings. Checked again whenever the app comes back.
     @State private var isCameraDenied = false
-    @State private var isWaitingForApproval = false
     @State private var failure: String?
     @Environment(\.scenePhase) private var scenePhase
+
+    init(waitingFor credentials: PairedCredentials?, onPaired: @escaping (MaxClient, String) -> Void) {
+        self.onPaired = onPaired
+        _phase = State(initialValue: credentials.map(PairingPhase.waiting) ?? .idle)
+    }
+
+    private var waitingCredentials: PairedCredentials? {
+        guard case .waiting(let credentials) = phase else { return nil }
+        return credentials
+    }
+
+    private var shouldPoll: Bool { waitingCredentials != nil && scenePhase == .active }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -39,10 +50,15 @@ struct PairingScreen: View {
                 color: .textSecondary
             )
             .multilineTextAlignment(.center)
-            if isWaitingForApproval {
-                waitingView
-            } else {
+            switch phase {
+            case .idle, .confirming:
                 pairingControls
+            case .exchanging:
+                ProgressView()
+            case .waiting:
+                waitingView
+            case .paused(let credentials):
+                pausedView(credentials)
             }
             if let failure {
                 MaxTheme.verbatim(failure, style: .body, color: .destructive)
@@ -67,30 +83,53 @@ struct PairingScreen: View {
             .ignoresSafeArea()
         }
         .task { refreshCameraDenied() }
+        .task(id: shouldPoll) {
+            guard shouldPoll, let credentials = waitingCredentials else { return }
+            await waitForApproval(credentials)
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { refreshCameraDenied() }
         }
         .alert(
-            Text(verbatim: pendingLink.map { String(localized: "Connect to \($0.host)?") } ?? ""),
+            Text(verbatim: confirmingLink.map { String(localized: "Connect to \($0.host)?") } ?? ""),
             isPresented: pendingLinkPresented
         ) {
             Button(String(localized: "Connect")) {
-                if let link = pendingLink {
-                    pendingLink = nil
-                    Task { await pair(link) }
-                }
+                guard let link = confirmingLink else { return }
+                phase = .idle
+                Task { await pair(link) }
             }
             Button(String(localized: "Cancel"), role: .cancel) {
-                pendingLink = nil
+                if confirmingLink != nil { phase = .idle }
             }
         }
     }
 
+    private var confirmingLink: PairingLink? {
+        guard case .confirming(let link) = phase else { return nil }
+        return link
+    }
+
     private var pendingLinkPresented: Binding<Bool> {
         Binding(
-            get: { pendingLink != nil },
-            set: { if !$0 { pendingLink = nil } }
+            get: { confirmingLink != nil },
+            set: { if !$0, confirmingLink != nil { phase = .idle } }
         )
+    }
+
+    private func pausedView(_ credentials: PairedCredentials) -> some View {
+        VStack(spacing: 12) {
+            MaxTheme.text("Pairing is still unconfirmed.", style: .body, color: .textSecondary)
+            Button(String(localized: "Check again")) {
+                guard phase == .paused(credentials) else { return }
+                failure = nil
+                phase = .waiting(credentials)
+            }
+            Button(String(localized: "Start over"), role: .destructive) {
+                guard phase == .paused(credentials) else { return }
+                clearAttempt(credentials, refused: false)
+            }
+        }
     }
 
     private var waitingView: some View {
@@ -172,18 +211,20 @@ struct PairingScreen: View {
 
     /// Validates the scanned or pasted link and asks before any request.
     private func confirm(_ text: String) {
+        guard phase == .idle else { return }
         guard let link = parsePairingLink(text) else {
             failure = String(localized: "That pairing link is not valid.")
             return
         }
         failure = nil
-        pendingLink = link
+        phase = .confirming(link)
     }
 
-    /// Exchanges the code, stores the token, then polls until the owner
-    /// decides. A deny or the two-minute timeout revokes the token server
-    /// side, so the Keychain is cleared and pairing starts over.
+    /// Only one code exchange can be in flight. The result is not an
+    /// active credential until Max on the Mac confirms the pairing.
     private func pair(_ link: PairingLink) async {
+        guard phase == .idle else { return }
+        phase = .exchanging
         do {
             let result = try await exchangePairing(
                 baseURL: link.baseURL,
@@ -192,52 +233,94 @@ struct PairingScreen: View {
                 proofPublicKey: DeviceProofKeyStore().publicKeyForPairing(),
                 session: .shared
             )
-            try PairedDeviceStore.save(
-                PairedCredentials(
-                    baseURL: link.baseURL, deviceID: result.deviceID, token: result.token
-                )
-            )
-            let client = MaxClient(
-                baseURL: link.baseURL, deviceToken: result.token, session: .shared,
-                diagnostics: .shared
-            )
-            isWaitingForApproval = true
-            defer { isWaitingForApproval = false }
-            if await waitForApproval(client: client) {
-                onPaired(client, result.token)
-            } else {
-                do {
-                    try PairedDeviceStore.clear()
-                    failure = String(
-                        localized: "Pairing was not approved. Try again from your Mac."
-                    )
-                } catch {
-                    failure = error.localizedDescription
-                }
+            guard phase == .exchanging else { return }
+            if Task.isCancelled {
+                phase = .idle
+                return
             }
+            let credentials = PairedCredentials(
+                baseURL: link.baseURL, deviceID: result.deviceID, token: result.token
+            )
+            guard try PairedDeviceStore.saveIfUnpaired(credentials) else {
+                phase = .idle
+                failure = String(localized: "The pairing changed. Open Max again.")
+                return
+            }
+            phase = .waiting(credentials)
         } catch {
-            if !Task.isCancelled {
-                failure = error.localizedDescription
-            }
+            phase = .idle
+            if !Task.isCancelled { failure = ownerFacingErrorText(for: error) }
         }
     }
 
-    /// Retries every 3 seconds for up to 2 minutes while maxd answers
-    /// "waiting for approval". Any other answer ends the wait.
-    private func waitForApproval(client: MaxClient) async -> Bool {
-        let deadline = Date().addingTimeInterval(120)
-        while Date() < deadline {
+    /// The local budget pauses polling, never clears a pending pairing.
+    /// On a foreground return a new pass asks the Mac before deciding.
+    private func waitForApproval(_ credentials: PairedCredentials) async {
+        let client = MaxClient(
+            baseURL: credentials.baseURL, deviceToken: credentials.token,
+            session: .shared, diagnostics: .shared
+        )
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(120))
+        repeat {
+            let answer: Result<VersionOut, any Error>
+            do { answer = .success(try await client.serverInfo()) }
+            catch { answer = .failure(error) }
+            guard !Task.isCancelled, phase == .waiting(credentials) else { return }
             do {
-                _ = try await client.serverInfo()
-                return true
-            } catch {
-                if MaxKit.isWaitingForApproval(error) || MaxKit.isConnectionError(error) {
-                    try? await Task.sleep(for: .seconds(3))
-                    continue
+                guard try PairedDeviceStore.load() == credentials else {
+                    phase = .idle
+                    failure = String(localized: "The pairing changed. Open Max again.")
+                    return
                 }
-                return false
+            } catch {
+                failure = ownerFacingErrorText(for: error)
+                phase = .paused(credentials)
+                return
             }
+            switch pairingWaitDecision(answer: answer) {
+            case .approved:
+                onPaired(client, credentials.token)
+                return
+            case .refused:
+                clearAttempt(credentials, refused: true)
+                return
+            case .paused:
+                phase = .paused(credentials)
+                return
+            case .keepWaiting:
+                if clock.now >= deadline { break }
+                do { try await clock.sleep(for: .seconds(3)) }
+                catch { return }
+                continue
+            }
+            break
+        } while !Task.isCancelled
+        if !Task.isCancelled, phase == .waiting(credentials) {
+            phase = .paused(credentials)
         }
-        return false
     }
+
+    private func clearAttempt(_ credentials: PairedCredentials, refused: Bool) {
+        do {
+            let removed = try PairedDeviceStore.clear(matching: credentials)
+            phase = .idle
+            if !removed, try PairedDeviceStore.load() != nil {
+                failure = String(localized: "The pairing changed. Open Max again.")
+            } else {
+                failure = refused ? String(localized: "Pairing was not approved. Try again from your Mac.") : nil
+            }
+        } catch {
+            failure = ownerFacingErrorText(for: error)
+            phase = .paused(credentials)
+        }
+    }
+}
+
+private enum PairingPhase: Equatable {
+    case idle
+    case confirming(PairingLink)
+    case exchanging
+    case waiting(PairedCredentials)
+    case paused(PairedCredentials)
 }
