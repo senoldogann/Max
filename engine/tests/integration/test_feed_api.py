@@ -15,6 +15,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, Run, RunStore, connect
 from maxd.store.goals import ScheduleStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.run_store import finish_run
 
 
 def _seed(
@@ -37,11 +38,10 @@ def _seed(
     assert scheduled is not None
     runs.append_event(scheduled.id, TextDelta("The original "))
     runs.append_event(scheduled.id, TextDelta("reply.\nNext line."))
-    runs.append_event(scheduled.id, Done())
-    runs.finish_run(scheduled.id, "done")
+    finish_run(runs, scheduled.id, Done())
     conversations.add_message(scheduled.conversation_id, "assistant", "A later reply")
     unrelated = runs.create_run(scheduled.conversation_id)
-    runs.finish_run(unrelated.id, "done")
+    finish_run(runs, unrelated.id, Done())
     client = cast(httpx.Client, TestClient(app))
     auth = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
     return settings, client, auth, schedules, schedule, scheduled, runs
@@ -82,8 +82,7 @@ def test_feed_uses_the_scheduled_reply_not_the_latest_chat_message(tmp_path: Pat
             "conversation_id": scheduled.conversation_id,
         }
     ]
-    runs.append_event(pending.id, Error("interrupted", "Stopped by the owner."))
-    runs.finish_run(pending.id, "error")
+    finish_run(runs, pending.id, Error("interrupted", "Stopped by the owner."))
     newest = client.get("/v1/feed?limit=1", headers=auth).json()
     assert [item["id"] for item in newest] == [pending.id]
     assert newest[0]["status"] == "interrupted"

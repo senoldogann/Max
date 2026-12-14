@@ -55,6 +55,7 @@ class TabBookkeeping:
     def _on_popup(self, run_id: str, opener: Page, popup: Page) -> None:
         """A run's tab opened another: adopt it when the run's action did it."""
         if not self._pages.owns(run_id, opener):
+            self._events.close_unowned(popup)
             return
         popup.on("crash", self._mark_crashed)
         self._watch(run_id, popup)

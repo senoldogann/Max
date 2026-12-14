@@ -8,6 +8,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **One app.** Max.app embeds MaxAgent.app at `Contents/Library/LoginItems/` and its LaunchAgent plist at
   `Contents/Library/LaunchAgents/` (with `BundleProgram`), registered with `SMAppService.agent(plistName:)`. One
   install, one version, shown properly in Login Items; approval state is readable in code.
+- **Open at login.** Max.app also registers itself with `SMAppService.mainApp` (`apps/mac/LoginItemRegistration.swift`),
+  which brings the app, its menu bar item and the approval and pairing notices back after a restart; Login Items
+  lists it as a second "Max" entry next to MaxAgent. The first launch registers it (on by default); the
+  `loginItemRegistrationAttempted` flag is written once the item reads on, including when it was already on, so
+  turning it off later is never undone. A failed first attempt leaves the flag unset, shows the error in Setup, and
+  is retried at the next launch. The Setup switch (`.maxSwitch`) always shows what macOS reports.
 - **MaxAgent** is the C launcher ported from Dot (`dot_app.c`), signed with the owner's Developer ID under a fixed
   bundle id, hardened runtime, secure timestamp. Grants stick to bundle id + team id, so updates keep them. It never
   disclaims responsibility, never starts maxd through `open`, never double-forks. Its Info.plist carries every usage
@@ -93,3 +99,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `MAX_PUBLIC_URL` supplies the advertised pairing URL when configured. MagicDNS and HTTPS certificates
   are needed and the tailnet name appears in public certificate logs. Ports 443 and 10000 belong to
   another app and are never touched; Funnel stays off.
+
+### Mac app at login
+
+A login-item launch leaves Max in the menu bar, with no restored app window. Launching Max
+from the Dock, Finder or Spotlight opens its main window. The menu bar's **Open Max** command
+also brings it forward. The engine startup and notification listeners do not require a window.

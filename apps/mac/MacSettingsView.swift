@@ -15,6 +15,7 @@ import SwiftUI
 struct MacSettingsView: View {
     let onboarding: OnboardingSession
     let agent: AgentRegistration
+    let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     /// The shared problem-report center, for the Reports pane's counts
     /// and its button into the report window.
@@ -89,6 +90,14 @@ struct MacSettingsView: View {
             }
         case .appearance:
             AppearanceSettingsScreen()
+        case .about:
+            AboutScreen(
+                appVersion: readAppVersion(in: .main),
+                surface: .mac,
+                client: connection.client
+            )
+            // A reconnect builds the screen on the new client and loads again.
+            .id(connection.token)
         case .dictation:
             dictationPane
         case .reports:
@@ -161,7 +170,9 @@ struct MacSettingsView: View {
 
     private var setupPane: some View {
         Form {
-            SetupChecklist(session: onboarding, agent: agent, engineInstall: engineInstall)
+            SetupChecklist(
+                session: onboarding, agent: agent, loginItem: loginItem, engineInstall: engineInstall
+            )
             Section {
                 HStack {
                     Spacer()
@@ -179,13 +190,14 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. Devices, Permissions, Appearance and Dictation
-/// mirror the iOS Settings rows, in the catalog's order; Reports and Setup
-/// exist only on the Mac.
+/// One sidebar section. Devices, Permissions, Appearance, Dictation and
+/// About mirror the iOS Settings rows, in the catalog's order; Reports and
+/// Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
+    case about
     case dictation
     case reports
     case setup
@@ -204,7 +216,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance, .dictation:
+        case .devices, .permissions, .appearance, .dictation, .about:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
         case .reports, .setup:
             nil
@@ -220,7 +232,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .dictation:
+        case .devices, .permissions, .appearance, .dictation, .about:
             return rawValue.capitalized
         }
     }
@@ -232,7 +244,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .dictation:
+        case .setup, .devices, .permissions, .appearance, .dictation, .about:
             return .listChecks
         }
     }
@@ -246,6 +258,22 @@ enum SettingsConnection {
     case connected(token: String, client: MaxClient)
     /// No token yet: Max has not started.
     case failed(String)
+
+    /// The token of the live connection, or nil before one is open.
+    var token: String? {
+        if case .connected(let token, _) = self {
+            return token
+        }
+        return nil
+    }
+
+    /// The live client, or nil before Max has written its token.
+    var client: MaxClient? {
+        if case .connected(_, let client) = self {
+            return client
+        }
+        return nil
+    }
 }
 
 /// Reads Max's token again. The same token keeps the current client, so

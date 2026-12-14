@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import Callable
+from time import monotonic
 
 import pytest
 
@@ -43,6 +44,9 @@ class Driver:
         bundle = self.opens_as.get(app, app)
         return ResolvedApp(bundle, bundle)
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def read(self, app: str | None) -> Snapshot:
         self.reads.append(app)
         if self.look_error is not None:
@@ -64,7 +68,9 @@ class Driver:
             raise self.restore_error
         return self.restore_to
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity(self.front, "AXButton", self.title, ()),
             lambda: self.applied.append(step.action),
@@ -87,7 +93,7 @@ def test_ref_is_classified_before_native_input() -> None:
     async def scenario() -> None:
         driver = Driver()
         gate = DenySend()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -124,7 +130,7 @@ def test_refresh_during_approval_never_retargets_or_presses() -> None:
     async def scenario() -> None:
         driver = Driver()
         gate = RefreshOnApproval()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -151,7 +157,7 @@ def test_a_focus_step_restores_under_the_lock_and_says_so() -> None:
     async def scenario() -> None:
         driver = Driver()
         driver.restore_to = "test.editor"
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -174,7 +180,7 @@ def test_a_click_from_max_window_puts_max_back_and_says_so() -> None:
     async def scenario() -> None:
         driver = Driver()
         driver.restore_to = "dev.senoldogan.max"
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -196,7 +202,7 @@ def test_a_failed_restore_is_reported_in_the_step_text() -> None:
     async def scenario() -> None:
         driver = Driver()
         driver.restore_error = DesktopError("activate failed")
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -217,7 +223,7 @@ def test_a_failed_restore_never_replaces_the_original_error() -> None:
         driver = Driver()
         driver.restore_error = DesktopError("activate failed")
         driver.look_error = DesktopError("The desktop changed.")
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
@@ -243,7 +249,7 @@ def test_desktop_live_identity_change_without_a_new_view(change: str) -> None:
     async def scenario() -> None:
         driver = Driver()
         gate = RefreshOnApproval()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -277,7 +283,7 @@ def test_an_open_step_looks_at_the_bundle_it_opened() -> None:
         driver.opens_as = {"TextEdit": "com.apple.TextEdit"}
         driver.restore_to = "test.editor"
         gate = DenySend()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         driver.service = service
         try:
             tools = DesktopTools(service, gate).registry()
@@ -307,7 +313,7 @@ def test_an_open_step_looks_at_the_bundle_it_opened() -> None:
 def test_an_app_step_is_never_part_of_a_batch(action: str) -> None:
     async def scenario() -> None:
         driver = Driver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             assert not (await tools.call(_RUN, "desktop_look", {})).is_error
@@ -334,7 +340,7 @@ def test_an_open_step_with_a_path_is_refused_before_the_gate() -> None:
     async def scenario() -> None:
         driver = Driver()
         gate = DenySend()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             result = await tools.call(

@@ -11,6 +11,7 @@ from playwright.async_api import ElementHandle, FileChooser, FilePayload
 
 from maxd.browser.driver import ChromeSession, UploadRefusal
 from maxd.browser.driver.inputs import InputFrame
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import ElementRef, Screenshot
 
 
@@ -24,16 +25,18 @@ class UploadsView:
     _session: ChromeSession
     _run_id: str
 
-    async def screenshot(self, element: tuple[str, ElementRef] | None) -> Screenshot:
+    async def screenshot(
+        self, element: tuple[str, ElementRef] | None, approved: ApprovedRead
+    ) -> Screenshot:
         """A PNG of the run's current tab, or of one element of its latest view (a ref and
         what the view issued for it), saved in the run's folder; it never opens a tab."""
         files = self._session.files
         if element is None:
-            png = await self._session.on_page(self._run_id, files.screenshot)
+            png = await self._session.approved_image(self._run_id, approved, files.screenshot)
         else:
             ref, issued = element
-            png = await self._session.on_page(
-                self._run_id, lambda page: files.element_screenshot(page, ref, issued)
+            png = await self._session.approved_image(
+                self._run_id, approved, lambda page: files.element_screenshot(page, ref, issued)
             )
         return Screenshot(png, files.save_screenshot(self._run_id, png))
 

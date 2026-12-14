@@ -16,6 +16,7 @@ from collections.abc import Callable, Sequence
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
+    ApprovalTargetChangedError,
     BrowserDriverError,
     CheckOutcome,
     ChromeSession,
@@ -26,6 +27,7 @@ from maxd.browser.driver import (
     StepResult,
     parse_snapshot_refs,
 )
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
@@ -173,29 +175,29 @@ class BrowserView(UploadsView):
             return _error_line(error.code, str(error))
 
     async def look(self) -> str:
-        """The full budgeted view of the current page; resets the diff base."""
+        url = await self.current_url()
+        return await self.look_approved(
+            ApprovedRead(url, is_local_url(url) or await self.served_locally())
+        )
+
+    async def _approved_snapshot(self, approved: ApprovedRead) -> RawSnapshot:
         self._epoch = self.epoch + 1
         try:
-            # The gate judged this page as it is now, local or not.
-            return await self._full_view(True)
-        except BrowserDriverError as error:
-            return _error_line(error.code, str(error))
-
-    async def find(self, text: str) -> str:
-        """Lines and links of the whole current page that contain ``text``.
-
-        The refs it shows become actable, merged into the issued refs without
-        touching the diff base; a ref from an earlier view stays as it was.
-        """
-        self._epoch = self.epoch + 1
-        try:
-            snapshot = await self._session.snapshot(self._run_id)
-        except BrowserDriverError as error:
-            return _error_line(error.code, str(error))
-        notes = self._notes(snapshot.url)
-        if refused := withheld(snapshot, True, self._session.engine_ports):
+            snapshot = await self._session.approved_snapshot(self._run_id, approved)
+            approved.verify(snapshot.url, snapshot.served_from)
+            return snapshot
+        except ApprovalTargetChangedError:
             self._forget()
-            return notes + refused
+            raise
+
+    async def look_approved(self, approved: ApprovedRead) -> str:
+        snapshot = await self._approved_snapshot(approved)
+        return self._render(snapshot, None, approved.local)
+
+    async def find(self, text: str, approved: ApprovedRead) -> str:
+        """Merge matching refs without changing the diff base."""
+        snapshot = await self._approved_snapshot(approved)
+        notes = self._notes(snapshot.url)
         found = render_find(snapshot, text, secrets.token_hex(8))
         if self._previous is None and self._find_url != snapshot.url:
             # Without a view the refs answer for the page the finds read; one
