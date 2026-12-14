@@ -35,7 +35,7 @@ extension ChatSession {
     /// chat the owner never sends in never reaches maxd or the drawer.
     public func send(spoken: Bool, language: String) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isReadOnly else { return }
+        guard !text.isEmpty, canCompose else { return }
         let conversationID: String
         do {
             guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
@@ -52,7 +52,7 @@ extension ChatSession {
         // A session the root replaced meanwhile sends nothing: the text is
         // still in the draft it handed over.
         guard !isDiscarded, self.conversationID == conversationID,
-              draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, !isReadOnly
+              draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, canCompose
         else { return }
         guard loadedPendingPosts else {
             transcript.failure = pendingSaveError()
@@ -62,7 +62,8 @@ extension ChatSession {
         let post = PendingChatSend(
             id: retry?.text == text && retry?.conversationID == conversationID
                 ? (retry?.id ?? UUID()) : UUID(),
-            conversationID: conversationID, text: text, date: retry?.date ?? .now,
+            conversationID: conversationID, text: text,
+            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
             spokenLanguage: spoken ? language : nil, dictated: draftIsDictated
         )
         do {
