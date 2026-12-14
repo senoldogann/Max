@@ -1015,38 +1015,6 @@
         }
       }
     },
-    "What Max knows" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What Max knows"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max’in bildikleri"
-          }
-        }
-      }
-    },
-    "Who Max is" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Who Max is"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max kimdir"
-          }
-        }
-      }
-    },
     "Approve this iPhone on your Mac." : {
       "localizations" : {
         "en" : {

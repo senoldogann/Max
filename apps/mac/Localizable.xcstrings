@@ -1649,22 +1649,6 @@
         }
       }
     },
-    "Opens the document" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens the document"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Belgeyi açar"
-          }
-        }
-      }
-    },
     "Show panel" : {
       "localizations" : {
         "en" : {

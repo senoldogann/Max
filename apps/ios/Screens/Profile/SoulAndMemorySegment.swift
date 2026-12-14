@@ -2,11 +2,11 @@ import SwiftUI
 import MaxKit
 
 /// The profile sheet's Soul and Memory segment: the assistant's name, an
-/// Edit capsule for SOUL.md, and the two 4:3 image cards. Each card is a
-/// grainy gradient made in code, with the document's title, subtitle and
-/// updated date. Edit opens SOUL.md's editor page straight away; tapping a
-/// card opens the shared MaxKit viewer. Both run on the segment's session,
-/// so a save updates the card behind them.
+/// Edit capsule for SOUL.md, and the two 4:3 image cards. Each card is the
+/// shared MaxKit `MemoryCardView`, the same one the Mac inspector shows.
+/// Edit opens SOUL.md's editor page straight away; tapping a card opens the
+/// shared MaxKit viewer. Both run on the segment's session, so a save
+/// updates the card behind them.
 struct SoulAndMemorySegment: View {
 
     @State private var soul: MemoryDocumentSession
@@ -27,14 +27,8 @@ struct SoulAndMemorySegment: View {
                 MaxTheme.text("Max", style: .profileName)
                 editButton
                 HStack(alignment: .top, spacing: 12) {
-                    card(
-                        session: soul, subtitle: String(localized: "Who Max is"), icon: .heartFilled,
-                        gradient: Self.soulGradient, grainSeed: 0x9E3779B97F4A7C15
-                    )
-                    card(
-                        session: memory, subtitle: String(localized: "What Max knows"), icon: .chatFilled,
-                        gradient: Self.memoryGradient, grainSeed: 0xC2B2AE3D27D4EB4F
-                    )
+                    card(session: soul)
+                    card(session: memory)
                 }
                 .opacity(loadFailed ? 0.5 : 1)
                 if loadFailed {
@@ -83,27 +77,6 @@ struct SoulAndMemorySegment: View {
         }
     }
 
-    /// The card gradients are content colors, not theme tokens: a dusty
-    /// rose for Soul and an olive green for Memory. Even the lightest stop
-    /// keeps the white card text above 4.5:1.
-    private static let soulGradient = LinearGradient(
-        colors: [
-            Color(red: 0.369, green: 0.275, blue: 0.314),
-            Color(red: 0.490, green: 0.353, blue: 0.400),
-            Color(red: 0.549, green: 0.420, blue: 0.478),
-        ],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
-
-    private static let memoryGradient = LinearGradient(
-        stops: [
-            Gradient.Stop(color: Color(red: 0.247, green: 0.275, blue: 0.149), location: 0),
-            Gradient.Stop(color: Color(red: 0.337, green: 0.376, blue: 0.184), location: 0.55),
-            Gradient.Stop(color: Color(red: 0.431, green: 0.471, blue: 0.220), location: 1),
-        ],
-        startPoint: .topLeading, endPoint: .bottomTrailing
-    )
-
     /// Opens SOUL.md's editor in one tap: the label says what it does.
     private var editButton: some View {
         Button {
@@ -130,77 +103,14 @@ struct SoulAndMemorySegment: View {
         .accessibilityLabel("Edit Soul")
     }
 
-    private func card(
-        session: MemoryDocumentSession, subtitle: String, icon: MaxIcon,
-        gradient: LinearGradient, grainSeed: UInt64
-    ) -> some View {
-        Button {
+    private func card(session: MemoryDocumentSession) -> some View {
+        MemoryCardView(
+            file: session.file,
+            updatedAt: session.document?.updatedAt,
+            isLoading: session.document == nil && session.issue == nil,
+            accessibilityText: accessibilityLabel(session: session)
+        ) {
             viewing = session
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.verbatim(session.file.title, style: .cardTitle)
-                MaxTheme.verbatim(subtitle, style: .cardMeta)
-                    .opacity(0.85)
-                Spacer(minLength: 8)
-                HStack(alignment: .bottom) {
-                    cardDate(session: session)
-                    Spacer(minLength: 8)
-                    icon.image
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(
-                            width: MaxTheme.Spacing.rowIconSize,
-                            height: MaxTheme.Spacing.rowIconSize
-                        )
-                        .foregroundStyle(
-                            MaxTheme.ColorToken.cardText.color.opacity(0.5)
-                        )
-                        .accessibilityHidden(true)
-                }
-            }
-            .padding(MaxTheme.Spacing.screenMargin)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(4 / 3, contentMode: .fit)
-            .background {
-                RoundedRectangle(
-                    cornerRadius: MaxTheme.Radius.imageCard, style: .continuous
-                )
-                .fill(gradient)
-                .overlay {
-                    CardGrain(seed: grainSeed)
-                        .clipShape(
-                            RoundedRectangle(
-                                cornerRadius: MaxTheme.Radius.imageCard,
-                                style: .continuous
-                            )
-                        )
-                }
-            }
-            .contentShape(
-                RoundedRectangle(
-                    cornerRadius: MaxTheme.Radius.imageCard, style: .continuous
-                )
-            )
-        }
-        .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(accessibilityLabel(session: session))
-    }
-
-    /// The updated date; a placeholder shape of the same width while the
-    /// file loads, and nothing once a load failed or the date does not parse.
-    @ViewBuilder
-    private func cardDate(session: MemoryDocumentSession) -> some View {
-        if let document = session.document,
-            let date = memoryCardDateText(updatedAt: document.updatedAt, calendar: .current)
-        {
-            MaxTheme.verbatim(date, style: .cardMeta)
-                .opacity(0.85)
-        } else if session.issue == nil {
-            MaxTheme.verbatim("00.00.00", style: .cardMeta)
-                .redacted(reason: .placeholder)
-                .opacity(0.85)
-                .accessibilityHidden(true)
         }
     }
 
@@ -222,33 +132,5 @@ struct SoulAndMemorySegment: View {
             parts.append(updated)
         }
         return parts.joined(separator: ". ")
-    }
-}
-
-/// A fine deterministic grain over a card gradient, drawn in code so no
-/// image asset is needed: light and dark specks at 8%, dense enough to read
-/// as texture. The seed keeps the pattern stable between redraws.
-private struct CardGrain: View {
-
-    let seed: UInt64
-
-    var body: some View {
-        Canvas { context, size in
-            var state = seed
-            func next() -> Double {
-                state = state &* 6364136223846793005 &+ 1442695040888963407
-                return Double((state >> 33) % 10_000) / 10_000
-            }
-            for index in 0..<2500 {
-                let x = next() * size.width
-                let y = next() * size.height
-                let shade = index % 2 == 0 ? Color.white : Color.black
-                context.fill(
-                    Path(CGRect(x: x, y: y, width: 1.2, height: 1.2)),
-                    with: .color(shade.opacity(0.08))
-                )
-            }
-        }
-        .accessibilityHidden(true)
     }
 }

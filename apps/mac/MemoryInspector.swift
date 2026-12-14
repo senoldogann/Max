@@ -1,86 +1,48 @@
 import MaxKit
 import SwiftUI
 
-/// The inspector's Soul and Memory panel: one row per document on a
-/// `surface` card, each with its glyph, its name and what it holds. A row
-/// opens the shared editor in a sheet.
-///
-/// `docs/design.md` draws these as the iPhone's two image cards; those live
-/// in the iOS target today, and join this panel once they move to MaxKit.
+/// The inspector's Soul and Memory panel: the iPhone's two image cards, the shared MaxKit
+/// `MemoryCardView`, stacked in the narrow column. A card opens the shared editor in a sheet on the
+/// same session, so a save updates the card behind it.
 struct MemoryInspector: View {
-    let client: MaxClient
-    @State private var selectedFile: MemoryDocumentFile?
+    @State private var soul: MemoryDocumentSession
+    @State private var memory: MemoryDocumentSession
+    @State private var viewing: MemoryDocumentSession?
+
+    init(client: MaxClient) {
+        _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
+        _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 0) {
-                ForEach(MemoryDocumentFile.allCases) { file in
-                    row(file)
-                    if file != MemoryDocumentFile.allCases.last {
-                        Divider()
-                            .overlay(MaxTheme.ColorToken.separator.color)
-                            .padding(.leading, 52)
-                    }
-                }
+            VStack(spacing: 12) {
+                card(session: soul)
+                card(session: memory)
             }
-            .background(
-                MaxTheme.ColorToken.surface.color,
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
         }
-        .sheet(item: $selectedFile) { file in
-            MemoryDocumentSheet(file: file, client: client)
+        .task { await loadBoth() }
+        .sheet(item: $viewing) { session in
+            MemoryDocumentSheet(session: session)
         }
     }
 
-    private func row(_ file: MemoryDocumentFile) -> some View {
-        Button {
-            selectedFile = file
-        } label: {
-            HStack(alignment: .top, spacing: 12) {
-                icon(for: file).image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 18, height: 18)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .frame(width: 28, height: 28)
-                    .background(
-                        MaxTheme.ColorToken.surfaceMuted.color,
-                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    )
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    MaxTheme.verbatim(file.title, style: .rowTitle)
-                    MaxTheme.verbatim(file.about, style: .caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                MaxIcon.disclosure.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 12, height: 12)
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                    .padding(.top, 8)
-                    .accessibilityHidden(true)
-            }
-            .padding(12)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("Opens the document")
+    private func loadBoth() async {
+        async let soulLoad: Void = soul.load()
+        async let memoryLoad: Void = memory.load()
+        _ = await (soulLoad, memoryLoad)
     }
 
-    /// The iPhone cards' glyphs, as outlines: a heart for who Max is, a
-    /// speech bubble for what Max knows.
-    private func icon(for file: MemoryDocumentFile) -> MaxIcon {
-        switch file {
-        case .soul: return .heart
-        case .memory: return .chat
+    private func card(session: MemoryDocumentSession) -> some View {
+        MemoryCardView(
+            file: session.file,
+            updatedAt: session.document?.updatedAt,
+            isLoading: session.document == nil && session.issue == nil,
+            accessibilityText: session.file.title
+        ) {
+            viewing = session
         }
     }
 }
