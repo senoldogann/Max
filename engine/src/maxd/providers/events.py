@@ -85,6 +85,8 @@ def _approval_requested_dict(event: ApprovalRequested) -> JsonObject:
             "control": title_args.control,
             "goal": title_args.goal,
             "file": title_args.file,
+            "entry": title_args.entry,
+            "username": title_args.username,
         },
         "icon": event.icon,
         "details": [
@@ -235,7 +237,13 @@ def _approval_title_args(raw: JsonValue) -> ApprovalTitleArgs:
         return value if isinstance(value, str) else ""
 
     return ApprovalTitleArgs(
-        site=arg("site"), app=arg("app"), control=arg("control"), goal=arg("goal"), file=arg("file")
+        site=arg("site"),
+        app=arg("app"),
+        control=arg("control"),
+        goal=arg("goal"),
+        file=arg("file"),
+        entry=arg("entry"),
+        username=arg("username"),
     )
 
 

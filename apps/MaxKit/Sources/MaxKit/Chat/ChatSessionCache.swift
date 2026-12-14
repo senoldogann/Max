@@ -33,7 +33,7 @@ extension ChatSession {
     /// write, so a caller that forgets the pairing can delete the cache and
     /// the pending journal after it without a late write bringing them back.
     public func shutDown() async {
-        isShutDown = true
+        lifecycle = .shutDown
         stopWatching()
         postTask?.cancel()
         await postTask?.value
