@@ -56,11 +56,11 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: tools: after shortening both features' descriptions the run sends 40,228,
 #: and cutting the remaining 1,228 would drop guidance the owner relies on
 #: (never ask for a secret in chat; the extension persistence approval).
-#: 41,500 since task 559's present_page and ref-mark screenshot guidance
-#: joined that surface on the main merge: the run sends 41,190, and cutting
-#: the 690 over the old ceiling would gut present_page's own description
+#: 42,500 since task 559's present_page and ref-mark screenshot guidance
+#: joined that surface: on main 3975b857 the run sends 42,461 (911 over the
+#: 41,550 main had), and cutting it would gut present_page's own description
 #: (workspace-only, sandboxed, nothing loaded from the network or this Mac).
-SURFACE_CEILING_CHARS = 41_500
+SURFACE_CEILING_CHARS = 42_500
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

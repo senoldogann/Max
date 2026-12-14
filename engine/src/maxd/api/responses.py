@@ -24,6 +24,7 @@ from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
+from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
 
 class ConversationOut(BaseModel):
@@ -43,6 +44,18 @@ class ConversationOut(BaseModel):
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )
+
+
+class ConversationChangeOut(BaseModel):
+    """The change token of one conversation, for the live-update poll.
+
+    Opaque: a client records it and reloads the conversation when a
+    later token differs. It moves when a message lands and when a run
+    is claimed or finishes, so the bubble, the typing state and the
+    reply each show within one poll of the other device's action.
+    """
+
+    change_token: str
 
 
 class MessageFailureOut(BaseModel):
@@ -131,6 +144,10 @@ class VersionOut(BaseModel):
     ``features`` names the optional route families this engine has, so an app
     reaches one of those routes only when its name is listed and hides the
     action on a Mac that has not updated; an engine that predates it omits it.
+    ``conversation_change`` there says the engine serves
+    ``GET /v1/conversations/{id}/change``, so a device polls it only when the
+    name is listed and never reads an older engine's unknown route as a
+    deleted chat.
     """
 
     api_version: int
@@ -139,6 +156,7 @@ class VersionOut(BaseModel):
     chat_queue: bool
     push_available: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    goal_hierarchy: bool = True
 
 
 class HealthOut(BaseModel):
@@ -238,6 +256,40 @@ class ApprovalResolvedEvent(BaseModel):
     status: ApprovalResolution
 
 
+class ToolStepCountsEvent(BaseModel):
+    """How much a step touched, where the call itself said so."""
+
+    results: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    files: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    tabs: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    items: int | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ToolStepEventOut(BaseModel):
+    """One tool call a run made, as an account plus technical details.
+
+    ``target`` names a site's host, an app or a file, never content: no
+    typed value, query or page text rides in a step. ``kind``,
+    ``outcome`` and ``reason`` are closed sets the apps read openly, so
+    a newer engine's value decodes as unknown there; an older app skips
+    the whole event type, which is how this member joins the union
+    without an API version bump.
+    """
+
+    type: Literal["tool_step"]
+    call_id: str
+    agent: int
+    depth: int
+    kind: ToolStepKind
+    tool: str
+    target: str | None
+    outcome: ToolStepOutcome
+    reason: ToolStepReason | None
+    counts: ToolStepCountsEvent
+    started_at: str
+    duration_ms: int | None
+
+
 class SecretRequestedEvent(BaseModel):
     """The private card asking the owner for a secret. Copy only:
     the value the owner types is never in an event."""
@@ -270,6 +322,7 @@ RunEventOut = Annotated[
     | ErrorEvent
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
+    | ToolStepEventOut
     | SecretRequestedEvent
     | SecretResolvedEvent
     | StartedEvent,
