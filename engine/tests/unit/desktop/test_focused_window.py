@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -74,9 +75,9 @@ class EditorAX:
 
 def _act(driver: MacDriver, live: Callable[[], bool] | None = None) -> None:
     async def run() -> None:
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
-            view = await service.look("test.editor")
+            view = await service.look("test.editor", None)
             assert "[a1]" in view
             step = Step(action="type", ref="a1", text="Hello")
             await service.apply_checked(service.resolve(step), step, live)
