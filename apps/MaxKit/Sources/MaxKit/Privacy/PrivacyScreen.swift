@@ -20,6 +20,9 @@ public struct PrivacyScreen: View {
 
     @Environment(\.locale) var locale
     @State var summary: PrivacySummary?
+    /// The version answer the page loaded with; every privacy route is
+    /// guarded by its `data_export` feature (task 526).
+    @State var engine: VersionOut?
     @State var failure: String?
     @State var isLoading = false
     @State var notice: String?
@@ -94,7 +97,9 @@ public struct PrivacyScreen: View {
         isLoading = true
         defer { isLoading = false }
         do {
-            summary = try await client.privacySummary()
+            let info = try await client.serverInfo()
+            summary = try await client.privacySummary(engine: info)
+            engine = info
             failure = nil
         } catch {
             if !Task.isCancelled {
@@ -110,7 +115,8 @@ public struct PrivacyScreen: View {
         isExporting = true
         defer { isExporting = false }
         do {
-            archive = PrivacyArchiveDocument(data: try await client.exportArchive())
+            let data = try await client.exportArchive(engine: try loadedEngine())
+            archive = PrivacyArchiveDocument(data: data)
             archiveName = privacyArchiveFileName(at: Date())
             showsExporter = true
             notice = nil
@@ -134,7 +140,7 @@ public struct PrivacyScreen: View {
             let report = try await signedErase()
             typedConfirmation = ""
             notice = eraseOutcome(report)
-            if let refreshed = try? await client.privacySummary() {
+            if let engine, let refreshed = try? await client.privacySummary(engine: engine) {
                 summary = refreshed
             }
             onErased()
@@ -151,8 +157,9 @@ public struct PrivacyScreen: View {
     /// has no proof key requirement because a Mac without Touch ID must
     /// still be able to erase; the typed word is its confirmation.
     private func signedErase() async throws -> EraseReport {
+        let engine = try loadedEngine()
         #if os(macOS)
-        return try await client.eraseAllData(confirm: typedConfirmation, proof: nil)
+        return try await client.eraseAllData(confirm: typedConfirmation, proof: nil, engine: engine)
         #else
         let word = typedConfirmation
         let reason = privacySentence("Confirm erasing Max", locale: locale)
@@ -160,9 +167,18 @@ public struct PrivacyScreen: View {
             target: .erase, purpose: .erase, old: "none", new: "none", revision: nil,
             reason: reason
         ) { [client] proof in
-            try await client.eraseAllData(confirm: word, proof: proof)
+            try await client.eraseAllData(confirm: word, proof: proof, engine: engine)
         }
         #endif
+    }
+
+    /// The version answer `load()` read; before it, the guarded routes are
+    /// treated as missing, the same as on an engine without `data_export`.
+    private func loadedEngine() throws -> VersionOut {
+        guard let engine else {
+            throw EngineCapabilityMissing(capability: EngineFeature.dataExport.rawValue)
+        }
+        return engine
     }
 
     var confirmationMatches: Bool {

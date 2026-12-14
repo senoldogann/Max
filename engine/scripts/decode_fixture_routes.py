@@ -629,6 +629,7 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
             "memory_bytes": 128,
         },
     )
+    capture.synthesise_body("privacy-export", {"status": 200})
     # An erase would wipe the seeded engine the capture reads, so its
     # answer is synthesised, never called.
     capture.synthesise_body(

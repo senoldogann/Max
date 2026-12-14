@@ -111,6 +111,8 @@ ROUTES: tuple[Route, ...] = (
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
+    # A zip the app saves to a file and never decodes: only its status is recorded.
+    _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
@@ -173,7 +175,6 @@ ROUTES: tuple[Route, ...] = (
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
-    ("GET", "/v1/privacy/export"): "a zip archive the app saves to a file and never decodes",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",

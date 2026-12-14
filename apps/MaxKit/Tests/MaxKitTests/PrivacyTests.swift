@@ -84,7 +84,7 @@ final class PrivacyTests: XCTestCase {
     func testTheExportRouteHandsBackTheArchivesBytes() async throws {
         PrivacyEngine.reset()
         let client = Self.makeClient(PrivacyEngine.self)
-        let archive = try await client.exportArchive()
+        let archive = try await client.exportArchive(engine: Self.engine)
         XCTAssertEqual(archive, PrivacyEngine.archive)
         XCTAssertEqual(PrivacyEngine.lastMethod, "GET")
         XCTAssertEqual(PrivacyEngine.lastPath, "/v1/privacy/export")
@@ -95,7 +95,8 @@ final class PrivacyTests: XCTestCase {
         let client = Self.makeClient(PrivacyEngine.self)
         let report = try await client.eraseAllData(
             confirm: "erase",
-            proof: DeviceProof(challengeID: "challenge-1", signature: "signature-1")
+            proof: DeviceProof(challengeID: "challenge-1", signature: "signature-1"),
+            engine: Self.engine
         )
         XCTAssertEqual(report.unpairedDevices, 1)
         XCTAssertEqual(PrivacyEngine.lastMethod, "POST")
@@ -115,12 +116,19 @@ final class PrivacyTests: XCTestCase {
     func testTheMacEraseSendsNoProofField() async throws {
         PrivacyEngine.reset()
         let client = Self.makeClient(PrivacyEngine.self)
-        _ = try await client.eraseAllData(confirm: "erase", proof: nil)
+        _ = try await client.eraseAllData(confirm: "erase", proof: nil, engine: Self.engine)
         let body = try XCTUnwrap(PrivacyEngine.lastBody)
         let object = try XCTUnwrap(
             JSONSerialization.jsonObject(with: body) as? [String: Any]
         )
         XCTAssertNil(object["proof"])
+    }
+
+    /// An engine that lists `data_export`, so the guarded routes are sent.
+    private static var engine: VersionOut {
+        var answer = VersionOut(apiVersion: 3, engineVersion: "0.1.0")
+        answer.features = [EngineFeature.dataExport.rawValue]
+        return answer
     }
 
     private static func makeClient(_ engine: URLProtocol.Type) -> MaxClient {

@@ -30,5 +30,17 @@
   {
     "route": "POST /v1/runs/{run_id}/resume",
     "capability": "run_resume"
+  },
+  {
+    "route": "GET /v1/privacy",
+    "capability": "data_export"
+  },
+  {
+    "route": "GET /v1/privacy/export",
+    "capability": "data_export"
+  },
+  {
+    "route": "POST /v1/privacy/erase",
+    "capability": "data_export"
   }
 ]
