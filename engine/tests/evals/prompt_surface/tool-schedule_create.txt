@@ -1,6 +1,6 @@
 {
   "name": "schedule_create",
-  "description": "Create a schedule for the owner. It starts switched off for the owner to review and switch on. Cron schedules need a five-field cron expression (at least 15 minutes between runs); one-off schedules need run_at with a UTC offset. Timezone defaults to the owner's.",
+  "description": "Create a schedule for the owner. It starts switched off for the owner to review and switch on. A one-off runs in this chat; a recurring schedule runs in its own new chat, which the result names. Cron schedules need a five-field cron expression (at least 15 minutes between runs); one-off schedules need run_at with a UTC offset. Timezone defaults to the owner's.",
   "input_schema": {
     "$defs": {
       "ScheduleKind": {

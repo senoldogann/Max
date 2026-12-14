@@ -44,7 +44,7 @@ public enum MaxTheme {
         /// because the badge color does not change with them.
         case onBadge
         case destructive
-        /// White text and glyphs on the Soul and Memory image cards, in both appearances.
+        /// White text and glyphs on the Identity, Soul and Memory image cards, in both appearances.
         case cardText
         /// The page behind grouped settings cards: the settings sheet and its pages.
         case groupedBackground
@@ -55,6 +55,22 @@ public enum MaxTheme {
         /// Destructive text, such as an unpair row's label: `destructive` darkened in light
         /// mode and lightened in dark mode so the words read at 4.5:1.
         case destructiveText
+        /// The Identity card's slate gradient, light to dark corner. Content colors, equal in both
+        /// appearances; white `cardText` clears 4.5:1 on all three stops.
+        case identityCardStart
+        case identityCardMiddle
+        case identityCardEnd
+        /// The Soul card's dusty-rose gradient, with the same contrast rule as the Identity stops.
+        case soulCardStart
+        case soulCardMiddle
+        case soulCardEnd
+        /// The Memory card's olive gradient, with the same contrast rule as the Soul stops.
+        case memoryCardStart
+        case memoryCardMiddle
+        case memoryCardEnd
+        /// The light and dark specks of a card's grain, drawn at 8% over its gradient.
+        case cardGrainLight
+        case cardGrainDark
 
         public var pair: ColorPair {
             switch self {
@@ -79,6 +95,17 @@ public enum MaxTheme {
             case .groupedSurface: return ColorPair(light: "#FFFFFF", dark: "#2C2C2E")
             case .groupedSeparator: return ColorPair(light: "#E6E6E8", dark: "#3A3A3C")
             case .destructiveText: return ColorPair(light: "#C8333A", dark: "#FF6369")
+            case .identityCardStart: return ColorPair(light: "#38465A", dark: "#38465A")
+            case .identityCardMiddle: return ColorPair(light: "#47586B", dark: "#47586B")
+            case .identityCardEnd: return ColorPair(light: "#56687C", dark: "#56687C")
+            case .soulCardStart: return ColorPair(light: "#5E4650", dark: "#5E4650")
+            case .soulCardMiddle: return ColorPair(light: "#7D5A66", dark: "#7D5A66")
+            case .soulCardEnd: return ColorPair(light: "#8C6B7A", dark: "#8C6B7A")
+            case .memoryCardStart: return ColorPair(light: "#3F4626", dark: "#3F4626")
+            case .memoryCardMiddle: return ColorPair(light: "#56602F", dark: "#56602F")
+            case .memoryCardEnd: return ColorPair(light: "#6E7838", dark: "#6E7838")
+            case .cardGrainLight: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
+            case .cardGrainDark: return ColorPair(light: "#000000", dark: "#000000")
             }
         }
 
@@ -343,43 +370,6 @@ public enum MaxTheme {
             case .amber: return String(localized: "Amber", bundle: .module)
             }
         }
-    }
-}
-
-/// Parses the `#RRGGBB` values used by the design tokens. Pure, so it runs on either platform.
-public enum MaxHex {
-    /// The red, green and blue components in the 0...1 range. Malformed input returns black.
-    public static func components(_ hex: String) -> (red: Double, green: Double, blue: Double) {
-        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        guard digits.count == 6, let value = UInt32(digits, radix: 16) else {
-            return (red: 0, green: 0, blue: 0)
-        }
-        return (
-            red: Double((value >> 16) & 0xFF) / 255,
-            green: Double((value >> 8) & 0xFF) / 255,
-            blue: Double(value & 0xFF) / 255
-        )
-    }
-}
-
-/// WCAG contrast between two `#RRGGBB` colors. Pure, so the tests can pin every
-/// chat swatch in `docs/design.md` at 4.5:1 or better.
-public enum MaxContrast {
-    /// The contrast ratio, from 1 (identical) to 21 (black on white).
-    public static func ratio(_ first: String, _ second: String) -> Double {
-        let a = relativeLuminance(first)
-        let b = relativeLuminance(second)
-        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
-    }
-
-    private static func relativeLuminance(_ hex: String) -> Double {
-        let rgb = MaxHex.components(hex)
-        return 0.2126 * linearized(rgb.red) + 0.7152 * linearized(rgb.green)
-            + 0.0722 * linearized(rgb.blue)
-    }
-
-    private static func linearized(_ component: Double) -> Double {
-        component <= 0.03928 ? component / 12.92 : pow((component + 0.055) / 1.055, 2.4)
     }
 }
 

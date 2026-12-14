@@ -21,6 +21,8 @@ enum PushDestination: Equatable {
 func pushTapDestination(_ kind: PushKind) -> PushDestination {
     switch kind {
     case .approval: return .approvals
+    case .secretRequest(let conversationID):
+        return conversationID.map(PushDestination.conversation) ?? .activity
     case .runFinished(let conversationID): return .conversation(conversationID)
     case .runBlocked, .runFailed: return .activity
     case .scheduleDisabled: return .schedules

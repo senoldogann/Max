@@ -331,6 +331,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// Optional Claude model and effort writes on the local Mac.
+    case claudeModelChoice = "claude_model_choice"
 }
 
 /// The engine health check.

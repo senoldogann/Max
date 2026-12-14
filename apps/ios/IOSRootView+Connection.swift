@@ -55,6 +55,7 @@ extension IOSRootView {
         // loses the connection before the task runs still takes it back.
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
+        await startOwnerNotes(client: client)
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }

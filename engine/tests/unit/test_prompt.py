@@ -204,7 +204,7 @@ def test_the_base_prompt_says_how_max_works_before_the_soul() -> None:
     prompt = build_system_prompt(BASE_SYSTEM_PROMPT, _contents("Be kind.\n", ""), "")
     how = prompt.split("<soul revision=")[0]
     assert "How you work:" in how
-    assert "three genuinely different attempts" in how
+    assert "Try at most two alternatives" in how
     assert "is final" in how
     assert "no narration" in how
     assert "never a menu of options" in how
