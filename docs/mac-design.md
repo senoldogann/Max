@@ -154,9 +154,10 @@ segmented control with icon tabs, in this order:
    summary, source and Allow / Deny, then the decided history. This is today's
    `ApprovalsInspector` content at the new width; a waiting-notification click still opens the
    chat with this segment showing and the row highlighted.
-3. **Live view** (`monitor`): the browser / desktop segmented choice and the live frame, as
-   `LivePanelView` draws today, with "Open browser" widening to the full sheet. Closing the
-   inspector still stops both streams; the panel exists only while shown.
+3. **Live view** (`monitor`): the browser / desktop segmented choice. Opening the segment
+   or picking a source does not start capture; use **Open browser** or **Show desktop**.
+   A browsing run in this chat can lend its existing frame without another subscription. Leaving
+   Live view stops any stream the inspector opened, not the one the open chat still owns.
 4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
    stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
    `MemoryInspector`.

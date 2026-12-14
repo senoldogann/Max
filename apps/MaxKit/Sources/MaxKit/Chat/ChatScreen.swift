@@ -478,10 +478,17 @@ public struct ChatScreen: View {
             let model = session.liveBrowserModel,
             let step = liveBrowserStepText(for: session.transcript, locale: locale)
         {
+            #if os(macOS)
+            LiveBrowserCard(model: model, stepText: step, managesStream: false) {
+                showingBrowserSheet = true
+            }
+            .id(ChatTimelineRow.ID.liveBrowserCard)
+            #else
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
             .id(ChatTimelineRow.ID.liveBrowserCard)
+            #endif
         }
     }
 
