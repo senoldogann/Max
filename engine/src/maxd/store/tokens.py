@@ -11,13 +11,14 @@ from typing import Literal, cast
 
 from maxd.settings import PushEnvironment
 from maxd.store.db import connect, initialize_database
+from maxd.store.device_status import ACTIVE_SQL, is_active
 
 type DeviceKind = Literal["local", "paired"]
 type Revocation = Literal["revoked", "not_found", "forbidden", "local"]
-type _DeviceRow = tuple[int, str, DeviceKind, str, float | None, str | None, int, int]
+type _DeviceRow = tuple[int, str, DeviceKind, str, float | None, str | None, int, int, str | None]
 _COLUMNS = (
     "id, name, kind, created_at, pending_until, tailscale_login, name_set_by_owner,"
-    " proof_public_key IS NOT NULL"
+    " proof_public_key IS NOT NULL, revoked_at"
 )
 PAIR_APPROVAL_SECONDS = 120
 
@@ -37,6 +38,10 @@ class PushTarget:
 
 @dataclass(frozen=True, slots=True)
 class Device:
+    """One device row. ``revoked_at`` is the stored value, so a caller classifies the row
+    through ``store/device_status.py`` and never assumes how it was fetched. Every query
+    that builds one filters out revoked rows today; the gate does not rely on that."""
+
     id: int
     name: str
     kind: DeviceKind
@@ -45,11 +50,12 @@ class Device:
     tailscale_login: str | None
     name_set_by_owner: bool
     proof_key: bool
+    revoked_at: str | None
 
 
 def _device(row: _DeviceRow) -> Device:
-    key, name, kind, created, pending, login, owner_named, proof = row
-    return Device(key, name, kind, created, pending, login, bool(owner_named), bool(proof))
+    key, name, kind, created, pending, login, owner_named, proof, revoked = row
+    return Device(key, name, kind, created, pending, login, bool(owner_named), bool(proof), revoked)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,17 +111,18 @@ class DeviceTokenStore:
         candidate = hash_token(token)
         with closing(connect(self.database_path)) as db:
             rows = cast(
-                "list[tuple[int, str, DeviceKind, str, float | None, str | None, int, int, str]]",
-                db.execute(
-                    f"SELECT {_COLUMNS}, token_hash FROM devices WHERE revoked_at IS NULL"
-                ).fetchall(),
+                "list[tuple[_DeviceRow, str]]",
+                [
+                    (row[:-1], row[-1])
+                    for row in db.execute(
+                        f"SELECT {_COLUMNS}, token_hash FROM devices WHERE revoked_at IS NULL"
+                    ).fetchall()
+                ],
             )
         matched: Device | None = None
-        for key, name, kind, created, pending, login, owner_named, proof, stored in rows:
+        for row, stored in rows:
             if hmac.compare_digest(stored, candidate):
-                matched = Device(
-                    key, name, kind, created, pending, login, bool(owner_named), bool(proof)
-                )
+                matched = _device(row)
         return matched
 
     def verify(self, token: str) -> bool:
@@ -123,14 +130,15 @@ class DeviceTokenStore:
 
     def device_id(self, token: str) -> int | None:
         device = self.lookup(token)
-        return device.id if device is not None and device.pending_until is None else None
+        if device is None or not is_active(device.pending_until, device.revoked_at):
+            return None
+        return device.id
 
     def active(self, device_id: int) -> bool:
         with closing(connect(self.database_path)) as db:
             return (
                 db.execute(
-                    "SELECT 1 FROM devices WHERE id=? AND revoked_at IS NULL"
-                    " AND pending_until IS NULL",
+                    f"SELECT 1 FROM devices WHERE id=? AND {ACTIVE_SQL}",
                     (device_id,),
                 ).fetchone()
                 is not None
@@ -141,8 +149,7 @@ class DeviceTokenStore:
             rows = cast(
                 "list[_DeviceRow]",
                 db.execute(
-                    f"SELECT {_COLUMNS} FROM devices WHERE revoked_at IS NULL"
-                    " AND pending_until IS NULL ORDER BY id"
+                    f"SELECT {_COLUMNS} FROM devices WHERE {ACTIVE_SQL} ORDER BY id"
                 ).fetchall(),
             )
         return [_device(row) for row in rows]
@@ -150,22 +157,24 @@ class DeviceTokenStore:
     def set_push_token(self, device_id: int, token: str, environment: PushEnvironment) -> bool:
         """Store the caller's APNs token; False when the device is not active.
 
-        One Apple device token belongs to one phone, so the same token is
-        cleared from any other row in the same transaction: a re-paired phone
-        gets each push once.
+        One Apple device token belongs to one phone, so once it is stored the
+        same token is cleared from any other non-revoked row (a waiting one
+        included) in the same transaction: a re-paired phone gets each push
+        once. When nothing is stored, no other row changes.
         """
         self.initialize()
         with closing(connect(self.database_path)) as connection, connection:
-            connection.execute(
-                "UPDATE devices SET push_token = NULL, push_environment = NULL"
-                " WHERE push_token = ? AND id != ? AND revoked_at IS NULL",
-                (token, device_id),
-            )
             row = connection.execute(
                 "UPDATE devices SET push_token = ?, push_environment = ?"
-                " WHERE id = ? AND revoked_at IS NULL RETURNING id",
+                f" WHERE id = ? AND {ACTIVE_SQL} RETURNING id",
                 (token, environment, device_id),
             ).fetchone()
+            if row is not None:
+                connection.execute(
+                    "UPDATE devices SET push_token = NULL, push_environment = NULL"
+                    " WHERE push_token = ? AND id != ? AND revoked_at IS NULL",
+                    (token, device_id),
+                )
         return row is not None
 
     def set_proof_key(self, device_id: int, proof_public_key: str) -> bool:
@@ -178,7 +187,7 @@ class DeviceTokenStore:
         with closing(connect(self.database_path)) as connection, connection:
             row = connection.execute(
                 "UPDATE devices SET proof_public_key = ?"
-                " WHERE id = ? AND revoked_at IS NULL RETURNING id",
+                f" WHERE id = ? AND {ACTIVE_SQL} RETURNING id",
                 (proof_public_key, device_id),
             ).fetchone()
         return row is not None
@@ -191,8 +200,8 @@ class DeviceTokenStore:
                 "list[tuple[str, str]]",
                 connection.execute(
                     "SELECT push_token, push_environment FROM devices"
-                    " WHERE revoked_at IS NULL AND pending_until IS NULL"
-                    " AND push_token IS NOT NULL AND push_environment IS NOT NULL ORDER BY id"
+                    " WHERE push_token IS NOT NULL AND push_environment IS NOT NULL"
+                    f" AND {ACTIVE_SQL} ORDER BY id"
                 ).fetchall(),
             )
         return [
@@ -288,8 +297,7 @@ class DeviceTokenStore:
         with closing(connect(self.database_path)) as db, db:
             return (
                 db.execute(
-                    "UPDATE devices SET name=?, name_set_by_owner=1 WHERE id=?"
-                    " AND revoked_at IS NULL AND pending_until IS NULL",
+                    f"UPDATE devices SET name=?, name_set_by_owner=1 WHERE id=? AND {ACTIVE_SQL}",
                     (name, device_id),
                 ).rowcount
                 == 1
@@ -305,6 +313,12 @@ class DeviceTokenStore:
             )
 
     def revoke(self, caller: Device, target: int, now: datetime) -> Revocation:
+        """Revoke ``target`` (a waiting row included) and kill its proof key.
+
+        A new code path that revokes a device that may hold open streams must
+        also call ``DeviceSessions.revoke``; today only ``DELETE
+        /v1/devices/{id}`` can, and it does.
+        """
         if caller.kind != "local" and caller.id != target:
             return "forbidden"
         with closing(connect(self.database_path)) as db, db:

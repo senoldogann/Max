@@ -142,7 +142,7 @@ class MemoryTools:
         self._backups = backups
         self._lock = asyncio.Lock()
         self._changed: Callable[[int], None] | None = None
-        self._soul_changed: Callable[[str], None] | None = None
+        self._soul_changed: Callable[[str, str], None] | None = None
         self._written: OrderedDict[tuple[str, MemoryFile], str] = OrderedDict()
         #: (run, revision) pairs handed MEMORY.md's full text because the
         #: prompt copy was truncated; their next write may proceed.
@@ -152,8 +152,8 @@ class MemoryTools:
         """Call ``callback`` with MEMORY.md's size after every successful tool change."""
         self._changed = callback
 
-    def on_soul_change(self, callback: Callable[[str], None]) -> None:
-        """Call ``callback`` with the run's id after every SOUL.md write it made."""
+    def on_soul_change(self, callback: Callable[[str, str], None]) -> None:
+        """Call ``callback`` with the run and chat IDs after every SOUL.md write."""
         self._soul_changed = callback
 
     def registry(self) -> ToolRegistry:
@@ -293,7 +293,7 @@ class MemoryTools:
         if file == "soul":
             if self._soul_changed is not None:
                 soul_changed = self._soul_changed
-                self._notify(file, lambda: soul_changed(run.run_id))
+                self._notify(file, lambda: soul_changed(run.run_id, run.conversation_id))
             return ToolResult(
                 f"SOUL.md updated, revision {written.revision}. "
                 "Tell the owner what changed in one sentence.",
