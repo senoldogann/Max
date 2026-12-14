@@ -22,9 +22,34 @@ public enum DrawerLayout {
         drawerWidth(containerWidth: containerWidth)
     }
 
+    /// The part of the live screen the drawer leaves in view, at the right edge: what the
+    /// scrim's "Close the menu" element covers, so a tap on it does not land on a drawer row.
+    public static func visibleStripWidth(containerWidth: CGFloat) -> CGFloat {
+        max(0, containerWidth) - drawerWidth(containerWidth: containerWidth)
+    }
+
     /// The live screen's corner radius: rounded while the drawer is open, square when it is closed.
     public static func mainScreenCornerRadius(isDrawerOpen: Bool) -> CGFloat {
         isDrawerOpen ? openCornerRadius : 0
+    }
+
+    /// The traits of the layer that holds the scrim, the screen's corners and the drawer: modal
+    /// while the drawer is open, so VoiceOver reaches only the drawer and the scrim's "Close the
+    /// menu" element, and nothing of the live screen behind them (task 301).
+    ///
+    /// The live screen is also hidden on its own. The modal trait is a second guard at the
+    /// container: the in-app element walk showed only the drawer and the close element with or
+    /// without it. XCTest's snapshot lists the hidden controls either way, so it cannot show the
+    /// difference.
+    public static func drawerLayerTraits(isDrawerOpen: Bool) -> AccessibilityTraits {
+        isDrawerOpen ? .isModal : []
+    }
+
+    /// Out of the accessibility tree while the drawer is closed: the layer spans the screen (the
+    /// corners are in it), and a container left there covers the live screen's controls for an
+    /// accessibility hit test (task 301).
+    public static func drawerLayerIsHidden(isDrawerOpen: Bool) -> Bool {
+        !isDrawerOpen
     }
 
     /// The black scrim's opacity over the live screen. Light mode keeps the light dim; dark mode
@@ -38,4 +63,28 @@ extension EnvironmentValues {
     /// True while the drawer covers the live screen. The screen's floating chrome (the top
     /// circles, the avatar and the composer) hides, so only the dimmed content strip shows.
     @Entry public var maxIsBehindDrawer = false
+}
+
+/// Which of the live screen's floating controls an open drawer covers: the top
+/// chrome (the menu circle, the avatar and the context circle) and the composer.
+///
+/// A covered control keeps its place, so the screen never moves, but it leaves
+/// the accessibility tree, so VoiceOver reaches only the drawer and the
+/// scrim's "Close the menu" action (task 301). The rule is pure, so a test pins
+/// it without a screen.
+public enum DrawerCoveredControl: String, CaseIterable, Sendable {
+    case topChrome
+    case composer
+
+    /// Whether this control is out of the accessibility tree.
+    public func isCovered(drawerOpen: Bool) -> Bool {
+        drawerOpen
+    }
+
+    /// Whether the composer keeps or takes the keyboard focus. A covered field
+    /// that stayed first responder also stayed in the accessibility tree, so a
+    /// covered composer never holds the keyboard.
+    public static func keepsComposerFocus(drawerOpen: Bool) -> Bool {
+        !drawerOpen
+    }
 }

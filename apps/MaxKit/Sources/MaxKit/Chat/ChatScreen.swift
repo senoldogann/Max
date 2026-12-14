@@ -21,7 +21,7 @@ public struct ChatScreen: View {
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
-    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
+    @Environment(\.maxIsBehindDrawer) var isBehindDrawer
     // The scroll state is internal, not private: the callbacks that write
     // it live in `ChatScreenScroll.swift`.
     /// What the scroll callbacks remember: where the owner reads, the
@@ -137,7 +137,9 @@ public struct ChatScreen: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
                     .opacity(isBehindDrawer ? 0 : 1)
-                    .accessibilityHidden(isBehindDrawer)
+                    .accessibilityHidden(
+                        DrawerCoveredControl.composer.isCovered(drawerOpen: isBehindDrawer)
+                    )
             }
             // A bubble popping in, the dots starting, the card showing or an approval
             // appearing all scroll to the content's end, so a bubble that pops in above
