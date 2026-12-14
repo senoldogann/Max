@@ -58,6 +58,9 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var actions: [ActivityActionKind] = []
     public var conversationTitle: String? = nil
     public var isMainChat: Bool = false
+    /// The run was cut off and may be resumed (task 333); false from an
+    /// older engine, which sends no such key.
+    public var canResume: Bool = false
 
     public init(
         id: String,
@@ -103,6 +106,7 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case actions
         case conversationTitle = "conversation_title"
         case isMainChat = "is_main_chat"
+        case canResume = "can_resume"
     }
 }
 
@@ -146,6 +150,7 @@ extension ActivityItem: Decodable {
         actions = rawActions.map(ActivityActionKind.init(rawValue:))
         conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle)
         isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
+        canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
     }
 }
 

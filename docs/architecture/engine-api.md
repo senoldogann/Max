@@ -316,8 +316,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   does not offer the action, and adding such a route needs no API version bump; `message_edit` (the
   message revision routes), `attachments` (the upload routes, with the limits in
   `attachment_limits`) and `conversation_change` (the engine serves
-  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) are listed
-  today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) and
+  `run_resume` (`POST /v1/runs/{run_id}/resume`, behind the chat's Resume button, which shows only
+  when the name is listed and the failure says `can_resume`) are listed today; `live_remote_input`
+  gates the live socket's owner-input and finish-step messages (see
   `live.md`). An engine that predates `features` omits it, and every feature then reads as off. The
   contract gate classes a route added to the schema as compatible for both pairs on that rule, and
   records that it cannot read the app's gating.

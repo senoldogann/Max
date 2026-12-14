@@ -118,6 +118,7 @@ ROUTES: tuple[Route, ...] = (
     _route("memory-write", "PUT", "/v1/memory/{file}", "MemoryDocument", "json"),
     _route("runs-active", "GET", "/v1/runs/active", "[ActiveRun]", "json"),
     _route("run-stop", "POST", "/v1/runs/{run_id}/stop", "Void", "void"),
+    _route("run-resume", "POST", "/v1/runs/{run_id}/resume", "CreatedRun", "json"),
     _route("runs-stop", "POST", "/v1/runs/stop", "StoppedRuns", "json"),
     _route("run-events", "GET", "/v1/runs/{run_id}/events", "RunEvent", "sse"),
     _route("policy", "GET", "/v1/policy", "PermissionPolicy", "json"),
@@ -170,7 +171,6 @@ ROUTES: tuple[Route, ...] = (
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
-    ("POST", "/v1/runs/{run_id}/resume"): "no MaxKit call site resumes a run yet",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
