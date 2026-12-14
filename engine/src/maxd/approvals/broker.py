@@ -70,6 +70,20 @@ class ApprovalBroker:
             approval, refusal = await self._open(approval_id, request)
             if approval is None:
                 return refusal if refusal is not None else "not_running"
+            if not pending.waiter.done():
+                # The row can settle while it opens without waking the
+                # waiter: a run ending writes its terminal row and
+                # expires the card in that transaction, before
+                # ``end_run`` runs. Answer with that resolution instead
+                # of waiting out the timeout (task 424). The read runs
+                # in a thread, like the open (task 397).
+                try:
+                    settled = await asyncio.to_thread(self.store.status_of, approval_id)
+                except asyncio.CancelledError:
+                    await self._expire_after_cancel(approval_id)
+                    raise
+                if settled != "pending":
+                    return settled if settled is not None else "expired"
             pending = replace(pending, deadline=loop.time() + self._timeout)
             self._pending[approval_id] = pending
             try:

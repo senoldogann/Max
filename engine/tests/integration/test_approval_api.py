@@ -20,7 +20,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.api import create_app
 from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.types import Approval, ApprovalRequest, ApprovalStatus
+from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest, ApprovalStatus
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -472,30 +472,35 @@ def test_a_decision_landing_while_the_card_opens_is_not_refused(
         assert device_id is not None
         committed = threading.Event()
         release = threading.Event()
-        real_open = ApprovalStore.open
+        # The broker opens through ``try_open`` so it can report why no
+        # card opened (task 424); holding ``open`` would hold nothing
+        # and this test would wait on an event nobody sets.
+        real_try_open = ApprovalStore.try_open
 
-        def slow_open(
+        def slow_try_open(
             opening_store: ApprovalStore,
             request: ApprovalRequest,
             approval_id: str | None = None,
-        ) -> Approval | None:
-            approval = (
-                real_open(opening_store, request)
-                if approval_id is None
-                else real_open(opening_store, request, approval_id)
-            )
+        ) -> tuple[Approval | None, ApprovalOpenRefusal | None]:
+            result = real_try_open(opening_store, request, approval_id)
             committed.set()
             release.wait(HANG_GUARD_SECONDS)
-            return approval
+            return result
 
-        monkeypatch.setattr(ApprovalStore, "open", slow_open)
+        monkeypatch.setattr(ApprovalStore, "try_open", slow_try_open)
         task = asyncio.create_task(
             broker.request(
                 ApprovalRequest(record.id, "browser_act", "send", "Send", {}, categories=("send",))
             )
         )
         try:
-            await asyncio.wait_for(asyncio.to_thread(committed.wait), HANG_GUARD_SECONDS)
+            # The wait itself is bounded, so a broken hold fails this
+            # test instead of leaving a thread blocked past the guard.
+            opened = await asyncio.wait_for(
+                asyncio.to_thread(committed.wait, HANG_GUARD_SECONDS),
+                HANG_GUARD_SECONDS,
+            )
+            assert opened
             [pending] = store.list(["pending"], 1)
             decided = broker.decide(pending.id, allow, device_id, None)
             assert decided is not None
