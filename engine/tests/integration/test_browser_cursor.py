@@ -369,8 +369,12 @@ def test_an_upload_moves_the_pointer_to_its_input(tmp_path: Path) -> None:
             await session.move_cursor_to(RUN, handle, "upload")
             at = await pointer(session, RUN)
             assert at.visible and at.label == "upload"
-            # The input's own box: left 200, 272 wide.
-            assert abs(at.x - 336) <= 1 and abs(at.y - 610.5) <= 1, at
+            # The input's own box: its width follows the platform's fonts.
+            box = await handle.bounding_box()
+            assert box is not None
+            middle_x = box["x"] + box["width"] / 2
+            middle_y = box["y"] + box["height"] / 2
+            assert abs(at.x - middle_x) <= 1 and abs(at.y - middle_y) <= 1, (at, box)
 
     with serve_page() as url:
         asyncio.run(run(url))
