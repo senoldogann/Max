@@ -23,6 +23,7 @@ from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.notify.notifier import PushNotifier, drain
 from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import PushEnvironment, Settings
@@ -117,6 +118,7 @@ class PushFixture:
     broker: ApprovalBroker
     launcher: RunLauncher
     device_id: int
+    watchers: RunWatchers
 
 
 def desktop_ready() -> None:
@@ -140,7 +142,8 @@ def build(
         devices.set_push_token(second, DEVICE_B, "production")
     schedules = ScheduleStore(settings.database_path)
     sender = RecordingSender(delivery)
-    notifier = PushNotifier(sender, devices, schedules, APPROVAL_SECONDS)
+    watchers = RunWatchers()
+    notifier = PushNotifier(sender, devices, schedules, APPROVAL_SECONDS, watchers)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
     broker.notify = notifier
     launcher = RunLauncher(
@@ -154,7 +157,9 @@ def build(
         None,
         disabled_keep_awake(),
     )
-    return PushFixture(settings, devices, schedules, sender, notifier, broker, launcher, device_id)
+    return PushFixture(
+        settings, devices, schedules, sender, notifier, broker, launcher, device_id, watchers
+    )
 
 
 def last_run_id(settings: Settings) -> str:

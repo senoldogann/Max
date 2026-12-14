@@ -52,6 +52,7 @@ from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.providers.secrets import Secrets
+from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
@@ -199,12 +200,15 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
+        # The watcher registry is the app's own: the SSE route records the
+        # devices reading a run there, and the notifier skips their pushes.
         notifier = await build_notifier(
             settings,
             Secrets.system(),
             DeviceTokenStore(settings.database_path),
             ScheduleStore(settings.database_path),
             broker,
+            cast(RunWatchers, app.state.run_watchers),
         )
         if notifier is not None:
             memory_tools.on_soul_change(notifier.soul_changed)
