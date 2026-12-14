@@ -30,6 +30,11 @@ enum E2EHarness {
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
         static let approvalCardDeny = "approval-card-deny"
+        /// The menu bar panel's status line, by the state token it carries
+        /// (Mac `MaxMenuBar`).
+        static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
+        /// The report row only the open menu bar panel holds (Mac `MaxMenuBar`).
+        static let menuBarReportProblem = "menu-bar-report-problem"
         /// Activity toolbar refresh, empty state and rows (MaxKit `ActivityScreen`).
         static let activityRefresh = "activity-refresh"
         static let activityEmpty = "activity-empty"
