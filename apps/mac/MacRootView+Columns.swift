@@ -8,7 +8,7 @@ extension MacRootView {
     /// The segment on show, from this window's stored choice.
     var inspectorPanel: InspectorPanel {
         get { InspectorPanel(rawValue: storedInspectorPanel) ?? .activity }
-        set { storedInspectorPanel = newValue.rawValue }
+        nonmutating set { storedInspectorPanel = newValue.rawValue }
     }
 
     var inspectorPanelBinding: Binding<InspectorPanel> {
@@ -45,7 +45,7 @@ extension MacRootView {
                 showInspector && inspectorPanel == .live && showsInspectorToggle
             )
             .overlay(alignment: .topLeading) {
-                if selection == .chat, sideChatList != nil {
+                if selection == .chat, sideChatListAvailable {
                     chatsPill
                         .padding(.leading, 16)
                         .padding(.top, 12)

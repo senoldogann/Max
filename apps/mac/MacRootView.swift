@@ -359,7 +359,7 @@ struct MacRootView: View {
 
     /// A waiting-notification click: the chat, with the Approvals panel open.
     /// With an approval id, from an activity row, the panel opens on that row.
-    private func openApprovalsPanel(approvalID: String?) {
+    func openApprovalsPanel(approvalID: String?) {
         highlightedApprovalID = approvalID
         selection = .chat
         inspectorPanel = .approvals

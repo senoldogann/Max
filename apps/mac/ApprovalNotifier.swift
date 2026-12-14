@@ -262,7 +262,7 @@ final class ApprovalNotifier: NSObject {
             logger.warning(
                 "approval allow needs a device proof that failed: \(String(describing: failure), privacy: .public)"
             )
-            openApprovals(approvalID: id)
+            openApprovals(approvalID: decision.id)
             return
         } catch {
             logger.warning(
@@ -274,7 +274,7 @@ final class ApprovalNotifier: NSObject {
 
     /// A click on the notification itself: focus the main window and ask the
     /// root view to open the Approvals panel.
-    private func openApprovals(approvalID: String? = nil) {
+    private func openApprovals(approvalID: String?) {
         pendingOpenApprovalID = approvalID
         pendingOpenRequest = true
         openRequestCount += 1
