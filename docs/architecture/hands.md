@@ -25,6 +25,10 @@ A conversation is **tainted** once untrusted text has entered it.
   - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` is the
     seam. Until taint lands it sets nothing, so a hook run is Ask Risky whatever its schedule's mode
     (`HOOK_APPROVAL_MODE`), and rotating a Full Auto schedule's hook secret needs a device proof.
+    Switching a schedule to Full Auto deletes its hook secret, so no secret armed without proof
+    survives the switch; the owner re-arms it with a proof (review-511-r2). That keeps "a Full Auto
+    hook needs proof" true in any order of steps, which matters once `HOOK_APPROVAL_MODE` follows
+    the schedule.
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
   - every shell command outside the allowlist asks, even in full_auto;

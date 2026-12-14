@@ -1,5 +1,6 @@
 """Route registration for the engine and tailnet surfaces."""
 
+import asyncio
 from dataclasses import dataclass
 from typing import Self, cast
 
@@ -347,6 +348,8 @@ def register_routes(
     register_approvals(protected, parts.approval_broker)
     register_secret_requests(protected, parts.secret_broker)
     register_goals(protected, parts.goals)
+    # Serializes schedule patches with hook secret rotations.
+    hook_lock = asyncio.Lock()
     register_schedules(
         protected,
         parts.schedules,
@@ -356,6 +359,7 @@ def register_routes(
         system_zone,
         lambda schedule_id: delete_hook_secret_quietly(parts.hook_secrets, schedule_id),
         parts.hook_secrets,
+        hook_lock,
         on_hold_release=parts.launcher.resume_queue,
     )
     register_hooks(
@@ -366,6 +370,7 @@ def register_routes(
         parts.launcher,
         parts.clock,
         settings.provider,
+        hook_lock,
     )
     register_activity(protected, ActivityStore(settings.database_path))
     register_feed(protected, settings.database_path)

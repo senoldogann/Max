@@ -11,23 +11,20 @@ is bad or stale, so the route cannot be used to enumerate schedules;
 the reason goes to one log line, never with the payload, the secret
 or the signature.
 
-Provisioning is ordinary device-authenticated API: rotating a secret
-returns it once, deleting it turns the hook off. Rotating the secret
-of a Full Auto schedule also needs a device proof, as creating or
-editing one does (``maxd.store.hook_proof``). The secret itself
-lives only in the Keychain (``maxd.schedules.hook_secrets``).
+Provisioning (rotate, delete, and disarming on a switch to Full
+Auto) is ``maxd.api.hook_provisioning``.
 """
 
 import asyncio
 import logging
 import math
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
 
-from maxd.api.auth import require_device_token
+from maxd.api.hook_provisioning import register_hook_provisioning
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.schedules.hook_secrets import HookSecretError, HookSecretStore, new_hook_secret
 from maxd.schedules.hooks import (
@@ -42,12 +39,10 @@ from maxd.schedules.hooks import (
     check_hook_headers,
     hook_signature_matches,
 )
-from maxd.schedules.models import ProofBody, schedule_blocked
+from maxd.schedules.models import schedule_blocked
 from maxd.schedules.scheduler import Clock
 from maxd.settings import ProviderName as EngineProviderName
-from maxd.store.device_proof import DeviceProof, DeviceProofError
 from maxd.store.goals import ScheduleStore
-from maxd.store.hook_proof import prove_hook_rotation
 
 _LOG = logging.getLogger(__name__)
 
@@ -63,22 +58,6 @@ class HookRunOut(BaseModel):
     conversation_id: str | None
     schedule_id: str
     state: Literal["started", "queued"]
-
-
-class HookSecretIn(BaseModel):
-    """The optional rotate body: the proof a Full Auto schedule needs."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    proof: ProofBody | None = None
-
-
-class HookSecretOut(BaseModel):
-    """A freshly rotated hook secret, shown once and never stored here."""
-
-    schedule_id: str
-    hook_path: str
-    secret: str = Field(repr=False)
 
 
 def _refuse(status: int, code: str, error: str) -> HTTPException:
@@ -154,10 +133,14 @@ class _HookRoute:
         )
         if isinstance(checked, str):
             raise _unauthorized(schedule_id, checked)
-        # The budget is keyed by the path id and checked before the
+        # The budget is keyed by the path id and spent before the
         # lookup, so an unknown id turns to 429 exactly like a real
-        # one (review-511-r1 finding 4).
-        retry = self._rejected.retry_after(schedule_id, now)
+        # one (review-511-r1 finding 4). It is spent before the secret
+        # read and given back only once the call proves itself, so
+        # concurrent bad calls cannot all pass a check before any of
+        # them counts, and a failed Keychain read counts too
+        # (review-511-r2 finding 1).
+        retry = self._rejected.take(schedule_id, now)
         if retry is not None:
             raise self._rate_limited(schedule_id, retry)
         signature = request.headers.get(SIGNATURE_HEADER, "")
@@ -166,13 +149,17 @@ class _HookRoute:
             # Spend the same HMAC an unknown id would cost if it were
             # real; the result is thrown away.
             hook_signature_matches(_UNKNOWN_SECRET, checked, signature, body)
-            self._rejected.record(schedule_id, now)
             raise _unauthorized(schedule_id, "unknown_schedule")
         secret = await self._secret(schedule_id)
         if secret is None or not hook_signature_matches(secret, checked, signature, body):
-            self._rejected.record(schedule_id, now)
             reason = "no_secret" if secret is None else "bad_signature"
             raise _unauthorized(schedule_id, reason)
+        # From here to the replay record in ``_admit`` nothing awaits,
+        # so two copies of one request racing on the secret read cannot
+        # both be admitted.
+        if self._replay.seen(schedule_id, signature, now):
+            raise _unauthorized(schedule_id, "replay")
+        self._rejected.give_back(schedule_id, now)
         payload = self._payload(schedule_id, body)
         if not schedule.enabled:
             raise _refuse(409, "hook_schedule_disabled", "This schedule is switched off.")
@@ -217,19 +204,15 @@ class _HookRoute:
     def _admit(
         self, schedule_id: str, payload: str, timestamp: int, signature: str, now: datetime
     ) -> HookRunOut:
-        if self._replay.seen(schedule_id, signature, now):
-            self._rejected.record(schedule_id, now)
-            raise _unauthorized(schedule_id, "replay")
         try:
             self._launcher.refuse_when_closing()
         except EngineClosing:
             raise _refuse(503, "engine_stopping", "Max is stopping.") from None
-        retry = self._accepted.retry_after(schedule_id, now)
+        retry = self._accepted.take(schedule_id, now)
         if retry is not None:
             raise self._rate_limited(schedule_id, retry)
-        self._accepted.record(schedule_id, now)
         # Recorded before the launch, in the same synchronous step as
-        # the check above, so two copies of one request racing on the
+        # the replay check in ``call``, so two copies of one request racing on the
         # secret read cannot both be admitted. A call that is not
         # admitted after all forgets its record and may retry.
         self._replay.record(schedule_id, signature, timestamp)
@@ -277,6 +260,7 @@ def register_hooks(
     launcher: RunLauncher,
     clock: Clock,
     configured_provider: EngineProviderName,
+    lock: asyncio.Lock,
 ) -> None:
     route = _HookRoute(schedules, secrets, launcher, clock, configured_provider)
 
@@ -310,81 +294,4 @@ def register_hooks(
     async def call_hook(schedule_id: str, request: Request) -> HookRunOut:
         return await route.call(schedule_id, request)
 
-    _register_provisioning(protected, schedules, secrets)
-
-
-async def _prove_rotation(
-    schedules: ScheduleStore, schedule_id: str, proof: DeviceProof | None
-) -> None:
-    """404 for no schedule, 403 for a Full Auto one without a valid proof."""
-    try:
-        found = await asyncio.to_thread(
-            prove_hook_rotation, schedules.database_path, schedule_id, proof
-        )
-    except DeviceProofError as error:
-        # Every proof failure answers the same 403; the reason goes
-        # only to the structured log, never to the client.
-        _LOG.info("hook_secret_proof_rejected", extra={"reason": str(error)})
-        raise _refuse(
-            403,
-            "needs_device_proof",
-            "Arming the hook of a Full Auto schedule needs proof on this device.",
-        ) from None
-    if not found:
-        raise HTTPException(404, detail="Schedule not found")
-
-
-def _register_provisioning(
-    protected: APIRouter, schedules: ScheduleStore, secrets: HookSecretStore
-) -> None:
-
-    @protected.post(
-        "/v1/schedules/{schedule_id}/hook-secret",
-        status_code=201,
-        responses={403: {"description": "A Full Auto schedule needs a device proof."}},
-    )
-    async def rotate_hook_secret(
-        schedule_id: str,
-        response: Response,
-        device_id: Annotated[int, Depends(require_device_token)],
-        body: HookSecretIn | None = None,
-    ) -> HookSecretOut:
-        proof = (
-            DeviceProof(device_id, body.proof.challenge_id, body.proof.signature)
-            if body is not None and body.proof is not None
-            else None
-        )
-        await _prove_rotation(schedules, schedule_id, proof)
-        secret = new_hook_secret()
-        try:
-            await secrets.put(schedule_id, secret)
-        except HookSecretError as error:
-            _LOG.warning(
-                "hook_secret_unavailable",
-                extra={"schedule_id": schedule_id, "reason": error.reason},
-            )
-            raise _refuse(
-                503, "hook_secret_unavailable", "The hook secret cannot be stored."
-            ) from None
-        response.headers["Cache-Control"] = "no-store"
-        _LOG.info("hook_secret_rotated", extra={"schedule_id": schedule_id})
-        return HookSecretOut(
-            schedule_id=schedule_id, hook_path=f"/hooks/{schedule_id}", secret=secret
-        )
-
-    @protected.delete("/v1/schedules/{schedule_id}/hook-secret", status_code=204)
-    async def delete_hook_secret(schedule_id: str) -> Response:
-        if schedules.get(schedule_id) is None:
-            raise HTTPException(404, detail="Schedule not found")
-        try:
-            await secrets.delete(schedule_id)
-        except HookSecretError as error:
-            _LOG.warning(
-                "hook_secret_unavailable",
-                extra={"schedule_id": schedule_id, "reason": error.reason},
-            )
-            raise _refuse(
-                503, "hook_secret_unavailable", "The hook secret cannot be removed."
-            ) from None
-        _LOG.info("hook_secret_deleted", extra={"schedule_id": schedule_id})
-        return Response(status_code=204)
+    register_hook_provisioning(protected, schedules, secrets, lock)

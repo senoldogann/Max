@@ -152,9 +152,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `401 {"detail": {"code": "hook_unauthorized", …}}` and logs one `hook_rejected` line with the
   schedule id and a reason code, never the payload, secret or signature. Accepted hooks are
   rate-limited per schedule to 10 per rolling minute (429 with `Retry-After`); rejected attempts
-  have their own budget of 60 per rolling minute, keyed by the path id and checked before the
-  schedule is looked up, after which the secret is not even read, so an unknown id turns to 429
-  exactly like a real one. An unknown id is checked against a dummy secret for the same HMAC cost;
+  have their own budget of 60 per rolling minute, keyed by the path id and spent before the
+  schedule is looked up and before the secret is read (a call that then proves itself gets its
+  place back, and a failed Keychain read, 503, keeps it), so concurrent bad calls read the secret
+  at most 60 times and an unknown id turns to 429 exactly like a real one. Each limiter holds at
+  most 10,000 ids, refusing a new id with 429 at the cap, and drops expired ids at least once a
+  minute while it is used. An unknown id is checked against a dummy secret for the same HMAC cost;
   the one difference left is the Keychain read a real id costs, and schedule ids are 128-bit random
   hex, so the route does not offer enumeration. A disabled or
   provider-blocked schedule answers 409 and never starts. An admitted call answers
@@ -177,9 +180,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the command on stdin so it never appears on argv, and never in the database, a log or the activity
   record. A device-authenticated `POST /v1/schedules/{id}/hook-secret` rotates it (a Full Auto
   schedule's rotation also needs a device proof, purpose `hook_secret`, as in
-  `docs/device-proof.md` section 4; otherwise 403 `needs_device_proof`) and returns
+  `docs/device-proof.md` section 4; otherwise 403 `needs_device_proof`; a proof sent with an Ask
+  Risky rotation is verified and consumed too) and returns
   `{schedule_id, hook_path, secret}` once with `Cache-Control: no-store`; `DELETE` on the same path
-  removes it, deleting the schedule removes it too, and `ScheduleOut.hook_enabled` says whether one
+  removes it, deleting the schedule removes it too, switching the schedule to Full Auto removes it
+  (the owner re-arms it with a proof), and `ScheduleOut.hook_enabled` says whether one
   exists without ever returning it.
 - **Problem reports (API 2):** Local and paired devices may submit `PUT /v1/reports/{id}`.
   There is no HTTP read or delete endpoint. Authenticate and check new-report budget before reading the bounded

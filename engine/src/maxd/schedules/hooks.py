@@ -19,6 +19,7 @@ as arguments, and the route owns the side effects.
 
 import hashlib
 import hmac
+import math
 import re
 from collections import deque
 from datetime import datetime
@@ -61,8 +62,17 @@ type HookRejection = Literal[
     "bad_signature",
 ]
 
-#: Limiter keys kept before a record sweeps the expired ones.
-_SWEEP_AT = 1024
+#: The most ids a limiter holds at once (about 1 KB each). Unknown ids
+#: are limited too, so a caller inventing ids must not grow it without
+#: bound; at the cap a new id is refused until a sweep frees a place
+#: (review-511-r2 finding 2).
+HOOK_LIMITER_MAX_IDS = 10_000
+#: The longest a limiter goes without dropping the ids whose window
+#: passed, while anything calls it.
+_SWEEP_EVERY_SECONDS = 60.0
+#: At the cap, the shortest gap between two sweeps, so a flood of new
+#: ids cannot make every call walk every key.
+_CROWDED_SWEEP_GAP_SECONDS = 1.0
 
 _SIGNATURE = re.compile(r"sha256=([0-9a-f]{64})")
 
@@ -136,41 +146,57 @@ def hook_run_text(prompt: str, payload: str) -> str:
 class HookRateLimiter:
     """A rolling-window limit per schedule, with the clock injected.
 
-    ``retry_after`` only looks; ``record`` spends one place. Keeping
-    the two apart lets the route peek at the rejected-attempt budget
-    before reading a secret and record only the attempts that fail,
-    while accepted hooks record as they are admitted.
+    ``take`` checks and spends a place in one synchronous step, so
+    concurrent calls cannot all pass a check before any of them counts
+    (review-511-r2 finding 1); ``give_back`` returns a place a call
+    turned out not to need. The ids held are capped, and the expired
+    ones are swept at least once a minute while the limiter is used.
     """
 
-    def __init__(self, limit: int, window_seconds: float) -> None:
+    def __init__(
+        self, limit: int, window_seconds: float, max_ids: int = HOOK_LIMITER_MAX_IDS
+    ) -> None:
         self._limit = limit
         self._window = window_seconds
+        self._max_ids = max_ids
         self._hits: dict[str, deque[float]] = {}
-        self._sweep_at = _SWEEP_AT
+        self._swept_at = -math.inf
 
-    def retry_after(self, schedule_id: str, now: datetime) -> float | None:
-        """Seconds until a place frees, or None when one is free now."""
-        hits = self._prune(schedule_id, now.timestamp())
-        if len(hits) < self._limit:
-            return None
-        return hits[0] + self._window - now.timestamp()
-
-    def record(self, schedule_id: str, now: datetime) -> None:
-        hits = self._prune(schedule_id, now.timestamp())
-        hits.append(now.timestamp())
+    def take(self, schedule_id: str, now: datetime) -> float | None:
+        """Spend one place and return None, or return the seconds until one frees."""
+        moment = now.timestamp()
+        self._sweep(moment)
+        hits = self._prune(schedule_id, moment)
+        if not hits and len(self._hits) >= self._max_ids:
+            # Full of other ids: a new one waits for their windows.
+            return self._window
+        if len(hits) >= self._limit:
+            return hits[0] + self._window - moment
+        hits.append(moment)
         self._hits[schedule_id] = hits
-        if len(self._hits) > self._sweep_at:
-            # Unknown ids are limited too, so a caller inventing ids
-            # adds keys; drop every key whose window has passed. The
-            # next sweep waits for twice what survived, so a flood of
-            # live ids costs amortized constant time per record.
-            for key in list(self._hits):
-                self._prune(key, now.timestamp())
-            self._sweep_at = max(_SWEEP_AT, 2 * len(self._hits))
+        return None
+
+    def give_back(self, schedule_id: str, now: datetime) -> None:
+        """Return the place ``take`` spent at ``now`` for this id."""
+        hits = self._hits.get(schedule_id)
+        if hits is None or now.timestamp() not in hits:
+            return
+        hits.remove(now.timestamp())
+        if not hits:
+            del self._hits[schedule_id]
 
     def keys(self) -> int:
         """How many ids hold a place now; for tests of the sweep."""
         return len(self._hits)
+
+    def _sweep(self, moment: float) -> None:
+        since = abs(moment - self._swept_at)
+        crowded = len(self._hits) >= self._max_ids
+        if since < _SWEEP_EVERY_SECONDS and not (crowded and since >= _CROWDED_SWEEP_GAP_SECONDS):
+            return
+        for key in list(self._hits):
+            self._prune(key, moment)
+        self._swept_at = moment
 
     def _prune(self, schedule_id: str, moment: float) -> deque[float]:
         hits = self._hits.get(schedule_id, deque())

@@ -5,6 +5,7 @@ hook tests run on Linux CI too. ``FakeHookSecrets.reads`` counts
 secret reads, so a test can show a refusal came before the read.
 """
 
+import asyncio
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -16,6 +17,7 @@ import httpx
 from fastapi.testclient import TestClient
 
 from maxd.api.app import create_app_with_hook_secrets
+from maxd.schedules.hook_secrets import HookSecretError
 from maxd.schedules.hooks import hook_signature
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
@@ -27,9 +29,17 @@ from support.waits import HANG_GUARD_SECONDS
 class FakeHookSecrets:
     values: dict[str, str] = field(default_factory=dict)
     reads: int = 0
+    #: When set, a read waits for it, like the Keychain subprocess.
+    gate: asyncio.Event | None = None
+    #: When true, a read fails as a locked Keychain does.
+    fails: bool = False
 
     async def get(self, schedule_id: str) -> str | None:
         self.reads += 1
+        if self.gate is not None:
+            await self.gate.wait()
+        if self.fails:
+            raise HookSecretError("keychain_locked")
         return self.values.get(schedule_id)
 
     async def put(self, schedule_id: str, secret: str) -> None:

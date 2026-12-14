@@ -74,13 +74,23 @@ def test_empty_payload_still_says_a_hook_started_the_run() -> None:
 
 def test_rate_limiter_is_a_rolling_window_per_schedule() -> None:
     limiter = HookRateLimiter(2, 60.0)
-    assert limiter.retry_after("a", NOW) is None
-    limiter.record("a", NOW)
-    limiter.record("a", NOW + timedelta(seconds=30))
-    retry = limiter.retry_after("a", NOW + timedelta(seconds=30))
+    assert limiter.take("a", NOW) is None
+    assert limiter.take("a", NOW + timedelta(seconds=30)) is None
+    retry = limiter.take("a", NOW + timedelta(seconds=30))
     assert retry is not None and 29 < retry <= 30
-    assert limiter.retry_after("b", NOW + timedelta(seconds=30)) is None
-    assert limiter.retry_after("a", NOW + timedelta(seconds=61)) is None
+    assert limiter.take("b", NOW + timedelta(seconds=30)) is None
+    assert limiter.take("a", NOW + timedelta(seconds=61)) is None
+
+
+def test_a_place_given_back_is_free_again() -> None:
+    """review-511-r2 finding 1: the route takes a place before the secret read and
+    gives it back when the call proves itself."""
+    limiter = HookRateLimiter(1, 60.0)
+    assert limiter.take("a", NOW) is None
+    assert limiter.take("a", NOW) is not None
+    limiter.give_back("a", NOW)
+    assert limiter.keys() == 0
+    assert limiter.take("a", NOW) is None
 
 
 def test_replay_guard_remembers_past_the_window() -> None:
@@ -115,13 +125,27 @@ def test_a_replay_at_the_edge_of_the_window_is_still_seen() -> None:
 
 def test_rate_limiter_sweeps_ids_whose_window_passed() -> None:
     """review-511-r1 finding 4: unknown ids are limited too, so a caller
-    inventing ids must not grow the limiter without bound."""
+    inventing ids must not grow the limiter without bound. Review-511-r2
+    finding 2: the sweep waited for twice the peak, so after a flood the
+    expired ids stayed until the next one; it now runs at least once a minute."""
     limiter = HookRateLimiter(60, 60.0)
-    for index in range(1100):
-        limiter.record(f"id-{index}", NOW)
-    assert limiter.keys() == 1100
-    # The sweep at 1025 kept everything, so the next one waits for
-    # 2050 keys; it then drops the 1100 whose window has passed.
-    for index in range(951):
-        limiter.record(f"late-{index}", NOW + timedelta(seconds=61))
-    assert limiter.keys() == 951
+    for index in range(500):
+        assert limiter.take(f"id-{index}", NOW) is None
+    assert limiter.keys() == 500
+    assert limiter.take("late", NOW + timedelta(seconds=61)) is None
+    assert limiter.keys() == 1
+
+
+def test_a_flood_of_invented_ids_stays_capped() -> None:
+    """review-511-r2 finding 2: every invented id added a key (about 900 B), so a
+    flood of a few thousand ids a second held hundreds of MB. The ids are capped;
+    at the cap a new id is refused instead of stored, until its window passes."""
+    limiter = HookRateLimiter(60, 60.0, max_ids=1000)
+    refused = 0
+    for index in range(20_000):
+        moment = NOW + timedelta(milliseconds=index)
+        refused += limiter.take(f"invented-{index}", moment) is not None
+        assert limiter.keys() <= 1000
+    assert refused == 19_000
+    assert limiter.take("after-the-flood", NOW + timedelta(seconds=81)) is None
+    assert limiter.keys() == 1

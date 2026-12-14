@@ -11,6 +11,7 @@ from pydantic import BaseModel, ValidationError
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.auth import require_api_version, require_device_token, require_local_device
+from maxd.api.hook_provisioning import disarm_before_loosening
 from maxd.schedules.hold import SchedulerHoldIn, SchedulerHoldOut
 from maxd.schedules.hook_secrets import HookSecretError, HookSecretStore
 from maxd.schedules.models import (
@@ -235,6 +236,7 @@ def register_schedules(
     owner_zone: Callable[[], str],
     schedule_deleted: Callable[[str], Awaitable[None]],
     hook_secrets: HookSecretStore,
+    hook_lock: asyncio.Lock,
     on_hold_release: Callable[[], None] | None = None,
 ) -> None:
     @router.get("/v1/schedules")
@@ -322,7 +324,11 @@ def register_schedules(
             if body.proof is not None
             else None
         )
-        record = await _apply_schedule_patch(store, changed, schedule_id, body, proof, clock)
+        async with hook_lock:
+            # A hook armed without proof must not survive a switch to
+            # Full Auto (review-511-r2 finding 3).
+            await disarm_before_loosening(store, hook_secrets, schedule_id, body)
+            record = await _apply_schedule_patch(store, changed, schedule_id, body, proof, clock)
         return await _out(_get(record, "Schedule"), configured_provider, hook_secrets)
 
     @router.delete("/v1/schedules/{schedule_id}", status_code=204)

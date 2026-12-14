@@ -5,8 +5,9 @@ A hook secret arms a remote trigger that lives in third-party systems
 like creating or editing one (``docs/device-proof.md`` section 4), so
 it needs a ``hook_secret`` proof: target ``schedule:{id}``, old
 ``none``, new ``hook_secret``, revision ``none``. An Ask Risky
-schedule rotates by bearer, and a proof sent with it is ignored,
-never consumed (review-511-r1 finding 1).
+schedule rotates by bearer; a proof sent with it is still verified
+and consumed, so it cannot stay valid and arm the hook again after a
+switch to Full Auto (review-511-r2 finding 3).
 """
 
 import sqlite3
@@ -45,10 +46,10 @@ def _prove(db: sqlite3.Connection, schedule_id: str, proof: DeviceProof | None) 
     )
     if row is None:
         return False
-    if row[0] != "full_auto":
-        return True
     if proof is None:
-        raise DeviceProofError("arming a full_auto hook needs device proof")
+        if row[0] == "full_auto":
+            raise DeviceProofError("arming a full_auto hook needs device proof")
+        return True
     verify_and_consume_proof(
         db,
         proof,
