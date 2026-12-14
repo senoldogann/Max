@@ -549,6 +549,14 @@ class RunLauncher:
             else "maxd could not start this reply"
         )
         _ = store.try_interrupt_run(run_id, message)
+        # The termination has committed (or a stop committed it first):
+        # free the scheduled-concurrency place the run reserved when
+        # its row was stored, so later schedules are not stranded
+        # behind a start that already failed. This runs on the
+        # end-write retry too, and only once the write lands: a store
+        # error above propagates before the place is freed. An owner
+        # run holds no place, so ``ended`` is a no-op for it.
+        self._scheduled.ended(run_id)
 
     def _start_queued_chat(self, run: Run) -> None:
         if run.schedule_id is not None:
@@ -682,6 +690,12 @@ class RunLauncher:
             # claim; the slot is not consumed and the next tick retries.
             logger.info("schedule_claim_skipped", extra={"schedule_id": schedule.id})
             return None
+        # Reserve the concurrency place once, now the row is durable
+        # and before advancing the chat: the advance may claim the run
+        # and fail its start, ending it and freeing the place, all
+        # before this returns, so registering the returned id in the
+        # queue would leak that place until restart.
+        self._scheduled.track(run.id)
         self.advances.advance(run.conversation_id)
         return run.id
 

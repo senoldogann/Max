@@ -8,6 +8,7 @@ that is not a turn the route can cut.
 
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -17,8 +18,12 @@ from maxd.api import create_app
 from maxd.api.auth import API_VERSION
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
+from maxd.schedules.due import DueSlot
+from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
+from maxd.store.goals import ScheduleStore
+from maxd.store.run_queue import MessageRun, enqueue
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
 
@@ -220,3 +225,118 @@ async def _a_reply_cannot_be_edited_and_an_unknown_message_is_404(tmp_path: Path
         # Nothing was cut: the exchange is still whole.
         history = (await client.get(path, headers=headers)).json()
         assert [item["text"] for item in history] == ["first", "reply 1 to first"]
+
+
+async def _chat_with_queued_reminder(
+    client: httpx.AsyncClient, headers: dict[str, str], settings: Settings, held: HeldFirstReply
+) -> tuple[str, list[dict[str, str]]]:
+    """An owner exchange with a one-off reminder queued while it ran.
+
+    The reminder row is inserted before the owner's reply (it queued
+    behind the running question), but the transcript places it after
+    that reply. Both runs finish before the caller revises anything.
+    """
+    created = await client.post("/v1/conversations", headers=headers, json={})
+    conversation_id = created.json()["id"]
+    path = f"/v1/conversations/{conversation_id}/messages"
+    first = await client.post(path, headers=headers, json={"text": "first"})
+    assert first.status_code == 201
+    await asyncio.wait_for(held.started.wait(), HANG_GUARD_SECONDS)
+    at = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
+    schedules = ScheduleStore(settings.database_path)
+    schedule = schedules.create_from_chat(
+        ScheduleSpec(prompt="Remind me", kind="once", run_at=at),
+        datetime(2026, 12, 14, 8, 0, tzinfo=UTC),
+        conversation_id,
+    )
+    queued = enqueue(
+        settings.database_path,
+        MessageRun(
+            None, schedule.prompt, schedule.provider, schedule.approval_mode, DueSlot(schedule, at)
+        ),
+    )
+    assert queued is not None and queued.conversation_id == conversation_id
+    held.release.set()
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        await client.get(f"/v1/runs/{first.json()['run_id']}/events", headers=headers)
+    # The owner's finish advances the chat, so the queued reminder
+    # claims and answers through the provider like any queued turn.
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        await client.get(f"/v1/runs/{queued.id}/events", headers=headers)
+    stored = (await client.get(path, headers=headers)).json()
+    assert [item["text"] for item in stored] == [
+        "first",
+        "reply 1 to first",
+        "Remind me",
+        "reply 2 to Remind me",
+    ]
+    return conversation_id, stored
+
+
+def test_regenerating_a_reply_queued_behind_a_reminder_answers_the_owner(
+    tmp_path: Path,
+) -> None:
+    """PR #428 review N1: the reminder row sits between the owner's
+    question and its reply in insert order, so resolving the reply by
+    the nearest preceding user row relaunched the reminder instead."""
+    asyncio.run(_regenerating_a_reply_queued_behind_a_reminder_answers_the_owner(tmp_path))
+
+
+async def _regenerating_a_reply_queued_behind_a_reminder_answers_the_owner(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(data_dir=tmp_path)
+    held = HeldFirstReply()
+    app = create_app(settings, held)
+    headers = _headers(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        conversation_id, stored = await _chat_with_queued_reminder(client, headers, settings, held)
+        path = f"/v1/conversations/{conversation_id}/messages"
+        again = await client.post(f"{path}/{stored[1]['id']}/regenerate", headers=headers)
+        assert again.status_code == 201
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            await client.get(f"/v1/runs/{again.json()['run_id']}/events", headers=headers)
+
+        # The owner's turn is asked again; the reminder turn, later in
+        # the transcript, is cut with the old reply.
+        assert held.histories[-1] == ["first"]
+        history = (await client.get(path, headers=headers)).json()
+        assert [item["text"] for item in history] == ["first", "reply 3 to first"]
+        assert history[0]["run_id"] == again.json()["run_id"]
+
+
+def test_a_scheduled_turn_and_its_reply_cannot_be_revised(tmp_path: Path) -> None:
+    """PR #428 review N1: editing or regenerating a scheduled turn (or
+    regenerating its reply) would relaunch it as an owner run."""
+    asyncio.run(_a_scheduled_turn_and_its_reply_cannot_be_revised(tmp_path))
+
+
+async def _a_scheduled_turn_and_its_reply_cannot_be_revised(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    held = HeldFirstReply()
+    app = create_app(settings, held)
+    headers = _headers(settings)
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        conversation_id, stored = await _chat_with_queued_reminder(client, headers, settings, held)
+        path = f"/v1/conversations/{conversation_id}/messages"
+        for message, route in (
+            (stored[2], "edit"),
+            (stored[2], "regenerate"),
+            (stored[3], "regenerate"),
+        ):
+            refused = await client.post(
+                f"{path}/{message['id']}/{route}",
+                headers=headers,
+                json={"text": "changed"} if route == "edit" else {},
+            )
+            assert refused.status_code == 422, (route, refused.text)
+        # Nothing was cut and no run started.
+        history = (await client.get(path, headers=headers)).json()
+        assert [item["text"] for item in history] == [item["text"] for item in stored]
+        assert len(held.histories) == 2
