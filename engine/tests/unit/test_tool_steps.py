@@ -40,6 +40,12 @@ EXPECTED_TOOLS = {
     "browser_check",
     "browser_screenshot",
     "browser_upload",
+    "browser_extension_load",
+    "browser_extension_list",
+    "browser_extension_remove",
+    "browser_console",
+    "browser_network",
+    "browser_extract",
     "desktop_look",
     "desktop_act",
     "goal_list",
@@ -55,6 +61,7 @@ EXPECTED_TOOLS = {
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "request_secret",
 }
 
 _SPEC = re.compile(r'(?:_spec|ToolSpec)\(\s*"([a-z][a-z_0-9]*)"')
@@ -118,6 +125,12 @@ def test_every_registered_tool_is_classified() -> None:
         ("browser_check", "page_act"),
         ("browser_screenshot", "page_read"),
         ("browser_upload", "page_act"),
+        ("browser_console", "page_read"),
+        ("browser_network", "page_read"),
+        ("browser_extract", "page_read"),
+        ("browser_extension_list", "page_read"),
+        ("browser_extension_load", "page_act"),
+        ("browser_extension_remove", "page_act"),
         ("web_fetch", "web_fetch"),
         ("web_search", "web_search"),
         ("desktop_look", "app_read"),
@@ -134,6 +147,7 @@ def test_every_registered_tool_is_classified() -> None:
         # Cards and a question are part of the answer, so no step.
         ("present_items", None),
         ("ask_owner", None),
+        ("request_secret", None),
     ],
 )
 def test_each_tool_maps_to_its_kind(tool: str, kind: str | None) -> None:
@@ -270,6 +284,11 @@ def test_an_app_value_that_is_not_a_name_gives_none(value: object) -> None:
         ("reminders_list", {}, None),
         ("present_items", {"items": [{"title": "Secret card"}]}, None),
         ("ask_owner", {"question": "Secret question?"}, None),
+        # The extension folder and id, and the secret card's copy, are
+        # never a step's target.
+        ("browser_extension_load", {"path": "/Users/owner/extensions/secret"}, None),
+        ("browser_extension_remove", {"extension_id": "abcdefgh"}, None),
+        ("request_secret", {"label": "Password", "site": "example.com"}, None),
     ],
 )
 def test_the_target_allowlist(tool: str, arguments: dict[str, object], target: str | None) -> None:
@@ -303,6 +322,7 @@ def test_counts_come_from_the_arguments_only() -> None:
         (True, "hard_denied", "denied", "hard_denied"),
         (True, "owner_control", "denied", "owner_control"),
         (True, "approval_expired", "timed_out", "approval_expired"),
+        (True, "already_asking", "denied", "already_asking"),
         (True, "run_ended", "stopped", "run_ended"),
         (True, "cancelled", "stopped", "cancelled"),
     ],

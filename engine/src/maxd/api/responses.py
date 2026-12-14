@@ -22,6 +22,7 @@ from maxd.providers.base import ErrorCode
 from maxd.rich_items import MessageItem
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
+from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
@@ -72,12 +73,23 @@ class MessageOut(BaseModel):
     failure: MessageFailureOut | None
     run_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The running run this message steered instead of starting its own
+    #: reply (task 340); omitted unless the message was steered.
+    steered_into: str | None = Field(default=None, exclude_if=lambda value: value is None)
     text_kind: EngineMessageKind | None = Field(default=None, exclude_if=lambda kind: kind is None)
     #: The envelope version and the typed items of an assistant reply. Both
     #: are omitted for a plain text message, so an old app reads the same
     #: bytes it reads today.
     items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: ``scheduled_event`` on a scheduled run's user turn in its home
+    #: chat (task 566), omitted on every other message, so an old app
+    #: reads the same bytes. An open field gated by the
+    #: ``schedule_home_chat`` version feature, like
+    #: ``ScheduleOut.conversation_id``.
+    kind: Literal["scheduled_event"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CreatedRun(BaseModel):
@@ -85,6 +97,9 @@ class CreatedRun(BaseModel):
 
     run_id: str
     run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Set when the message already steered the running run it joined
+    #: (task 340) by the time this answer was read; omitted otherwise.
+    steered_into: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActiveRunOut(BaseModel):
@@ -258,6 +273,26 @@ class ToolStepEventOut(BaseModel):
     duration_ms: int | None
 
 
+class SecretRequestedEvent(BaseModel):
+    """The private card asking the owner for a secret. Copy only:
+    the value the owner types is never in an event."""
+
+    type: Literal["secret_requested"]
+    request_id: str
+    label: str
+    reason: str
+    site: str
+    kind: SecretKind
+
+
+class SecretResolvedEvent(BaseModel):
+    type: Literal["secret_resolved"]
+    request_id: str
+    status: SecretResolution
+    #: The opaque vault entry ref once saved; null otherwise.
+    entry_ref: str | None = None
+
+
 class StartedEvent(BaseModel):
     type: Literal["started"]
 
@@ -271,6 +306,8 @@ RunEventOut = Annotated[
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
     | ToolStepEventOut
+    | SecretRequestedEvent
+    | SecretResolvedEvent
     | StartedEvent,
     Field(discriminator="type"),
 ]

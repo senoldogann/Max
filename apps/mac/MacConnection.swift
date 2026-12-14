@@ -99,7 +99,10 @@ enum MacConnection {
     /// in the user's Caches folder.
     @MainActor
     private static func chatSession(client: MaxClient) -> ChatSession {
-        ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory())
+        ChatSession(
+            client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
+            lastReached: nil
+        )
     }
 
     var session: ChatSession? {

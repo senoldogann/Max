@@ -44,17 +44,21 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
     def app_element(*_args: object) -> object:
         return object()
 
+    def no_settle(*_args: object) -> None:
+        return None
+
     clicks: list[int] = []
 
     def click(*args: object) -> None:
         clicks.append(cast(int, args[2]))
 
-    monkeypatch.setattr(driver, "_guard", guard)
+    monkeypatch.setattr("maxd.desktop.mac.guard_control", guard)
+    monkeypatch.setattr("maxd.desktop.mac.settle", no_settle)
     monkeypatch.setattr("maxd.desktop.mac.app_element", app_element)
     monkeypatch.setattr("maxd.desktop.mac.click", click)
 
     prepared = driver.prepare(
-        Snapshot("test.editor", 7, node, False), 42, Step(action="click", ref="a1")
+        Snapshot("test.editor", 7, node, False), 42, Step(action="click", ref="a1"), lambda: True
     )
     prepared.act()
 
@@ -76,6 +80,7 @@ def test_a_target_that_quit_is_reported_as_changed(
             Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False),
             42,
             Step(action="click", ref="a1"),
+            lambda: True,
         )
 
 

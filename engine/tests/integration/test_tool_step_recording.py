@@ -27,6 +27,7 @@ from maxd.api.run_execute import (
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -146,9 +147,13 @@ class _SearchProvider:
         self.sink_wired = False
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
-        del messages, system_prompt
+        del messages, system_prompt, choice
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)
         assert run is not None
@@ -175,6 +180,7 @@ def test_a_web_search_records_its_step_from_the_stream(tmp_path: Path) -> None:
             "http://127.0.0.1:9/mcp", tokens, True, PolicyStore(settings.database_path)
         ),
         keep=keep_event,
+        choice=settings.claude_choice,
     )
 
     asyncio.run(

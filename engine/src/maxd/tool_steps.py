@@ -97,6 +97,7 @@ type ToolStepOutcome = Literal["ok", "failed", "denied", "timed_out", "stopped",
 type ToolStepReason = Literal[
     "owner_denied",
     "approval_expired",
+    "already_asking",
     "policy_blocked",
     "policy_unreadable",
     "hard_denied",
@@ -109,6 +110,7 @@ type ToolStepReason = Literal[
 TOOL_STEP_REASONS: tuple[ToolStepReason, ...] = (
     "owner_denied",
     "approval_expired",
+    "already_asking",
     "policy_blocked",
     "policy_unreadable",
     "hard_denied",

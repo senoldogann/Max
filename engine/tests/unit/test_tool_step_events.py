@@ -88,7 +88,7 @@ def test_a_web_search_step_is_unknown_without_a_duration() -> None:
 
 
 def _recorded(status: str | None) -> ToolStepEvent:
-    run = RunContext("run-1", "full_auto", None)
+    run = RunContext("run-1", "full_auto", None, "fixture-chat")
     steps: list[ToolStepEvent] = []
     run.activity.step_sink = steps.append
     record_approval_step(
@@ -123,7 +123,7 @@ def test_a_recorded_approval_wait(status: str | None, outcome: str, reason: str 
 
 
 def test_a_cancelled_approval_wait_records_stopped() -> None:
-    run = RunContext("run-1", "full_auto", None)
+    run = RunContext("run-1", "full_auto", None, "fixture-chat")
     steps: list[ToolStepEvent] = []
     run.activity.step_sink = steps.append
     record_cancelled_approval_step(

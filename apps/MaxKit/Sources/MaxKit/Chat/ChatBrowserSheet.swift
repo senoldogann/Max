@@ -5,9 +5,23 @@ import SwiftUI
 public struct ChatBrowserSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: LiveViewModel
+    /// The secret card waiting on the owner, bannered over the viewer
+    /// so the full screen never hides what the run waits for. The same
+    /// card as in the chat; its field starts empty here too.
+    let pendingSecret: ChatSecretRequest?
+    let onSaveSecret: (String, String) -> Void
+    let onCancelSecret: (String) -> Void
 
-    public init(model: LiveViewModel) {
+    public init(
+        model: LiveViewModel,
+        pendingSecret: ChatSecretRequest? = nil,
+        onSaveSecret: @escaping (String, String) -> Void = { _, _ in },
+        onCancelSecret: @escaping (String) -> Void = { _ in }
+    ) {
         self.model = model
+        self.pendingSecret = pendingSecret
+        self.onSaveSecret = onSaveSecret
+        self.onCancelSecret = onCancelSecret
     }
 
     public var body: some View {
@@ -27,6 +41,13 @@ public struct ChatBrowserSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(localized("Close browser")))
+            }
+            if let pendingSecret {
+                SecretRequestCard(
+                    request: pendingSecret,
+                    onSave: { value in onSaveSecret(pendingSecret.id, value) },
+                    onCancel: { onCancelSecret(pendingSecret.id) }
+                )
             }
             LiveBrowserView(model: model)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

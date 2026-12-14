@@ -46,6 +46,15 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_check": "page_act",
     "browser_screenshot": "page_read",
     "browser_upload": "page_act",
+    "browser_console": "page_read",
+    "browser_network": "page_read",
+    "browser_extract": "page_read",
+    # An extension list reads the browser's loaded code; loading and
+    # removing change it. The folder path and the extension id are
+    # never a step's target.
+    "browser_extension_list": "page_read",
+    "browser_extension_load": "page_act",
+    "browser_extension_remove": "page_act",
     "web_fetch": "web_fetch",
     "desktop_look": "app_read",
     "desktop_act": "app_act",
@@ -62,9 +71,12 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "schedule_list": "schedule_read",
     "schedule_create": "schedule_write",
     # Cards and a question are part of the answer itself, so they record
-    # no step, like the activity feed reads them as a reply.
+    # no step, like the activity feed reads them as a reply. The secret
+    # card is one of those cards, and its label, reason and site never
+    # enter a step.
     "present_items": None,
     "ask_owner": None,
+    "request_secret": None,
 }
 
 
