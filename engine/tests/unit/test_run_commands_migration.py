@@ -85,7 +85,9 @@ def test_a_populated_v30_store_keeps_every_row(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert int(connection.execute("PRAGMA user_version").fetchone()[0]) == 31
+        assert int(connection.execute("PRAGMA user_version").fetchone()[0]) == len(
+            migrations.MIGRATIONS
+        )
         assert connection.execute("SELECT * FROM approvals ORDER BY id").fetchall() == before
         indexes = {row[1] for row in connection.execute("PRAGMA index_list(approvals)")}
         assert {
