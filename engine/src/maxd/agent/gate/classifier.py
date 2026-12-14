@@ -67,12 +67,16 @@ Decisions worth knowing:
 - Matching is whole-token on lowercase ASCII, in English, Turkish and
   German, so "PayPal", "sender" and "silence" do not match "pay", "send"
   or "sil", while "ÖDE", "Ode" and "SIPARISI TAMAMLA" still match.
+- A browser button no pattern reads is judged by its form
+  (``gate/judge.py``): icon-only in a content form sends, in a search
+  form it searches, and with no recognisable form — or a label in a
+  language the vocabulary does not know, in a content form — the
+  verdict is unknown, which asks instead of allowing. Desktop buttons
+  and ``browser_check`` presses are not judged this way.
 """
 
-from dataclasses import dataclass, field
-from enum import StrEnum
-
 from maxd.agent.gate import vocabulary as v
+from maxd.agent.gate.judge import judge_form_click
 from maxd.agent.gate.page import (
     is_cart_url,
     is_checkout_url,
@@ -81,53 +85,10 @@ from maxd.agent.gate.page import (
     is_subscription_url,
 )
 from maxd.agent.gate.text import compact, fold, fold_all, has_token, matches_phrase
+from maxd.agent.gate.types import FormField, GateTarget, RiskCategory, RiskVerdict
 from maxd.local_network import is_local_url
 
-
-class RiskCategory(StrEnum):
-    PAYMENT = "payment"
-    SEND = "send"
-    DELETE = "delete"
-    SYSTEM_SETTINGS = "system_settings"
-    NONE = "none"
-
-
-@dataclass(frozen=True)
-class FormField:
-    """One field of the form the target belongs to, if any."""
-
-    name: str = ""
-    field_type: str = ""
-    autocomplete: str = ""
-
-
-@dataclass(frozen=True)
-class GateTarget:
-    """The resolved target of one tool call, as the gate sees it.
-
-    ``key`` is the key a ``press`` action sends ("Enter", "Meta+Enter").
-    ``typed_text`` is the bounded typed text: classified, never logged or
-    in the repr. ``local_network``: the driver saw the page served from a
-    local address even though its URL names a public host.
-    """
-
-    tool_name: str
-    action: str
-    url: str = ""
-    element_role: str = ""
-    element_name: str = ""
-    form_fields: tuple[FormField, ...] = ()
-    app_bundle_id: str = ""
-    key: str = ""
-    typed_text: str = field(default="", repr=False)
-    local_network: bool = False
-
-
-@dataclass(frozen=True)
-class RiskVerdict:
-    risky: bool
-    category: RiskCategory
-    reason: str
+__all__ = ["FormField", "GateTarget", "RiskCategory", "RiskVerdict", "classify"]
 
 
 _REASONS = {
@@ -135,6 +96,7 @@ _REASONS = {
     RiskCategory.SEND: "This looks like it sends a message or mail.",
     RiskCategory.DELETE: "This looks like it deletes something.",
     RiskCategory.SYSTEM_SETTINGS: "This looks like it changes a system setting.",
+    RiskCategory.UNKNOWN: "Max could not tell what this click does, so it asks first.",
     RiskCategory.NONE: "Nothing risky about this target.",
 }
 
@@ -337,6 +299,31 @@ def _backs_out(name: str, bundle_id: str) -> bool:
     return name in _BACK_OUT_NAMES and not (bundle_id in v.SETTINGS_BUNDLE_IDS and name == "kapat")
 
 
+def _judged_category(
+    target: GateTarget, action: str, role: str, name: str, submitting: bool
+) -> RiskCategory:
+    """The form judge's verdict on a browser button no pattern read."""
+    pressing = role == "button" or (role == "" and action in _PIXEL_PRESS_ACTIONS)
+    if target.tool_name != "browser_act" or not pressing:
+        return RiskCategory.NONE
+    if action not in v.PRESS_ACTIONS and not submitting:
+        return RiskCategory.NONE
+    content = _has_content_field(target.form_fields, name)
+    search_only = (
+        bool(target.form_fields)
+        and not content
+        and any(_is_search_field(field) for field in target.form_fields)
+    )
+    return judge_form_click(
+        target.element_name,
+        name,
+        content_form=content,
+        search_only_form=search_only,
+        in_form=bool(target.form_fields),
+        control=role == "button",
+    )
+
+
 def _control_category(
     target: GateTarget, action: str, role: str, name: str, submitting: bool
 ) -> RiskCategory:
@@ -351,7 +338,10 @@ def _control_category(
         if is_subscription_url(target.url):
             return RiskCategory.DELETE
         return RiskCategory.NONE
-    return _commit_category(target, action, role, name, submitting)
+    commit = _commit_category(target, action, role, name, submitting)
+    if commit is not RiskCategory.NONE:
+        return commit
+    return _judged_category(target, action, role, name, submitting)
 
 
 def _opens_local_page(target: GateTarget, action: str) -> bool:

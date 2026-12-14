@@ -28,6 +28,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import RecallTools
 from maxd.api.app import create_app_with_approvals
+from maxd.approvals.types import Approval
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
@@ -118,8 +119,7 @@ def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
         fixture.set_policy("send", "ask")
         run = fixture.run("full_auto")
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await _pending_card(fixture)
         assert pending.category == "send"
         assert pending.categories == ("web_browsing", "send")
         assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
@@ -143,8 +143,7 @@ def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
         fixture.set_policy("send", "ask")
         run = fixture.run("full_auto")
         task = asyncio.create_task(fixture.gate.check(run, "desktop_act", target))
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await _pending_card(fixture)
         assert pending.categories == ("desktop_control", "send")
         assert pending.category == "send"
         assert fixture.broker.decide(pending.id, False, fixture.device_id, None) is not None
@@ -274,8 +273,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         )
         assert allowed.allowed and allowed.live is not None and allowed.live()
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await _pending_card(fixture)
         revision = fixture.policy.read().revision
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -302,6 +300,19 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         assert allowed.live is not None and not allowed.live()
 
     asyncio.run(scenario())
+
+
+async def _pending_card(fixture: PolicyFixture) -> Approval:
+    """The one pending card, once the gate has stored it.
+
+    A fixed sleep raced the gate on a loaded CI runner (#321's engine job read
+    no card after 50 ms), so this waits on the store under the hang guard.
+    """
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (cards := fixture.store.list(["pending"], 10)):
+            await asyncio.sleep(0.01)
+    [pending] = cards
+    return pending
 
 
 @asynccontextmanager

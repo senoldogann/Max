@@ -1,0 +1,234 @@
+import MaxKit
+import SwiftUI
+
+/// The connection state the rail avatar's dot and the status pill carry.
+enum MacConnectionState {
+    case connected
+    case reconnecting
+    case notRunning
+
+    var dotToken: MaxTheme.ColorToken {
+        switch self {
+        case .connected: return .statusGreen
+        case .reconnecting: return .badgeYellow
+        case .notRunning: return .destructive
+        }
+    }
+}
+
+/// The icon rail of `docs/mac-design.md`: the avatar, the destinations
+/// vertically centered with Search
+/// and New chat, and Settings and the menu at the foot. It replaces the
+/// sidebar; the destinations switch the column beside it.
+///
+/// Search opens the chat list panel on its search field until the command
+/// palette lands (step 8 of the redesign); the panel is where searching
+/// chats already works, so the icon is never a dead end.
+struct MacRail: View {
+    let selection: Destination?
+    let session: ChatSession?
+    let connectionState: MacConnectionState
+    let pendingApprovals: Int
+    /// Whether the avatar carries the connection dot and approvals
+    /// badge: only on the pages where the status pill is not visible,
+    /// so the state shows in one place at a time (decision 3317). In
+    /// chat the pill carries it, and the inspector header while the
+    /// inspector is open.
+    let showsAvatarStatus: Bool
+    let isInspectorShown: Bool
+    let canStartNewChat: Bool
+    let onSelect: (Destination) -> Void
+    let onSearch: () -> Void
+    let onNewChat: () -> Void
+    let onAvatar: () -> Void
+    /// Stops every run in flight, after the root's confirmation; nil while
+    /// maxd is unreachable, which disables the menu item.
+    let onStopEverything: (() -> Void)?
+
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        VStack(spacing: 4) {
+            MacRailAvatar(
+                session: session,
+                connectionState: connectionState,
+                pendingApprovals: pendingApprovals,
+                showsStatus: showsAvatarStatus,
+                isInspectorShown: isInspectorShown,
+                action: onAvatar
+            )
+            .padding(.bottom, 12)
+            Spacer(minLength: 0)
+            ForEach(Destination.allCases) { destination in
+                if destination == .feed {
+                    railButton(
+                        icon: .search, title: String(localized: "Search"), identifier: "rail-search",
+                        isSelected: false, shortcut: "k", action: onSearch
+                    )
+                }
+                railButton(
+                    icon: destination.icon, title: destination.title,
+                    identifier: "rail-\(destination.rawValue)",
+                    isSelected: destination == selection,
+                    shortcut: destination.shortcut
+                ) {
+                    onSelect(destination)
+                }
+            }
+            Divider()
+                .frame(width: 32)
+                .padding(.vertical, 8)
+            railButton(
+                icon: .squarePlus, title: String(localized: "New chat"), identifier: "rail-new-chat",
+                isSelected: false, shortcut: "n", action: onNewChat
+            )
+            .disabled(!canStartNewChat)
+            Spacer(minLength: 0)
+            railButton(
+                icon: .settings, title: String(localized: "Settings"), identifier: "rail-settings",
+                isSelected: false, shortcut: nil
+            ) {
+                openSettings()
+            }
+            menuButton
+        }
+        .padding(.top, 40)
+        .padding(.bottom, 12)
+        .frame(width: MaxTheme.Spacing.railWidth)
+        .frame(maxHeight: .infinity)
+        .background(MaxTheme.ColorToken.background.color)
+    }
+
+    /// One rail icon: a 24 pt glyph, the selected one on a soft circle,
+    /// with the destination name as tooltip and accessibility label.
+    private func railButton(
+        icon: MaxIcon, title: String, identifier: String, isSelected: Bool,
+        shortcut: KeyEquivalent?, action: @escaping () -> Void
+    ) -> some View {
+        let button = Button(action: action) {
+            icon.view(size: MaxTheme.Spacing.railIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(
+                    width: MaxTheme.Spacing.railSelectionSize,
+                    height: MaxTheme.Spacing.railSelectionSize
+                )
+                .background {
+                    if isSelected {
+                        Circle().fill(MaxTheme.ColorToken.surfaceMuted.color)
+                    }
+                }
+                .contentShape(Circle())
+                .accessibilityHidden(true)
+        }
+        .buttonStyle(.plain)
+        .help(Text(verbatim: title))
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier(identifier)
+        return Group {
+            if let shortcut {
+                button.keyboardShortcut(shortcut, modifiers: .command)
+            } else {
+                button
+            }
+        }
+    }
+
+    /// The menu at the rail's foot: the app version and Stop everything.
+    /// Check for updates joins it when the updater has a screen; until
+    /// then nothing dead is shown.
+    private var menuButton: some View {
+        Menu {
+            Text(verbatim: versionLine)
+            Divider()
+            Button("Stop everything", role: .destructive) {
+                onStopEverything?()
+            }
+            .disabled(onStopEverything == nil)
+        } label: {
+            MaxIcon.menu.view(size: MaxTheme.Spacing.railIconSize)
+                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .frame(
+                    width: MaxTheme.Spacing.railSelectionSize,
+                    height: MaxTheme.Spacing.railSelectionSize
+                )
+                .contentShape(Circle())
+                .accessibilityHidden(true)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(Text("Menu"))
+        .accessibilityLabel(Text("Menu"))
+        .accessibilityIdentifier("rail-menu")
+    }
+
+    private var versionLine: String {
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        return version.map { "Max \($0)" } ?? "Max"
+    }
+}
+
+/// The rail avatar in its own view: it reads the session's avatar state
+/// here, so a run moving on redraws only the avatar, never the rail or
+/// the column.
+private struct MacRailAvatar: View {
+    let session: ChatSession?
+    let connectionState: MacConnectionState
+    let pendingApprovals: Int
+    let showsStatus: Bool
+    let isInspectorShown: Bool
+    let action: () -> Void
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+
+    /// The avatar, capped at the rail size, with the connection dot on
+    /// its lower-right edge and the approvals badge above it while
+    /// `showsStatus` holds. Clicking it toggles the inspector; the
+    /// panel's one trailing-edge toggle is the floating pill over the
+    /// chat (`MacInspectorTogglePill`, task 534), which carries the
+    /// `inspector-show` / `inspector-hide` identifiers, so the avatar
+    /// keeps its own identifier and carries ⌘I from every destination.
+    var body: some View {
+        Button(action: action) {
+            AvatarView(
+                state: session?.avatarState ?? .sleeping,
+                size: min(appearance.tokens.avatarDiameter, MaxTheme.Spacing.railAvatarSize),
+                background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
+                onReactionFinished: { state in session?.reactionFinished(state) }
+            )
+            .overlay(alignment: .bottomTrailing) {
+                if showsStatus {
+                    Circle()
+                        .fill(connectionState.dotToken.color)
+                        .frame(width: 12, height: 12)
+                        .overlay {
+                            Circle().strokeBorder(MaxTheme.ColorToken.background.color, lineWidth: 2)
+                        }
+                        .accessibilityHidden(true)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if showsStatus, pendingApprovals > 0 {
+                    MaxTheme.verbatim("\(pendingApprovals)", style: .caption, color: .onBadge)
+                        .padding(.horizontal, 5)
+                        .frame(minWidth: 18, minHeight: 18)
+                        .background(MaxTheme.ColorToken.badgeYellow.color, in: Capsule())
+                        .offset(x: 6, y: -6)
+                        .accessibilityHidden(true)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("i", modifiers: .command)
+        .help(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
+        .accessibilityLabel(avatarLabel)
+        .accessibilityIdentifier("rail-avatar")
+    }
+
+    private var avatarLabel: String {
+        showsStatus && pendingApprovals > 0
+            ? String(localized: "Max, \(pendingApprovals) approvals waiting")
+            : "Max"
+    }
+}

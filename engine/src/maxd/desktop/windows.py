@@ -18,6 +18,7 @@ from maxd.desktop.settle import (
     wait_until_settled,
 )
 from maxd.desktop.view import AxNode
+from maxd.desktop.window_root import APP_ROOT_KEY
 
 _LOG = logging.getLogger(__name__)
 #: A window subrole whose window a look lists beside the focused one.
@@ -26,9 +27,6 @@ SHEET_ROLE = "AXSheet"
 _DIALOG_WINDOW_LIMIT = 8
 #: A digest read is cheaper than a look: it only has to notice change.
 _DIGEST_WALK_SECONDS = 0.4
-#: The key of the root that holds dialog windows beside the focused one.
-#: Walk keys start at 1, so it never names a real element.
-APP_ROOT_KEY = 0
 
 
 def modal_first(window: AxNode, dialogs: tuple[AxNode, ...]) -> AxNode:

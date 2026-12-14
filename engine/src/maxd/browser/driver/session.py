@@ -1,9 +1,8 @@
 """ChromeSession: one persistent Chrome profile, one tab per run, serialized actions.
 
 Two chats browsing at once each get their own tab from the same context, and
-a run can only reach the tabs it owns. A tab the run's own action opens
-becomes its current tab (see ``RunPages``). Actions stay serialized on one
-lock: one browser, one profile. No clipboard access: text is one input event.
+a run can only reach the tabs it owns (see ``RunPages``). No clipboard
+access: text is one input event.
 """
 
 import asyncio
@@ -28,7 +27,8 @@ from maxd.browser.driver.page_events import PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
-from maxd.browser.driver.shutdown import bounded_step
+from maxd.browser.driver.shutdown import close_context_and_driver
+from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.tabs import TabBookkeeping
 from maxd.browser.driver.types import (
     ActResult,
@@ -47,37 +47,29 @@ from maxd.browser.watch.extract import extract_records, field_spec
 from maxd.browser.watch.network import CallGoneError, Fetched, answer_text
 from maxd.json_types import JsonValue
 from maxd.local_network import is_engine_url
-
-#: Shutdown budget (task 198): context close and driver stop are each bounded,
-#: so a wedged Chrome cannot hold maxd's exit hostage (clean close: 0.8-2.8 s).
-CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
-DRIVER_STOP_TIMEOUT_SECONDS = 1.0
+from maxd.teardown import finish_teardown
 
 _LOG = logging.getLogger(__name__)
 
 
 class ChromeSession(TabBookkeeping):
-    """A Playwright persistent context on a given profile directory.
-
-    Playwright drives Chrome over the pipe, so no remote debugging port is
-    opened. A run's tabs open on its first browser action and close at its end.
-    """
+    """A Playwright persistent context on a given profile directory, driven
+    over the pipe (no remote debugging port). A run's tabs open on its first
+    browser action and close at its end."""
 
     def __init__(self, config: BrowserConfig) -> None:
         self._config = config
         self._lock = asyncio.Lock()
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
-        # The page a persistent context opens by itself is handed to the
-        # first run that needs one, so no blank ownerless tab is left.
-        self._startup_page: Page | None = None
+        self._startup_page: Page | None = None  # handed to the first run; no blank tab
         self._crashed: list[Page] = []
         self._pages: RunPages[Page] = RunPages(self._is_dead)
         self._events = PageEvents(self._on_popup, self._pages)
         self._records = TabWatch()
         self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
-        #: The extensions a run loaded, loaded again at each start (task 560).
+        self._ledger = TabLedger(config.profile_dir.parent)  # task 559
         self._extensions = ExtensionLoader(config.profile_dir, self._open_browser_cdp)
         self._browser_cdp: CDPSession | None = None
 
@@ -150,7 +142,8 @@ class ChromeSession(TabBookkeeping):
             return
         await self._close()
         playwright, context = await launch_context(self._config)
-        startup = context.pages[0] if context.pages else None
+        await self._ledger.close_left(context)
+        startup = next((page for page in context.pages if not page.is_closed()), None)
         self._playwright = playwright
         self._context = context
         self._startup_page = startup
@@ -178,13 +171,27 @@ class ChromeSession(TabBookkeeping):
         self._events = PageEvents(self._on_popup, self._pages)
         self._records.clear()
         self._files.clear()
-        # The context close takes every page with it, so no per-tab round trips.
-        if cdp is not None:
-            await bounded_step("browser_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
-        if context is not None:
-            await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
-        if playwright is not None:
-            await bounded_step("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_SECONDS)
+        # Every step finishes even if the caller is cancelled: the
+        # references above are already gone, so nothing could retry
+        # a skipped driver stop.
+        await finish_teardown(self._close_steps(context, playwright, cdp))
+
+    async def _close_steps(
+        self,
+        context: BrowserContext | None,
+        playwright: Playwright | None,
+        cdp: CDPSession | None,
+    ) -> None:
+        # A clean end leaves no ledger entry, and a failed forget
+        # never skips the closes after it. The forget is a local
+        # file write with no peer to wedge, so it keeps main's
+        # unbounded wait; bounding it would abandon the write
+        # mid-flight to race a later record.
+        try:
+            await self._ledger.forget()
+        except Exception as error:
+            _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
+        await close_context_and_driver(context, playwright, cdp)
 
     async def _open_browser_cdp(self) -> CDPSession:
         """The browser CDP session for ``Extensions``, made once; never locks (start holds it)."""
@@ -211,6 +218,7 @@ class ChromeSession(TabBookkeeping):
         self._watch(run_id, page)
         await self._events.track_opens(run_id, page)
         await self._files.track(run_id, page)
+        await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
         return page
 
     async def navigate(self, run_id: str, url: str) -> str:
@@ -306,7 +314,7 @@ class ChromeSession(TabBookkeeping):
         async with self._lock:
             page = await self._page_for(run_id)
             async with self._events.acting(run_id, self._config.action_timeout_ms / 1000):
-                return await run_steps(
+                result = await run_steps(
                     page,
                     steps,
                     self._issued_refs.get(run_id, {}),
@@ -316,6 +324,8 @@ class ChromeSession(TabBookkeeping):
                     commits,
                     lambda allowed: self._events.allow_confirm(run_id, allowed),
                 )
+            await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
+            return result
 
     async def probe_checks(self, run_id: str) -> Reading:
         """The human checks in front of the run's page, for the gate to weigh."""
