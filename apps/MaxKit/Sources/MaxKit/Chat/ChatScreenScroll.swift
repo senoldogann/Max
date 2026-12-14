@@ -41,6 +41,9 @@ extension ChatScreen {
     func scrollPhaseChanged(to phase: ScrollPhase, metrics: ChatScrollMetrics, proxy: ScrollViewProxy) {
         let motion = ChatScrollMotion(phase)
         guard motion != tracker.motion else { return }
+        if motion == .owner {
+            tracker.partScrollMessageID = nil
+        }
         let step = chatScrollPhaseStep(state: tracker.state, drag: tracker.drag, motion: motion, metrics: metrics)
         // A drag starts from the last geometry before the finger came down,
         // before the keyboard began to fall.
@@ -86,6 +89,7 @@ extension ChatScreen {
     /// rows measuring on the way keep the end in view instead of the row
     /// the owner was reading.
     func jumpToEnd(_ proxy: ScrollViewProxy) {
+        tracker.partScrollMessageID = nil
         tracker.state.atBottom = true
         tracker.state.selfScrolls = 0
         if sizeChangeAnchor != .bottom {
@@ -130,6 +134,7 @@ extension ChatScreen {
     /// A chat opened or came back: the owner reads at its end again, so the
     /// rows measuring their real heights afterwards keep the end in view.
     func landAtEnd(_ proxy: ScrollViewProxy) {
+        tracker.partScrollMessageID = nil
         tracker.state = chatScrollStateAtEnd
         if showsJumpToEnd {
             showsJumpToEnd = false
@@ -184,5 +189,31 @@ extension ChatScreen {
         else { return }
         tracker.state.selfScrolls = 0
         scrollToEnd(proxy, animated: chatScrollAnimatesTail(from: old, to: new))
+    }
+}
+
+extension ChatScreen {
+    /// A further part of a live reply just showed: scroll so its top is
+    /// at the top of the visible area, not to the bottom, so the owner
+    /// reads it from its start without scrolling back. Only while the
+    /// owner follows the arrival (at the end, or already following this
+    /// reply's parts) and is not scrolling themselves; a part that
+    /// arrives while they read elsewhere moves nothing. Following a part
+    /// leaves the end, so the geometry follow stops pulling back to it
+    /// and the jump circle offers the way down.
+    func scrollToRevealedPart(_ part: ChatReplyPartID, proxy: ScrollViewProxy) {
+        let following = tracker.state.atBottom || tracker.partScrollMessageID == part.messageID
+        guard following, tracker.motion != .owner else { return }
+        tracker.partScrollMessageID = part.messageID
+        tracker.state.atBottom = false
+        tracker.state.scrollingToEnd = false
+        if sizeChangeAnchor != .top {
+            sizeChangeAnchor = .top
+        }
+        if reduceMotion {
+            proxy.scrollTo(part, anchor: .top)
+        } else {
+            withAnimation { proxy.scrollTo(part, anchor: .top) }
+        }
     }
 }

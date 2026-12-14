@@ -131,6 +131,10 @@ public enum MaxTheme {
         case cardMeta
         case code
         case namePill
+        /// A Mac content page's large title (`docs/mac-design.md`).
+        case macPageTitle
+        /// The Mac chat text size (`docs/mac-design.md`).
+        case macChatBody
 
         public var font: Font {
             switch self {
@@ -154,6 +158,8 @@ public enum MaxTheme {
             case .cardMeta: return .system(.caption, design: .monospaced, weight: .regular)
             case .code: return .system(.subheadline, design: .monospaced, weight: .regular)
             case .namePill: return .system(.subheadline, design: .default, weight: .semibold)
+            case .macPageTitle: return .system(size: 34, weight: .bold, design: .default)
+            case .macChatBody: return .system(size: 16, weight: .regular, design: .default)
             }
         }
 
@@ -218,6 +224,7 @@ public enum MaxTheme {
         public static let chromeTopPadding: CGFloat = 4
         /// The gap between the name pill and the top of the scrolling content.
         public static let chromeBottomPadding: CGFloat = 8
+
     }
 
     /// The soft drop shadows of the chrome, the sheet circles and the drawer.
@@ -232,6 +239,11 @@ public enum MaxTheme {
         /// mode needs more, or the dim is lost on the black chat (`DrawerLayout.scrimOpacity`).
         public static let scrimOpacityLight: Double = 0.16
         public static let scrimOpacityDark: Double = 0.5
+        /// The black circle behind a control on a live picture (the expand and close controls),
+        /// the same in both appearances because the picture, not the page, sits behind it.
+        public static let pictureControlOpacity: Double = 0.45
+        /// The black dim under the full-screen viewer's top and bottom bars, in both appearances.
+        public static let pictureBarScrimOpacity: Double = 0.6
     }
 
     public enum Radius {

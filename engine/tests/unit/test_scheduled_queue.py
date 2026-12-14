@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import SchedulePatch, ScheduleSpec
 from maxd.store import connect, initialize_database
@@ -56,3 +57,20 @@ def test_a_queued_snapshot_cannot_run_after_the_schedule_is_disabled(tmp_path: P
         datetime(2026, 12, 10, 9, 0, tzinfo=UTC),
     )
     assert enqueue(db, message) is None
+
+
+def test_replay_binding_belongs_to_the_original_claim_only(tmp_path: Path) -> None:
+    """Merging home-chat scheduling must not replay later or recovered slots."""
+    db = tmp_path / "test.sqlite"
+    initialize_database(db)
+    due = _scheduled(db).due
+    assert due is not None
+    queue = ScheduledQueue(2, lambda _due: None, lambda: False, lambda: False)
+    queue.track("original", due)
+    queue.track("recovered")
+    assert queue.take_due("recovered") is None
+    assert queue.take_due("original") == due
+    assert queue.take_due("original") is None
+    queue.track("cancelled", due)
+    queue.ended("cancelled")
+    assert queue.take_due("cancelled") is None

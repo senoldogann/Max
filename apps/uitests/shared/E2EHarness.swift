@@ -48,13 +48,14 @@ enum E2EHarness {
         /// The sentence and the action of a one-line failure (MaxKit `MaxInlineError`).
         static let inlineErrorMessage = "inline-error-message"
         static let inlineErrorAction = "inline-error-action"
-        /// Mac sidebar destination rows, by `Destination` raw value (`MacSidebar`).
-        static func sidebar(_ destination: String) -> String { "sidebar-\(destination)" }
-        /// The Settings row pinned at the foot of the Mac sidebar (`MacSidebar`).
-        static let sidebarSettings = "sidebar-settings"
-        /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView`).
+        /// Mac rail destination icons, by `Destination` raw value (`MacRail`).
+        static func rail(_ destination: String) -> String { "rail-\(destination)" }
+        /// The one Settings entry, at the foot of the Mac rail (`MacRail`).
+        static let railSettings = "rail-settings"
+        /// The floating inspector toggle at the chat column's trailing edge
+        /// while the inspector is closed (`MacFloatingPill`).
         static let showInspector = "inspector-show"
-        /// The same toggle while the inspector is open (`MacRootView`).
+        /// The same toggle while the inspector is open (`MacFloatingPill`).
         static let hideInspector = "inspector-hide"
         /// Mac inspector Approvals segment (`MacInspector`).
         static let inspectorApprovals = "inspector-segment-approvals"
@@ -77,11 +78,12 @@ enum E2EHarness {
         static let ideaRow = "idea-row"
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
-        /// Mac mascot places (`MacMascot`, `ChatMascotPlacement`): the one
-        /// mascot in the inspector, or in the chat column.
+        /// Mac large-mascot places (`ChatMascotPlacement`): the inspector
+        /// header while it is open, the empty chat's middle while closed.
+        /// The rail's smaller mascot stays in both states.
         static let mascotInspector = "mascot-inspector"
         static let mascotChatEmpty = "mascot-chat-empty"
-        static let mascotChatTranscript = "mascot-chat-transcript"
+        static let railAvatar = "rail-avatar"
     }
 
     /// The first element anywhere in `app` with `identifier`.
@@ -206,25 +208,25 @@ enum E2EHarness {
     }
 
     #if os(macOS)
-        /// Clicks a Mac sidebar destination by its `Destination` raw value,
-        /// such as "ideas": each row is a plain button (`MacDestinationRow`).
-        static func openSidebarDestination(_ destination: String, in app: XCUIApplication) {
-            let row = app.buttons[ID.sidebar(destination)].firstMatch
+        /// Clicks a Mac rail destination by its `Destination` raw value,
+        /// such as "ideas": each icon is a plain button (`MacRail`).
+        static func openRailDestination(_ destination: String, in app: XCUIApplication) {
+            let row = app.buttons[ID.rail(destination)].firstMatch
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
-                "sidebar row '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
+                "rail icon '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
             )
             activate(row)
         }
 
-        /// Opens the Settings window from the row pinned at the foot of the
-        /// sidebar (`MacSidebarSettingsRow`), the app's one entry point beside
-        /// the app menu's Settings item.
+        /// Opens the Settings window from the Settings icon at the foot of
+        /// the rail (`MacRail`), the app's one entry point beside the app
+        /// menu's Settings item.
         static func openSettings(in app: XCUIApplication) {
-            let row = element(ID.sidebarSettings, in: app)
+            let row = element(ID.railSettings, in: app)
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
-                "no Settings row at the foot of the sidebar. Accessibility tree:\n"
+                "no Settings icon at the foot of the rail. Accessibility tree:\n"
                     + app.debugDescription
             )
             activate(row)

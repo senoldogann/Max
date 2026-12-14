@@ -145,7 +145,7 @@ def test_a_chat_run_keeps_its_own_limit_not_the_scheduled_one(tmp_path: Path) ->
         provider = _SlowProvider(tokens, 0.3)
         launcher = _launcher(settings, provider, tokens, _limits(60, 0.05))
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = launcher.interactive(chat.id, "hi", None)
+        run_id = launcher.interactive(chat.id, "hi", None, ())
         assert run_id is not None
         finished = await _wait_finished(settings, run_id)
         assert finished.status == "done"

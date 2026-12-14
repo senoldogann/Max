@@ -89,8 +89,22 @@ _STUCK_LOCK = threading.Lock()
 def stuck_upload_calls() -> int:
     """How many timed-out upload calls still hold the one worker."""
     with _STUCK_LOCK:
-        _STUCK.difference_update({call for call in _STUCK if call.done()})
+        _forget_stuck({call for call in _STUCK if call.done()})
         return len(_STUCK)
+
+
+def _forget_stuck(calls: set[ConcurrentFuture[object]]) -> None:
+    """Drop returned ``calls``; log the clear once, when the last one leaves.
+
+    Call with ``_STUCK_LOCK`` held. A call is ``done()`` before its done
+    callback runs, so either this poll or the callback can remove the last
+    stuck call; whichever does logs, inside the lock, so a reader that sees
+    zero stuck calls also sees the log line.
+    """
+    removed = calls & _STUCK
+    _STUCK.difference_update(removed)
+    if removed and not _STUCK:
+        _LOG.info("upload_file_stuck_cleared", extra={"stuck_count": 0})
 
 
 def _remember_stuck[T](call: ConcurrentFuture[T]) -> int:
@@ -106,10 +120,7 @@ def _remember_stuck[T](call: ConcurrentFuture[T]) -> int:
 
 def _stuck_returned[T](call: ConcurrentFuture[T]) -> None:
     with _STUCK_LOCK:
-        _STUCK.discard(cast(ConcurrentFuture[object], call))
-        count = len(_STUCK)
-    if count == 0:
-        _LOG.info("upload_file_stuck_cleared", extra={"stuck_count": 0})
+        _forget_stuck({cast(ConcurrentFuture[object], call)})
 
 
 type _ReadWork = Callable[[Sequence[NamedFile], int], list[FilePayload] | str]

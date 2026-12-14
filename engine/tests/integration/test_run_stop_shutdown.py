@@ -64,7 +64,7 @@ def test_close_waits_for_a_finished_run_its_stop_did_not_touch(
         reads: GetRunGate | None = None
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             run_task = next(iter(launcher.tasks))

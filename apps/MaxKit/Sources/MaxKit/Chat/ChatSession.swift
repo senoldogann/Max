@@ -163,6 +163,10 @@ public final class ChatSession {
     /// Whether the engine lists `message_edit` in its version features. Nil
     /// before a version check, and on an engine that has no features list.
     var engineHasMessageEdit: Bool?
+    /// Whether the engine lists `live_remote_input` in its version
+    /// features. Nil before a version check, and on an engine that has
+    /// no features list; either way no control buttons show.
+    var engineHasLiveRemoteInput: Bool?
     /// Whether the engine lists `schedule_home_chat` in its version
     /// features (task 567). Nil before a version check, and on an
     /// engine that has no features list: a scheduled event then reads
@@ -185,6 +189,22 @@ public final class ChatSession {
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
+    /// Whether maxd serves the conversation change route, from its version
+    /// answer. An older engine answers that route 404, which must never read
+    /// as a chat deleted elsewhere, so the live-update poll waits for this.
+    var engineServesChangeToken = false
+    /// The change token the open chat last reloaded for. A poll whose token
+    /// differs reloads the chat, so a message from another device shows
+    /// without a relaunch. Nil until the first poll of a chat, which
+    /// reloads once: a change between opening the chat and that poll is
+    /// then never swallowed.
+    var changeBaseline: ChangeBaseline?
+    /// One change poll or catch-up at a time, so two never reload over
+    /// each other.
+    var changePollInFlight = false
+    /// The immediate poll `setForegroundActive(true)` starts, kept so a
+    /// test can await the catch-up instead of sleeping.
+    var changePollTask: Task<Void, Never>?
 
     /// How often the watch polls the engine, and how many failed polls in a
     /// row mean it is gone: two polls at this interval notice a loss within
@@ -278,10 +298,25 @@ public final class ChatSession {
     /// client has no live URL. The model lives with the session, so a new
     /// session after a reconnect never reuses a model bound to the old token.
     public func makeLiveBrowserModel() async -> LiveViewModel? {
-        if let liveBrowserModel { return liveBrowserModel }
+        if let liveBrowserModel {
+            syncLiveControl(to: liveBrowserModel)
+            return liveBrowserModel
+        }
         guard let model = await client.makeChatLiveView() else { return nil }
         liveBrowserModel = model
+        syncLiveControl(to: model)
         return model
+    }
+
+    /// Names the run this chat is following, and whether the engine
+    /// takes the owner's input, on a live view model: the chat card's
+    /// own model, or the Mac inspector's. Without both, the view shows
+    /// no control buttons and sends no input.
+    public func syncLiveControl(to model: LiveViewModel) {
+        model.controlRunID = runningRunID
+        if let engineHasLiveRemoteInput {
+            model.remoteInputAvailable = engineHasLiveRemoteInput
+        }
     }
 
     /// The conversation the transcript shows, or nil before the first start.
@@ -382,7 +417,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved, .secretResolved, .recoveryStep:
+        case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep:
             break
         }
     }

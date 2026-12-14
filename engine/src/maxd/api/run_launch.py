@@ -4,9 +4,11 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable, ValuesView
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 
+from maxd.agent.history import HistoryTurn, build_history
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import (
     PROMPT_VERSION,
@@ -15,6 +17,8 @@ from maxd.agent.prompt import (
     chat_working_prompt,
 )
 from maxd.api.chat_advance import ChatAdvances
+from maxd.api.chat_history import chat_history, current_chat_attachments
+from maxd.api.go_run import GoTools, PublicGoPrompt
 from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
@@ -48,13 +52,16 @@ from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
-from maxd.store import ConversationStore, Run, RunStore
+from maxd.store import ConversationStore, Message, Run, RunStore
 from maxd.store.chat_queue import (
     accept_chat_message,
     claim_next_chat_message,
+    current_chat_text,
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.goals import ScheduleStore
+from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
@@ -86,6 +93,8 @@ class RunLauncher:
         tabs: RunTabs | None,
         keep_awake: KeepAwake,
         secret_broker: SecretBroker | None = None,
+        *,
+        go_tools: GoTools | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -93,6 +102,7 @@ class RunLauncher:
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
+        self._go_tools = go_tools
         self._broker = broker
         self._secret_broker = secret_broker
         self._tabs = RunTabCloser(tabs)
@@ -112,7 +122,10 @@ class RunLauncher:
         )
         self._watchdogs = RunWatchdogs(limits, self._end)
         self._scheduled = ScheduledQueue(
-            limits.scheduled_concurrency, self._launch_scheduled, self._paused
+            limits.scheduled_concurrency,
+            self._launch_scheduled,
+            self._paused,
+            self._scheduler_held,
         )
         self._closing = False
         self._stopping_all = 0
@@ -133,6 +146,19 @@ class RunLauncher:
 
     def _paused(self) -> bool:
         return self._closing or self._stopping_all > 0
+
+    def _scheduler_held(self) -> bool:
+        """Whether the scheduler-wide hold is on, read fresh on every call.
+
+        A read that fails counts as held, as in the scheduler: starting work
+        the owner paused is worse than waiting for the next advance (review
+        400, item 1).
+        """
+        try:
+            return ScheduleStore(self.settings.database_path).scheduler_hold().paused
+        except Exception:
+            logger.exception("scheduler_hold_unavailable")
+            return True
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         shutdown_cancelled = task in self._shutdown_cancelled
@@ -284,9 +310,9 @@ class RunLauncher:
         waiting message of a chat it had not reached, and the messages
         still waiting started after the restart, against the owner's
         Stop everything. The clients do not retry this request (the Mac
-        menu bar shows the error and refreshes its list; the iPhone has
-        no stop-everything caller), so the remaining stops finish here
-        and ``close`` waits for them. Cancelling abandons only the
+        menu bar shows the error and refreshes its list; the iPhone's
+        Stop everything card shows the failed count), so the remaining
+        stops finish here and ``close`` waits for them. Cancelling abandons only the
         answer: a stop that fails afterwards is logged and nobody gets
         its error, and messages accepted after the snapshot start once
         the stops have finished, as after an uncancelled stop everything.
@@ -390,12 +416,10 @@ class RunLauncher:
         if run is None:
             return None
         try:
-            history = [
-                ChatMessage(role=item.role, text=item.text)
-                for item in ConversationStore(self.settings.database_path).list_messages(
-                    run.conversation_id
-                )
-            ]
+            history = self._history(
+                run.conversation_id,
+                ConversationStore(self.settings.database_path).list_messages(run.conversation_id),
+            )
             return run.id, self._spawn(
                 run, plan(history), failure, owner_visible, finish_existing_run, kind
             )
@@ -436,7 +460,31 @@ class RunLauncher:
             history,
             scheduled,
         )
-        return RunPlan(prompt, self._access, keep_event, choice, prompt_version=PROMPT_VERSION)
+        return RunPlan(
+            prompt,
+            self._access,
+            keep_event,
+            choice,
+            prompt_version=PROMPT_VERSION,
+            keep_tool_digest=True,
+        )
+
+    def _history(self, conversation_id: str, messages: list[Message]) -> list[ChatMessage]:
+        """The history a run receives: stored turns with their tool digests,
+        older turns folded into the conversation's stored summary once the
+        budget passes (task 338). A fold is stored before the run starts,
+        so the next run reuses it instead of folding the same turns again.
+        """
+        path = self.settings.database_path
+        turns = [
+            HistoryTurn(message.id, message.role, message.text, message.tool_digest)
+            for message in messages
+        ]
+        summary, through = read_history_summary(path, conversation_id)
+        window = build_history(turns, summary, through)
+        if window.folded:
+            store_history_summary(path, conversation_id, window.summary, window.summary_through)
+        return window.messages
 
     def _choice(self, schedule: ScheduleOut | None) -> ModelChoice:
         """A scheduled run may pin its own model and effort; a chat follows the settings."""
@@ -480,7 +528,7 @@ class RunLauncher:
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
         self.refuse_when_closing()
-        if self.provider is None:
+        if self.provider is None or self.settings.provider == "opencode-go":
             return None
         chat = ConversationStore(self.settings.database_path).engine_conversation(
             job.title, job.title_kind
@@ -498,10 +546,21 @@ class RunLauncher:
         )
         return started[0] if started is not None else None
 
-    def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
+    def interactive(
+        self,
+        conversation_id: str,
+        text: str,
+        message_id: str | None,
+        attachment_ids: tuple[str, ...],
+    ) -> str | None:
         self.refuse_when_closing()
         run_id = accept_chat_message(
-            self.settings.database_path, conversation_id, text, self.settings.provider, message_id
+            self.settings.database_path,
+            conversation_id,
+            text,
+            self.settings.provider,
+            message_id,
+            attachment_ids,
         )
         if run_id is not None:
             # The owner's message, sent after stop everything has
@@ -526,6 +585,7 @@ class RunLauncher:
         self.refuse_when_closing()
         run_id = revise_message(
             self.settings.database_path,
+            self.settings.attachments_dir,
             conversation_id,
             message_id,
             text,
@@ -614,7 +674,13 @@ class RunLauncher:
         # is ended here, never claimed.
         self._end_held_waiting(conversation_id)
         path = self.settings.database_path
-        while (run := claim_next_chat_message(path, conversation_id)) is not None:
+        # A scheduled row waiting in its home chat stays queued while the
+        # hold is on; releasing it resumes the chat (the hold route calls
+        # ``resume_queue``), so the row is held, never lost (review 400).
+        held = self._scheduler_held()
+        while (
+            run := claim_next_chat_message(path, conversation_id, include_scheduled=not held)
+        ) is not None:
             try:
                 self._start_claimed(run)
             except QueuedStartFailed as error:
@@ -665,24 +731,12 @@ class RunLauncher:
         if run.schedule_id is not None:
             self._start_claimed_schedule(run)
             return
-        history: list[ChatMessage] = []
-        reached = False
-        for message in ConversationStore(self.settings.database_path).list_messages(
-            run.conversation_id
-        ):
-            # A waiting message stopped before its turn is history for the
-            # owner, not a prompt the provider should execute in a later turn.
-            if message.run_id is not None and not message.run_started:
-                continue
-            # Past this run's own message, only the corrections that
-            # steered into it belong to its input (a regenerated reply
-            # carries them, task 566 re-check): they sit between the
-            # question and its answer, and a later queued turn stays out.
-            if reached and message.steered_into != run.id:
-                break
-            history.append(ChatMessage(message.role, message.text))
-            if message.run_id == run.id and message.role == "user":
-                reached = True
+        history = chat_history(
+            self.settings.database_path,
+            self.settings.attachments_dir,
+            run.conversation_id,
+            run.id,
+        )
         failure = (
             None
             if run.provider == self.settings.provider
@@ -691,9 +745,28 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(
-            system_zone, history, run.approval_mode, False, self.settings.claude_choice
-        )
+        if self.settings.provider == "opencode-go":
+            # Go gets only the current message, never the history built
+            # above (steered corrections included): a follow-up restates
+            # what it needs (task 374).
+            current = current_chat_text(self.settings.database_path, run)
+            if current is None:
+                failure = StartFailure("No current Go chat message was found.", False)
+            prompt = PublicGoPrompt(
+                current or "",
+                with_tools=self._go_tools is not None,
+                attachments=current_chat_attachments(
+                    self.settings.database_path,
+                    self.settings.attachments_dir,
+                    run.conversation_id,
+                    run.id,
+                ),
+            )
+            plan = RunPlan(prompt, self._go_tools, keep_event, self.settings.claude_choice)
+        else:
+            plan = self._chat_plan(
+                system_zone, history, run.approval_mode, False, self.settings.claude_choice
+            )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def _start_claimed_schedule(self, run: Run) -> None:
@@ -714,8 +787,29 @@ class RunLauncher:
             self._chat_plan,
             self._choice,
         )
+        plan = claim.plan
+        if self.settings.provider == "opencode-go":
+            # Go gets only the snapshotted schedule prompt and no tools
+            # (task 374); the claim's desktop/provider failure stands.
+            current = current_chat_text(self.settings.database_path, run)
+            plan = RunPlan(
+                PublicGoPrompt(
+                    current or "",
+                    with_tools=False,
+                    attachments=current_chat_attachments(
+                        self.settings.database_path,
+                        self.settings.attachments_dir,
+                        run.conversation_id,
+                        run.id,
+                    ),
+                ),
+                None,
+                keep_event,
+                claim.plan.choice,
+            )
         self._scheduled.track(run.id)
-        self._spawn(run, claim.plan, claim.failure, True, finish_existing_run, "scheduled")
+        plan = replace(plan, due=self._scheduled.take_due(run.id))
+        self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:
         self._resume_queue_except(frozenset(), 1)
@@ -773,6 +867,12 @@ class RunLauncher:
 
     def _launch_scheduled(self, due: DueSlot) -> str | None:
         schedule = due.schedule
+        if self._scheduler_held():
+            # The hold was set after this slot left the queue: start nothing.
+            # No row is stored, so the slot is not consumed and the next
+            # tick after the hold lifts fires it (review 400, item 1).
+            logger.info("schedule_held", extra={"schedule_id": schedule.id})
+            return None
         if slot_too_late(schedule.kind, due.at, self._now()):
             # A cron slot this late is dropped (due_slots already
             # filters it; a slot that waited in the queue past the
@@ -805,7 +905,7 @@ class RunLauncher:
         # and fail its start, ending it and freeing the place, all
         # before this returns, so registering the returned id in the
         # queue would leak that place until restart.
-        self._scheduled.track(run.id)
+        self._scheduled.track(run.id, due)
         self.advances.advance(run.conversation_id)
         return run.id
 

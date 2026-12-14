@@ -17,9 +17,14 @@ _FIELDS = """element => {
     const form = element.form || element.closest('form');
     const controls = form ? Array.from(form.elements) : [element];
     const attributes = ['name', 'autocomplete', 'aria-label', 'placeholder'];
-    return [...new Set(controls.flatMap(control =>
-        attributes.map(name => (control.getAttribute(name) || '').slice(0, 100))
-    ).filter(Boolean))].sort();
+    const descriptors = controls.flatMap(control => {
+        const labels = attributes.map(name => (control.getAttribute(name) || '').slice(0, 100));
+        if (control.type === 'password' || control.type === 'file') {
+            labels.push('protected-type=' + control.type);
+        }
+        return labels;
+    });
+    return [...new Set(descriptors.filter(Boolean))].sort();
 }"""
 
 # The element under a viewport pixel, piercing open shadow roots. The

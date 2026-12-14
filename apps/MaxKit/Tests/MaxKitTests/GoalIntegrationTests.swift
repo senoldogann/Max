@@ -59,6 +59,41 @@ final class GoalIntegrationTests: XCTestCase {
         XCTAssertFalse(afterDelete.contains { $0.id == created.id })
     }
 
+    func testSessionCreatesSubgoalAndReopensTrackingGoalAgainstRealMaxd() async throws {
+        let client = try makeClient()
+        let title = "MaxKit hierarchy \(UUID().uuidString)"
+        let session = await MainActor.run { GoalsSession(client: client) }
+        await session.load()
+        let supported = await session.supportsHierarchy
+        try XCTSkipUnless(supported, "engine does not advertise goal hierarchy")
+        let parent = try await client.createGoal(
+            GoalSpec(title: title, category: "Learning", status: .tracking, progressNote: "")
+        )
+        addTeardownBlock { [client] in
+            let goals = try await client.listGoals()
+            for child in goals where child.parentID == parent.id || child.title == title + " child" {
+                try await client.deleteGoal(id: child.id)
+            }
+            try await client.deleteGoal(id: parent.id)
+        }
+        let created = await session.create(
+            title: title + " child", category: "Learning", tracking: true, parentID: parent.id
+        )
+        XCTAssertTrue(created)
+        await session.load()
+        let rows = await session.goals
+        let child = try XCTUnwrap(rows.first { $0.parentID == parent.id })
+        await session.toggle(child)
+        let done = try await client.listGoals().first { $0.id == child.id }
+        XCTAssertEqual(done?.status, .done)
+        XCTAssertEqual(done?.previousStatus, .tracking)
+        let reopenedSession = await MainActor.run { GoalsSession(client: client) }
+        await reopenedSession.load()
+        await reopenedSession.toggle(child)
+        let reopened = try await client.listGoals().first { $0.id == child.id }
+        XCTAssertEqual(reopened?.status, .tracking)
+    }
+
     /// The session's edit and delete, on a goal that has no schedules.
     func testEditAndDeleteGoalWithNoSchedulesAgainstRealMaxd() async throws {
         let client = try makeClient()

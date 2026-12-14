@@ -32,9 +32,13 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_look": "browsed_web",
     "browser_find": "browsed_web",
     "browser_act": "browsed_web",
+    "browser_action_save": "browsed_web",
+    "browser_action_run": "browsed_web",
     "browser_check": "browsed_web",
     "browser_screenshot": "browsed_web",
     "browser_upload": "browsed_web",
+    "vault_list": "browsed_web",
+    "fill_secret": "browsed_web",
     "browser_extension_load": "browsed_web",
     "browser_extension_list": "browsed_web",
     "browser_extension_remove": "browsed_web",
@@ -57,6 +61,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
     "present_items": "replied",
+    "present_page": "replied",
     "ask_owner": "replied",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
