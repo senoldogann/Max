@@ -182,12 +182,15 @@ def test_a_waiting_slot_does_not_hold_back_other_schedules(tmp_path: Path) -> No
             # A's next slot waits on A's run; C waits behind the full queue.
             launcher.scheduled(DueSlot(_fresh(settings, a.id), slot + timedelta(minutes=15)))
             launcher.scheduled(DueSlot(c, slot))
-            assert provider.prompts == ["held a", "held b"]
+            # A and B run concurrently, so their start order is not
+            # guaranteed; only the set is.
+            assert sorted(provider.prompts) == ["held a", "held b"]
 
             # B ending frees a place: C starts, A's next slot still waits.
             provider.release("held b")
             await asyncio.wait_for(provider.completed("free c").wait(), HANG_GUARD_SECONDS)
-            assert provider.prompts == ["held a", "held b", "free c"]
+            assert sorted(provider.prompts[:2]) == ["held a", "held b"]
+            assert provider.prompts[2] == "free c"
             assert len(_schedule_runs(settings, a.id)) == 1
         finally:
             provider.release_all()

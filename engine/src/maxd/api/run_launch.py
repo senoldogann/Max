@@ -193,7 +193,8 @@ class RunLauncher:
     def _count_unsaved_schedule(self, run: Run, event: Error) -> None:
         """Feed a scheduled run whose final write failed to its streak.
 
-        The run ends ``transient``, a code the streak counts, but the
+        The run ends ``transient``, a code the streak does not count
+        (the network's state), but this failure is Max's own: the
         commit that would have counted it is the write that failed, so
         without this the schedule neither counts the failure nor
         pushes, and could fail every slot silently. Counting goes
@@ -206,7 +207,9 @@ class RunLauncher:
         """
         if run.schedule_id is None:
             return
-        schedule_failures = record_schedule_outcome(self.settings.database_path, run, event, False)
+        schedule_failures = record_schedule_outcome(
+            self.settings.database_path, run, event, False, final_write_failed=True
+        )
         notify = self._broker.notify
         if notify is None:
             return
