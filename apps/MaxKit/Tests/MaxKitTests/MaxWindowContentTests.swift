@@ -42,7 +42,10 @@
         func testWindowContentKeepsTheOfflineLineToTheFloor() {
             let wrapped = size(of: offlineLine.windowContent(floor), in: .zero).height
             XCTAssertEqual(wrapped, floor)
-            XCTAssertGreaterThan(size(of: offlineLine, in: .zero).height, wrapped)
+            // Since the row caps its sentence at two lines (task 570), the
+            // offline line alone no longer outgrows the floor at zero width;
+            // before the cap it did, and pushed the composer below the window.
+            XCTAssertLessThanOrEqual(size(of: offlineLine, in: .zero).height, wrapped)
         }
 
         /// The offline row itself, measured at zero width, stays the height
@@ -54,7 +57,11 @@
         /// inflated minimum height reaches the split view through the bar's
         /// children, not through that report.
         func testOfflineRowKeepsItsHeightAtZeroWidth() {
-            let row = ChatOfflineRow(savedText: "now", isRetrying: false, onRetry: {})
+            let row = ChatOfflineRow(
+                notice: "Max is not reachable. You are reading the history saved now.",
+                isRetrying: false,
+                onRetry: {}
+            )
             XCTAssertLessThanOrEqual(size(of: row, in: .zero).height, 64)
         }
 
