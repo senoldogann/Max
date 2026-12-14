@@ -25,6 +25,11 @@ final class ApprovalNotifier: NSObject {
     /// while no root view was on screen to hear the bump.
     private(set) var openRequestCount = 0
     private(set) var pendingOpenRequest = false
+    /// Bumped when a finished run's notification is clicked, so the
+    /// root view can open its home chat scrolled to that run (task
+    /// 567); the pending request covers a click with no root view up.
+    private(set) var runOpenRequestCount = 0
+    private(set) var pendingRunOpenRequest: (conversationID: String, runID: String?)?
     /// Bumped after a decision made from a notification, so an open panel
     /// reloads without waiting for its next poll.
     private(set) var decisionCount = 0
@@ -88,6 +93,21 @@ final class ApprovalNotifier: NSObject {
     func consumeOpenRequest() -> Bool {
         defer { pendingOpenRequest = false }
         return pendingOpenRequest
+    }
+
+    /// The finished run whose notification was clicked, once.
+    func consumeRunOpenRequest() -> (conversationID: String, runID: String?)? {
+        defer { pendingRunOpenRequest = nil }
+        return pendingRunOpenRequest
+    }
+
+    /// A click on a finished run's notification: focus the main window
+    /// and ask the root view to open the run's home chat at that run.
+    private func openRun(conversationID: String, runID: String?) {
+        pendingRunOpenRequest = (conversationID, runID)
+        runOpenRequestCount += 1
+        NSApp.activate()
+        AppWindows.main?.makeKeyAndOrderFront(nil)
     }
 
     /// One poll's pending list: notify about approvals never seen before, take
@@ -271,10 +291,23 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
     ) {
         let actionID = response.actionIdentifier
         let content = response.notification.request.content
+        if content.categoryIdentifier == RunNotifier.categoryID {
+            // A scheduled run finished: open its home chat at that run.
+            let conversationID = content.userInfo[RunNotifier.conversationIDKey] as? String
+            let runID = content.userInfo[RunNotifier.runIDKey] as? String
+            Task { @MainActor in
+                if let conversationID, !conversationID.isEmpty {
+                    self.openRun(conversationID: conversationID, runID: runID)
+                } else {
+                    NSApp.activate()
+                }
+            }
+            completionHandler()
+            return
+        }
         guard content.categoryIdentifier == Self.categoryID else {
-            // Another notifier's banner, such as a device asking to pair or a
-            // scheduled run that finished: bring Max forward, where the app
-            // shows its own news.
+            // Another notifier's banner, such as a device asking to pair:
+            // bring Max forward, where the app shows its own news.
             Task { @MainActor in NSApp.activate() }
             completionHandler()
             return

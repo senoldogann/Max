@@ -167,6 +167,18 @@ public final class ChatSession {
     /// features. Nil before a version check, and on an engine that has
     /// no features list; either way no control buttons show.
     var engineHasLiveRemoteInput: Bool?
+    /// Whether the engine lists `schedule_home_chat` in its version
+    /// features (task 567). Nil before a version check, and on an
+    /// engine that has no features list: a scheduled event then reads
+    /// as it does today, the owner's bubble.
+    var engineHasScheduleHomeChat: Bool?
+    /// The message a feed row or a finished run's push asked the chat
+    /// to scroll to, resolved when its conversation opened; nil when
+    /// the open named no run or the transcript holds no such turn.
+    /// `scrollRequestCount` advances with every ask, so opening the
+    /// chat already on screen scrolls again.
+    public internal(set) var scrollToMessageID: UUID?
+    public internal(set) var scrollRequestCount = 0
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
