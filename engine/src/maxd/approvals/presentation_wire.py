@@ -27,6 +27,8 @@ def title_args_json(args: ApprovalTitleArgs) -> JsonObject:
         "control": args.control,
         "goal": args.goal,
         "file": args.file,
+        "entry": args.entry,
+        "username": args.username,
     }
 
 
@@ -46,6 +48,8 @@ def title_args_from_json(raw: JsonValue) -> ApprovalTitleArgs:
         control=arg("control", 100),
         goal=arg("goal", 100),
         file=arg("file", 40),
+        entry=arg("entry", 100),
+        username=arg("username", 100),
     )
 
 

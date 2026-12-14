@@ -7,14 +7,13 @@ allowed decision carries, with the reason it last refused.
 """
 
 from collections.abc import Callable
-from dataclasses import replace
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.gate_categories import blocking_category
-from maxd.approvals.presentation import ApprovalPresentation, approval_presentation
-from maxd.approvals.types import ApprovalTitleArgs
+from maxd.approvals.fill_card import redacted_presentation
+from maxd.approvals.presentation import approval_presentation
 from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
 from maxd.step_refused import RefusalReason, StepRefusal
@@ -24,27 +23,6 @@ from maxd.store.policy import CategoryId
 
 class RunLiveness(Protocol):
     def is_live(self, run: RunContext) -> bool: ...
-
-
-def redacted_presentation(
-    run: RunContext, presentation: ApprovalPresentation
-) -> ApprovalPresentation:
-    """The card with the run's filled secrets redacted from its title args and rows."""
-    redact = run.activity.redact
-    args = presentation.title_args
-    return replace(
-        presentation,
-        title_args=ApprovalTitleArgs(
-            site=redact(args.site),
-            app=redact(args.app),
-            control=redact(args.control),
-            goal=redact(args.goal),
-            file=redact(args.file),
-        ),
-        details=tuple(
-            replace(detail, value=redact(detail.value)) for detail in presentation.details
-        ),
-    )
 
 
 def redacted_details(run: RunContext, details: JsonObject) -> JsonObject:
@@ -77,10 +55,10 @@ def step_refusal(
     goal arguments, so no page or owner text enters the event.
     """
     presentation = redacted_presentation(
-        run,
         approval_presentation(
             tool, primary or (categories[0] if categories else "system_settings"), target
         ),
+        run.activity.redact,
     )
     return StepRefusal(reason, categories, presentation.title_key, presentation.title_args)
 
