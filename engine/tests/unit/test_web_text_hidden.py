@@ -387,7 +387,7 @@ def test_the_round_5_mutant_kill_inputs() -> None:
         ),
         (
             "<p>Before</p><template></template><div><b hidden></div>SECRET-K6</b>VISIBLE-K6",
-            "Before",
+            "Before\n\nVISIBLE-K6",
         ),
         ("<table><template><tr><td>SECRET-K7</td></tr></template></table><p>After</p>", "After"),
         ("<table><tr hidden><td>a<td>SECRET-K8</td></tr></table><p>After</p>", "After"),

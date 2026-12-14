@@ -7,6 +7,28 @@ line or two (quirks mode, foster parenting, the adoption agency), the
 variant chosen here keeps the region hidden.
 """
 
+import re
+
+_HIDDEN_STYLE: re.Pattern[str] = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse)", re.IGNORECASE
+)
+
+
+def is_hidden(attributes: dict[str, str]) -> bool:
+    """Whether the markup itself hides the element."""
+    return (
+        "hidden" in attributes
+        or attributes.get("aria-hidden", "").lower() == "true"
+        or _HIDDEN_STYLE.search(attributes.get("style", "")) is not None
+    )
+
+
+def is_furniture(tag: str, attributes: dict[str, str]) -> bool:
+    """Whether the element is page furniture or hidden, so its text is dropped."""
+    role = attributes.get("role", "").lower().partition(" ")[0]
+    return tag in SKIPPED_TAGS or is_hidden(attributes) or role in SKIPPED_ROLES
+
+
 SKIPPED_TAGS: frozenset[str] = (
     frozenset({"script", "style", "noscript", "template", "svg", "canvas", "iframe"})
     | frozenset({"object", "embed", "select", "option", "textarea", "button", "dialog"})
@@ -140,9 +162,20 @@ SPECIFIC_END_TAGS: frozenset[str] = (
     | TABLE_PART_TAGS
     | HEADING_TAGS
 )
+# The foreign elements in the tree builder's "special" category, filed by
+# namespace: an SVG ``title`` is special, an HTML ``desc`` is not, and a
+# MathML ``thead`` is an ordinary foreign element.
+SVG_SPECIAL_TAGS: frozenset[str] = frozenset({"foreignobject", "desc", "title"})
+MATH_SPECIAL_TAGS: frozenset[str] = frozenset({"mi", "mo", "mn", "ms", "mtext", "annotation-xml"})
+# Active-formatting markers: formatting elements opened inside one of
+# these are not reconstructed outside it, so a hidden one popped with its
+# marker stops hiding there.
+MARKER_TAGS: frozenset[str] = frozenset(
+    {"td", "th", "caption", "button", "object", "marquee", "applet", "template"}
+)
 # Formatting elements are reconstructed around later text when a block end
 # tag pops them, so a hidden one popped by anything but its own end tag
-# hides the rest of the page rather than leaking through its clone.
+# hides later text, through its clone, until its own end tag or a marker.
 FORMATTING_TAGS: frozenset[str] = frozenset(
     {
         "a",
@@ -185,4 +218,33 @@ BREAKOUT_TAGS: frozenset[str] = (
     | frozenset({"meta", "nobr", "ol", "p", "pre", "ruby", "s", "small", "span", "strong"})
     | frozenset({"strike", "sub", "sup", "table", "tt", "u", "ul", "var"})
     | HEADING_TAGS
+)
+
+# The boundary lists the stack keeps per scope kind: the general scope,
+# table scope, and the stop sets of the li and dt/dd implied-end searches.
+BOUNDARY_KINDS: tuple[str, ...] = ("scope", "table", "li", "dt")
+# The table context a table-part start tag clears back to: a cell clears to
+# its row (or section or table), a row to its section or table, the rest to
+# the table itself.
+ROW_CONTEXT: tuple[str, ...] = ("table", "tbody", "thead", "tfoot", "tr")
+SECTION_CONTEXT: tuple[str, ...] = ("table", "tbody", "thead", "tfoot")
+# The HTML elements whose innermost index the stack keeps by name, so a
+# foreign ``tr``, ``button`` or ``select`` is never taken for the HTML one.
+HTML_INDEXED: tuple[str, ...] = (
+    *ROW_CONTEXT,
+    "td",
+    "th",
+    "caption",
+    "template",
+    "button",
+    "ol",
+    "ul",
+    "form",
+    "select",
+)
+
+# Start tags allowed inside a select; formatting elements are allowed in
+# current browsers, so a hidden one there is reconstructed after it.
+SELECT_ALLOWED: frozenset[str] = (
+    frozenset({"option", "optgroup", "script", "template", "hr", "select"}) | FORMATTING_TAGS
 )
