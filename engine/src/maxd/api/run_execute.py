@@ -2,246 +2,38 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Generator
-from contextlib import aclosing, contextmanager, nullcontext
+from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from time import perf_counter
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
-from maxd.agent.local_time import LocalTimeUnavailable, system_locale
-from maxd.agent.prompt import (
-    build_system_prompt,
-    context_block,
-    current_time_line,
-    with_current_time,
-    with_scheduled_frame,
-)
+from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.run_context import RunContext
-from maxd.agent.run_tokens import RunTokens
 from maxd.api.run_crash import FinalWriteFailed
+from maxd.api.run_stream import RunOutcome, stream_run
+from maxd.api.run_stream import RunPlan as RunPlan
+from maxd.api.run_stream import RunToolAccess as RunToolAccess
+from maxd.api.run_stream import keep_event as keep_event
+from maxd.api.run_stream import owner_prompt as owner_prompt
+from maxd.api.run_stream import persist_event as persist_event
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
-from maxd.diagnostics.current import write_line
-from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.ideas.store import IdeaStoreError
-from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.model_choice import ModelChoice
-from maxd.providers.base import (
-    ChatMessage,
-    Done,
-    Error,
-    ErrorCode,
-    McpConnection,
-    Provider,
-    ProviderPrompt,
-    RunEvent,
-    StreamEvent,
-    TextDelta,
-    event_to_dict,
-)
-from maxd.rich_items import MessageItem, stored_reply
+from maxd.providers.base import Done, Error, Provider, ToolCall
+from maxd.rich_items import stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
-from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
+from maxd.tool_steps import ToolStepEvent
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class RunToolAccess:
-    """A run's tool endpoint; ``web_search`` says whether it offers the provider's search.
-
-    The search is offered per run, from the permission policy when the run
-    starts: Web browsing on Block turns it off, and an unreadable policy
-    fails closed. A Block set later in the run cannot reach a CLI that is
-    already running; Max's own browser tools still refuse at once.
-    """
-
-    url: str
-    tokens: RunTokens
-    web_search: bool
-    policy: PolicyStore
-
-    @contextmanager
-    def lease(self, run: RunContext) -> Generator[McpConnection]:
-        web_search = self.web_search and self._search_allowed(run)
-        token = self.tokens.mint(run)
-        try:
-            yield McpConnection(self.url, token, web_search=web_search)
-        finally:
-            self.tokens.revoke(token)
-
-    def _search_allowed(self, run: RunContext) -> bool:
-        try:
-            return allows_web_search(self.policy.read(), run.approval_mode)
-        except PolicyCorruptError as error:
-            logger.warning(
-                "web_search_off_policy_unreadable",
-                extra={"run_id": run.run_id, "error": str(error)},
-            )
-            return False
-
-
-@dataclass(frozen=True, slots=True)
-class RunPlan:
-    """What one run sends its provider, which tools it may reach, and which events it keeps.
-
-    ``prompt`` is built when the provider call starts, not when the run is
-    queued, so a queued chat reads the files and the clock at its turn.
-    ``prompt_version`` is the system prompt version a run built on Max's own
-    prompt records then; a run on its own prompt (tidy, ideas) has none.
-    ``choice`` is the model and effort this run asks for: the settings value,
-    or the schedule's own override.
-    """
-
-    prompt: Callable[[], ProviderPrompt]
-    access: RunToolAccess | None
-    keep: Callable[[StreamEvent], StreamEvent | None]
-    choice: ModelChoice
-    finish_private_reply: Callable[[], str] | None = None
-    prompt_version: int | None = None
-
-
-def owner_prompt(
-    data_dir: Path,
-    base: str,
-    now: Callable[[], datetime],
-    zone: Callable[[], str],
-    history: list[ChatMessage],
-    scheduled: bool = False,
-) -> ProviderPrompt:
-    """Read per run: the owner may edit SOUL.md or MEMORY.md while maxd runs.
-
-    ``base`` is the provider's base prompt, or ``TOOL_FREE_BASE_PROMPT``
-    for a run without tool access. ``zone`` names the IANA zone the run
-    reads the owner's time in: the Mac's own for a chat, the schedule's
-    for a scheduled run. The day goes into the system prompt and the hour
-    and minute into the latest user turn, so the system prompt stays the
-    same all day. A scheduled run also carries the firing frame in that
-    turn; neither line is stored in the conversation.
-    """
-    contents = MemoryFiles(data_dir, DEFAULT_TEMPLATES_DIR).read()
-    moment, place = now(), zone()
-    context = context_block(moment, place, system_locale())
-    system = build_system_prompt(base, contents, context)
-    if scheduled:
-        history = with_scheduled_frame(history)
-    return ProviderPrompt(with_current_time(history, current_time_line(moment, place)), system)
-
-
-def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """A chat or scheduled run records every provider event as it came."""
-    return event
-
-
-@dataclass(frozen=True, slots=True)
-class _Outcome:
-    event: Done | Error
-    reply: str = ""
-    items: tuple[MessageItem, ...] = ()
-
-
-async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
-    """Commit one streamed event on a worker thread, off the event loop.
-
-    A commit per delta on the loop used to stall every request and SSE
-    reader behind it (task 183). A stop cancels the run task and then
-    writes the terminal event; a cancel that returned while this commit
-    was still running could store the delta after that terminal event,
-    so a cancel waits for the commit before it propagates.
-    """
-    dropped = {"run_id": run_id, "event_type": event_to_dict(event)["type"]}
-    write = asyncio.ensure_future(asyncio.to_thread(store.append_event, run_id, event))
-    try:
-        event_id = await asyncio.shield(write)
-    except asyncio.CancelledError:
-        await asyncio.wait({write})
-        failure = write.exception()
-        if failure is not None:
-            logger.error(
-                "run_event_persist_failed",
-                extra={"run_id": run_id, "error": type(failure).__name__},
-                exc_info=failure,
-            )
-        elif write.result() == 0:
-            logger.warning("run_event_dropped_after_terminal", extra=dropped)
-        raise
-    if event_id == 0:
-        # The run ended while this event was streaming; the terminal
-        # event stays last and this one is refused by the store.
-        logger.warning("run_event_dropped_after_terminal", extra=dropped)
-
-
-async def _stream_run(
-    settings: Settings,
-    provider: Provider,
-    run: RunContext,
-    plan: RunPlan,
-    mcp: McpConnection | None,
-) -> _Outcome:
-    store = RunStore(settings.database_path)
-    text: list[str] = []
-    prompt = plan.prompt()
-    if plan.prompt_version is not None:
-        await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
-    started = perf_counter()
-    events = provider.stream(prompt.history, prompt.system, mcp, plan.choice)
-    cleanup = (
-        aclosing(cast(AsyncGenerator[StreamEvent], events))
-        if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
-        else nullcontext(events)
-    )
-    # One provider line per stream, whatever ends it. A raise gets the run's own code
-    # (execute_run's ``malformed`` or ``transient``); a stop, watchdog or shutdown
-    # cancel is ``interrupted``, and ``run_finalized`` says which of the three.
-    # A reply that the commit step rejects or cannot save leaves this line
-    # without a code: the provider answered, and ``run_finalized`` has the reason.
-    code: ErrorCode | None = None
-    try:
-        async with cleanup as stream:
-            async for event in stream:
-                if run.activity.turn_ended():
-                    # A question ended the reply. Stop reading here, so the text
-                    # before the question stays the body and every event after it
-                    # is dropped; the model is never trusted to stop by itself.
-                    return _Outcome(Done(), "".join(text), run.activity.items())
-                if isinstance(event, Done):
-                    # A private reply is committed later, in the shielded
-                    # commit step (_commit_outcome), with the run's outcome.
-                    return _Outcome(event, "".join(text), run.activity.items())
-                if isinstance(event, Error):
-                    if plan.finish_private_reply is not None:
-                        event = Error(event.code, "The provider could not complete this job.")
-                    code = event.code
-                    return _Outcome(event, "")
-                kept = plan.keep(event)
-                if kept is None:
-                    continue
-                await persist_event(store, run.run_id, kept)
-                if isinstance(kept, TextDelta):
-                    text.append(kept.text)
-        code = "transient"
-        return _Outcome(Error("transient", "provider stream ended without a terminal event"), "")
-    except asyncio.CancelledError:
-        code = "interrupted"
-        raise
-    except TextJobInvalid:
-        code = "malformed"
-        raise
-    except Exception:
-        code = "transient"
-        raise
-    finally:
-        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))
 
 
 @dataclass(frozen=True, slots=True)
@@ -252,7 +44,9 @@ class StartFailure:
     desktop: bool
 
 
-type FinalizeRun = Callable[[Path, Run, Error | Done, str, str | None, int | None], bool]
+type FinalizeRun = Callable[
+    [Path, Run, Error | Done, str, str | None, int | None, str | None], bool
+]
 
 
 def finish_existing_run(
@@ -262,6 +56,7 @@ def finish_existing_run(
     reply: str,
     items_json: str | None = None,
     items_schema: int | None = None,
+    tool_digest: str | None = None,
 ) -> bool:
     """Finish the scheduled/private path in one guarded transaction.
 
@@ -270,7 +65,9 @@ def finish_existing_run(
     crash between them cannot leave a second terminal event for recovery to
     add.
     """
-    return RunStore(path).finish_existing_run(run, event, reply, items_json, items_schema)
+    return RunStore(path).finish_existing_run(
+        run, event, reply, items_json, items_schema, tool_digest
+    )
 
 
 def record_schedule_outcome(
@@ -303,6 +100,28 @@ def record_schedule_outcome(
         return None
 
 
+def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], None]:
+    """Persist a run's tool steps as they finish, in call order.
+
+    The write is synchronous, like the approval store's: a step lands
+    before the tool result returns to the model, so it can never race
+    the terminal event and be dropped after it. A store failure is
+    logged and never fails the call the step accounts for.
+    """
+    store = RunStore(database_path)
+
+    def record(step: ToolStepEvent) -> None:
+        try:
+            store.append_event(run_id, step)
+        except Exception as error:
+            logger.warning(
+                "tool_step_persist_failed",
+                extra={"run_id": run_id, "error": type(error).__name__},
+            )
+
+    return record
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -315,22 +134,42 @@ async def execute_run(
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
+    run = RunContext(
+        record.id,
+        record.approval_mode,
+        record.schedule_id,
+        conversation_id=record.conversation_id,
+        schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
+    )
+    run.activity.step_sink = _step_sink(settings.database_path, record.id)
+    scheduled = plan.access.scheduled_actions if plan.access is not None else None
+    attempt = None
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
-        outcome = _Outcome(Error("unavailable", reason), "")
+        outcome = RunOutcome(Error("unavailable", reason), "")
     else:
         try:
+            prompt = plan.prompt()
             lease = plan.access.lease(run) if plan.access is not None else nullcontext(None)
             with lease as connection:
-                outcome = await _stream_run(settings, provider, run, plan, connection)
+                if scheduled is not None and plan.due is not None:
+                    attempt = await scheduled.before(run, plan.due)
+                    if attempt is not None:
+                        await persist_event(
+                            RunStore(settings.database_path),
+                            run.run_id,
+                            ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
+                        )
+                outcome = await stream_run(
+                    settings, provider, run, plan, connection, prompt, attempt
+                )
         except TextJobInvalid as error:
             logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
-            outcome = _Outcome(Error("malformed", str(error)), "")
+            outcome = RunOutcome(Error("malformed", str(error)), "")
         except LocalTimeUnavailable as error:
             # Its message says how to fix the zone; it holds no prompt data.
             logger.warning("run_local_time_unavailable", extra={"run_id": run.run_id})
-            outcome = _Outcome(Error("unavailable", str(error)), "")
+            outcome = RunOutcome(Error("unavailable", str(error)), "")
         except Exception as error:
             # Provider failures may include prompt data or credentials in their text.
             kind = type(error).__name__
@@ -340,7 +179,7 @@ async def execute_run(
                 extra={"run_id": run.run_id, "error": kind},
                 exc_info=(RuntimeError, safe, error.__traceback__),
             )
-            outcome = _Outcome(Error("transient", "provider failed"), "")
+            outcome = RunOutcome(Error("transient", "provider failed"), "")
         finally:
             broker.end_run(run.run_id)
             if secret_broker is not None:
@@ -350,6 +189,13 @@ async def execute_run(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
     )
     if finalized:
+        if (
+            scheduled is not None
+            and plan.due is not None
+            and isinstance(outcome.event, Done)
+            and not run.activity.turn_ended()
+        ):
+            await scheduled.done(run, plan.due, attempt)
         await _notify_ended(
             notify, record, outcome, owner_visible, desktop_failure, schedule_failures
         )
@@ -358,13 +204,13 @@ async def execute_run(
 async def _commit_shielded(
     settings: Settings,
     record: Run,
-    outcome: _Outcome,
+    outcome: RunOutcome,
     plan: RunPlan,
     finalize: FinalizeRun,
     notify: "PushNotifier | None",
     owner_visible: bool,
     desktop_failure: bool,
-) -> tuple[_Outcome, bool, int | None]:
+) -> tuple[RunOutcome, bool, int | None]:
     """Commit the outcome shielded from a stop cancelling this task.
 
     Never publish a terminal event while its tool token is still
@@ -417,11 +263,11 @@ async def _commit_shielded(
 async def _commit_outcome(
     database_path: Path,
     record: Run,
-    outcome: _Outcome,
+    outcome: RunOutcome,
     finish_private_reply: Callable[[], str] | None,
     finalize: FinalizeRun,
     desktop_failure: bool,
-) -> tuple[_Outcome, bool, int | None]:
+) -> tuple[RunOutcome, bool, int | None]:
     """Commit a private reply, the outcome and its schedule bookkeeping as one step.
 
     Returns the outcome as committed: a private reply's own commit turns
@@ -431,7 +277,14 @@ async def _commit_outcome(
         outcome = await _finish_private_reply(record.id, outcome, finish_private_reply)
     reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     finalized = await asyncio.to_thread(
-        finalize, database_path, record, outcome.event, reply, items_json, items_schema
+        finalize,
+        database_path,
+        record,
+        outcome.event,
+        reply,
+        items_json,
+        items_schema,
+        outcome.digest,
     )
     if not finalized:
         return outcome, False, None
@@ -442,8 +295,8 @@ async def _commit_outcome(
 
 
 async def _finish_private_reply(
-    run_id: str, outcome: _Outcome, finish: Callable[[], str]
-) -> _Outcome:
+    run_id: str, outcome: RunOutcome, finish: Callable[[], str]
+) -> RunOutcome:
     """Commit a text job's validated reply (the ideas store fsyncs) off the loop.
 
     A commit that cannot write ends the run with that reason: the provider
@@ -454,21 +307,21 @@ async def _finish_private_reply(
         reply = await asyncio.to_thread(finish)
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run_id})
-        return _Outcome(Error("malformed", str(error)), "")
+        return RunOutcome(Error("malformed", str(error)), "")
     except (OSError, IdeaStoreError) as error:
         logger.error(
             "text_job_commit_failed",
             extra={"run_id": run_id, "error": type(error).__name__},
             exc_info=error,
         )
-        return _Outcome(Error("transient", NOT_SAVED_MESSAGE), "")
-    return _Outcome(outcome.event, reply, outcome.items)
+        return RunOutcome(Error("transient", NOT_SAVED_MESSAGE), "")
+    return RunOutcome(outcome.event, reply, outcome.items)
 
 
 async def _notify_ended(
     notify: "PushNotifier | None",
     record: Run,
-    outcome: _Outcome,
+    outcome: RunOutcome,
     owner_visible: bool,
     desktop_failure: bool,
     schedule_failures: int | None,

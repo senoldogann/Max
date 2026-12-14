@@ -1,7 +1,9 @@
 """Cutting a chat back to one turn and recording the run that answers it.
 
 Editing an owner message or asking for another answer rewrites the chat
-from that turn: every later message is deleted, the cut runs stay in
+from that turn: every later message is deleted with the attachments it
+claimed (their rows in the same transaction, their files unlinked after
+the commit, as deleting the whole conversation does), the cut runs stay in
 ``runs`` with their events (Activity keeps the record of what Max did),
 and one fresh queued run answers the kept turn. Providers receive the
 stored history on every run and keep no session between them, so the cut
@@ -68,6 +70,7 @@ class NotRevisable(Exception):
 
 def revise_message(
     path: Path,
+    attachments_root: Path,
     conversation_id: str,
     message_id: str,
     text: str | None,
@@ -97,7 +100,8 @@ def revise_message(
         if target is None:
             raise MessageNotFound(message_id)
         owner_id, cut_ids, carry_from = _cut(db, conversation_id, target, text)
-        _delete(db, cut_ids)
+        _clear_stale_history_summary(db, conversation_id, cut_ids, message_id if text else None)
+        attachment_ids = _delete(db, cut_ids)
         if text is not None:
             _replace_text(db, message_id, text)
         run_id = uuid4().hex
@@ -117,6 +121,8 @@ def revise_message(
                 " WHERE messages.run_id = runs.id AND messages.role = 'user')",
                 (run_id, carry_from, conversation_id),
             )
+    for attachment_id in attachment_ids:
+        (attachments_root / attachment_id).unlink(missing_ok=True)
     logger.info(
         "message_revised",
         extra={
@@ -295,10 +301,27 @@ def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
     return [row[1] for row in sorted(rows, key=placement)]
 
 
-def _delete(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> None:
-    if message_ids:
-        placeholders = ", ".join("?" for _ in message_ids)
-        db.execute(f"DELETE FROM messages WHERE id IN ({placeholders})", message_ids)
+def _delete(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> list[str]:
+    """Delete the cut messages and their attachment rows; return the
+    attachment ids whose files the caller unlinks after the commit.
+
+    Attachment rows reference their message, so they go first, in the
+    same transaction (the #375 review, t3 message 3740: leaving them
+    failed every edit or ask-again above an attached message on the
+    foreign key).
+    """
+    if not message_ids:
+        return []
+    placeholders = ", ".join("?" for _ in message_ids)
+    rows = cast(
+        "list[tuple[str]]",
+        db.execute(
+            f"SELECT id FROM attachments WHERE message_id IN ({placeholders})", message_ids
+        ).fetchall(),
+    )
+    db.execute(f"DELETE FROM attachments WHERE message_id IN ({placeholders})", message_ids)
+    db.execute(f"DELETE FROM messages WHERE id IN ({placeholders})", message_ids)
+    return [row[0] for row in rows]
 
 
 def _replace_text(db: sqlite3.Connection, message_id: str, text: str) -> None:
@@ -307,3 +330,43 @@ def _replace_text(db: sqlite3.Connection, message_id: str, text: str) -> None:
         "UPDATE messages SET text = ?, search_text = ?, search_text_tr = ? WHERE id = ?",
         (text, folded, turkish, message_id),
     )
+
+
+def _clear_stale_history_summary(
+    db: sqlite3.Connection,
+    conversation_id: str,
+    cut_ids: tuple[str, ...],
+    edited_id: str | None,
+) -> None:
+    """Drop the folded history summary when the cut reaches into it (task 338).
+
+    The summary covers every turn up to its watermark message. A cut that
+    deletes the watermark, or an edit of a message the summary already
+    folded, would leave it describing turns that no longer read that way;
+    the next run refolds from the kept turns instead. Transcript order
+    (task 566) decides what the summary covers, as it decides the cut.
+    """
+    row = cast(
+        "tuple[str | None] | None",
+        db.execute(
+            "SELECT history_summary_through FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone(),
+    )
+    watermark = None if row is None else row[0]
+    if watermark is None:
+        return
+    stale = watermark in cut_ids
+    if not stale and edited_id is not None:
+        transcript = _transcript_ids(db, conversation_id)
+        stale = (
+            edited_id in transcript
+            and watermark in transcript
+            and transcript.index(edited_id) <= transcript.index(watermark)
+        )
+    if stale:
+        db.execute(
+            "UPDATE conversations SET history_summary = NULL, history_summary_through = NULL"
+            " WHERE id = ?",
+            (conversation_id,),
+        )

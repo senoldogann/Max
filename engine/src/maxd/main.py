@@ -19,16 +19,20 @@ from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.ask import AskOwner
+from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
 from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
+from maxd.agent.tools.schedule_actions import ScheduledActions
+from maxd.agent.tools.vault_wiring import guarded_vault_registry
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
@@ -39,6 +43,8 @@ from maxd.api.app import (
 from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
+from maxd.browser.replay_trail import ReplayTrail
+from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
@@ -65,6 +71,7 @@ from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
 from maxd.store.secret_requests import SecretRequestStore
+from maxd.vault.debug_guard import debug_enables_password_logging
 
 logger = logging.getLogger(__name__)
 
@@ -144,6 +151,7 @@ def tool_registry(
     desktop: DesktopService,
     gate: Gate,
     memory_tools: MemoryTools,
+    replay_trail: ReplayTrail | None = None,
     secret_broker: SecretBroker | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
@@ -159,7 +167,14 @@ def tool_registry(
         UnavailableSecretVault(),
     )
     return (
-        controlled_tools(browser, desktop, gate, home=Path.home(), data_dir=settings.data_dir)
+        controlled_tools(
+            browser,
+            desktop,
+            gate,
+            home=Path.home(),
+            data_dir=settings.data_dir,
+            replay_trail=replay_trail,
+        )
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),
@@ -180,6 +195,8 @@ def tool_registry(
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
+        .combined(guarded_vault_registry(settings.database_path, browser, gate))
+        .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
         .combined(RequestSecret(secrets).registry())
     )
@@ -205,8 +222,29 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
-        registry = tool_registry(settings, browser, desktop, gate, memory_tools, secret_broker)
-        mcp = LocalMcp(browser, registry, tokens, steering_database=settings.database_path)
+        trail = ReplayTrail()
+        registry = tool_registry(
+            settings,
+            browser,
+            desktop,
+            gate,
+            memory_tools,
+            replay_trail=trail,
+            secret_broker=secret_broker,
+        )
+        scheduled_actions = ScheduledActions(
+            ReplayRunner(browser, registry),
+            trail,
+            ScheduleRecordings(settings.data_dir / "browser-actions" / "schedules"),
+            settings.database_path,
+        )
+        mcp = LocalMcp(
+            browser,
+            registry,
+            tokens,
+            scheduled_actions=scheduled_actions,
+            steering_database=settings.database_path,
+        )
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
             cwd=config.cwd,
@@ -300,6 +338,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
+    if debug_enables_password_logging():
+        # Fail closed before anything starts: Playwright's password
+        # logging must never run next to the vault.
+        logger.error("debug_pw_refused")
+        raise SystemExit(1)
     set_sink(DiagnosticsSink(settings.log_dir, utc_now))
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)

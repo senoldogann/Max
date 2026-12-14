@@ -85,6 +85,8 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
     served = {spec.name for spec in served_tools()}
     assert served >= CORE_TOOLS
     assert served - CORE_TOOLS == {
+        "browser_action_save",
+        "browser_action_run",
         "desktop_act",
         "goal_list",
         "goal_create",
@@ -94,6 +96,9 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "calendar_events",
         "reminders_list",
         "web_fetch",
+        "vault_list",
+        "fill_secret",
+        "present_page",
         "request_secret",
         # Task 560: an extension is loaded on request, so its three tools wait
         # behind the ToolSearch lookup like the rest of the deferred set.

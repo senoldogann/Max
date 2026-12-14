@@ -9,8 +9,10 @@ struct MaxMacApp: App {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.scenePhase) private var scenePhase
     /// Shared so "Show live view" in the menu bar opens the main window's inspector.
+    /// The segment itself is remembered per window; the menu bar bumps
+    /// the request count and the window answers on its Live segment.
     @State private var showInspector = false
-    @State private var inspectorPanel: InspectorPanel = .live
+    @State private var liveViewRequestCount = 0
     /// Owned by the app and started with it, so the menu bar glyph, the Dock
     /// badge and the news about work that ends follow maxd whichever window is
     /// open, and with none open at all.
@@ -18,6 +20,9 @@ struct MaxMacApp: App {
     /// Owned by the app and fed by the status poller, so approval polling runs
     /// while Max runs, whichever window is open; the root view hears its clicks.
     @State private var approvalNotifier: ApprovalNotifier
+    /// Owned by the app and fed by the status poller; the root view
+    /// keeps its visible chat current (task 229).
+    @State private var runNotifier: RunNotifier
     /// Shared so Settings can reopen the welcome window with the same state.
     @State private var onboardingSession = OnboardingSession()
     /// Owned by the app and started with it, so a device asking to pair is
@@ -37,6 +42,9 @@ struct MaxMacApp: App {
     /// the menu bar, Settings and the root (which keeps its connection
     /// context current and flushes the outbox when Max is usable).
     @State private var reportCenter = MacReportCenter()
+    /// The quick-ask shortcut, its panel and the question it keeps. Owned by
+    /// the app so the shortcut works with no window open.
+    @State private var quickAsk: QuickAskController
 
     init() {
         // The windows take the saved choice before the first one shows, so a
@@ -45,15 +53,22 @@ struct MaxMacApp: App {
         _appearance = State(initialValue: appearance)
         MacAppearance.apply(appearance.settings.mode)
         let approvalNotifier = ApprovalNotifier()
+        let runNotifier = RunNotifier()
         let statusPoller = MaxStatusPoller(
-            approvals: approvalNotifier, finishedRuns: RunNotifier()
+            approvals: approvalNotifier, finishedRuns: runNotifier
         )
         statusPoller.start()
         _statusPoller = State(initialValue: statusPoller)
         _approvalNotifier = State(initialValue: approvalNotifier)
+        _runNotifier = State(initialValue: runNotifier)
         let pairingNotifier = PairingNotifier()
         pairingNotifier.start()
         _pairingNotifier = State(initialValue: pairingNotifier)
+        let quickAsk = QuickAskController(
+            store: QuickAskShortcutStore(), pending: PendingQuickAskStore()
+        )
+        quickAsk.start()
+        _quickAsk = State(initialValue: quickAsk)
         let loginItem = LoginItemRegistration(defaults: .standard)
         loginItem.registerOnLaunch()
         _loginItem = State(initialValue: loginItem)
@@ -68,10 +83,12 @@ struct MaxMacApp: App {
             MaxWindowContent(minHeight: 480) {
                 MacRootView(
                     approvalNotifier: approvalNotifier,
+                    runNotifier: runNotifier,
+                    quickAsk: quickAsk.pending,
                     engineConnectionGeneration: engineInstall.connectionGeneration,
                     reportCenter: reportCenter,
                     showInspector: $showInspector,
-                    inspectorPanel: $inspectorPanel
+                    liveViewRequestCount: liveViewRequestCount
                 )
             }
                 .modifier(OnboardingLauncher(session: onboardingSession))
@@ -85,10 +102,14 @@ struct MaxMacApp: App {
                         for: NSApplication.willTerminateNotification
                     )
                 ) { _ in
+                    quickAsk.stop()
                     DiagnosticsLog.shared.writeSnapshotAndWait(timeout: .seconds(2))
                 }
         }
         .defaultSize(width: 1100, height: 720)
+        // No title bar chrome: the traffic lights sit in the rail's top
+        // area over the background (`docs/mac-design.md`).
+        .windowStyle(.hiddenTitleBar)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commands {
@@ -128,7 +149,7 @@ struct MaxMacApp: App {
         Settings {
             MacSettingsView(
                 onboarding: onboardingSession, agent: agentRegistration, loginItem: loginItem,
-                engineInstall: engineInstall, reportCenter: reportCenter
+                engineInstall: engineInstall, reportCenter: reportCenter, quickAsk: quickAsk
             )
             .appearanceSettings(appearance)
             .macAppearance(appearance.settings.mode)
@@ -144,7 +165,7 @@ struct MaxMacApp: App {
                 engineInstall: engineInstall,
                 reportCenter: reportCenter,
                 showInspector: $showInspector,
-                inspectorPanel: $inspectorPanel
+                liveViewRequestCount: $liveViewRequestCount
             )
             .appearanceSettings(appearance)
             .macAppearance(appearance.settings.mode)
@@ -152,6 +173,9 @@ struct MaxMacApp: App {
             Image(nsImage: statusPoller.status.icon.templateImage(size: 16))
                 .accessibilityLabel(statusPoller.status.title)
                 .accessibilityIdentifier("menu-bar-extra")
+                // The label lives as long as the app, so a question sent
+                // from the panel opens the window even when none is open.
+                .modifier(QuickAskWindowOpener(pending: quickAsk.pending))
         }
         .menuBarExtraStyle(.window)
         .onChange(of: launchDelegate.didFinishLaunching, initial: true) { _, launched in
@@ -173,6 +197,21 @@ struct MaxMacApp: App {
         agentRegistration.refresh()
         loginItem.refresh()
         engineInstall.startIfNeeded(agent: agentRegistration)
+    }
+}
+
+/// Brings the main window forward when the quick-ask panel sends a question:
+/// the question is sent in that window's chat and the reply shows there. A
+/// view of its own, because `openWindow` lives in a view's environment.
+private struct QuickAskWindowOpener: ViewModifier {
+    let pending: PendingQuickAskStore
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onChange(of: pending.revision) { _, _ in
+            openWindow(id: "main")
+            NSApp.activate()
+        }
     }
 }
 

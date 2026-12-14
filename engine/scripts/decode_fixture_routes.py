@@ -195,6 +195,7 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     conversations = call(client, "conversations", "/v1/conversations", None, {})
     conversation_id = text(_first(conversations, "conversation"), "id")
     call(client, "conversation", f"/v1/conversations/{conversation_id}", None, {})
+    _capture_conversation_change(client, capture, conversation_id)
     call(client, "messages", f"/v1/conversations/{conversation_id}/messages", None, {})
     _capture_chat(client, capture)
     _capture_approvals(client, capture)
@@ -213,6 +214,26 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     _capture_revisions(client, capture)
     _capture_secret_settings(client, capture)
     _capture_policy_devices(client, capture)
+
+
+def _capture_conversation_change(client: Client, capture: Capture, conversation_id: str) -> None:
+    """The change token, live where served.
+
+    A baseline engine predates the route and answers 404, so its
+    fixture is synthesised there and marked as such.
+    """
+    status, answer = http_status_json(
+        "GET",
+        client.base_url + f"/v1/conversations/{conversation_id}/change",
+        None,
+        client.headers(client.token),
+    )
+    if status == 200:
+        capture.record(
+            next(item for item in ROUTES if item.name == "conversation-change"), status, answer
+        )
+    else:
+        capture.synthesise_body("conversation-change", {"change_token": "fixture-change-token"})
 
 
 def _capture_chat(client: Client, capture: Capture) -> None:
@@ -508,9 +529,10 @@ _SECRET_ROW: JsonObject = {
 def _capture_secret_settings(client: Client, capture: Capture) -> None:
     """The secret-card list and the settings read, live where served.
 
-    Saving the Claude settings stops the engine for its restart, so
-    that fixture is synthesised rather than called; the app decodes
-    no body from it either way.
+    Saving settings stops the engine for its restart, so both save
+    fixtures are synthesised rather than called; the Claude save
+    decodes no body either way, and the settings save's answer is
+    the saved file and the restart that follows it.
     """
     status, answer = http_status_json(
         "GET",
@@ -540,4 +562,5 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
                 "file_problem": None,
             },
         )
+    capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})

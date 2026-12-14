@@ -65,7 +65,18 @@ _SIBLINGS: dict[str, JsonObject] = {
     "error_detail": {"required_provider": None, "configured_provider": None},
     "blocked": {"kind": "provider_mismatch", "configured_provider": "claude-subscription"},
     "automation": {"bundle_id": "fixture.app"},
+    "attachments": {
+        "id": "fixture-attachment",
+        "name": "fixture",
+        "byte_size": 0,
+        "width": None,
+        "height": None,
+    },
 }
+
+# Nested fields that hold a list of objects: a synthesised value
+# under one creates a one-row list, never a bare object.
+_LIST_PARTS = {"attachments"}
 
 
 def _field_parts(field: str) -> list[str]:
@@ -92,7 +103,7 @@ def _child_object(row: JsonObject, part: str, fixture: str, path: str) -> JsonOb
         return created
     if child is None:
         created = {}
-        row[part] = created
+        row[part] = [created] if part in _LIST_PARTS else created
         return created
     return as_fixture_object(child, fixture, path)
 

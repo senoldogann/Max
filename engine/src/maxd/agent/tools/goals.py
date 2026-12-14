@@ -24,6 +24,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.schedules.home import dedicated_home_title
 from maxd.schedules.models import (
     Cron,
+    GoalFields,
     GoalSpec,
     Line,
     Progress,
@@ -107,7 +108,7 @@ class GoalTools:
                         "goal_create",
                         "Create a goal for the owner. Give a one-line title and "
                         "category; status defaults to tracking.",
-                        GoalSpec,
+                        GoalFields,
                     ),
                     self.create_goal,
                 ),
@@ -163,7 +164,7 @@ class GoalTools:
 
     async def create_goal(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
-            args = GoalSpec.model_validate(arguments)
+            args = GoalFields.model_validate(arguments)
         except ValidationError:
             return ToolResult(
                 "Give a one-line title and category, an optional status "
@@ -172,7 +173,9 @@ class GoalTools:
             )
         if denied := await self._authorize(run, "goal_create", args.title):
             return denied
-        goal = await asyncio.to_thread(self._store.create, args)
+        # The tool creates top-level goals only; nesting is an owner action in the app.
+        spec = GoalSpec.model_validate(args.model_dump() | {"parent_id": None})
+        goal = await asyncio.to_thread(self._store.create, spec)
         return ToolResult(f"Goal created.\n{_wrapped('goal', goal.model_dump(mode='json'))}", False)
 
     async def update(self, run: RunContext, arguments: JsonObject) -> ToolResult:

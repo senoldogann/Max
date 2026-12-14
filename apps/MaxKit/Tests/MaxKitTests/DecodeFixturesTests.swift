@@ -52,10 +52,11 @@ final class DecodeFixturesTests: XCTestCase {
         let stopped: [String]
     }
 
-    // The secret-card and settings types arrived after the baseline
-    // tag, and this file is copied into the baseline worktree, so it
-    // decodes their fixtures as mirrors of the wire shape instead of
-    // the MaxKit types. MaxKit's own tests pin the real decoders.
+    // The secret-card, settings and conversation-change types
+    // arrived after the baseline tag, and this file is copied into
+    // the baseline worktree, so it decodes their fixtures as mirrors
+    // of the wire shape instead of the MaxKit types. MaxKit's own
+    // tests pin the real decoders.
     private struct SecretRequestMirror: Decodable {
         let id: String
         let runID: String
@@ -100,6 +101,24 @@ final class DecodeFixturesTests: XCTestCase {
         }
 
         let values: Values
+    }
+
+    private struct ConversationChangeMirror: Decodable {
+        let changeToken: String
+
+        enum CodingKeys: String, CodingKey {
+            case changeToken = "change_token"
+        }
+    }
+
+    private struct EngineSettingsSavedMirror: Decodable {
+        let restartFollows: Bool
+        let path: String
+
+        enum CodingKeys: String, CodingKey {
+            case restartFollows = "restart_follows"
+            case path
+        }
     }
 
     func testEveryCapturedFixtureDecodes() throws {
@@ -254,6 +273,10 @@ final class DecodeFixturesTests: XCTestCase {
         case "[SecretRequest]": _ = try decoder.decode([SecretRequestMirror].self, from: data)
         case "SecretRequest": _ = try decoder.decode(SecretRequestMirror.self, from: data)
         case "EngineSettingsOut": _ = try decoder.decode(EngineSettingsMirror.self, from: data)
+        case "ConversationChangeOut":
+            _ = try decoder.decode(ConversationChangeMirror.self, from: data)
+        case "EngineSettingsSaved":
+            _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }

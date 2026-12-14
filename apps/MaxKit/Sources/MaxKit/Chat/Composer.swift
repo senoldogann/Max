@@ -24,6 +24,9 @@ public enum ComposerSendRule {
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
 /// so its edge shows on the light background too.
+///
+/// While the drawer covers the composer, the field leaves the accessibility tree
+/// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
 public struct Composer: View {
 
     /// The diameter of the round controls on the right.
@@ -53,6 +56,9 @@ public struct Composer: View {
     private let onMic: () -> Void
     private let onStop: (() -> Void)?
     private let dictation: DictationState
+    /// The open drawer covers the composer: it hides from VoiceOver and
+    /// takes no focus.
+    private let coveredByDrawer: Bool
     /// The screen's focus on the field, when it passed one. The chat uses it
     /// so the Mac number keys answer a question only while the owner is not
     /// typing.
@@ -70,6 +76,7 @@ public struct Composer: View {
     ///   - dictation: Where dictation stands. While it records, the mic control stops it;
     ///     while it starts, downloads or finishes, the mic takes no tap. The field is
     ///     uneditable while it records or finishes.
+    ///   - coveredByDrawer: The open drawer covers the composer, so it takes no focus.
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
     ///   - isFocused: The screen's focus state for the field; nil when it needs none.
@@ -80,6 +87,7 @@ public struct Composer: View {
         onMic: @escaping () -> Void,
         onStop: (() -> Void)?,
         dictation: DictationState,
+        coveredByDrawer: Bool,
         focusRequested: Bool = false,
         onFocused: @escaping () -> Void = {},
         isFocused: FocusState<Bool>.Binding? = nil
@@ -90,6 +98,7 @@ public struct Composer: View {
         self.onMic = onMic
         self.onStop = onStop
         self.dictation = dictation
+        self.coveredByDrawer = coveredByDrawer
         self.isFocused = isFocused
         self.focusRequested = focusRequested
         self.onFocused = onFocused
@@ -110,12 +119,27 @@ public struct Composer: View {
         )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
+        .onChange(of: coveredByDrawer) { _, covered in
+            // A covered field gives the keyboard back, so it leaves the tree with
+            // the rest of the screen behind the drawer. This alone did not close
+            // the keyboard: a focus set while the field is being hidden is
+            // dropped, so the drawer also resigns it before it opens.
+            guard !DrawerCoveredControl.keepsComposerFocus(drawerOpen: covered) else { return }
+            if let isFocused {
+                isFocused.wrappedValue = false
+            } else {
+                fieldFocused = false
+            }
+        }
+        .allowsHitTesting(!coveredByDrawer)
     }
 
     /// Focuses the field when asked to. A field that just appeared, as on a
     /// switch to the chat, takes focus on the next main-actor turn.
     private func takeFocusIfRequested() {
-        guard focusRequested else { return }
+        guard focusRequested,
+            DrawerCoveredControl.keepsComposerFocus(drawerOpen: coveredByDrawer)
+        else { return }
         Task { @MainActor in
             if let isFocused {
                 isFocused.wrappedValue = true
@@ -153,8 +177,14 @@ public struct Composer: View {
             .font(MaxTheme.TextStyle.body.font)
             .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
             .onSubmit { send() }
-            .disabled(isRecording)
+            // A covered field is disabled as well as hidden: SwiftUI resigns
+            // the keyboard of a disabled field, and a field that is only
+            // hidden in the same update kept the keyboard up.
+            .disabled(isRecording || coveredByDrawer)
             .accessibilityLabel(Text(localized("Message")))
+            // The field is hidden on its own, not only with the capsule around it:
+            // a first-responder field kept its element under a hidden container.
+            .accessibilityHidden(coveredByDrawer)
             .accessibilityIdentifier("chat-composer-field")
             .padding(.vertical, Self.fieldVerticalPadding)
     }

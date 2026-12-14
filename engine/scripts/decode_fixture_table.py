@@ -60,6 +60,13 @@ ROUTES: tuple[Route, ...] = (
     _route("conversation-delete", "DELETE", "/v1/conversations/{conversation_id}", "Void", "void"),
     _route("conversation", "GET", "/v1/conversations/{conversation_id}", "ConversationOut", "json"),
     _route(
+        "conversation-change",
+        "GET",
+        "/v1/conversations/{conversation_id}/change",
+        "ConversationChangeOut",
+        "json",
+    ),
+    _route(
         "messages",
         "GET",
         "/v1/conversations/{conversation_id}/messages",
@@ -150,6 +157,7 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
+    _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
 )
 
@@ -160,7 +168,11 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
-    ("PUT", "/v1/settings"): "settings are written by the Mac app, not MaxKit",
+    ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
+    ("GET", "/v1/attachments/{attachment_id}"): "no MaxKit call site reads an attachment yet",
+    ("DELETE", "/v1/attachments/{attachment_id}"): (
+        "no MaxKit call site deletes an attachment yet"
+    ),
     ("GET", "/v1/pairing/events"): "the pairing stream is not opened through MaxClient",
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
@@ -280,6 +292,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("conversations", "[].title_kind", ("literal", "ideas", "memory_tidy")),
     _slot("conversations", "[].preview_kind", _TEXT_KINDS),
     _slot("conversations", "[].approval_mode", ("full_auto", "ask_risky")),
+    _slot("messages", "[].attachments[].kind", ("image", "pdf", "text")),
     _slot("messages", "[].run_state", _RUN_STATES),
     _slot("messages", "[].text_kind", _TEXT_KINDS),
     _slot("messages", "[].failure.code", _ERROR_CODES),
@@ -289,6 +302,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
     _slot("goals", "[].status", ("tracking", "active", "done")),
+    _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
     _slot("memory", ".file", ("soul", "memory")),
     _slot("permissions", ".accessibility", ("granted", "denied")),
