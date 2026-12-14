@@ -16,10 +16,12 @@ from types import SimpleNamespace
 from typing import cast
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.upload_read import UploadFiles
 from maxd.agent.tools.vault import VaultTools
 from maxd.browser.driver import BrowserDriverError, ElementRef, FillSecretResult
+from maxd.browser.driver.check_logic import CheckOutcome, Reading
 from maxd.browser.driver.types import Screenshot
 from maxd.browser.service import BrowserService
 from maxd.browser.view import ViewToken
@@ -94,8 +96,25 @@ def test_a_screenshot_is_refused_when_the_mask_cannot_be_built(tmp_path: Path) -
 class _FillView:
     """One tab the fill and the screenshot tools share; its URL can move."""
 
+    run_id = "run-1"
+    track_replay = False
+
     def __init__(self, url: str) -> None:
         self.url = url
+
+    async def probe_checks(self) -> Reading:
+        return Reading(viewport={}, checks=())
+
+    async def check(self, timeout_s: float, authorized: object, live: object) -> CheckOutcome:
+        return CheckOutcome(
+            result="passed",
+            kind="human_check",
+            role="checkbox",
+            box=None,
+            text="",
+            seconds=0.1,
+            crop=b"crop-bytes",
+        )
 
     def token(self) -> ViewToken:
         return ViewToken(0, 0)
@@ -145,6 +164,12 @@ class _FillBrowser:
 
     def has_tab(self, run_id: str) -> bool:
         return True
+
+    def hold_for_owner(self, run_id: str) -> None:
+        pass
+
+    def release_hold(self, run_id: str) -> None:
+        pass
 
     def actions(self, run_id: str) -> asyncio.Lock:
         return self._lock
@@ -215,6 +240,49 @@ def test_a_screenshot_on_the_filled_host_is_refused_for_the_run(tmp_path: Path) 
         view.url = "https://other.example/"
         other = await files.screenshot(run_context, {})
         assert not other.is_error, other.text
+        assert len(other.images) == 1
+
+    asyncio.run(run())
+
+
+def test_browser_check_crop_is_dropped_on_the_filled_host(tmp_path: Path) -> None:
+    """Security review of #516: the filled-host refusal covered
+    browser_screenshot only; browser_check still returned an unmasked
+    crop of the page that may echo the filled value. The crop is
+    dropped on that host; another host keeps it."""
+
+    async def run() -> None:
+        database_path = tmp_path / "vault.db"
+        initialize_database(database_path)
+        store = VaultStore(database_path, FakeVaultHelper(protocol_version=1))
+        entry = await store.create(
+            kind="password",
+            label="Shop login",
+            blob='{"password": "s3cret-value-123"}',
+            host="shop.example",
+            username_hint="ada",
+            card_brand=None,
+            card_last4=None,
+            source="owner",
+            now="2026-12-12T04:30:00+00:00",
+        )
+        runs = RunStore(database_path)
+        conversation = ConversationStore(database_path).create_conversation(None)
+        run_id = runs.create_run(conversation.id).id
+        view = _FillView("https://shop.example/login")
+        browser = cast(BrowserService, _FillBrowser(view))
+        vault = VaultTools(store, browser, runs, FullAutoGate())
+        tools = BrowserTools(browser, FullAutoGate())
+        run_context = RunContext(run_id, "full_auto", None, "fixture-chat")
+        filled = await vault.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+        assert not filled.is_error, filled.text
+
+        checked = await tools.check(run_context, {"timeout_s": 5})
+        assert checked.images == ()
+        assert "may show the filled value" in checked.text
+
+        view.url = "https://other.example/"
+        other = await tools.check(run_context, {"timeout_s": 5})
         assert len(other.images) == 1
 
     asyncio.run(run())

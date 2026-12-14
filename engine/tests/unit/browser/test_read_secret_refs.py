@@ -46,7 +46,18 @@ def _refs(name: str, *, input_type: str = "text", autocomplete: str = "") -> fro
 
 @pytest.mark.parametrize(
     "name",
-    ["Şifre", "Parola", "One-time code", "Enter your OTP", "Tek kullanımlık kod"],
+    [
+        "Şifre",
+        "Parola",
+        "One-time code",
+        "Enter your OTP",
+        "Tek kullanımlık kod",
+        # Turkish suffixes (security review of #516): a word starting with
+        # sifre/parola is secret, whole-word matching missed these.
+        "Şifreniz",
+        "Şifrenizi girin",
+        "Parolanız",
+    ],
 )
 def test_a_name_the_typing_rule_calls_secret_is_hidden_in_the_view(name: str) -> None:
     assert _refs(name) == frozenset({"e4"})

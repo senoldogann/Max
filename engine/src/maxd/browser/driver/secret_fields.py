@@ -125,10 +125,18 @@ def _takes_text(field: FieldFacts) -> bool:
     return field.tag.lower() == "input" and field.input_type.lower() in _TEXT_INPUT_TYPES
 
 
+# Turkish suffixes attach to the stem ("Şifreniz", "Parolanız"), so a
+# word starting with one of these stems is secret even though the whole
+# word is not in _SECRET_NAME_WORDS (security review of #516).
+_SECRET_NAME_STEMS = ("sifre", "parola")
+
+
 def _name_says_secret(name: str) -> bool:
     words = _words(name)
     word_set = set(words)
     if _SECRET_NAME_WORDS & word_set:
+        return True
+    if any(word.startswith(_SECRET_NAME_STEMS) for word in words):
         return True
     if any(_contains(words, phrase) for phrase in _SECRET_NAME_PHRASES):
         return True

@@ -103,6 +103,9 @@ def _node_options_enables_inspector() -> bool:
     flag list, so each token is judged on its own and a path that
     merely contains the word (``--require=./inspect.js``) allows.
     """
+    # Quotes around a flag (NODE_OPTIONS='"--inspect=9229"') must not
+    # smuggle it past: strip them per token before judging.
     return any(
-        token.startswith("--inspect") for token in os.environ.get("NODE_OPTIONS", "").split()
+        token.strip("\"'").startswith("--inspect")
+        for token in os.environ.get("NODE_OPTIONS", "").split()
     )

@@ -152,6 +152,9 @@ def test_node_options_inspect_refuses_to_start(monkeypatch: pytest.MonkeyPatch) 
         "--inspect-brk",
         "--inspect-brk=9229",
         "--max-old-space-size=4096 --inspect",
+        # Quoted flag (security review of #516): NODE_OPTIONS='"--inspect=9229"'
+        '"--inspect=9229"',
+        "'--inspect'",
     ):
         monkeypatch.setenv("NODE_OPTIONS", value)
         assert debug_enables_password_logging(), value
