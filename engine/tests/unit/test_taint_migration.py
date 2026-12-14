@@ -14,7 +14,7 @@ from maxd.store.conversation_taint import (
     RunMissingError,
 )
 
-_TAINT_MIGRATION = 33
+_TAINT_MIGRATION = 34
 
 
 def _tainted(path: Path) -> dict[str, int]:

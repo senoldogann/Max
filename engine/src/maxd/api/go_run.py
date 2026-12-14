@@ -80,10 +80,9 @@ def public_go_tools(broker: ApprovalBroker, policy: PolicyStore) -> "GoTools":
     """The one Go tool set: ``web_search`` and ``web_fetch`` behind Max's approval gate,
     nothing else: the same search tool the Claude runs get (task 351).
 
-    Conversation taint (tasks 319 and 358) attaches here: wrap the registry with
-    ``ToolRegistry.wrapped`` before it is given to ``GoTools``, exactly as the Claude
-    registry is wrapped, so a fetched page marks the conversation before the model reads it.
-    ``web_search`` also awaits its own ``UntrustedContentHook`` before it returns.
+    The registry is not wrapped for conversation taint yet (task 358). A Go run is still
+    marked: it yields each ``ToolCall`` before dispatching it, and the run stream marks the
+    conversation on that call (task 319), so a failed mark ends the run before the tool runs.
     """
     access = GoToolAccess()
     gate = ApprovalGate(broker, access, policy)
