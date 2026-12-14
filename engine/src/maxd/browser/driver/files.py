@@ -20,6 +20,7 @@ from playwright.async_api import Download, ElementHandle, FileChooser, FilePaylo
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
+from maxd.browser.driver.drop import PageDrops
 from maxd.browser.driver.files_logic import (
     chooser_notice,
     clip_to_viewport,
@@ -39,6 +40,7 @@ from maxd.browser.driver.types import (
     ElementRef,
     UploadRefusal,
 )
+from maxd.browser.labels import REMOVE_OVERLAY_SCRIPT, RefMark, overlay_script
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -76,6 +78,7 @@ class RunFiles:
         self._max_bytes = config.max_download_bytes
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
+        self._drops = PageDrops(config.action_timeout_ms)
         self._note = note
         self._saving: dict[str, dict[asyncio.Task[None], str]] = {}
         self._started: dict[str, int] = {}
@@ -191,9 +194,20 @@ class RunFiles:
         del self._choosers[run_id]
         await self._inputs.answer_chooser(chooser, files, refusal)
 
-    async def screenshot(self, page: Page) -> bytes:
-        """A PNG of the page's viewport, as the owner would see the tab."""
-        return await page.screenshot(type="png", timeout=self._timeout_ms)
+    async def screenshot(self, page: Page, marks: tuple[RefMark, ...] = ()) -> bytes:
+        """A PNG of the page's viewport, carrying the snapshot's ref marks (task 559).
+
+        The badges are a page overlay drawn for the shot and removed right
+        after, on every path, so the page the owner sees is left as it was.
+        """
+        if not marks:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        await page.evaluate(overlay_script(marks))
+        try:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        finally:
+            with suppress(PlaywrightError):
+                await page.evaluate(REMOVE_OVERLAY_SCRIPT)
 
     async def screenshot_masked(self, page: Page, mask: list[Locator]) -> bytes:
         """A PNG of the page's viewport with the secret fields covered.
@@ -273,6 +287,12 @@ class RunFiles:
     ) -> None:
         """Give ``files`` straight to the captured file input (see inputs.py)."""
         await self._inputs.fill_file_input(handle, files, refusal)
+
+    async def drop_files(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
+        """Drop ``files`` on the captured drop zone (task 504, see drop.py)."""
+        await self._drops.give(handle, files, refusal)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""

@@ -16,6 +16,7 @@ from maxd.approvals.types import (
     ApprovalResolution,
     ApprovalTitleKey,
 )
+from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
@@ -70,6 +71,21 @@ ChatRunState = Literal["queued", "running", "done", "error"]
 ActiveRunState = Literal["queued", "running"]
 
 
+class MessageAttachmentOut(BaseModel):
+    """One stored file a message carries.
+
+    ``width`` and ``height`` are set for an image and null for a PDF or a
+    text file, which have no dimensions to show.
+    """
+
+    id: str
+    kind: AttachmentKind
+    name: str
+    byte_size: int
+    width: int | None
+    height: int | None
+
+
 class MessageOut(BaseModel):
     """One message, as returned by the message routes.
 
@@ -94,6 +110,8 @@ class MessageOut(BaseModel):
     #: bytes it reads today.
     items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The files the message carries, empty when it has none.
+    attachments: list[MessageAttachmentOut] = Field(default_factory=list)
     #: ``scheduled_event`` on a scheduled run's user turn in its home
     #: chat (task 566), omitted on every other message, so an old app
     #: reads the same bytes. An open field gated by the
@@ -130,6 +148,27 @@ class StoppedRunsOut(BaseModel):
     stopped: list[str]
 
 
+class AttachmentLimitsOut(BaseModel):
+    """The composer attachment limits this engine enforces.
+
+    The apps read these instead of keeping their own copy, so a limit changes
+    with the engine alone (docs/composer-attachments.md, "Limits"). Sizes are
+    bytes; ``text_suffixes`` are lowercased with their dot.
+    """
+
+    max_per_message: int
+    max_message_bytes: int
+    max_message_pdf_pages: int
+    max_upload_bytes: int
+    image_max_edge_px: int
+    image_max_bytes: int
+    image_media_types: list[str]
+    pdf_max_bytes: int
+    pdf_max_pages: int
+    text_max_bytes: int
+    text_suffixes: list[str]
+
+
 class VersionOut(BaseModel):
     """The engine and API versions.
 
@@ -144,6 +183,7 @@ class VersionOut(BaseModel):
     ``features`` names the optional route families this engine has, so an app
     reaches one of those routes only when its name is listed and hides the
     action on a Mac that has not updated; an engine that predates it omits it.
+    ``attachment_limits`` is set when ``features`` lists ``attachments``.
     ``conversation_change`` there says the engine serves
     ``GET /v1/conversations/{id}/change``, so a device polls it only when the
     name is listed and never reads an older engine's unknown route as a
@@ -156,6 +196,7 @@ class VersionOut(BaseModel):
     chat_queue: bool
     push_available: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    attachment_limits: AttachmentLimitsOut | None = None
     goal_hierarchy: bool = True
 
 

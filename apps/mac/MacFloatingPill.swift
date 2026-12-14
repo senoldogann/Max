@@ -47,7 +47,8 @@ struct MacChatsPill: View {
 /// while it is open and the status pill stands down. The rail avatar
 /// still toggles the panel too, as `docs/mac-design.md` has it, but this
 /// pill is the toggle that stays at the trailing edge, so it carries the
-/// `inspector-show` / `inspector-hide` identifiers and the shortcut.
+/// `inspector-show` / `inspector-hide` identifiers. ⌘I sits on the rail
+/// avatar instead, so it works from every destination.
 /// No approvals badge: in chat the status pill reads "Approval needed",
 /// and the panel's own Approvals segment shows the queue while it is
 /// open (decision 3317).
@@ -65,7 +66,6 @@ struct MacInspectorTogglePill: View {
                 .accessibilityHidden(true)
         }
         .buttonStyle(.plain)
-        .keyboardShortcut("i", modifiers: [.command, .option])
         .help(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityLabel(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityIdentifier(isInspectorShown ? "inspector-hide" : "inspector-show")

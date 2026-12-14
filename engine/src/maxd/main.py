@@ -25,13 +25,14 @@ from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
-from maxd.agent.tools.owner_control import OwnerControlGate, controlled_tools, guard_tools
+from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
-from maxd.agent.tools.vault import VaultTools
+from maxd.agent.tools.vault_wiring import guarded_vault_registry
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
@@ -69,12 +70,8 @@ from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
-from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.vault.debug_guard import debug_enables_password_logging
-from maxd.vault.helper import VaultHelper
-from maxd.vault.protocol import VAULT_HELPER_TIMEOUT_SECONDS
-from maxd.vault.store import VaultStore
 
 logger = logging.getLogger(__name__)
 
@@ -198,26 +195,8 @@ def tool_registry(
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
-        .combined(
-            # The vault tools, guarded like the other input tools: a fill
-            # is refused while the owner holds the run's live view, and
-            # goes through the gate (web_browsing, top-level host) before
-            # the secret is read. The helper path comes from
-            # MAX_VAULT_HELPER_PATH at call time; a missing path makes
-            # the vault unavailable, with no fallback.
-            guard_tools(
-                VaultTools(
-                    VaultStore(
-                        settings.database_path,
-                        VaultHelper(timeout=VAULT_HELPER_TIMEOUT_SECONDS),
-                    ),
-                    browser,
-                    RunStore(settings.database_path),
-                    OwnerControlGate(gate, browser.owner_control),
-                ).registry(),
-                browser.owner_control,
-            )
-        )
+        .combined(guarded_vault_registry(settings.database_path, browser, gate))
+        .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
         .combined(RequestSecret(secrets).registry())
     )

@@ -115,11 +115,14 @@ def eval_provider(environ: dict[str, str], cwd: Path, mode: PromptMode) -> Provi
 
 
 def append_command(
-    executable: Path, prompt_file: Path, mcp_url: str | None, built_in_tools: Sequence[str]
+    executable: Path,
+    prompt_file: Path,
+    mcp_url: str | None,
+    built_in_tools: Sequence[str],
 ) -> list[str]:
     """The product's CLI invocation with Max's prompt appended to Claude Code's
     own system prompt instead of replacing it; everything else is identical."""
-    command = build_command(executable, prompt_file, mcp_url, built_in_tools, CLI_DEFAULT)
+    command = build_command(executable, prompt_file, mcp_url, built_in_tools, CLI_DEFAULT, False)
     return [
         "--append-system-prompt-file" if part == "--system-prompt-file" else part
         for part in command

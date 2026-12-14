@@ -63,7 +63,7 @@ def test_a_finalization_does_not_cancel_a_shutdown_cancelled_task(tmp_path: Path
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None)
+        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None, ())
         assert run_id is not None
         started = asyncio.Event()
         release = asyncio.Event()
@@ -118,7 +118,7 @@ def test_a_stop_during_an_expiring_inner_timeout_still_cancels(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None)
+        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None, ())
         assert run_id is not None
         run = RunStore(settings.database_path).get_run(run_id)
         assert run is not None
@@ -207,7 +207,7 @@ def test_a_terminal_write_that_commits_then_raises_still_reports_stopped(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None)
+        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None, ())
         assert run_id is not None
         original = RunStore.try_end_run
         calls = 0
@@ -253,7 +253,7 @@ def test_a_run_crash_recovery_ended_before_the_retry_reports_finished(
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None)
+        run_id = accept_chat_message(settings.database_path, chat.id, "first", "fixture", None, ())
         assert run_id is not None
         original = RunStore.try_end_run
         calls = 0
