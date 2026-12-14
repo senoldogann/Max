@@ -12,6 +12,10 @@ from maxd.desktop.service import DesktopError
 from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 
 
+def _live() -> bool:
+    return True
+
+
 def _driver(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mac: FakeMac) -> MacDriver:
     driver = MacDriver(tmp_path)
     monkeypatch.setattr(driver, "_interfaces", lambda: (NoWindowAX(), None, None, mac, mac))
@@ -30,7 +34,7 @@ def test_open_launches_an_app_that_is_not_running(
     mac = FakeMac([owner], owner, installed_apps=[editor])
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("com.apple.TextEdit") == "com.apple.TextEdit"
+    assert driver.open("com.apple.TextEdit", _live) == "com.apple.TextEdit"
     assert mac.launches == [(True, "/Applications/TextEdit.app")]
     assert mac.front is editor
     # Like focus, the owner's app comes back when the batch ends.
@@ -45,7 +49,7 @@ def test_open_by_name_returns_the_bundle_it_opened(
     mac = FakeMac([owner], owner, installed_apps=[editor])
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("TextEdit") == "com.apple.TextEdit"
+    assert driver.open("TextEdit", _live) == "com.apple.TextEdit"
     assert mac.launches == [(True, "/Applications/TextEdit.app")]
 
 
@@ -57,7 +61,7 @@ def test_open_on_a_running_app_only_activates_it(
     mac = FakeMac([owner, editor], owner)
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("TextEdit") == "com.apple.TextEdit"
+    assert driver.open("TextEdit", _live) == "com.apple.TextEdit"
     assert mac.launches == []
     assert mac.front is editor
 
@@ -69,7 +73,7 @@ def test_open_with_no_front_app_restores_nothing(
     mac = FakeMac([], None, installed_apps=[editor])
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("com.apple.TextEdit") == "com.apple.TextEdit"
+    assert driver.open("com.apple.TextEdit", _live) == "com.apple.TextEdit"
     assert driver.restore_focus() is None
 
 
@@ -81,7 +85,7 @@ def test_an_app_that_never_starts_fails(monkeypatch: pytest.MonkeyPatch, tmp_pat
     # Resolved before launching: a missing app is named as missing,
     # and nothing is launched for it (task 323).
     with pytest.raises(DesktopError, match="No installed Mac app"):
-        driver.open("com.example.Missing")
+        driver.open("com.example.Missing", _live)
     assert mac.launches == []
     assert driver.restore_focus() is None
 
@@ -95,7 +99,7 @@ def test_an_opened_app_that_never_comes_forward_fails(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match="could not be brought forward"):
-        driver.open("com.example.Stuck")
+        driver.open("com.example.Stuck", _live)
     assert driver.restore_focus() is None
 
 
@@ -108,7 +112,7 @@ def test_open_refuses_max_before_launching(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match="cannot control itself"):
-        driver.open(app)
+        driver.open(app, _live)
     assert mac.launches == []
 
 
@@ -121,7 +125,7 @@ def test_an_app_name_that_turns_out_to_be_max_is_not_activated(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match="cannot control itself"):
-        driver.open("Helper")
+        driver.open("Helper", _live)
     assert disguised.activated == 0
 
 
@@ -136,7 +140,7 @@ def test_open_refuses_what_is_not_an_allowed_app(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError):
-        driver.open(app)
+        driver.open(app, _live)
     assert mac.launches == []
 
 
@@ -149,5 +153,5 @@ def test_open_by_file_name_finds_an_app_shown_under_a_localized_name(
     mac = FakeMac([owner], owner, installed_apps=[calculator])
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("Calculator") == "com.apple.calculator"
+    assert driver.open("Calculator", _live) == "com.apple.calculator"
     assert mac.launches == [(True, "/Applications/Calculator.app")]
