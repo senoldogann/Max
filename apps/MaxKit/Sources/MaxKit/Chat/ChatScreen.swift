@@ -334,7 +334,7 @@ public struct ChatScreen: View {
         Task {
             await session.send(
                 spoken: false,
-                language: storedDictationLocaleIdentifier(defaults: .standard)
+                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
         }
     }
