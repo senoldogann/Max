@@ -1,20 +1,29 @@
 import SwiftUI
 
-/// The small sheet for creating a goal: title, category and the tracking toggle.
+struct GoalCreation: Identifiable {
+    let category: String
+    var parent: Goal? = nil
+
+    var id: String { parent.map { "subgoal-\($0.id)" } ?? "goal-\(category)" }
+}
+
+/// The small sheet for creating either a top-level goal or a subgoal.
 struct CreateGoalSheet: View {
     let session: GoalsSession
-    let category: GoalCategory
+    let creation: GoalCreation
 
     var body: some View {
         GoalEditorSheet(
             session: session,
-            heading: localized("Create a goal"),
-            saveTitle: localized("Create goal"),
+            heading: creation.parent == nil ? localized("Create a goal") : localized("Add subgoal"),
+            saveTitle: creation.parent == nil ? localized("Create goal") : localized("Add subgoal"),
             title: "",
-            category: category.rawValue,
-            tracking: true
+            category: creation.category,
+            tracking: creation.parent?.status != .active
         ) { title, category, tracking in
-            await session.create(title: title, category: category, tracking: tracking)
+            await session.create(
+                title: title, category: category, tracking: tracking, parentID: creation.parent?.id
+            )
         }
     }
 }
@@ -74,6 +83,7 @@ private struct GoalEditorSheet: View {
             MaxTheme.text(heading, style: .sheetTitle)
                 .frame(maxWidth: .infinity, alignment: .center)
             TextField(localized("Goal title"), text: $title)
+                .accessibilityIdentifier("goal-editor-title")
                 .textFieldStyle(.plain)
                 .font(MaxTheme.TextStyle.body.font)
                 .padding(.horizontal, 16)
@@ -177,6 +187,7 @@ private struct GoalEditorSheet: View {
                 .frame(maxWidth: .infinity)
             }
             .buttonStyle(MaxPrimaryCapsuleStyle())
+            .accessibilityIdentifier("goal-editor-save")
             .disabled(trimmedTitle.isEmpty || isSaving)
         }
     }
