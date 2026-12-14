@@ -3,6 +3,7 @@ import unittest
 
 import httpx
 
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, Done, Error, Provider, TextDelta, ToolCall, Usage
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
@@ -33,7 +34,7 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
             events = [
                 event
                 async for event in provider.stream(
-                    [ChatMessage("user", "weather")], "be brief", None
+                    [ChatMessage("user", "weather")], "be brief", None, CLI_DEFAULT
                 )
             ]
         self.assertEqual(
@@ -80,7 +81,10 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [
-                event async for event in provider.stream([ChatMessage("user", "hi")], "", None)
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "hi")], "", None, CLI_DEFAULT
+                )
             ]
         self.assertEqual(
             events,
@@ -111,7 +115,10 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [
-                event async for event in provider.stream([ChatMessage("user", "hi")], "", None)
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "hi")], "", None, CLI_DEFAULT
+                )
             ]
         [error] = events
         assert isinstance(error, Error)
@@ -127,7 +134,10 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-test-key"}, None), "test-model", ()
             )
             events = [
-                event async for event in provider.stream([ChatMessage("user", "hi")], "", None)
+                event
+                async for event in provider.stream(
+                    [ChatMessage("user", "hi")], "", None, CLI_DEFAULT
+                )
             ]
         self.assertEqual(
             events,

@@ -51,6 +51,9 @@ _BOUNDED_NOTE: str = "\n(View limited; more elements may exist.)"
 #: Steps that name an app instead of a ref, and bring it to the front. Each
 #: runs on its own, never in a batch.
 APP_STEPS = frozenset({"focus", "open"})
+#: Steps that act on the looked-at app as a whole, with no ref: a menu
+#: path or a key combination. They need a look first, like a ref step.
+WHOLE_APP_STEPS = frozenset({"menu", "key_combo"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +113,13 @@ class PreparedControl:
     act: Callable[[], None]
 
 
+def whole_app_identity(app: str, step: Step) -> ActionIdentity:
+    """What a menu or key_combo step is approved as: its app and item or keys."""
+    if step.action == "menu" and step.path is not None:
+        return ActionIdentity(app, "AXMenuItem", " > ".join(step.path), ())
+    return ActionIdentity(app, None, step.key, ())
+
+
 class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
     def window_key(self, app: str | None) -> int | None: ...
@@ -117,6 +127,9 @@ class Driver(Protocol):
     def read(self, app: str | None) -> Snapshot: ...
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl: ...
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
     ) -> PreparedControl: ...
     def focus(self, app: str) -> str: ...
     def open(self, app: str, live: Callable[[], bool]) -> str: ...
@@ -133,6 +146,8 @@ class DesktopService:
         self._view: DesktopView | None = None
         self._refs = RefTable()
         self._issued: set[str] = set()
+        self._withdrawn: set[str] = set()
+        self._recover_withdrawn = False
         self._expandable: set[str] = set()
         # Region refs the model has been shown in a skeleton of the current
         # window. Kept apart from ``_expandable``: an act clears expandable
@@ -158,6 +173,8 @@ class DesktopService:
         self._snapshot = None
         self._view = None
         self._issued.clear()
+        self._withdrawn.clear()
+        self._recover_withdrawn = False
         self._expandable.clear()
         self._regions_shown.clear()
         self._base = None
@@ -210,6 +227,7 @@ class DesktopService:
         scripts that search the view never get a diff."""
         previous, previous_issued = self._base, frozenset(self._issued)
         previous_regions = frozenset(self._regions_shown)
+        withdrawn, recover = frozenset(self._withdrawn), self._recover_withdrawn
         self.invalidate()
         snapshot = await self._call(lambda: self._driver.read(app))
         limits = ViewLimits(max_chars=self._presentation_budget(snapshot.app))
@@ -225,13 +243,20 @@ class DesktopService:
             and previous.pid == snapshot.pid
             and previous.root_key == snapshot.root.key
         )
+        diff_base = previous if same_window and not recover else None
         presentation = present(
             view,
-            previous.view if same_window and previous is not None else None,
-            previous.skeleton_presented if same_window and previous is not None else False,
+            diff_base.view if diff_base is not None else None,
+            diff_base.skeleton_presented if diff_base is not None else False,
             previous_issued if same_window else frozenset(),
             previous_regions if same_window else frozenset(),
         )
+        if same_window:
+            withdrawn |= presentation.withdrawn
+            if presentation.kind == "diff" and not presentation.has_changes and withdrawn:
+                presentation = present(view, None, False, frozenset(), frozenset())
+            still_present = {f"a{node.ref}" for node in view.nodes}
+            self._withdrawn = (set(withdrawn) & still_present) - presentation.issued
         self._snapshot, self._view = snapshot, view
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
@@ -278,6 +303,7 @@ class DesktopService:
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
         self._regions_shown |= presentation.expandable
+        self._withdrawn.difference_update(presentation.issued)
         return self._fenced(snapshot.app, presentation, view.truncated)
 
     def resolve(self, step: Step) -> Target:
@@ -286,7 +312,12 @@ class DesktopService:
         snapshot, view = self._snapshot, self._view
         if snapshot is None or view is None:
             raise DesktopError("Look at the app before using a desktop reference.")
+        if step.action in WHOLE_APP_STEPS:
+            name = step.path[-1] if step.path is not None else None
+            return Target(snapshot.app, step.action, None, snapshot, self._epoch, name)
         if step.ref not in self._issued:
+            if step.ref in self._withdrawn:
+                self._recover_withdrawn = True
             raise DesktopError("Look again and use a reference from the latest desktop view.")
         for node in view.nodes:
             if f"a{node.ref}" == step.ref:
@@ -316,6 +347,9 @@ class DesktopService:
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
+        if target.snapshot is not None and target.node is None:
+            await self._apply_whole_app(target.snapshot, target.app, step, still_live)
+            return None
         if target.snapshot is None or target.node is None:
             self.invalidate()
 
@@ -349,3 +383,23 @@ class DesktopService:
         # first one ran, so they are unaffected.
         self._expandable.clear()
         return None
+
+    async def _apply_whole_app(
+        self, snapshot: Snapshot, app: str, step: Step, live: Callable[[], bool]
+    ) -> None:
+        """Run an approved menu or key_combo step on the looked-at app."""
+        approved = whole_app_identity(app, step)
+
+        def perform() -> None:
+            current = self._driver.prepare_app(snapshot, step, live)
+            if not matches_identity(approved, current.identity):
+                raise DesktopError(DESKTOP_TARGET_CHANGED)
+            if not live():
+                raise DesktopError(ACTION_STOPPED)
+            current.act()
+
+        try:
+            await self._call(perform)
+        except (Exception, asyncio.CancelledError):
+            self.invalidate()
+            raise

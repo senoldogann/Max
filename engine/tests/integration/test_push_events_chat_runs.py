@@ -25,6 +25,7 @@ from fastapi import FastAPI
 from maxd.api import create_app
 from maxd.approvals.broker import ApprovalBroker
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.notify.notifier import PushNotifier, drain
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.run_watchers import RunWatchers
@@ -47,7 +48,11 @@ class GatedProvider:
         self.loop: asyncio.AbstractEventLoop | None = None
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.loop = asyncio.get_running_loop()
         yield TextDelta(REPLY)

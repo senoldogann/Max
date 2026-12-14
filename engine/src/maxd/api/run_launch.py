@@ -41,6 +41,7 @@ from maxd.desktop.keep_awake import KeepAwake
 from maxd.desktop.service import DesktopError
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
+from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
@@ -373,6 +374,7 @@ class RunLauncher:
         history: list[ChatMessage],
         chat_mode: ApprovalMode | None,
         scheduled: bool,
+        choice: ModelChoice,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
         base = (
@@ -389,7 +391,13 @@ class RunLauncher:
             history,
             scheduled,
         )
-        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
+        return RunPlan(prompt, self._access, keep_event, choice, prompt_version=PROMPT_VERSION)
+
+    def _choice(self, schedule: ScheduleOut | None) -> ModelChoice:
+        """A scheduled run may pin its own model and effort; a chat follows the settings."""
+        if schedule is None:
+            return self.settings.claude_choice
+        return resolve_choice(self.settings.claude_choice, schedule.model, schedule.effort)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.
@@ -407,7 +415,10 @@ class RunLauncher:
             message,
             None,
             lambda _history: RunPlan(
-                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT), access, tidy_event
+                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT),
+                access,
+                tidy_event,
+                self.settings.claude_choice,
             ),
             False,
             "tidy",
@@ -432,7 +443,9 @@ class RunLauncher:
         started = self._start(
             message,
             None,
-            lambda _history: RunPlan(job.prompt, None, reply.keep, reply.finish),
+            lambda _history: RunPlan(
+                job.prompt, None, reply.keep, self.settings.claude_choice, reply.finish
+            ),
             False,
             "text_job",
         )
@@ -542,7 +555,9 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(system_zone, history, run.approval_mode, False)
+        plan = self._chat_plan(
+            system_zone, history, run.approval_mode, False, self.settings.claude_choice
+        )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:
@@ -625,9 +640,14 @@ class RunLauncher:
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
         # The owner can open a scheduled run, so its pushes go out. Its context
         # block reads the time in the schedule's zone, the one its cron uses,
-        # and its provider prompt carries the firing frame.
+        # and its provider prompt carries the firing frame. Its model and
+        # effort override the settings when the schedule names them.
         plan = partial(
-            self._chat_plan, partial(str, schedule.timezone), chat_mode=None, scheduled=True
+            self._chat_plan,
+            partial(str, schedule.timezone),
+            chat_mode=None,
+            scheduled=True,
+            choice=self._choice(schedule),
         )
         started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
         if started is None:

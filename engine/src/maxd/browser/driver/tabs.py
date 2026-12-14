@@ -14,6 +14,7 @@ from maxd.browser.driver.page_events import PageEvents, background_notice, fell_
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import close_pages, open_background_page
 from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
+from maxd.browser.watch import TabWatch
 
 
 class TabBookkeeping:
@@ -30,6 +31,7 @@ class TabBookkeeping:
     _crashed: list[Page]
     _pages: RunPages[Page]
     _events: PageEvents
+    _records: TabWatch
     _files: RunFiles
     _issued_refs: dict[str, dict[str, ElementRef]]
 
@@ -78,6 +80,7 @@ class TabBookkeeping:
         pages = self._pages.close(run_id)
         self._issued_refs.pop(run_id, None)
         self._events.forget(run_id, pages)
+        self._records.forget(run_id)
         self._files.forget(run_id)
         await close_pages(pages)
 
@@ -95,6 +98,7 @@ class TabBookkeeping:
 
     def _watch(self, run_id: str, page: Page) -> None:
         self._events.watch(run_id, page)
+        self._records.watch(run_id, page)
         self._files.watch(run_id, page)
 
     async def _open_page(self) -> Page:

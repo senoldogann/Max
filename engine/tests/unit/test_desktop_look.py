@@ -22,6 +22,7 @@ class DenseDriver:
         self.applied: list[str] = []
         self.window_key_value = 514
         self.status = "Inbox"
+        self.first_message = "Sender 0"
         self.front = "test.editor"
         self.truncated = False
         self.flat = False
@@ -48,6 +49,11 @@ class DenseDriver:
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
         return None
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
     def read(self, app: str | None) -> Snapshot:
         sidebar = AxNode(
@@ -84,7 +90,11 @@ class DenseDriver:
                         "AXCell",
                         1001 + index * 10,
                         children=(
-                            AxNode("AXStaticText", 1002 + index * 10, value=f"Sender {index}"),
+                            AxNode(
+                                "AXStaticText",
+                                1002 + index * 10,
+                                value=self.first_message if index == 0 else f"Sender {index}",
+                            ),
                         ),
                     ),
                     AxNode(

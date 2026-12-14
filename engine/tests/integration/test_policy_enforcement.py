@@ -34,6 +34,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.store import DeviceTokenStore
 from maxd.store.policy import CategoryId
@@ -71,6 +72,11 @@ class _Driver:
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
         return None
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
@@ -237,7 +243,11 @@ def test_self_control_is_hard_denied_at_the_gate(tmp_path: Path) -> None:
 
 class _Provider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         yield Done()
 

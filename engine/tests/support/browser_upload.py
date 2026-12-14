@@ -50,6 +50,11 @@ class NoDesktop:
     ) -> PreparedControl:
         raise AssertionError("desktop not used")
 
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
+
 
 def notes_file(tmp_path: Path) -> Path:
     notes = tmp_path / "Documents" / "notes.txt"

@@ -7,12 +7,12 @@ the view once; :func:`context_of` then answers per changed node in O(depth).
 from dataclasses import dataclass
 
 from maxd.desktop.view.nodes import INTERACTIVE_ROLES, ViewNode
+from maxd.desktop.view.scopes import CONTAINER_ROLES
 
 # Containers whose children are items a control acts on. Below one, the
 # context is the item, not the innermost group inside it.
-_CONTAINER_ROLES: frozenset[str] = frozenset(
-    {"AXList", "AXTable", "AXOutline", "AXGrid", "AXBrowser"}
-)
+# Scroll areas are issuance boundaries even when they emit no context line.
+_CONTAINER_ROLES = CONTAINER_ROLES - {"AXScrollArea"}
 # The roles a focused control is typed into: the only controls that may be
 # their own context when nothing encloses them.
 _TEXT_ENTRY_ROLES: frozenset[str] = frozenset(
@@ -58,10 +58,9 @@ class ViewIndex:
     an interactive role and holds data (an item, a row, a text, a group
     holding its text). A row is always a unit of its own, even one holding
     only a button (a sidebar's Refresh row), so a sidebar's action rows do
-    not widen a change in a neighbouring row. Known limit: a record that
-    spans two rows (its data in one, its Delete in the next, or an
-    expanded outline row's detail row) keeps that Delete issued and not
-    printed when the data changes (task 396). When exactly one toolbar or
+    not widen a change in a neighbouring row. A record that
+    spans two rows can leave Delete unprinted; issuance checks the raw
+    container separately. When exactly one toolbar or
     tab group, counted together, sits directly in the window (or at the
     top of an untitled one) after pruning, that bar does not act
     beside data either, whatever it holds: it is taken to act on the
@@ -121,7 +120,7 @@ def _window_bar(nodes: tuple[ViewNode, ...], parents: list[int]) -> int:
     the window (or the top level of an untitled window); -1 when there is
     none or more than one. Twenty items' toolbars pruned up to the window
     are not one bar; one item's toolbar that is the only bar at window
-    level, such as a hover toolbar, is (a known limit, task 396)."""
+    level, such as a hover toolbar, is for printing only; issuance uses raw ancestry."""
     bars: tuple[int, ...] = tuple(
         at
         for at, node in enumerate(nodes)
