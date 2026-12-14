@@ -4,19 +4,24 @@ Round 3 review: ``RunLauncher.close()`` leaves a run that is being
 finalized to its finalization. A finalization that finds the run already
 finished returns without touching the run task, so shutdown has to take
 that task itself before it moves on. The interleaving is held on events,
-not sleeps.
+not sleeps. A stop joining that wait keeps its own ending even when
+the run task crashes on its way out (task 510).
 """
 
 import asyncio
+import logging
 import threading
 from pathlib import Path
 
+import pytest
 from pytest import MonkeyPatch
 
 from maxd.api import run_execute
 from maxd.api.run_tabs import RunTabCloser
+from maxd.approvals.broker import ApprovalBroker
 from maxd.providers.base import Done, Error
-from maxd.store import ConversationStore, Run
+from maxd.run_error_detail import STOPPED_MESSAGE
+from maxd.store import ConversationStore, Run, RunStore
 from support.run_stop import (
     GetRunGate,
     HeldProvider,
@@ -117,3 +122,53 @@ def test_close_waits_for_a_finished_run_its_stop_did_not_touch(
                 await asyncio.wait_for(close, HANG_GUARD_SECONDS)
 
     asyncio.run(scenario())
+
+
+def test_a_stop_joining_shutdown_keeps_its_ending_when_cleanup_crashes(
+    tmp_path: Path, monkeypatch: MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Both endings are in flight: shutdown cancelled the task first,
+    then the owner's stop registered its finalization. The crash in
+    cleanup must not write the shutdown ``interrupted`` ending over
+    the stop's, because the finalization writes after the callback
+    (task 510)."""
+    caplog.set_level(logging.INFO)
+
+    def broken_end_run(_broker: ApprovalBroker, _run_id: str) -> None:
+        raise RuntimeError("broker cleanup failed")
+
+    monkeypatch.setattr(ApprovalBroker, "end_run", broken_end_run)
+
+    async def scenario() -> None:
+        settings = stop_settings(tmp_path)
+        provider = HeldProvider({"first"}, False, True)
+        launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
+        close: asyncio.Task[None] | None = None
+        try:
+            chat = ConversationStore(settings.database_path).create_conversation("chat")
+            run_id = launcher.interactive(chat.id, "first", None, ())
+            assert run_id is not None
+            await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
+            close = asyncio.create_task(launcher.close())
+            # Shutdown cancelled the task; its cleanup is held open.
+            await asyncio.wait_for(provider.cancelled.wait(), HANG_GUARD_SECONDS)
+            await entered()
+            stop = asyncio.create_task(launcher.stop(run_id))
+            await entered()
+            provider.cancel_release.set()
+
+            assert await asyncio.wait_for(stop, HANG_GUARD_SECONDS) == "stopped"
+            await asyncio.wait_for(close, HANG_GUARD_SECONDS)
+            terminal = RunStore(settings.database_path).terminal_error(run_id)
+            assert terminal is not None
+            assert (terminal.code, terminal.message) == ("interrupted", STOPPED_MESSAGE)
+            assert run_events(settings, run_id) == [("error", "interrupted")]
+        finally:
+            provider.release_all()
+            if close is None:
+                await launcher.close()
+            else:
+                await asyncio.wait_for(close, HANG_GUARD_SECONDS)
+
+    asyncio.run(scenario())
+    assert [r.getMessage() for r in caplog.records].count("run_task_failed") == 1
