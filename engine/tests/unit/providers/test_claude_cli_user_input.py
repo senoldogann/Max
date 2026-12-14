@@ -71,8 +71,8 @@ def _assert_existing_tool_boundary(argv: list[str], system: str, user_text: str)
     assert "--resume" not in argv and "--continue" not in argv
     assert "--strict-mcp-config" in argv
     assert argv[argv.index("--setting-sources") + 1] == ""
-    assert argv[argv.index("--tools") + 1] == "WebSearch,ToolSearch"
-    assert argv[argv.index("--allowedTools") + 1] == "mcp__max__*,WebSearch,ToolSearch"
+    assert argv[argv.index("--tools") + 1] == "WebSearch,Agent,ToolSearch"
+    assert argv[argv.index("--allowedTools") + 1] == "mcp__max__*,WebSearch,Agent,ToolSearch"
 
 
 @pytest.mark.parametrize(
