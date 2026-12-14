@@ -3,10 +3,8 @@ import SwiftUI
 /// The activity column: what Max did, newest first, under "Today",
 /// "Yesterday" and date headers, with a 44 pt tinted icon circle per row.
 ///
-/// Every row opens something: a row waiting on an approval opens that approval
-/// through `onOpenApproval`, and every other row opens its conversation through
-/// `onOpenConversation`. Pull to refresh asks the engine again; the screen has no
-/// toolbar button because the iOS profile sheet has no navigation stack to show one.
+/// Every row opens a run detail sheet, which can then open its conversation
+/// or a waiting approval. Pull to refresh asks the engine for current rows.
 public struct ActivityScreen: View {
     /// Whether the screen names itself. A host that already names it
     /// (the iOS profile segment bar) embeds it without the title.
@@ -16,6 +14,14 @@ public struct ActivityScreen: View {
     }
 
     @Bindable private var session: ActivitySession
+    @State private var selectedItem: ActivityItem?
+    @State private var destination: Destination?
+
+    private enum Destination {
+        case approval(String)
+        case conversation(String)
+    }
+
     private let title: Title
     private let onOpenApproval: (String) -> Void
     private let onOpenConversation: (String) -> Void
@@ -60,6 +66,15 @@ public struct ActivityScreen: View {
             .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
             .readableColumn()
+        }
+        .sheet(item: $selectedItem, onDismiss: openDestination) { item in
+            ActivityDetailSheet(item: item, session: session) {
+                destination = .conversation(item.conversationID)
+                selectedItem = nil
+            } onOpenApproval: { id in
+                destination = .approval(id)
+                selectedItem = nil
+            }
         }
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -134,12 +149,18 @@ public struct ActivityScreen: View {
             .padding(.top, day.id == groups.first?.id ? 8 : 24)
             .padding(.bottom, 8)
             ForEach(day.items) { item in
-                ActivityRow(
-                    item: item,
-                    onOpenApproval: onOpenApproval,
-                    onOpenConversation: onOpenConversation
-                )
+                ActivityRow(item: item) { selectedItem = item }
             }
+        }
+    }
+
+    private func openDestination() {
+        let target = destination
+        destination = nil
+        switch target {
+        case .approval(let id): onOpenApproval(id)
+        case .conversation(let id): onOpenConversation(id)
+        case nil: break
         }
     }
 
@@ -152,42 +173,15 @@ public struct ActivityScreen: View {
 
 /// One timeline row: the tinted icon circle, what was asked with the time
 /// beside it, and which chat it came from and what Max did under it.
-///
-/// Every row is a button: a row carrying an approval id opens that approval,
-/// every other row opens its conversation.
 private struct ActivityRow: View {
     let item: ActivityItem
-    let onOpenApproval: (String) -> Void
-    let onOpenConversation: (String) -> Void
+    let onOpen: () -> Void
 
     var body: some View {
-        if let approvalID = item.approvalID {
-            Button {
-                onOpenApproval(approvalID)
-            } label: {
-                rowContent
-            }
+        Button(action: onOpen) { rowContent }
             .buttonStyle(.plain)
-            .accessibilityHint(Text(localized("Opens the approval")))
-            .accessibilityIdentifier("activity-row-approval")
-        } else {
-            Button {
-                onOpenConversation(item.conversationID)
-            } label: {
-                rowContent
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(
-                Text(
-                    String(
-                        localized: LocalizedStringResource(
-                            "Opens the conversation", table: activityActionsTable, bundle: .module
-                        )
-                    )
-                )
-            )
-            .accessibilityIdentifier("activity-row")
-        }
+            .accessibilityHint(Text(localized("Opens run details")))
+            .accessibilityIdentifier(item.approvalID == nil ? "activity-row" : "activity-row-approval")
     }
 
     private var rowContent: some View {

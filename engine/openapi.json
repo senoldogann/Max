@@ -520,6 +520,50 @@
         }
       }
     },
+    "/v1/runs/{run_id}/steps": {
+      "get": {
+        "summary": "Run Steps",
+        "description": "Return the owner's run state and its stored, display-safe timeline.",
+        "operationId": "run_steps_v1_runs__run_id__steps_get",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunSteps"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Run not found."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "x-max-optional": true
+      }
+    },
     "/v1/runs/active": {
       "get": {
         "summary": "List Active Runs",
@@ -4143,6 +4187,76 @@
           "configured_provider"
         ],
         "title": "RunErrorDetail"
+      },
+      "RunStep": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RunStepKind"
+          },
+          "time": {
+            "type": "string",
+            "title": "Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "time"
+        ],
+        "title": "RunStep",
+        "description": "One stable timeline row; only a kind, timestamp, and storage event id."
+      },
+      "RunStepKind": {
+        "type": "string",
+        "enum": [
+          "web_search",
+          "browser_navigation",
+          "browser_action",
+          "mac_action",
+          "memory_search",
+          "memory_edit",
+          "approval_requested",
+          "approval_resolved"
+        ]
+      },
+      "RunSteps": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "running",
+              "finished",
+              "failed",
+              "interrupted"
+            ],
+            "title": "State"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/RunStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "steps",
+          "truncated"
+        ],
+        "title": "RunSteps",
+        "description": "The run's state and up to 200 most recent recognized steps, oldest first."
       },
       "ScheduleBlocked": {
         "properties": {

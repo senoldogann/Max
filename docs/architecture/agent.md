@@ -64,6 +64,22 @@
   A row without its `title_kind` still fails to decode; a `title_kind` the
   apps do not know reads as unknown and shows the row's title as it arrived
   (see Versions).
+- **Activity detail (task 243):** `GET /v1/runs/{run_id}/steps` is an additive API 3 read with
+  the same paired-device/owner scope as run SSE. A missing run returns 404; an existing run without
+  recognized events returns its state and an empty timeline. An older API 3 engine has no steps
+  route; the app keeps the row's status and navigation links and does not probe it again in that
+  session. The OpenAPI compatibility gate classifies this exact read as optional. It reads a single SQLite snapshot
+  on demand, without a new table or per-step read. Each step contains only its event id, recorded
+  time, and an allowlisted display kind. It returns the latest 200 recognized steps in event order,
+  with `truncated` set if older steps were omitted; it is a bounded summary, not a paginated replay.
+  Current tool events store the provider call id, tool name and optional arguments, not a trusted
+  result. Browser navigation, browser and Mac actions, web and memory searches, and memory edits
+  therefore show as requests, never as confirmed outcomes. Approval events show request/resolution
+  milestones without their payloads. The timeline returns no URLs, app or document names, provider
+  identifiers, queries, error text, memory content, approval summaries or typed values. Successful
+  target metadata, recall hit counts, reactions and safe old/new memory diffs are not recorded as
+  trusted step fields today; they need explicit, privacy-reviewed producer events, not inference
+  from raw arguments, approval text or a file's current state.
 - **Vault:** the signed Keychain helper's path comes from `MAX_VAULT_HELPER_PATH`, set by MaxAgent and read
   at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
   values. The engine speaks one JSON object per invocation over stdin/stdout (see

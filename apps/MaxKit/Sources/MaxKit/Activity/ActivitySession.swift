@@ -18,10 +18,29 @@ public final class ActivitySession {
 
     private let client: MaxClient
     private let limit: Int
+    private var stepsRouteUnavailable = false
 
     public init(client: MaxClient, limit: Int) {
         self.client = client
         self.limit = limit
+    }
+
+    /// Older API 3 engines have no timeline. Keep their local run detail
+    /// and do not probe that engine on every row tap. A vanished run's
+    /// explicit "run not found" doesn't disable the route for other rows.
+    func runSteps(id: String) async throws -> ActivityRunSteps? {
+        guard !stepsRouteUnavailable else { return nil }
+        do {
+            return try await client.runSteps(id: id)
+        } catch MaxClientError.http(404, let body) {
+            let error = try? JSONDecoder().decode(MissingRunSteps.self, from: Data(body.utf8))
+            stepsRouteUnavailable = error?.detail == "Not Found"
+            return nil
+        }
+    }
+
+    private struct MissingRunSteps: Decodable {
+        let detail: String
     }
 
     /// Fetches the newest rows. A failure keeps the rows already shown and sets `errorText`.

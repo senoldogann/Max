@@ -64,7 +64,7 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                differences += _r.both("compatible", "breaking", f"{route}: route added")
+                differences += _r.added_route(route, _s.obj(head_ops[method]))
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])

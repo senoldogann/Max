@@ -173,9 +173,8 @@ struct ProfileSheet: View {
             if let activitySession {
                 // The screen loads on every appearance, and again for a
                 // session a reconnect built, so switching back to the
-                // segment shows current rows. A row waiting on an approval
-                // opens the Approvals segment, the same sheet keyed by
-                // segment the root view presents.
+                // segment shows current rows. The detail's approval action
+                // opens the Approvals segment in this same profile sheet.
                 ActivityScreen(
                     embeddedSession: activitySession,
                     onOpenApproval: { _ in segment = .approvals },

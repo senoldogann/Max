@@ -145,6 +145,38 @@
         }
       }
     },
+    "Approval requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval requested"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onay istendi"
+          }
+        }
+      }
+    },
+    "Approval resolved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approval resolved"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onay süreci sonuçlandı"
+          }
+        }
+      }
+    },
     "Ask before risky actions" : {
       "localizations" : {
         "en" : {
@@ -157,6 +189,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Riskli işlemlerden önce sor"
+          }
+        }
+      }
+    },
+    "Browser action requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Browser action requested"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarayıcı işlemi istendi"
           }
         }
       }
@@ -273,6 +321,22 @@
         }
       }
     },
+    "Finished" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tamamlandı"
+          }
+        }
+      }
+    },
     "Form fields" : {
       "localizations" : {
         "en" : {
@@ -317,6 +381,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fikirler incelemeye hazır."
+          }
+        }
+      }
+    },
+    "In progress" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In progress"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sürüyor"
           }
         }
       }
@@ -369,6 +449,38 @@
         }
       }
     },
+    "Latest recorded step:" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest recorded step:"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydedilen son adım:"
+          }
+        }
+      }
+    },
+    "Mac action requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac action requested"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac işlemi istendi"
+          }
+        }
+      }
+    },
     "Mac control" : {
       "localizations" : {
         "en" : {
@@ -381,6 +493,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac’i kontrol etme"
+          }
+        }
+      }
+    },
+    "Max asked for a decision before proceeding." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max asked for a decision before proceeding."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max devam etmeden önce karar vermeni istedi."
           }
         }
       }
@@ -417,6 +545,86 @@
         }
       }
     },
+    "Max couldn’t finish this run." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t finish this run."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu çalışmayı tamamlayamadı."
+          }
+        }
+      }
+    },
+    "Max finished this run." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max finished this run."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu çalışmayı tamamladı."
+          }
+        }
+      }
+    },
+    "Max hasn’t finished this run yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max hasn’t finished this run yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu çalışmayı henüz tamamlamadı."
+          }
+        }
+      }
+    },
+    "Max paused this run for your approval." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max paused this run for your approval."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max onayını beklemek için çalışmayı duraklattı."
+          }
+        }
+      }
+    },
+    "This run was interrupted before it finished." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This run was interrupted before it finished."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu çalışma tamamlanmadan kesintiye uğradı."
+          }
+        }
+      }
+    },
     "Max restarted before this finished." : {
       "localizations" : {
         "en" : {
@@ -429,6 +637,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu iş bitmeden Max yeniden başladı."
+          }
+        }
+      }
+    },
+    "Memory edit requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory edit requested"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bellek düzenlemesi istendi"
+          }
+        }
+      }
+    },
+    "Memory search requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory search requested"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bellek araması istendi"
+          }
+        }
+      }
+    },
+    "No steps were recorded for this run." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No steps were recorded for this run."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu çalışma için adım kaydedilmedi."
           }
         }
       }
@@ -465,6 +721,70 @@
         }
       }
     },
+    "Open approval" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open approval"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayı aç"
+          }
+        }
+      }
+    },
+    "Open conversation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open conversation"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbeti aç"
+          }
+        }
+      }
+    },
+    "Opens run details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens run details"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışma ayrıntılarını açar"
+          }
+        }
+      }
+    },
+    "Page requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page requested"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayfa açma isteği"
+          }
+        }
+      }
+    },
     "Row %lld" : {
       "localizations" : {
         "en" : {
@@ -493,6 +813,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Satır %1$lld, sütun %2$lld"
+          }
+        }
+      }
+    },
+    "Run details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Run details"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Çalışma ayrıntıları"
           }
         }
       }
@@ -545,6 +881,22 @@
         }
       }
     },
+    "Showing the most recent steps." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing the most recent steps."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En son adımlar gösteriliyor."
+          }
+        }
+      }
+    },
     "Site" : {
       "localizations" : {
         "en" : {
@@ -557,6 +909,86 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Site"
+          }
+        }
+      }
+    },
+    "Status unavailable" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status unavailable"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durum bilinmiyor"
+          }
+        }
+      }
+    },
+    "Step details" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Step details"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adım ayrıntıları"
+          }
+        }
+      }
+    },
+    "Steps" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adımlar"
+          }
+        }
+      }
+    },
+    "Steps aren’t available for this run." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps aren’t available for this run."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu çalışmanın adımları kullanılamıyor."
+          }
+        }
+      }
+    },
+    "Steps couldn’t be loaded." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Steps couldn’t be loaded."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adımlar yüklenemedi."
           }
         }
       }
@@ -589,6 +1021,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tablo"
+          }
+        }
+      }
+    },
+    "The approval was no longer pending after this step." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The approval was no longer pending after this step."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adımdan sonra onay isteği beklemede değildi."
           }
         }
       }
@@ -715,6 +1163,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu sohbet başka bir cihazda silindi. Gönderilmemiş metnin mesaj alanında."
+          }
+        }
+      }
+    },
+    "This records what Max requested, not whether it succeeded." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This records what Max requested, not whether it succeeded."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kayıt Max’in ne istediğini gösterir; işlemin başarılı olup olmadığını göstermez."
+          }
+        }
+      }
+    },
+    "This version of Max doesn’t recognize the run’s status." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version of Max doesn’t recognize the run’s status."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in bu sürümü çalışmanın durumunu tanımıyor."
+          }
+        }
+      }
+    },
+    "This version of Max doesn’t recognize the step’s kind." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This version of Max doesn’t recognize the step’s kind."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in bu sürümü adımın türünü tanımıyor."
           }
         }
       }
@@ -847,6 +1343,22 @@
         }
       }
     },
+    "Unrecognized step" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unrecognized step"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilinmeyen adım"
+          }
+        }
+      }
+    },
     "Update Max on the Mac: maxd no longer speaks API version %lld." : {
       "localizations" : {
         "en" : {
@@ -907,6 +1419,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Web’de gezinme"
+          }
+        }
+      }
+    },
+    "Web search requested" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web search requested"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web araması istendi"
           }
         }
       }

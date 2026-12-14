@@ -33,6 +33,7 @@ from maxd.api.responses import (
 )
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import EngineClosing, RunLauncher
+from maxd.api.run_steps import register_run_steps
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.diagnostics.current import request_id_of, write_line
@@ -202,6 +203,7 @@ def register_routes(
     register_conversations(protected, parts.conversation_store, parts.run_store)
     _register_message_route(protected, parts.launcher)
     register_run_events(protected, parts.run_store, settings)
+    register_run_steps(protected, settings.database_path)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)

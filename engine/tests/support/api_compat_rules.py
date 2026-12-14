@@ -44,6 +44,13 @@ def both(old: Verdict, new: Verdict, detail: str) -> list[Difference]:
     return [Difference(OLD_APP, old, detail), Difference(NEW_APP, new, detail)]
 
 
+def added_route(route: str, operation: JsonObject) -> list[Difference]:
+    """Only exempt the optional read with a tested MaxKit missing-route fallback."""
+    if route == "GET /v1/runs/{run_id}/steps" and operation.get("x-max-optional") is True:
+        return both("compatible", "compatible", f"{route}: optional read added")
+    return both("compatible", "breaking", f"{route}: route added")
+
+
 def _unique(values: list[JsonValue]) -> list[JsonValue]:
     return list({repr(value): value for value in values}.values())
 

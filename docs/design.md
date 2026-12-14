@@ -258,7 +258,10 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:
   `surfaceMuted` with a `textPrimary` glyph; scheduled and failed: their color at 15%), a one-line title
   with the `HH:mm` time trailing, and up to two lines saying which side chat or schedule it came from and
-  what Max did — never the main chat, and "Replied" only beside another action; no dividers. Approvals:
+  what Max did — never the main chat, and "Replied" only beside another action; no dividers. Each Activity
+  row opens the same detail sheet on Mac and iPhone: a labeled status chip, a short summary, then recorded
+  steps in order. A step opens a local detail view and says when it was recorded and whether it is a request
+  or a milestone. The sheet can open the chat or the pending approval when one is available. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
   engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser

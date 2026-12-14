@@ -56,7 +56,7 @@ final class MaxMacUITests: XCTestCase {
         assertActivityLoaded(in: app)
     }
 
-    /// A waiting scheduled run's activity row opens the Onaylar panel.
+    /// A waiting run's detail links to the approval panel.
     ///
     /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: seeding a scheduled run
     /// that is waiting on an approval needs engine support that does not
@@ -78,11 +78,13 @@ final class MaxMacUITests: XCTestCase {
         E2EHarness.openSidebarDestination("activity", in: app)
         assertActivityLoaded(in: app)
 
-        // A row that carries an approval ("Waiting for your approval: …")
-        // is a button that opens the approval.
+        // A waiting row opens run details; its approval action opens the panel.
         let row = app.buttons[E2EHarness.ID.activityApprovalRow].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "waiting activity row not found")
         E2EHarness.activate(row)
+        let openApproval = app.buttons["activity-detail-approval"]
+        XCTAssertTrue(openApproval.waitForExistence(timeout: 5), "run detail has no approval action")
+        E2EHarness.activate(openApproval)
 
         // The Approvals inspector opens on the chat: its pending row and
         // the row's allow button are the proof, not the toolbar button
