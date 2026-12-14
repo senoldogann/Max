@@ -224,7 +224,13 @@ struct ProfileSheet: View {
             }
         case .schedules:
             if let schedulesSession {
-                SchedulesScreen(embeddedSession: schedulesSession)
+                SchedulesScreen(
+                    embeddedSession: schedulesSession,
+                    onOpenConversation: { id in
+                        dismiss()
+                        onOpenConversation(id)
+                    }
+                )
             } else {
                 unavailable
             }

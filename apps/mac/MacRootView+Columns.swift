@@ -57,7 +57,10 @@ extension MacRootView {
     @ViewBuilder
     var schedulesColumn: some View {
         if let schedulesSession {
-            SchedulesScreen(session: schedulesSession)
+            SchedulesScreen(
+                session: schedulesSession,
+                onOpenConversation: { openSideChat($0) }
+            )
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -71,7 +74,7 @@ extension MacRootView {
             ActivityScreen(
                 session: activitySession,
                 onOpenApproval: openApprovalFromActivity,
-                onOpenConversation: openSideChat
+                onOpenConversation: { openSideChat($0) }
             )
         } else {
             ProgressView()
@@ -85,7 +88,7 @@ extension MacRootView {
         if let feedSession {
             MacFeedScreen(
                 session: feedSession,
-                onOpenConversation: openSideChat,
+                onOpenConversation: { openSideChat($0, runID: $1) },
                 onOpenSchedules: { selection = .schedules }
             )
         } else {
