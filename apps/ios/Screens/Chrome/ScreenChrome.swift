@@ -93,6 +93,7 @@ struct MainScreenChrome: ViewModifier {
                 ChatShareControl(session: chatSession)
             }
             Button(contextLabel) { onOpenProfile() }
+                .accessibilityIdentifier("chrome-context-open-profile")
         } label: {
             CircleIconLabel(icon: contextIcon, diameter: MaxTheme.Spacing.chromeButtonSize)
                 .frame(
