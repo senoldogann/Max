@@ -27,6 +27,7 @@ from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.ideas.store import IdeaStoreError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -97,11 +98,14 @@ class RunPlan:
     queued, so a queued chat reads the files and the clock at its turn.
     ``prompt_version`` is the system prompt version a run built on Max's own
     prompt records then; a run on its own prompt (tidy, ideas) has none.
+    ``choice`` is the model and effort this run asks for: the settings value,
+    or the schedule's own override.
     """
 
     prompt: Callable[[], ProviderPrompt]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
+    choice: ModelChoice
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
 
@@ -189,7 +193,7 @@ async def _stream_run(
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
-    events = provider.stream(prompt.history, prompt.system, mcp)
+    events = provider.stream(prompt.history, prompt.system, mcp, plan.choice)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
@@ -309,7 +313,7 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
@@ -338,13 +342,37 @@ async def execute_run(
         finally:
             broker.end_run(run.run_id)
     desktop_failure = failure is not None and failure.desktop
-    # Never publish a terminal event while its tool token is still
-    # authorized: the lease above has ended before this commit starts.
-    # The committed outcome, a private reply's own commit and the
-    # schedule bookkeeping are one durable step: a stop cancelling this
-    # task while they are saved must not separate them, so the commit
-    # runs shielded and a cancel waits for it, as persist_event protects
-    # a write.
+    outcome, finalized, schedule_failures = await _commit_shielded(
+        settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
+    )
+    if finalized:
+        await _notify_ended(
+            notify, record, outcome, owner_visible, desktop_failure, schedule_failures
+        )
+
+
+async def _commit_shielded(
+    settings: Settings,
+    record: Run,
+    outcome: _Outcome,
+    plan: RunPlan,
+    finalize: FinalizeRun,
+    notify: "PushNotifier | None",
+    owner_visible: bool,
+    desktop_failure: bool,
+) -> tuple[_Outcome, bool, int | None]:
+    """Commit the outcome shielded from a stop cancelling this task.
+
+    Never publish a terminal event while its tool token is still
+    authorized: the lease has ended before this commit starts. The
+    committed outcome, a private reply's own commit and the schedule
+    bookkeeping are one durable step: a stop cancelling this task
+    while they are saved must not separate them, so the commit runs
+    shielded and a cancel waits for it, as persist_event protects a
+    write. A cancel that meets a finished commit still notifies
+    before it propagates; a commit failure with no cancel raises
+    FinalWriteFailed for the launcher.
+    """
     commit = asyncio.ensure_future(
         _commit_outcome(
             settings.database_path,
@@ -356,7 +384,7 @@ async def execute_run(
         )
     )
     try:
-        outcome, finalized, schedule_failures = await asyncio.shield(commit)
+        return await asyncio.shield(commit)
     except asyncio.CancelledError:
         await asyncio.wait({commit})
         if (commit_error := commit.exception()) is not None:
@@ -380,10 +408,6 @@ async def execute_run(
         # so the stop, watchdog or shutdown ending it writes the
         # ending; only a commit failure with no cancel reaches here.
         raise FinalWriteFailed(f"final write failed: {type(error).__name__}") from error
-    if finalized:
-        await _notify_ended(
-            notify, record, outcome, owner_visible, desktop_failure, schedule_failures
-        )
 
 
 async def _commit_outcome(

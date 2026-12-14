@@ -350,4 +350,53 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    # Migration 21 (task 340): owner steering. A queued owner message a
+    # running chat run took in at a tool boundary ends done without its
+    # own reply; steered_into names the run that received it. Nullable,
+    # so every other run keeps NULL. Additive only.
+    """
+    ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
+    """,
+    # Migration 22 (task 341): the Claude model and effort one schedule may
+    # pin for its runs. NULL follows the settings; an empty model and
+    # 'default' ask the CLI for its own choice. Additive only.
+    """
+    ALTER TABLE schedules ADD COLUMN model TEXT
+        CHECK (model IS NULL OR length(model) <= 100);
+    ALTER TABLE schedules ADD COLUMN effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high'));
+    """,
+    # Migration 23 (task 565): a conversation's kind is stored, set at
+    # creation, instead of deriving its origin from its runs. Backfill:
+    # engine where title_kind names an engine job, schedule where the old
+    # derivation (a run with a schedule_id) said scheduled, chat
+    # otherwise. The default keeps older writers that name no kind
+    # creating owner chats; every current writer sets it explicitly.
+    """
+    ALTER TABLE conversations ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine'));
+    UPDATE conversations SET kind = CASE
+        WHEN title_kind IN ('ideas', 'memory_tidy') THEN 'engine'
+        WHEN EXISTS (SELECT 1 FROM runs r
+            WHERE r.conversation_id = conversations.id
+            AND r.schedule_id IS NOT NULL) THEN 'schedule'
+        ELSE 'chat' END;
+    CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+    """,
+    # Migration 24 (task 566): every schedule runs in one home chat.
+    # ``schedules.conversation_id`` points at it; deleting the home
+    # chat nulls the pointer (ON DELETE SET NULL) and the next run
+    # creates a fresh dedicated chat. Existing schedules keep NULL
+    # (no backfill) and get a dedicated home on their next run. A
+    # scheduled run's user turn is stored with kind
+    # 'scheduled_event' so history bounding and the API can tell it
+    # from an owner turn without a join; every other message keeps
+    # NULL.
+    """
+    ALTER TABLE schedules ADD COLUMN conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    ALTER TABLE messages ADD COLUMN kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event');
+    """,
 )

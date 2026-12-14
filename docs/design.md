@@ -11,6 +11,13 @@ branding: avatar, illustrations and colors for identity are Max's own.
 - Outline icons only, one stroke weight everywhere.
 - System font (SF Pro, Dynamic Type). Monospace (SF Mono) only for metadata: dates, codes, card subtitles.
 - No emoji in UI chrome.
+- One place per thing. A piece of information or a control shows in one place at a time. It moves elsewhere
+  only while its own place is out of sight. For example, the Approvals segment lists the approvals whose chat
+  card is not on screen; the rail's status dot shows on pages where the status pill is hidden. Before adding a
+  second copy, remove or reuse the first.
+- Simple, and never at the cost of use. Usability, accessibility (VoiceOver labels, Dynamic Type, contrast,
+  Reduce Motion, keyboard on the Mac), speed and performance come before looks. A visual idea that loses any of
+  them is changed until it does not.
 
 ## Color tokens
 
@@ -150,13 +157,13 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
     Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
     schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
-  - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running). Menu rows: `app-window`
-    (Open Max), `panel-right` (Show live view).
+  - Menu bar status: `circle-dot` (idle), `zap` (working), `bell` (needs you), `circle-alert` (not running).
+    Menu rows: `app-window` (Open Max), `panel-right` (Show live view).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
-    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`, `list-checks` (Mac
-    setup), `chevrons-up-down` (a choice row's pop-up on the phone).
+    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `info` (about), `chevron-right`,
+    `list-checks` (Mac setup), `chevrons-up-down` (a choice row's pop-up on the phone).
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
@@ -194,13 +201,18 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
   safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
   the same way it does under the top chrome. While the
-  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
-  was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
+  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, why it
+  probably is (the phone offline, Tailscale off, the Mac asleep, or the Mac off the network, with the last time it
+  answered), when the chat was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
   "Waiting in line" caption. The caption disappears when work starts; the current reply stays above
-  the waiting turn. Mac and iPhone use the same timeline and send behavior.
+  the waiting turn. Mac and iPhone use the same timeline and send behavior. A long press on the phone and a right
+  click on the Mac open the message menu: "Edit" and "Ask again" on the owner's message, "Ask again" on a reply.
+  Edit moves the message's text into the composer, which says "Editing your message" in a `surfaceMuted` row
+  above it, with a "Cancel" capsule that gives the composer back; sending replaces the message and Max answers
+  it again.
   While a run in this chat drives the browser, the transcript's last item is one live browser card: a globe header
   with the "Browser" title and the current step in a 48 pt tile, the live frame at the stream's aspect ratio, and an
   "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
@@ -300,6 +312,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
   accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
   device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.
+  About is one card of value rows without icons or chevrons: the app's version and build, then the version of
+  Max on the Mac, which reads "Not available" while no engine answers.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left (a "Done" capsule on the
   Mac), title centered in `sheetTitle`, an Edit capsule on the right; an italic `rowSubtitle` "About this file"
   note above the rendered Markdown. The editor page puts Cancel (`surfaceMuted`) and Save (`userBubble`)
@@ -347,20 +361,23 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
 
 Settings is a `Settings` scene with a
 sidebar of sections — Devices, Permissions, Appearance and Dictation first, matching the iOS Settings list,
-then the Mac-only Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
+then the Mac-only Claude, Reports and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
 The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt
 circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's
 actions sit in a trailing `ellipsis` menu and in its context menu.
 
-The onboarding window is the same grouped form as Setup: background, macOS permissions and dictation, each
+The onboarding window is the same grouped form as Setup: background, macOS permissions, power and dictation, each
 grant with its status and "Open System Settings" only while it is missing. "Done" turns on once Accessibility
-and Screen Recording are granted; "Not now" only closes the window.
+and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
+while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 
 A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
-and the words in `textPrimary` (idle, working with a task count, or not running), a warning row with "Fix" only
-while Max is not running in the background, "Open Max" and "Show live view" as Lucide menu rows, and a
-destructive "Stop everything" that asks before it stops every task. The question is inline in the panel, not a
-sheet: no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
-its menu is open, so a closed menu sends no traffic. Before the first poll, and again after the menu closes, the
-status line says "Max" with a neutral glyph, because an unknown state is not "not running".
+and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
+running), a warning row with "Fix" only while Max is not running in the background, "Open Max" and "Show live
+view" as Lucide menu rows, and a destructive "Stop everything" that asks before it stops every task. The question
+is inline in the panel, not a sheet: no dialog over a menu bar panel, so a mouse click always lands. The item's
+state is the app's own, polled for as long as Max runs, so the glyph in the bar and the Dock badge (the needs-you
+count) follow work that ends or waits with no window and no menu open; the panel adds the kill switch and refreshes
+the agent and install rows only while it is up. Before the first poll the status line says "Max" with a neutral
+glyph, because an unknown state is not "not running".

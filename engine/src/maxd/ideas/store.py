@@ -25,7 +25,8 @@ class IdeaStoreError(RuntimeError):
     """
 
 
-_MAX_OPEN = 20
+#: Open ideas kept, and the count at which no automatic attempt is due.
+MAX_OPEN_IDEAS = 20
 #: Dismissed keys kept, oldest dropped first: months of daily batches.
 _MAX_DISMISSED = 500
 
@@ -35,10 +36,18 @@ class _State(BaseModel):
 
     version: Literal[1] = 1
     last_attempt: date | None = None
-    ideas: list[StoredIdea] = Field(default_factory=list, max_length=_MAX_OPEN)
+    ideas: list[StoredIdea] = Field(default_factory=list, max_length=MAX_OPEN_IDEAS)
     #: :func:`idea_key` of every idea the owner dismissed, oldest first. A
     #: file written before dismissals were kept has none.
     dismissed: list[str] = Field(default_factory=list, max_length=_MAX_DISMISSED)
+
+
+@dataclass(frozen=True, slots=True)
+class Allowance:
+    """The stored daily allowance: the last attempt and the open count."""
+
+    last_attempt: date | None
+    open_count: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +104,22 @@ def _without(ideas: list[StoredIdea], idea_id: str) -> list[StoredIdea]:
     return [idea for idea in ideas if idea.id != idea_id]
 
 
+def restored_state(state: _State, idea: StoredIdea, retired: tuple[IdeaSpec, ...]) -> _State:
+    """``state`` with ``idea`` open again and its retired key un-dismissed.
+
+    Undoes ``take``: the idea is open again, once, and a built-in idea's key
+    is no longer dismissed. Restoring twice keeps one copy.
+    """
+    key = idea_key(idea.spec)
+    dismissed = (
+        [item for item in state.dismissed if item != key]
+        if known_idea(retired, [idea], [])
+        else state.dismissed
+    )
+    ideas = [idea, *_without(state.ideas, idea.id)][:MAX_OPEN_IDEAS]
+    return _State(last_attempt=state.last_attempt, ideas=ideas, dismissed=dismissed)
+
+
 @dataclass(frozen=True, slots=True)
 class IdeaStore:
     """Atomic file store; routes call it on worker threads, off the event loop.
@@ -130,13 +155,18 @@ class IdeaStore:
         # A replace is atomic, so a read needs no lock.
         return self._read().ideas
 
+    def allowance(self) -> Allowance:
+        """The stored allowance the daily decision reads, in one snapshot."""
+        current = self._read()
+        return Allowance(current.last_attempt, len(current.ideas))
+
     def reserve(self, day: date, manual: bool) -> Reservation:
         """Reserve one local day before provider access so a restart cannot repeat it."""
         with self._lock:
             current = self._read()
             if not manual and (
                 (current.last_attempt is not None and current.last_attempt >= day)
-                or len(current.ideas) >= _MAX_OPEN
+                or len(current.ideas) >= MAX_OPEN_IDEAS
             ):
                 return Reservation(False, current.last_attempt)
             last = max(current.last_attempt or day, day)
@@ -165,7 +195,7 @@ class IdeaStore:
                 StoredIdea.new(uuid4().hex, now, spec, zone)
                 for spec in fresh_ideas(batch, current.ideas, current.dismissed)
             ]
-            ideas = (fresh + current.ideas)[:_MAX_OPEN]
+            ideas = (fresh + current.ideas)[:MAX_OPEN_IDEAS]
             self._write(
                 _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed)
             )
@@ -182,7 +212,7 @@ class IdeaStore:
             current = self._read()
             if known_idea(variants, current.ideas, current.dismissed):
                 return False
-            if len(current.ideas) >= _MAX_OPEN:
+            if len(current.ideas) >= MAX_OPEN_IDEAS:
                 return False
             idea = StoredIdea.new(uuid4().hex, now, spec, zone)
             self._write(
@@ -229,11 +259,8 @@ class IdeaStore:
                 )
             return idea
 
-    def restore(self, idea: StoredIdea) -> None:
-        """Put an idea back if a synchronous accept failed before dispatch."""
+    def restore(self, idea: StoredIdea, retired: tuple[IdeaSpec, ...]) -> None:
+        """Put an idea back if a synchronous accept failed before dispatch,
+        removing the retired key ``take`` added for a built-in idea."""
         with self._lock:
-            current = self._read()
-            ideas = [idea, *current.ideas][:_MAX_OPEN]
-            self._write(
-                _State(last_attempt=current.last_attempt, ideas=ideas, dismissed=current.dismissed)
-            )
+            self._write(restored_state(self._read(), idea, retired))

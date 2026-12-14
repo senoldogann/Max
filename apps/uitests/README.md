@@ -28,7 +28,9 @@ mutate engine state:
    the short `30`. A slow runner can show the card near the end of a short
    window, and the click then lands after expiry; the expire
    test keeps the short window, so a long one there fails it instead of
-   hiding an expiry regression.
+   hiding an expiry regression. The Mac act window also runs the menu bar
+   status test (task 446), which needs one waiting approval to see the
+   needs-you state.
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
@@ -94,6 +96,38 @@ that is not a whole number of at most 6 digits or has a leading zero, and a
 `MAX_E2E_START_SECONDS` or `UI_TEST_LAUNCH_ATTEMPTS` of 0. `ARTIFACT_MAX_MB=0`
 keeps only the logs of a failed phase: every result bundle is dropped. A hand
 run of `e2e-maxd.sh` does not check them.
+
+## The screen tour
+
+`apps/scripts/mac-screen-tour.sh` saves one screenshot of every Mac page, so the
+Mac can be compared with `docs/design.md` (macOS) and the Mac mockup without
+launching it. A plain `xcodebuild test` skips the tour; `MAX_E2E_TOUR` picks its
+pass:
+
+- `chat` (the chat fixture): the welcome window, the chat with history, the Live
+  view and Approvals inspectors, Activity, Feed, Ideas, Goals, Schedules,
+  Settings → Devices, Permissions and Appearance, and the menu bar panel.
+- `approvals` (the approvals fixture with `MAX_E2E_APPROVALS=1`): a pending
+  card, then the same card in the Approvals inspector.
+
+Each test launches the app light and then dark (`-appearance`), so one run
+holds two appearances; the script runs English and Turkish, four `xcodebuild`
+runs in all. Every stop asserts accessibility identifiers only, never words. The
+screenshot's name is `<page>-<appearance>-<language>`, kept whatever the test's
+outcome.
+
+The PNGs are exported from each result bundle with
+`xcrun xcresulttool export attachments` and renamed by
+`apps/scripts/mac-screen-tour-export.py`; the folder is
+`UI_TEST_ARTIFACTS_DIR/mac-screen-tour` (default
+`${TMPDIR:-/tmp}/max-ui-artifacts`). The `ui tests (mac)` job uploads it as the
+`mac-screen-tour` artifact on every run of the script, pass or fail. A failing
+tour does not stop the export: the pages reached before the failure are still
+kept, and the script exits with the test's status. `docs/mac-tour-findings.md`
+holds the findings read from that artifact.
+
+The tour needs Automation Mode, like the other Mac UI tests, and 8770/8771 free.
+No Mac UI test runs on the owner's Mac: CI only.
 
 ## What a failed phase keeps
 

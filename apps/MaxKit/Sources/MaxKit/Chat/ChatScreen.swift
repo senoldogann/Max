@@ -61,6 +61,9 @@ public struct ChatScreen: View {
     /// composer's surface and the offline row keep their opaque `surface` fills.
     private var composerArea: some View {
         VStack(spacing: 8) {
+            if session.editingMessageID != nil {
+                ChatEditingRow(onCancel: { session.cancelEditingMessage() })
+            }
             Composer(
                 text: draftBinding,
                 placeholder: composerPlaceholder,
@@ -124,8 +127,16 @@ public struct ChatScreen: View {
     @ViewBuilder
     private var readOnlyStatus: some View {
         if session.isReadOnly, let savedAt = session.cacheSavedAt {
+            // One instant for the cause and for the times the line shows.
+            let now = Date.now
             ChatOfflineRow(
-                savedText: relativeTimeText(savedAt, now: .now, calendar: .current, locale: locale),
+                notice: chatOfflineNotice(
+                    cause: session.lostCause(now: now),
+                    savedAt: savedAt,
+                    now: now,
+                    calendar: calendar,
+                    locale: locale
+                ),
                 isRetrying: session.isLoading,
                 onRetry: { Task { await session.start() } }
             )
@@ -266,9 +277,76 @@ public struct ChatScreen: View {
         switch row {
         case .message(let message):
             messageRow(message, separator: separators[message.id])
+        case .recoveryStep(let step):
+            ChatRecoveryRow(step: step, locale: locale)
+                .frame(maxWidth: .infinity, alignment: .leading)
         case .approval(let approval):
             ApprovalCard(approval: approval) { allow in
                 Task { await session.decideApproval(id: approval.id, allow: allow) }
+            }
+        }
+    }
+
+    /// Whether the message is a reply the owner can copy, share or hear.
+    private func offersReplyActions(_ message: ChatMessage) -> Bool {
+        !message.role.isOwner && !message.text.isEmpty
+    }
+
+    /// The bubble, with the message's menu when this message can be revised.
+    /// A menu is attached only when it has something in it, so a chat that
+    /// cannot revise a message opens no empty menu.
+    @ViewBuilder
+    private func messageBubble(_ message: ChatMessage) -> some View {
+        let bubble = MessageBubble(
+            message,
+            popsIn: popsIn(message),
+            numberedQuestionID: numberedQuestionID(for: message),
+            onChooseQuestion: { question, option in answer(question, option) },
+            onPopped: {
+                // Mark it after the pop, so the mark cannot cut it short.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    poppedReplyIDs.insert(message.id)
+                }
+            }
+        )
+        .equatable()
+        if session.canRevise(message) || offersReplyActions(message) {
+            bubble.contextMenu { messageMenu(message) }
+        } else {
+            bubble
+        }
+    }
+
+    /// What the owner can do with one message: edit their own text, or ask for
+    /// another answer to the turn, from either side of it.
+    @ViewBuilder
+    private func messageMenu(_ message: ChatMessage) -> some View {
+        if offersReplyActions(message) {
+            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
+            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
+            ShareLink(item: message.text) { Text(localized("Share")) }
+            if session.isSpeakingReply {
+                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking")) }
+            } else {
+                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud")) }
+            }
+        }
+        if session.canRevise(message) {
+            if message.role.isOwner {
+                Button {
+                    session.beginEditingMessage(message.id)
+                } label: {
+                    Text(localized("Edit"))
+                }
+                // The message's text goes into the composer, so it waits for an
+                // empty one: a half-typed message is never thrown away.
+                .disabled(!session.canMoveToComposer)
+            }
+            Button {
+                Task { await session.askAgain(messageID: message.id) }
+            } label: {
+                Text(localized("Ask again"))
             }
         }
     }
@@ -282,20 +360,7 @@ public struct ChatScreen: View {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
-            MessageBubble(
-                message,
-                popsIn: popsIn(message),
-                numberedQuestionID: numberedQuestionID(for: message),
-                onChooseQuestion: { question, option in answer(question, option) },
-                onPopped: {
-                    // Mark it after the pop, so the mark cannot cut it short.
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(450))
-                        poppedReplyIDs.insert(message.id)
-                    }
-                }
-            )
-            .equatable()
+            messageBubble(message)
             queuedCaptionLine(for: message)
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
@@ -310,6 +375,20 @@ public struct ChatScreen: View {
                 .disabled(session.isReadOnly || !session.draft.isEmpty)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+        }
+    }
+
+    /// The reply menu's speak item: read this reply aloud, or stop what
+    /// is being read. The language is the dictation language, the same
+    /// one a spoken send's reply is read in.
+    private func toggleReadAloud(_ message: ChatMessage) {
+        if session.isSpeakingReply {
+            session.stopSpeaking()
+        } else {
+            session.readAloud(
+                message,
+                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            )
         }
     }
 

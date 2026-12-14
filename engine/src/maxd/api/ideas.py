@@ -1,6 +1,7 @@
 """Owner-facing suggestions: generation never dispatches an action."""
 
 import asyncio
+import logging
 from collections.abc import Callable
 from typing import Literal
 
@@ -10,6 +11,7 @@ from pydantic import AwareDatetime, BaseModel
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.responses import CreatedRun
+from maxd.api.run_launch import RunLauncher
 from maxd.engine_closing import EngineClosing
 from maxd.ideas.models import StoredIdea
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
@@ -17,9 +19,10 @@ from maxd.ideas.store import IdeaStoreError
 from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName as EngineProviderName
-from maxd.store import ConversationStore
-from maxd.store.conversation_delete import delete_conversation
+from maxd.store.chat_queue import accept_new_chat
 from maxd.store.goals import ScheduleStore
+
+_LOG = logging.getLogger(__name__)
 
 
 class IdeaOut(BaseModel):
@@ -115,22 +118,39 @@ def _accept(
 
     if launcher.provider is None:
         raise HTTPException(503, detail="No provider is available.")
-    # A restarting engine refuses admission; check before the chat exists,
-    # and delete it if the restart begins between here and admission, so
-    # a refused accept leaves no empty titled chat behind.
+    # One transaction opens the chat and queues the prompt; once it commits
+    # the idea is dispatched, so _accept never half-creates a chat.
+    conversation_id, run_id = _new_chat(launcher, spec.title, spec.prompt)
+    return AcceptedChatIdea(kind="chat", conversation_id=conversation_id, run_id=run_id)
+
+
+def _new_chat(launcher: RunLauncher, title: str, text: str) -> tuple[str, str]:
+    """Open a chat with its first message queued, then advance it.
+
+    The chat, message and queued run commit in one transaction before
+    anything can fail here; a failure while claiming that run is not a
+    failed dispatch: a transient store error while claiming it is
+    retried on the advance schedule; any other failure is logged, and
+    the committed ids are still returned. Refusing to close happens
+    before the commit, so a restarting engine creates nothing.
+    """
     launcher.refuse_when_closing()
-    conversations = ConversationStore(launcher.settings.database_path)
-    chat = conversations.create_conversation(spec.title)
+    conversation_id, run_id = accept_new_chat(
+        launcher.settings.database_path, title, text, launcher.settings.provider
+    )
     try:
-        updated = conversations.update_conversation(chat.id, None, "ask_risky")
-        run_id = None if updated is None else launcher.interactive(chat.id, spec.prompt, None)
-    except EngineClosing:
-        _ = delete_conversation(launcher.settings.database_path, chat.id)
-        raise
-    if run_id is None:
-        _ = delete_conversation(launcher.settings.database_path, chat.id)
-        raise HTTPException(409, detail="The new conversation is unavailable.")
-    return AcceptedChatIdea(kind="chat", conversation_id=chat.id, run_id=run_id)
+        launcher.advances.advance(conversation_id)
+    except Exception as error:
+        _LOG.error(
+            "accepted_chat_advance_failed",
+            extra={
+                "run_id": run_id,
+                "conversation_id": conversation_id,
+                "error_type": type(error).__name__,
+            },
+            exc_info=error,
+        )
+    return conversation_id, run_id
 
 
 def register_ideas(
@@ -172,8 +192,8 @@ def register_ideas(
         try:
             return _accept(ideas, idea, schedules, changed)
         except EngineClosing:
-            await _off_loop(lambda: ideas.store.restore(idea))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
             raise HTTPException(503, detail="engine is stopping") from None
         except Exception:
-            await _off_loop(lambda: ideas.store.restore(idea))
+            await _off_loop(lambda: ideas.store.restore(idea, MORNING_SUMMARY_VARIANTS))
             raise

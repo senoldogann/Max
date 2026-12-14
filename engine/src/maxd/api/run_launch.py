@@ -3,14 +3,19 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, ValuesView
 from datetime import datetime
 from functools import partial
 
 from maxd.agent.local_time import system_zone
-from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
+from maxd.agent.prompt import (
+    PROMPT_VERSION,
+    TOOL_FREE_BASE_PROMPT,
+    base_system_prompt,
+    chat_working_prompt,
+)
 from maxd.api.chat_advance import ChatAdvances
-from maxd.api.run_crash import crashed_run_event, end_crashed_run
+from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
     RunPlan,
@@ -29,17 +34,18 @@ from maxd.api.run_limits import RunKind, RunLimits
 from maxd.api.run_stop import RunStopper
 from maxd.api.run_tabs import RunTabCloser, RunTabs
 from maxd.api.run_watchdogs import RunWatchdogs, StopOutcome
+from maxd.api.scheduled_launch import scheduled_claim
 from maxd.api.scheduled_queue import ScheduledQueue
 from maxd.api.text_job import PrivateReply, TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
-from maxd.desktop.service import DesktopError
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
+from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
-from maxd.schedules.models import ScheduleOut
+from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
@@ -48,6 +54,7 @@ from maxd.store.chat_queue import (
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
 logger = logging.getLogger(__name__)
@@ -81,7 +88,6 @@ class RunLauncher:
         self.settings = settings
         self.provider = provider
         self._now = now
-        self.tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
@@ -108,13 +114,24 @@ class RunLauncher:
         self._closing = False
         self._stopping_all = 0
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
+        # Waiting runs a stop everything snapshot could not end, by
+        # conversation, in snapshot order (task 473, decision D): they
+        # must never start afterwards, so the next advance of their
+        # chat ends them instead of claiming them. In memory only:
+        # no store column carries the mark across a restart.
+        self._held_waiting: dict[str, list[str]] = {}
         self._blocked_logged: set[tuple[str, str]] = set()
+        self._push_tasks: set[asyncio.Task[None]] = set()
+
+    @property
+    def tasks(self) -> ValuesView[asyncio.Task[None]]:
+        """The runs still in flight, as a read-only view of the one task map."""
+        return self._run_tasks.values()
 
     def _paused(self) -> bool:
         return self._closing or self._stopping_all > 0
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
-        self.tasks.discard(task)
         shutdown_cancelled = task in self._shutdown_cancelled
         self._shutdown_cancelled.discard(task)
         if self._run_tasks.get(run.id) is task:
@@ -129,6 +146,8 @@ class RunLauncher:
                 stopping = shutdown_cancelled or run.id in self._stopper.finalizing()
                 event = crashed_run_event(error, stopping)
                 end_crashed_run(self.settings.database_path, run.id, event)
+                if isinstance(error, FinalWriteFailed):
+                    self._count_unsaved_schedule(run, event)
         finally:
             # Whatever the store did above, the tab closes and the queues move.
             # The keep-awake count drops last, after the queues may have
@@ -142,6 +161,43 @@ class RunLauncher:
             finally:
                 self._keep_awake.run_ended()
 
+    def _count_unsaved_schedule(self, run: Run, event: Error) -> None:
+        """Feed a scheduled run whose final write failed to its streak.
+
+        The run ends ``transient``, a code the streak counts, but the
+        commit that would have counted it is the write that failed, so
+        without this the schedule neither counts the failure nor
+        pushes, and could fail every slot silently. Counting goes
+        through record_schedule_outcome, which logs a store failure
+        instead of raising: the store may be the thing that is
+        failing, and that must not break the done callback's cleanup.
+        The push mirrors _timed_out_schedule; notifier methods only
+        queue a delivery, so the queued task never waits on the
+        network.
+        """
+        if run.schedule_id is None:
+            return
+        schedule_failures = record_schedule_outcome(self.settings.database_path, run, event, False)
+        notify = self._broker.notify
+        if notify is None:
+            return
+        push = asyncio.get_running_loop().create_task(
+            self._push_unsaved_schedule(run, event, schedule_failures)
+        )
+        self._push_tasks.add(push)
+        push.add_done_callback(self._push_tasks.discard)
+
+    async def _push_unsaved_schedule(
+        self, run: Run, event: Error, schedule_failures: int | None
+    ) -> None:
+        notify = self._broker.notify
+        if notify is None:
+            return
+        try:
+            await notify.run_ended(run, event, "", True, schedule_failures)
+        except Exception as error:
+            logger.warning("push_hook_failed", extra={"error": type(error).__name__}, exc_info=True)
+
     async def stop(self, run_id: str) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
         return await self._end(run_id, Error(code="interrupted", message=STOPPED_MESSAGE))
@@ -151,9 +207,17 @@ class RunLauncher:
 
         The finalization is owned by the stopper, not by this caller, so
         cancelling the Stop request cannot abandon the run half-stopped;
-        see ``run_stop`` for the joined-caller outcome.
+        see ``run_stop`` for the joined-caller outcome. A scheduled run
+        stopped while queued in its home chat has no task whose done
+        callback frees its scheduled-concurrency slot, so free it here;
+        a running one's slot frees in ``_task_done`` as before.
         """
-        return await self._stopper.end(run_id, event)
+        outcome = await self._stopper.end(run_id, event)
+        if outcome == "stopped" and run_id not in self._run_tasks:
+            run = RunStore(self.settings.database_path).get_run(run_id)
+            if run is not None and run.schedule_id is not None:
+                self._scheduled.ended(run_id)
+        return outcome
 
     async def _timed_out_schedule(self, run: Run, event: Error) -> None:
         """Feed a scheduled run's timeout to its failure streak and push.
@@ -186,11 +250,16 @@ class RunLauncher:
 
         This ends runs; it does not pause schedules, so a stopped schedule
         still fires at its next slot. A stop that fails does not end the
-        loop: every other run is still stopped, the chats of the failed
-        runs are not advanced (their queued messages belong to the stop),
-        nor retried by an advance that was already waiting to retry, and
-        one ``StopAllIncomplete`` names the failed runs at the end. A
-        later stop of a failed run retries it and advances its chat.
+        loop: every other run is still stopped, including the waiting
+        messages of a chat whose running run could not be stopped, the
+        chats of the failed runs are not advanced (their queued messages
+        belong to the stop), nor retried by an advance that was already
+        waiting to retry, and one ``StopAllIncomplete`` names the failed
+        runs at the end. A waiting message whose own end write failed
+        too is remembered as held: it never starts afterwards, and the
+        next advance of its chat (the owner's next message, a hand
+        stop, the end retry) ends it instead of claiming it. A later
+        stop of a failed run retries it and advances its chat.
 
         The loop is owned here, not by the request, and the caller awaits
         it through a shield, as a single stop's finalization is. The
@@ -239,7 +308,12 @@ class RunLauncher:
                 except Exception as error:
                     logger.error("run_stop_all_failed", extra={"run_id": run.id}, exc_info=error)
                     failed.append((run, error))
+                    if run.status == "queued":
+                        held = self._held_waiting.setdefault(run.conversation_id, [])
+                        if run.id not in held:
+                            held.append(run.id)
                     continue
+                self._forget_held(run)
                 if outcome == "stopped":
                     stopped.append(run.id)
         finally:
@@ -274,7 +348,6 @@ class RunLauncher:
                 finalize,
             )
         )
-        self.tasks.add(task)
         self._run_tasks[run.id] = task
         task.add_done_callback(partial(self._task_done, run))
         self._watchdogs.arm(run.id, kind)
@@ -320,7 +393,12 @@ class RunLauncher:
             raise
 
     def _chat_plan(
-        self, zone: Callable[[], str], history: list[ChatMessage], scheduled: bool = False
+        self,
+        zone: Callable[[], str],
+        history: list[ChatMessage],
+        chat_mode: ApprovalMode | None,
+        scheduled: bool,
+        choice: ModelChoice,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
         base = (
@@ -329,19 +407,33 @@ class RunLauncher:
             else base_system_prompt(self.settings.provider)
         )
         prompt = partial(
-            owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
+            owner_prompt,
+            self.settings.data_dir,
+            chat_working_prompt(base, chat_mode),
+            self._now,
+            zone,
+            history,
+            scheduled,
         )
-        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
+        return RunPlan(prompt, self._access, keep_event, choice, prompt_version=PROMPT_VERSION)
+
+    def _choice(self, schedule: ScheduleOut | None) -> ModelChoice:
+        """A scheduled run may pin its own model and effort; a chat follows the settings."""
+        if schedule is None:
+            return self.settings.claude_choice
+        return resolve_choice(self.settings.claude_choice, schedule.model, schedule.effort)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
-        """Start the memory tidy run on its own conversation and its own tool endpoint.
+        """Start the memory tidy run in the tidy conversation, on its own tool endpoint.
 
-        A fresh conversation keeps earlier assistant turns from becoming instructions; the
-        run sees only the snapshot and records no memory text in its events or reply.
+        The conversation is the one engine conversation every tidy pass
+        reuses, out of the chat list; the run's prompt is built from the
+        snapshot alone, so earlier passes never become instructions, and
+        it records no memory text in its events or reply.
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
         self.refuse_when_closing()
-        conversation = ConversationStore(self.settings.database_path).create_engine_conversation(
+        conversation = ConversationStore(self.settings.database_path).engine_conversation(
             TITLE, "memory_tidy"
         )
         message = MessageRun(conversation.id, PROMPT, self.settings.provider, "full_auto", None)
@@ -349,7 +441,10 @@ class RunLauncher:
             message,
             None,
             lambda _history: RunPlan(
-                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT), access, tidy_event
+                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT),
+                access,
+                tidy_event,
+                self.settings.claude_choice,
             ),
             False,
             "tidy",
@@ -366,7 +461,7 @@ class RunLauncher:
         self.refuse_when_closing()
         if self.provider is None:
             return None
-        chat = ConversationStore(self.settings.database_path).create_engine_conversation(
+        chat = ConversationStore(self.settings.database_path).engine_conversation(
             job.title, job.title_kind
         )
         message = MessageRun(chat.id, job.title, self.settings.provider, "ask_risky", None)
@@ -374,7 +469,9 @@ class RunLauncher:
         started = self._start(
             message,
             None,
-            lambda _history: RunPlan(job.prompt, None, reply.keep, reply.finish),
+            lambda _history: RunPlan(
+                job.prompt, None, reply.keep, self.settings.claude_choice, reply.finish
+            ),
             False,
             "text_job",
         )
@@ -389,11 +486,48 @@ class RunLauncher:
             # The owner's message, sent after stop everything has
             # finished, un-holds the chat it held back, even while its
             # failed start's end write is still retrying: that retry
-            # then advances the oldest waiting message first. Only an
-            # owner message releases.
+            # then advances the chat, ending any waiting message stop
+            # everything held before the owner's new message runs.
+            # Only an owner message releases.
             self.advances.release(conversation_id)
-            self._advance(conversation_id)
+            self._dispatch(conversation_id)
         return run_id
+
+    def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
+        """Cut the chat back to one message and start the run that answers it.
+
+        ``text`` edits the owner's message; ``None`` asks the same turn again.
+        The cut and the new run commit together in ``revise_message``, then the
+        queue claims the run like any other accepted message. Raises
+        ``ChatBusy``, ``MessageNotFound`` or ``NotRevisable`` untouched, so
+        the route can answer with its own words.
+        """
+        self.refuse_when_closing()
+        run_id = revise_message(
+            self.settings.database_path,
+            conversation_id,
+            message_id,
+            text,
+            self.settings.provider,
+        )
+        if run_id is not None:
+            self.advances.release(conversation_id)
+            self._dispatch(conversation_id)
+        return run_id
+
+    def _dispatch(self, conversation_id: str) -> None:
+        """Advance a chat for an owner message that is already durable.
+
+        A transient store error (ending a held waiting message, or
+        the claim itself) must not answer the owner's committed
+        message with a failure or strand it: the advance retry tries
+        again on the bounded schedule, and the held waiting messages
+        stay waiting until their end write lands.
+        """
+        try:
+            self._advance(conversation_id)
+        except (sqlite3.OperationalError, OSError) as error:
+            self.advances.advance_failed(conversation_id, error)
 
     def refuse_when_closing(self) -> None:
         """Every run entry point starts nothing once closing has begun.
@@ -404,9 +538,49 @@ class RunLauncher:
         if self._closing:
             raise EngineClosing
 
+    def _forget_held(self, run: Run) -> None:
+        held = self._held_waiting.get(run.conversation_id)
+        if held is not None and run.id in held:
+            held.remove(run.id)
+            if not held:
+                del self._held_waiting[run.conversation_id]
+
+    def _end_held_waiting(self, conversation_id: str) -> None:
+        """End the waiting messages stop everything held in this chat.
+
+        Each ends with the same ``interrupted`` event a successful
+        stop everything wrote, and only a landed end write (or a row
+        another stop already ended) drops it from the held set: a
+        store error leaves it waiting, propagates to the advance
+        retry, and no claim passes it meanwhile, because the claim
+        would take the oldest waiting message first. A held
+        scheduled run frees its concurrency place once ended.
+        """
+        held = self._held_waiting.get(conversation_id)
+        if not held:
+            return
+        ended: list[str] = []
+        try:
+            for run_id in list(held):
+                RunStore(self.settings.database_path).try_end_run(
+                    run_id, Error(code="interrupted", message=STOPPED_MESSAGE)
+                )
+                held.remove(run_id)
+                ended.append(run_id)
+        finally:
+            if not held:
+                self._held_waiting.pop(conversation_id, None)
+            for run_id in ended:
+                self._scheduled.ended(run_id)
+
     def _advance(self, conversation_id: str) -> None:
         if self._paused():
             return
+        # Before any claim, on every path that advances a chat (the
+        # owner's message, a hand stop, the end retry, a run ending,
+        # a resume): a waiting message stop everything could not end
+        # is ended here, never claimed.
+        self._end_held_waiting(conversation_id)
         path = self.settings.database_path
         while (run := claim_next_chat_message(path, conversation_id)) is not None:
             try:
@@ -438,12 +612,29 @@ class RunLauncher:
             raise QueuedStartFailed from error
 
     def _end_failed_start(self, run_id: str) -> None:
-        _ = RunStore(self.settings.database_path).try_interrupt_run(
-            run_id, "maxd could not start this reply"
+        store = RunStore(self.settings.database_path)
+        run = store.get_run(run_id)
+        message = (
+            "maxd could not start this run"
+            if run is not None and run.schedule_id is not None
+            else "maxd could not start this reply"
         )
+        _ = store.try_interrupt_run(run_id, message)
+        # The termination has committed (or a stop committed it first):
+        # free the scheduled-concurrency place the run reserved when
+        # its row was stored, so later schedules are not stranded
+        # behind a start that already failed. This runs on the
+        # end-write retry too, and only once the write lands: a store
+        # error above propagates before the place is freed. An owner
+        # run holds no place, so ``ended`` is a no-op for it.
+        self._scheduled.ended(run_id)
 
     def _start_queued_chat(self, run: Run) -> None:
+        if run.schedule_id is not None:
+            self._start_claimed_schedule(run)
+            return
         history: list[ChatMessage] = []
+        reached = False
         for message in ConversationStore(self.settings.database_path).list_messages(
             run.conversation_id
         ):
@@ -451,9 +642,15 @@ class RunLauncher:
             # owner, not a prompt the provider should execute in a later turn.
             if message.run_id is not None and not message.run_started:
                 continue
+            # Past this run's own message, only the corrections that
+            # steered into it belong to its input (a regenerated reply
+            # carries them, task 566 re-check): they sit between the
+            # question and its answer, and a later queued turn stays out.
+            if reached and message.steered_into != run.id:
+                break
             history.append(ChatMessage(message.role, message.text))
             if message.run_id == run.id and message.role == "user":
-                break
+                reached = True
         failure = (
             None
             if run.provider == self.settings.provider
@@ -462,8 +659,31 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(system_zone, history)
+        plan = self._chat_plan(
+            system_zone, history, run.approval_mode, False, self.settings.claude_choice
+        )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
+
+    def _start_claimed_schedule(self, run: Run) -> None:
+        """Spawn a scheduled run claimed from its home chat's queue.
+
+        The plan, timezone and desktop/provider start failure are
+        decided at claim time (``scheduled_launch``); the finalize,
+        failure streak and push are the scheduled ones, exactly as
+        when the slot spawned directly. The run holds its
+        scheduled-concurrency slot from when its row was stored
+        until it ends, queue wait included.
+        """
+        claim = scheduled_claim(
+            self.settings.database_path,
+            run,
+            self.settings.provider,
+            self._desktop_ready,
+            self._chat_plan,
+            self._choice,
+        )
+        self._scheduled.track(run.id)
+        self._spawn(run, claim.plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:
         self._resume_queue_except(frozenset(), 1)
@@ -488,15 +708,6 @@ class RunLauncher:
                     self.advances.advance(chat)
         finally:
             self._scheduled.drain()
-
-    def _scheduled_failure(self, due: DueSlot) -> StartFailure | None:
-        schedule = due.schedule
-        if schedule.needs_desktop:
-            try:
-                self._desktop_ready()
-            except DesktopError as error:
-                return StartFailure(str(error), True)
-        return None
 
     def scheduled(self, due: DueSlot) -> None:
         """Fire one due slot, unless its provider is not the configured one.
@@ -543,17 +754,28 @@ class RunLauncher:
                 )
             return None
         message = MessageRun(None, schedule.prompt, schedule.provider, schedule.approval_mode, due)
-        # The owner can open a scheduled run, so its pushes go out. Its context
-        # block reads the time in the schedule's zone, the one its cron uses,
-        # and its provider prompt carries the firing frame.
-        plan = partial(self._chat_plan, partial(str, schedule.timezone), scheduled=True)
-        started = self._start(message, self._scheduled_failure(due), plan, True, "scheduled")
-        if started is None:
+        # Store the queued row in the home chat, then advance that
+        # chat: the run claims at once when the chat is idle and
+        # waits behind an owner run otherwise. A store failure here
+        # leaves the slot unconsumed (the claim transaction rolled
+        # back), so the next tick retries; a failure after the claim
+        # goes through the chat queue's failed-start ending. The
+        # claim reads the schedule as it stands then (timezone,
+        # desktop need, model and effort) in scheduled_claim.
+        run = enqueue(self.settings.database_path, message)
+        if run is None:
             # Edited or deleted between the scheduler's snapshot and the
             # claim; the slot is not consumed and the next tick retries.
             logger.info("schedule_claim_skipped", extra={"schedule_id": schedule.id})
             return None
-        return started[0]
+        # Reserve the concurrency place once, now the row is durable
+        # and before advancing the chat: the advance may claim the run
+        # and fail its start, ending it and freeing the place, all
+        # before this returns, so registering the returned id in the
+        # queue would leak that place until restart.
+        self._scheduled.track(run.id)
+        self.advances.advance(run.conversation_id)
+        return run.id
 
     def begin_closing(self) -> None:
         """Refuse new work from now on; running work is untouched.
@@ -605,6 +827,11 @@ class RunLauncher:
             )
             if not self._stopper.active() and not self._run_tasks and not self._stop_alls:
                 break
+        # A crashed run's push is a queued delivery, not durable state, and
+        # the notifier method returns before the network is touched, so
+        # shutdown drains it instead of leaving a task pending.
+        if self._push_tasks:
+            await asyncio.gather(*self._push_tasks, return_exceptions=True)
         await self._tabs.drain()
         # Done callbacks may not have run yet; release the assertion here
         # so engine shutdown never leaves it held. Their later run_ended

@@ -11,8 +11,9 @@ logger = logging.getLogger(__name__)
 class ChatAdvances:
     """Runs queue advances for the callers no client retries for.
 
-    A run's done callback, a stop's finalization and ``resume_queue`` each
-    own one advance of a conversation; if its claim fails on a store error
+    A run's done callback, a stop's finalization, ``resume_queue`` and
+    the dispatch of an owner message that is already durable each
+    own one advance of a conversation; if it fails on a store error
     (``database is locked``, a full disk) and nobody tries again, the next
     queued message waits for an unrelated event. The advance is
     synchronous on the event loop and a claim can already block it for the
@@ -33,7 +34,8 @@ class ChatAdvances:
     next message to that chat, sent after stop everything has
     finished, un-holds it (``release``), even one sent while the
     retry is still pending, so the retry that ends the row then
-    advances the oldest waiting message first. A row that
+    advances the chat: the advance ends any waiting message stop
+    everything held before claiming the owner's new message. A row that
     still cannot be ended is logged once as
     ``chat_failed_start_end_failed`` with its run id. And listing the
     waiting chats in ``resume_queue`` (``resume_failed``): the retry
@@ -78,6 +80,21 @@ class ChatAdvances:
         """Advance ``conversation_id`` now, scheduling a retry on a store error."""
         if conversation_id not in self._pending:
             self._attempt(conversation_id, 1)
+
+    def advance_failed(
+        self, conversation_id: str, error: sqlite3.OperationalError | OSError
+    ) -> None:
+        """Schedule a retry for an advance the caller already attempted.
+
+        The owner-message dispatch advances directly, so its first
+        attempt is not this class's; a transient store error there
+        (ending a held waiting message, or the claim) retries on the
+        same bounded schedule instead of stranding the durable
+        message. A retry already pending for the chat stays: it
+        advances the chat when it fires.
+        """
+        if conversation_id not in self._pending:
+            self._failed(conversation_id, 1, error)
 
     def end_failed_start(self, run_id: str, conversation_id: str) -> None:
         """End a claimed run that never started, retrying a store error.
@@ -146,10 +163,10 @@ class ChatAdvances:
 
         A pending end retry stop everything marked held advances the
         chat again once it ends the row, so a message sent inside the
-        retry window starts the oldest waiting message first instead
-        of sitting behind a retry that ends the row and stops. Only an
-        owner message releases; a scheduled run and the resume retry
-        never call this.
+        retry window runs after that advance ends any waiting message
+        stop everything held, instead of sitting behind a retry that
+        ends the row and stops. Only an owner message releases; a
+        scheduled run and the resume retry never call this.
         """
         for run_id, (chat, handle, _advance) in list(self._end_pending.items()):
             if chat == conversation_id:
@@ -232,9 +249,12 @@ class ChatAdvances:
         _chat, _handle, advance = self._end_pending.pop(run_id)
         if self._attempt_end(run_id, conversation_id, attempt, advance) and advance:
             # The row is ended (or a stop ended it first) and the chat
-            # is not held, so the next waiting message may claim it now.
-            # A held chat's waiting messages start none by themselves:
-            # they wait for the owner's next message, a stop or a restart.
+            # is not held, so it may advance now: the advance ends any
+            # waiting message stop everything held, then claims the
+            # owner's new message. A held chat's waiting messages
+            # start none by themselves: they wait for the owner's
+            # next message, a stop or a restart, and the first two
+            # end them instead of starting them.
             self.advance(conversation_id)
 
     def _attempt_end(self, run_id: str, conversation_id: str, attempt: int, advance: bool) -> bool:
