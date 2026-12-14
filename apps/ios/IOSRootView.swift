@@ -75,6 +75,11 @@ struct IOSRootView: View {
                     onDismiss: { push.dismissExplanation() }
                 )
             }
+            if push.showsPushUnavailable {
+                PushUnavailableRow(
+                    onDismiss: { push.dismissPushUnavailable() }
+                )
+            }
             ZStack(alignment: .leading) {
                 mainScreen
                 drawerLayer
@@ -88,6 +93,7 @@ struct IOSRootView: View {
                 if case .connected(let client, _) = connection { return client }
                 return nil
             },
+            pushAvailable: { chatSession?.enginePushAvailable },
             onDestination: openPushedDestination
         ))
         .onChange(of: scenePhase) { _, phase in

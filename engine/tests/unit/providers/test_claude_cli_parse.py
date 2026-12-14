@@ -209,13 +209,43 @@ def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
     assert parse_stream_line(json.dumps(nested)) == []
 
 
+def test_a_tool_search_lookup_is_not_an_owner_facing_step() -> None:
+    # Task 343: ToolSearch only loads a deferred definition into the model's
+    # context. Emitting it would also break the activity feed, which has no
+    # action kind for it, and the eval harness scores the first real call.
+    message = {
+        "type": "assistant",
+        "message": {
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "tool-1",
+                    "name": "ToolSearch",
+                    "input": {"query": "select:mcp__max__schedule_create"},
+                },
+                {
+                    "type": "tool_use",
+                    "id": "tool-2",
+                    "name": "mcp__max__schedule_create",
+                    "input": {"name": "x"},
+                },
+            ]
+        },
+    }
+    assert parse_stream_line(json.dumps(message)) == [
+        ToolCall("tool-2", "schedule_create", '{"name": "x"}')
+    ]
+
+
 def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() -> None:
     url = "http://127.0.0.1:8770/mcp"
     command = build_command(
         Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url, ()
     )
-    assert command[command.index("--allowedTools") + 1] == "mcp__max__*"
-    assert command[command.index("--tools") + 1] == ""
+    # ToolSearch rides along so rarely used MCP definitions stay deferred
+    # (task 343); leaving it out of --tools would load them all upfront.
+    assert command[command.index("--allowedTools") + 1] == "mcp__max__*,ToolSearch"
+    assert command[command.index("--tools") + 1] == "ToolSearch"
     assert command.count("--strict-mcp-config") == 1
     assert json.loads(command[command.index("--mcp-config") + 1]) == {
         "mcpServers": {
@@ -230,10 +260,21 @@ def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() ->
 
 
 @pytest.mark.parametrize(
-    ("mcp_url", "allowed"),
-    [(None, "WebSearch"), ("http://127.0.0.1:8770/mcp", "mcp__max__*,WebSearch")],
+    ("mcp_url", "tools", "allowed"),
+    [
+        (None, "WebSearch", "WebSearch"),
+        # With Max's MCP tools, ToolSearch joins both lists so the rarely used
+        # definitions stay deferred instead of loading upfront (task 343).
+        (
+            "http://127.0.0.1:8770/mcp",
+            "WebSearch,ToolSearch",
+            "mcp__max__*,WebSearch,ToolSearch",
+        ),
+    ],
 )
-def test_web_search_is_both_available_and_allowed(mcp_url: str | None, allowed: str) -> None:
+def test_web_search_is_both_available_and_allowed(
+    mcp_url: str | None, tools: str, allowed: str
+) -> None:
     # Print mode denies a tool that is available but not allowed.
     command = build_command(
         Path("/opt/homebrew/bin/claude"),
@@ -241,7 +282,7 @@ def test_web_search_is_both_available_and_allowed(mcp_url: str | None, allowed: 
         mcp_url,
         ("WebSearch",),
     )
-    assert command[command.index("--tools") + 1] == "WebSearch"
+    assert command[command.index("--tools") + 1] == tools
     assert command[command.index("--allowedTools") + 1] == allowed
     assert command.count("--allowedTools") == 1
 

@@ -59,9 +59,13 @@ public struct Composer: View {
     /// The open drawer covers the composer: it hides from VoiceOver and
     /// takes no focus.
     private let coveredByDrawer: Bool
+    /// The screen's focus on the field, when it passed one. The chat uses it
+    /// so the Mac number keys answer a question only while the owner is not
+    /// typing.
+    private let isFocused: FocusState<Bool>.Binding?
     private let focusRequested: Bool
     private let onFocused: () -> Void
-    @FocusState private var isFocused: Bool
+    @FocusState private var fieldFocused: Bool
 
     /// - Parameters:
     ///   - text: The draft. The screen clears it after a send.
@@ -75,6 +79,7 @@ public struct Composer: View {
     ///   - coveredByDrawer: The open drawer covers the composer, so it takes no focus.
     ///   - focusRequested: The field should take focus, as after an idea was put in the draft.
     ///   - onFocused: Runs once the field took focus for a request, so the request can end.
+    ///   - isFocused: The screen's focus state for the field; nil when it needs none.
     public init(
         text: Binding<String>,
         placeholder: LocalizedStringResource,
@@ -84,7 +89,8 @@ public struct Composer: View {
         dictation: DictationState,
         coveredByDrawer: Bool,
         focusRequested: Bool = false,
-        onFocused: @escaping () -> Void = {}
+        onFocused: @escaping () -> Void = {},
+        isFocused: FocusState<Bool>.Binding? = nil
     ) {
         _text = text
         self.placeholder = placeholder
@@ -93,32 +99,14 @@ public struct Composer: View {
         self.onStop = onStop
         self.dictation = dictation
         self.coveredByDrawer = coveredByDrawer
+        self.isFocused = isFocused
         self.focusRequested = focusRequested
         self.onFocused = onFocused
     }
 
     public var body: some View {
         HStack(spacing: 6) {
-            TextField(localized("Message"), text: $text,
-                prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
-                axis: .vertical
-            )
-                .textFieldStyle(.plain)
-                .lineLimit(1...5)
-                .font(MaxTheme.TextStyle.body.font)
-                .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
-                .onSubmit { send() }
-                // A covered field is disabled as well as hidden: SwiftUI resigns
-                // the keyboard of a disabled field, and a field that is only
-                // hidden in the same update kept the keyboard up.
-                .disabled(isRecording || coveredByDrawer)
-                .focused($isFocused)
-                .accessibilityLabel(Text(localized("Message")))
-                // The field is hidden on its own, not only with the capsule around it:
-                // a first-responder field kept its element under a hidden container.
-                .accessibilityHidden(coveredByDrawer)
-                .accessibilityIdentifier("chat-composer-field")
-                .padding(.vertical, Self.fieldVerticalPadding)
+            focusedField
             trailingControls
         }
         .padding(.leading, MaxTheme.Spacing.screenMargin)
@@ -137,7 +125,11 @@ public struct Composer: View {
             // the keyboard: a focus set while the field is being hidden is
             // dropped, so the drawer also resigns it before it opens.
             guard !DrawerCoveredControl.keepsComposerFocus(drawerOpen: covered) else { return }
-            isFocused = false
+            if let isFocused {
+                isFocused.wrappedValue = false
+            } else {
+                fieldFocused = false
+            }
         }
         .allowsHitTesting(!coveredByDrawer)
     }
@@ -149,9 +141,47 @@ public struct Composer: View {
             DrawerCoveredControl.keepsComposerFocus(drawerOpen: coveredByDrawer)
         else { return }
         Task { @MainActor in
-            isFocused = true
+            if let isFocused {
+                isFocused.wrappedValue = true
+            } else {
+                fieldFocused = true
+            }
             onFocused()
         }
+    }
+
+    /// The field, wired to the screen's focus when it passed one, and to the
+    /// composer's own focus otherwise so a focus request still lands without
+    /// a screen binding.
+    @ViewBuilder
+    private var focusedField: some View {
+        if let isFocused {
+            field.focused(isFocused)
+        } else {
+            field.focused($fieldFocused)
+        }
+    }
+
+    private var field: some View {
+        TextField(localized("Message"), text: $text,
+            prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
+            axis: .vertical
+        )
+            .textFieldStyle(.plain)
+            .lineLimit(1...5)
+            .font(MaxTheme.TextStyle.body.font)
+            .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
+            .onSubmit { send() }
+            // A covered field is disabled as well as hidden: SwiftUI resigns
+            // the keyboard of a disabled field, and a field that is only
+            // hidden in the same update kept the keyboard up.
+            .disabled(isRecording || coveredByDrawer)
+            .accessibilityLabel(Text(localized("Message")))
+            // The field is hidden on its own, not only with the capsule around it:
+            // a first-responder field kept its element under a hidden container.
+            .accessibilityHidden(coveredByDrawer)
+            .accessibilityIdentifier("chat-composer-field")
+            .padding(.vertical, Self.fieldVerticalPadding)
     }
 
     /// Dictation holds the field: recording, or finalizing the last words.
