@@ -24,15 +24,18 @@ public func hexPushToken(_ token: Data) -> String {
 ///
 /// The keys are the contract with maxd's push builder (task 85), fixed by
 /// the lead in the post office decision on payload keys: every payload carries `kind`
-/// (`approval`, `run_finished`, `run_blocked`, `run_failed` or
-/// `schedule_disabled`) at the top level, next to
+/// (`approval`, `secret_request`, `run_finished`, `run_blocked`,
+/// `run_failed` or `schedule_disabled`) at the top level, next to
 /// `aps`; an approval also carries a string `approval_id` and `summary`,
 /// and its `aps.category` is `APPROVAL`; the run kinds carry a string
-/// `run_id`, and a finished run's `aps.category` is `RUN_FINISHED` while
-/// a blocked run's is `RUN_BLOCKED`, so the lock screen hides their text
-/// behind the placeholder the app registered for each category.
-/// Decoding lives here alone, so a key change on the engine
-/// side is a one-file change.
+/// `run_id`, and a finished run also the string `conversation_id` of the
+/// chat it wrote to. A finished run's `aps.category` is `RUN_FINISHED`
+/// while a blocked run's is `RUN_BLOCKED`, so the lock screen hides their
+/// text behind the placeholder the app registered for each category. A
+/// blocked run also carries an optional integer `resets_at`, the epoch
+/// second its usage window resets, when the provider said so. A desktop
+/// block never carries one. Decoding lives here alone, so a key change on
+/// the engine side is a one-file change.
 ///
 /// Two kinds are the app's own local notifications, never maxd pushes:
 /// an answer tapped on an approval notification that could not be sent
@@ -41,8 +44,19 @@ public func hexPushToken(_ token: Data) -> String {
 /// `app` or `mac`). Both carry the `approval_id` they answer for.
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
-    case runFinished
-    case runBlocked
+    /// A secret card waits in a chat; tapping opens that chat. The
+    /// payload names the site that asked and never carries a value.
+    case secretRequest(conversationID: String?)
+    /// A scheduled run finished; tapping it opens its home chat
+    /// scrolled to that run (task 567). The run id is nil only from a
+    /// payload that predates it, and the chat then opens at its end.
+    case runFinished(conversationID: String, runID: String?)
+    /// A run blocked on a used-up usage window: the reset second is nil
+    /// when the provider did not say, or the block is a desktop one.
+    /// The owner reads it from the blocked run's activity row, which
+    /// formats the same reset from the feed; the push body stays the
+    /// engine's text.
+    case runBlocked(resetsAt: Int?)
     /// A scheduled run's first failure after a success.
     case runFailed
     /// Ten failures in a row switched the schedule off.
@@ -61,19 +75,23 @@ public enum PushKind: Equatable, Sendable {
 /// the contract, so a payload with the `APPROVAL` category but no `kind`
 /// is nil, not an approval. An approval without a string id is not
 /// actionable and decodes to nil: approval ids are strings everywhere
-/// else, and accepting a number would hide an engine bug.
+/// else, and accepting a number would hide an engine bug. A finished run
+/// without a string `conversation_id` is nil the same way: maxd has sent
+/// it with every finished-run push since the first one.
 public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     switch userInfo["kind"] as? String {
     case "run_finished":
-        return .runFinished
+        return finishedKind(userInfo: userInfo)
     case "run_blocked":
-        return .runBlocked
+        return .runBlocked(resetsAt: userInfo["resets_at"] as? Int)
     case "run_failed":
         return .runFailed
     case "schedule_disabled":
         return .scheduleDisabled
     case "approval":
         return approvalKind(userInfo: userInfo)
+    case "secret_request":
+        return .secretRequest(conversationID: userInfo["conversation_id"] as? String)
     case "approval_decision_failed":
         guard let id = approvalID(userInfo: userInfo) else { return nil }
         return .approvalDecisionFailed(id: id)
@@ -92,6 +110,12 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
     }
 }
 
+private nonisolated func finishedKind(userInfo: [String: Any]) -> PushKind? {
+    guard let id = userInfo["conversation_id"] as? String, !id.isEmpty else { return nil }
+    let runID = (userInfo["run_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    return .runFinished(conversationID: id, runID: runID)
+}
+
 private nonisolated func approvalID(userInfo: [String: Any]) -> String? {
     guard let id = userInfo["approval_id"] as? String, !id.isEmpty else { return nil }
     return id
@@ -107,8 +131,10 @@ private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {
 public enum PushDestination: Equatable, Sendable {
     /// The profile sheet on its Approvals segment.
     case approvals
-    /// The Feed tab.
-    case feed
+    /// The home chat a finished run wrote to, scrolled to that run
+    /// when the payload names it, or the chat a secret card waits in
+    /// (no run to scroll to).
+    case conversation(String, runID: String?)
     /// The profile sheet on its Activity segment.
     case activity
     /// The profile sheet on its Schedules segment.
@@ -126,8 +152,10 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
     switch kind {
     case .approval, .approvalDecisionFailed:
         return .approvals
-    case .runFinished:
-        return .feed
+    case .secretRequest(let conversationID):
+        return conversationID.map { .conversation($0, runID: nil) } ?? .activity
+    case .runFinished(let conversationID, let runID):
+        return .conversation(conversationID, runID: runID)
     case .runBlocked, .runFailed:
         return .activity
     case .scheduleDisabled:

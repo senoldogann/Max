@@ -1,5 +1,6 @@
 """Send only ref-checked input to an identified Mac process."""
 
+import time
 from typing import Protocol
 
 from maxd.desktop.ax import AX, attribute, set_timeout
@@ -29,6 +30,22 @@ class Events(Protocol):
     def CGEventPostToPid(self, pid: int, event: object) -> None: ...
 
 
+_CANNOT_COMPLETE = -25204
+_INVALID_ELEMENT = -25202
+_GONE_WAIT_SECONDS = 1.0
+
+
+def _went_away(ax: AX, element: object) -> bool:
+    """Whether ``element`` stops existing within a second, as a closed dialog's button does."""
+    deadline = time.monotonic() + _GONE_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        status, _ = ax.AXUIElementCopyAttributeValue(element, "AXRole", None)
+        if status == _INVALID_ELEMENT:
+            return True
+        time.sleep(0.05)
+    return False
+
+
 def _ready(event: object | None) -> object:
     if event is None:
         raise DesktopError("Could not make a Mac input event.")
@@ -42,6 +59,12 @@ def _keys(events: Events, pid: int, code: int, flags: int, text: tuple[int, str]
         if text is not None:
             events.CGEventKeyboardSetUnicodeString(event, *text)
         events.CGEventPostToPid(pid, event)
+
+
+def send_chord(events: Events, pid: int, key: str) -> None:
+    """Post a key combination such as ``cmd+s`` to the app with ``pid``."""
+    code, flags = chord(key)
+    _keys(events, pid, code, flags, None)
 
 
 def _pointer_target(ax: AX, element: object, node: AxNode, scroll: bool) -> tuple[float, float]:
@@ -70,8 +93,14 @@ def click(ax: AX, events: Events, pid: int, element: object, node: AxNode) -> No
         result = ax.AXUIElementPerformAction(element, "AXPress")
         if result == 0:
             return
+        if result == _CANNOT_COMPLETE and _went_away(ax, element):
+            # A press that closes its sheet or dialog outlasts the messaging
+            # timeout; the button being gone afterwards confirms it.
+            return
         if result != -25206:  # AXError.actionUnsupported. A timeout may already have pressed it.
-            raise DesktopError("The Mac control did not confirm the press. Look again.")
+            raise DesktopError(
+                f"The Mac control did not confirm the press (AX error {result}). Look again."
+            )
     if node.role not in {
         "AXButton",
         "AXLink",

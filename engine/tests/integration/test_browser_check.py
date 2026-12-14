@@ -18,7 +18,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 _CHECKBOX = """<!doctype html>
 <html><head><title>Fixture</title></head><body>
@@ -338,7 +338,7 @@ def test_a_long_check_in_one_run_does_not_hold_another_run(tmp_path: Path) -> No
     async def run(url: str, counter: dict[str, int]) -> None:
         service = _service(tmp_path)
         tools = BrowserTools(service, FullAutoGate())
-        other = RunContext("other", "full_auto", None)
+        other = RunContext("other", "full_auto", None, "fixture-chat")
         try:
             assert not (await tools.navigate(_RUN, {"url": url + "/hold-slow"})).is_error
             # The longest budget, past the guard: the check keeps holding

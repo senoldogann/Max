@@ -1,5 +1,12 @@
 import Foundation
 
+/// The biometric prompt's reason for saving a secret (task 576).
+public func secretSaveReason() -> String {
+    String(
+        localized: LocalizedStringResource("Save this secret to your vault", bundle: .module)
+    )
+}
+
 /// The biometric prompt's reason for approving (task 215). Only an
 /// allow ever prompts: denying tightens and needs no proof.
 public func approvalDecisionReason() -> String {
@@ -125,6 +132,36 @@ public struct DeviceProofFlow: Sendable {
             purpose: .approvalDecision,
             old: "pending",
             new: "allowed",
+            revision: nil,
+            reason: reason,
+            send: { proof in try await send(proof) }
+        )
+    }
+
+    /// Saves one secret card, signing only when maxd asks, exactly as
+    /// `deciding` signs an allow: the first send carries no proof, a
+    /// 403 `needs_device_proof` signs target `secret_request:{id}`,
+    /// old `pending`, new `saved`, purpose `secret_save` and resends,
+    /// and a 403 `needs_device_key` throws without a prompt. The
+    /// signature binds the card, never the value.
+    public func saving<T>(
+        requestID: String,
+        reason: String,
+        send: @Sendable (DeviceProof?) async throws -> T
+    ) async throws -> T {
+        do {
+            return try await send(nil)
+        } catch let error as MaxClientError {
+            if Self.refusalReason(error) == .needsDeviceKey {
+                throw DeviceProofFailure.needsDeviceKey
+            }
+            guard Self.isNeedsDeviceProof(error) else { throw error }
+        }
+        return try await loosening(
+            target: .secretRequest(id: requestID),
+            purpose: .secretSave,
+            old: "pending",
+            new: "saved",
             revision: nil,
             reason: reason,
             send: { proof in try await send(proof) }
@@ -276,7 +313,7 @@ public func enrollMacProofKey(
 /// instead of the generic not-available line (section 1).
 public func looseningFailureText(for error: Error, locale: Locale) -> String {
     guard let failure = error as? DeviceProofFailure else {
-        return decisionErrorMessage(for: error)
+        return ownerFacingErrorText(for: error)
     }
     #if os(macOS)
         if failure == .notAvailable {

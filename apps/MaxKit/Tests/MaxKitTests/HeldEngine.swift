@@ -27,7 +27,11 @@ final class HeldEngine: URLProtocol {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotConnectToHost))
             return
         }
-        requests.arrive(HeldRequest(key: key, loader: self, runLoop: CFRunLoopGetCurrent()))
+        requests.arrive(
+            HeldRequest(
+                key: key, loader: self, runLoop: CFRunLoopGetCurrent(), body: Self.body(of: request)
+            )
+        )
     }
 
     override func stopLoading() {
@@ -52,6 +56,23 @@ final class HeldEngine: URLProtocol {
         return (client, requests, host)
     }
 
+    /// The body a request carried: URLSession hands it over as data or as a
+    /// stream, depending on how the client built the request.
+    static func body(of request: URLRequest) -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            guard count > 0 else { break }
+            data.append(buffer, count: count)
+        }
+        return data
+    }
+
     /// Forgets the engine of a client that is no longer used.
     static func release(host: String) {
         engines.withLock { $0[host] = nil }
@@ -71,10 +92,21 @@ final class HeldEngine: URLProtocol {
     static func runningMessagesJSON(
         conversationID: String, text: String, hexID: String, runID: String
     ) -> String {
+        stateMessagesJSON(
+            conversationID: conversationID, text: text, hexID: hexID, runID: runID,
+            runState: "running"
+        )
+    }
+
+    /// The chat's owner message whose run carries the state the test names,
+    /// including a state this build does not know.
+    static func stateMessagesJSON(
+        conversationID: String, text: String, hexID: String, runID: String, runState: String
+    ) -> String {
         """
         [{"id":"\(hexID)","conversation_id":"\(conversationID)","role":"user",\
         "text":"\(text)","created_at":"2026-12-11T01:00:00Z",\
-        "run_id":"\(runID)","run_state":"running"}]
+        "run_id":"\(runID)","run_state":"\(runState)"}]
         """
     }
 
@@ -180,16 +212,22 @@ final class HeldRequests: @unchecked Sendable {
 /// loop, where URL loading expects its protocol's callbacks.
 final class HeldRequest: @unchecked Sendable {
     let key: String
+    /// The body the request carried, so a test can check what the app sent.
+    let body: Data
     private let loader: URLProtocol
     private let runLoop: CFRunLoop
 
-    init(key: String, loader: URLProtocol, runLoop: CFRunLoop) {
+    init(key: String, loader: URLProtocol, runLoop: CFRunLoop, body: Data) {
         self.key = key
         self.loader = loader
         self.runLoop = runLoop
+        self.body = body
     }
 
     var loaderID: ObjectIdentifier { ObjectIdentifier(loader) }
+
+    /// The body as text, as the tests read the JSON the app sent.
+    var bodyText: String { String(decoding: body, as: UTF8.self) }
 
     func answer(_ body: String) {
         answer(status: 200, body: body)

@@ -7,12 +7,16 @@ privacy dialog cannot freeze the engine.
 """
 
 import asyncio
+import errno
 import logging
 import os
+import stat
 import sys
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
+from unittest import mock
 
 import pytest
 from playwright.async_api import FilePayload
@@ -21,13 +25,24 @@ from maxd.agent.tools import upload_read as upload_read_mod
 from maxd.agent.tools.upload_plan import NamedFile, UploadPlan
 from maxd.agent.tools.upload_read import (
     MAX_UPLOAD_TOTAL_BYTES,
+    STUCK,
     TIMED_OUT,
     UploadFiles,
     on_disk_path,
     read_payloads,
     read_upload,
+    stuck_upload_calls,
 )
 from support.waits import HANG_GUARD_SECONDS
+
+
+def _wait_stuck_cleared() -> None:
+    """Wait until no timed-out upload call still holds the one worker, so a
+    held-read test cannot leak its stuck state into the next test."""
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
+    while stuck_upload_calls():
+        assert time.monotonic() < deadline
+        time.sleep(0.001)
 
 
 def _named(path: Path) -> NamedFile:
@@ -42,6 +57,97 @@ def test_a_small_file_reads_whole(tmp_path: Path) -> None:
         read_upload(_named(file), MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
         == b"owner's own notes"
     )
+
+
+@pytest.mark.parametrize("run_download", [True, False])
+@pytest.mark.parametrize("link_count", [1, 2])
+def test_plan_requires_one_link_for_every_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, run_download: bool, link_count: int
+) -> None:
+    """Task 395 (upload planning): a fixture must have one link before the gate."""
+    root = tmp_path.resolve()
+    data_dir = root / "data"
+    downloads = data_dir / "downloads"
+    downloads.mkdir(parents=True)
+    file = (downloads if run_download else root) / "notes.txt"
+    file.write_bytes(b"fixture")
+    real_stat = Path.stat
+
+    def fake_stat(path: Path, *, follow_symlinks: bool = True) -> os.stat_result:
+        info = real_stat(path, follow_symlinks=follow_symlinks)
+        if path != file:
+            return info
+        fields = list(info)
+        fields[stat.ST_NLINK] = link_count
+        return os.stat_result(fields)
+
+    monkeypatch.setattr(Path, "stat", fake_stat)
+    adapter = UploadFiles.on_this_mac(root, data_dir)
+    plan = asyncio.run(adapter.plan([file.name if run_download else str(file)], downloads))
+    if link_count == 1:
+        assert isinstance(plan, UploadPlan)
+        assert bool(plan.browsing_files) == run_download
+        assert bool(plan.other_files) != run_download
+    else:
+        assert isinstance(plan, str) and "exactly one hard link" in plan
+        assert "ask the owner to make a separate copy of the file, then upload the copy." in plan
+
+
+@pytest.mark.parametrize("link_count", [0, 2])
+def test_read_checks_the_open_files_link_count_before_opening_a_buffer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, link_count: int
+) -> None:
+    """Task 395 (payload reader): refuse solely on the open file's link metadata."""
+    file = tmp_path / "notes.txt"
+    file.write_bytes(b"fixture")
+    planned = _named(file)
+    real_fstat = os.fstat
+    real_fdopen = os.fdopen
+    checked_fd: int | None = None
+
+    def fake_fstat(fd: int) -> os.stat_result:
+        nonlocal checked_fd
+        checked_fd = fd
+        fields = list(real_fstat(fd))
+        fields[stat.ST_NLINK] = link_count
+        return os.stat_result(fields)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fstat", fake_fstat)
+        with mock.patch.object(os, "fdopen", wraps=real_fdopen) as fdopen:
+            refusal = read_upload(planned, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    assert isinstance(refusal, str) and "exactly one hard link" in refusal
+    fdopen.assert_not_called()
+    assert checked_fd is not None
+    with pytest.raises(OSError) as exc:
+        real_fstat(checked_fd)
+    assert exc.value.errno == errno.EBADF
+
+
+def test_a_real_hard_link_in_an_allowed_folder_is_refused_at_the_plan(tmp_path: Path) -> None:
+    """Task 395: a second name in the same allowed folder is a second link,
+    so the plan refuses the file rather than judge it by its visible path."""
+    root = tmp_path.resolve()
+    data_dir = root / "data"
+    downloads = data_dir / "downloads"
+    downloads.mkdir(parents=True)
+    file = root / "notes.txt"
+    file.write_bytes(b"fixture")
+    os.link(file, root / "alias.txt")
+    adapter = UploadFiles.on_this_mac(root, data_dir)
+    plan = asyncio.run(adapter.plan([str(file)], downloads))
+    assert isinstance(plan, str)
+    assert "exactly one hard link" in plan
+
+
+def test_a_real_hard_link_is_refused_at_the_read(tmp_path: Path) -> None:
+    """Task 395: the open file's own link count catches a link made after the plan."""
+    file = tmp_path / "notes.txt"
+    file.write_bytes(b"fixture")
+    planned = _named(file)
+    os.link(file, tmp_path / "alias.txt")
+    refused = read_upload(planned, MAX_UPLOAD_TOTAL_BYTES, MAX_UPLOAD_TOTAL_BYTES)
+    assert isinstance(refused, str) and "exactly one hard link" in refused
 
 
 def test_a_file_over_the_cap_is_refused_naming_the_limit(tmp_path: Path) -> None:
@@ -157,7 +263,7 @@ def test_a_held_read_times_out_and_the_loop_keeps_serving(
     notes = tmp_path / "notes.txt"
     notes.write_text("notes")
     plan = UploadPlan((), (_named(notes),))
-    adapter = UploadFiles(tmp_path, tmp_path / "data", 1024, 5.0, 0.05, held_read)
+    adapter = UploadFiles(tmp_path, tmp_path / "data", 1024, 5.0, 0.5, held_read)
 
     async def run() -> None:
         served = asyncio.Event()
@@ -182,6 +288,7 @@ def test_a_held_read_times_out_and_the_loop_keeps_serving(
         asyncio.run(run())
     finally:
         held.set()
+    _wait_stuck_cleared()
     assert "waiting for the owner to allow access on the Mac" in TIMED_OUT
     records = [r for r in caplog.records if r.getMessage() == "upload_file_check_timed_out"]
     assert len(records) == 2
@@ -221,7 +328,7 @@ def test_a_held_plan_times_out_and_the_loop_keeps_serving(
         return (downloads / entries[0],)
 
     monkeypatch.setattr(upload_read_mod, "name_files", held_name_files)
-    adapter = UploadFiles(tmp_path, tmp_path / "data", 1024, 0.05, 5.0, read_payloads)
+    adapter = UploadFiles(tmp_path, tmp_path / "data", 1024, 0.5, 5.0, read_payloads)
 
     async def run() -> None:
         served = asyncio.Event()
@@ -244,3 +351,62 @@ def test_a_held_plan_times_out_and_the_loop_keeps_serving(
         asyncio.run(run())
     finally:
         held.set()
+    _wait_stuck_cleared()
+
+
+def test_a_later_upload_names_the_stuck_earlier_read(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The bug (task 383, third re-check of PR #313): after a read timed
+    out, its worker stayed in the syscall and every later upload queued
+    behind it and timed out with the same generic text, so neither the
+    owner nor the model was told why. A later upload is now refused at
+    once naming the stuck earlier read, the stuck count is logged with no
+    path, and uploads work again when the stuck call returns."""
+    held = threading.Event()
+    started = threading.Event()
+
+    def held_read(files: Sequence[NamedFile], cap: int) -> list[FilePayload] | str:
+        started.set()
+        held.wait(HANG_GUARD_SECONDS)
+        return "read finished"
+
+    notes = tmp_path / "notes.txt"
+    notes.write_text("notes")
+    plan = UploadPlan((), (_named(notes),))
+    adapter = UploadFiles(tmp_path, tmp_path / "data", 1024, 5.0, 0.05, held_read)
+
+    async def run() -> None:
+        with caplog.at_level(logging.INFO, logger="maxd.agent.tools.upload_read"):
+            first = asyncio.create_task(adapter.payloads(plan))
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                while not started.is_set():
+                    await asyncio.sleep(0.001)
+            assert await asyncio.wait_for(first, HANG_GUARD_SECONDS) == TIMED_OUT
+            assert stuck_upload_calls() == 1
+            # Refused at once, naming the stuck earlier read, not queued
+            # behind it for another generic timeout.
+            second = await asyncio.wait_for(adapter.payloads(plan), HANG_GUARD_SECONDS)
+            assert second == STUCK
+            assert "earlier upload" in STUCK and "still stuck" in STUCK
+            assert stuck_upload_calls() == 1
+            held.set()
+            async with asyncio.timeout(HANG_GUARD_SECONDS):
+                while stuck_upload_calls():
+                    await asyncio.sleep(0.001)
+            # The state ends when the stuck call returns: uploads work again.
+            third = await asyncio.wait_for(adapter.payloads(plan), HANG_GUARD_SECONDS)
+            assert third == "read finished"
+
+    try:
+        asyncio.run(run())
+    finally:
+        held.set()
+    _wait_stuck_cleared()
+    timed_out = [r for r in caplog.records if r.getMessage() == "upload_file_check_timed_out"]
+    assert [getattr(r, "stuck_count", None) for r in timed_out] == [1]
+    refused = [r for r in caplog.records if r.getMessage() == "upload_file_stuck_refused"]
+    assert [getattr(r, "stuck_count", None) for r in refused] == [1]
+    cleared = [r for r in caplog.records if r.getMessage() == "upload_file_stuck_cleared"]
+    assert [getattr(r, "stuck_count", None) for r in cleared] == [0]
+    assert str(notes) not in caplog.text

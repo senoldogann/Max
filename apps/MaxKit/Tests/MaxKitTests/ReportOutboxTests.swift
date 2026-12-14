@@ -5,17 +5,7 @@ import XCTest
 /// The outbox round trip against a stub engine: the files land first,
 /// a 201 deletes the entry, and a 404, a 507 and a 401 each keep it
 /// in their state until a later flush delivers it.
-final class ReportOutboxTests: XCTestCase {
-
-    /// A fixed moment in the past, so a backing-off entry never
-    /// schedules a real retry inside the test run.
-    private let now = Date(timeIntervalSince1970: 1_766_000_000)
-
-    override func setUp() {
-        super.setUp()
-        ReportEngine.statuses = []
-        ReportEngine.requests = []
-    }
+final class ReportOutboxTests: ReportOutboxTestCase {
 
     /// The Mac's Application Support is the user's shared folder: the
     /// outbox stays inside Max's own, apart from maxd's `reports`.
@@ -282,96 +272,75 @@ final class ReportOutboxTests: XCTestCase {
         XCTAssertEqual(ReportEngine.requests.count, 0)
     }
 
-    // MARK: - Helpers
+    /// The review of task 418 (finding 2, task 488): the root runs the
+    /// flush inside SwiftUI's `.task(id:)`, and a connection change
+    /// cancels that task while a request is in flight. The pass belongs
+    /// to the outbox, so the cancelled caller does not take the request
+    /// with it and the queued report still leaves.
+    func testCancelledFlushStillDeliversTheQueuedReport() async throws {
+        let directory = try makeDirectory()
+        let outbox = ReportOutbox(directory: directory)
+        let report = try makeReport(screenshot: false)
+        let (client, requests, host) = HeldEngine.makeEngine()
+        addTeardownBlock { HeldEngine.release(host: host) }
+        _ = try await outbox.send(report, client: nil, versionsMatch: true, now: now)
 
-    private func makeDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("report-outbox-\(UUID().uuidString)")
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: directory)
+        let flushing = Task { [now] in
+            await outbox.flush(client: client, versionsMatch: true, now: now)
         }
-        return directory
-    }
-
-    private func makeClient() -> MaxClient {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [ReportEngine.self]
-        return MaxClient(
-            baseURL: URL(string: "http://maxd.test")!,
-            deviceToken: "test-token",
-            session: URLSession(configuration: configuration),
-            diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
+        let arrived = await requests.next(
+            "PUT /v1/reports/\(report.id.uuidString.lowercased())"
         )
+        let put = try XCTUnwrap(arrived)
+        flushing.cancel()
+        put.answer(status: 201, body: "{}")
+        _ = await flushing.value
+
+        let counts = await outbox.counts()
+        XCTAssertEqual(counts, ReportOutboxCounts(waiting: 0, failed: 0))
+        XCTAssertEqual(try contents(of: directory), [])
     }
 
-    private func makeReport(screenshot: Bool) throws -> ProblemReport {
-        try ProblemReport(
-            id: UUID(),
-            createdAt: now,
-            note: "The chat stopped answering.",
-            platform: .ios,
-            appVersion: "0.1.0",
-            appBuild: "17",
-            osVersion: "26.0",
-            deviceModel: "iPhone18,2",
-            apiVersion: 3,
-            connection: .lost,
-            screen: "chat",
-            conversationID: nil,
-            events: [],
-            previousSessionEvents: [],
-            screenshotJPEG: screenshot
-                ? Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0xD9]) : nil
-        )
-    }
-}
+    /// The review of task 418 (finding 3, task 488): Send queues the
+    /// report while a flush is in flight. The flush carries it in a
+    /// further pass, and Send waits for that pass before it reads the
+    /// entry back, so a report the engine holds is not reported as
+    /// queued.
+    func testSendDuringARunningFlushReturnsDelivered() async throws {
+        let directory = try makeDirectory()
+        let outbox = ReportOutbox(directory: directory)
+        let first = try makeReport(screenshot: false)
+        let second = try makeReport(screenshot: false)
+        let (client, requests, host) = HeldEngine.makeEngine()
+        addTeardownBlock { HeldEngine.release(host: host) }
+        _ = try await outbox.send(first, client: nil, versionsMatch: true, now: now)
 
-/// A stub maxd for report intake: answers the queued statuses in
-/// order and records every request, body included.
-private final class ReportEngine: URLProtocol {
-    nonisolated(unsafe) static var statuses: [Int] = []
-    nonisolated(unsafe) static var requests: [(method: String, path: String, body: Data)] = []
-
-    override static func canInit(with request: URLRequest) -> Bool {
-        true
-    }
-
-    override static func canonicalRequest(for request: URLRequest) -> URLRequest {
-        request
-    }
-
-    override func startLoading() {
-        Self.requests.append(
-            (request.httpMethod ?? "GET", request.url?.path ?? "", bodyData())
-        )
-        let status = Self.statuses.isEmpty ? 500 : Self.statuses.removeFirst()
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: status,
-            httpVersion: nil,
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("{}".utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-
-    private func bodyData() -> Data {
-        if let body = request.httpBody {
-            return body
+        let flushing = Task { [now] in
+            await outbox.flush(client: client, versionsMatch: true, now: now)
         }
-        guard let stream = request.httpBodyStream else { return Data() }
-        stream.open()
-        defer { stream.close() }
-        var data = Data()
-        var buffer = [UInt8](repeating: 0, count: 4096)
-        while stream.hasBytesAvailable {
-            let read = stream.read(&buffer, maxLength: buffer.count)
-            if read <= 0 { break }
-            data.append(buffer, count: read)
+        let arrived = await requests.next(
+            "PUT /v1/reports/\(first.id.uuidString.lowercased())"
+        )
+        let firstPut = try XCTUnwrap(arrived)
+        let sending = Task { [now] in
+            try await outbox.send(second, client: client, versionsMatch: true, now: now)
         }
-        return data
+        await until("the send waits in the running flush") {
+            await outbox.hasCoalescedPass
+        }
+
+        firstPut.answer(status: 201, body: "{}")
+        let secondArrived = await requests.next(
+            "PUT /v1/reports/\(second.id.uuidString.lowercased())"
+        )
+        let secondPut = try XCTUnwrap(secondArrived)
+        secondPut.answer(status: 201, body: "{}")
+
+        let result = try await sending.value
+        _ = await flushing.value
+        XCTAssertEqual(result, .delivered)
+        let counts = await outbox.counts()
+        XCTAssertEqual(counts, ReportOutboxCounts(waiting: 0, failed: 0))
+        XCTAssertEqual(try contents(of: directory), [])
     }
 }
