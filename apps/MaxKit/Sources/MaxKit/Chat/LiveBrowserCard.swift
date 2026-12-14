@@ -15,18 +15,25 @@ public struct LiveBrowserCard: View {
     let model: LiveViewModel
     /// The current step in words, for example "youtube.com'da geziniyor".
     let stepText: String
+    private let managesStream: Bool
     let onOpenBrowser: () -> Void
 
-    public init(model: LiveViewModel, stepText: String, onOpenBrowser: @escaping () -> Void) {
+    public init(
+        model: LiveViewModel,
+        stepText: String,
+        managesStream: Bool = true,
+        onOpenBrowser: @escaping () -> Void
+    ) {
         self.model = model
         self.stepText = stepText
+        self.managesStream = managesStream
         self.onOpenBrowser = onOpenBrowser
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
-            LiveBrowserView(model: model)
+            LiveBrowserView(model: model, managesStream: managesStream)
             ChatCardButton(
                 title: "Open browser", fill: .surfaceMuted, ink: .textPrimary, action: onOpenBrowser
             )
