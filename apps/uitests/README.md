@@ -33,7 +33,7 @@ mutate engine state:
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
 4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
-   platform: one three-paragraph reply, counted as three part bubbles by
+   platform: one ~1,800-character reply, counted as two or three part bubbles by
    accessibility identifier (task 575).
 5. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the

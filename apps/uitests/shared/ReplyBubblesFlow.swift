@@ -25,13 +25,16 @@ enum ReplyBubblesFlow {
         XCTAssertTrue(send.waitForExistence(timeout: 5), "send button missing")
         E2EHarness.activate(send)
 
-        // The fixture reply is three long paragraphs, so it arrives as
-        // three part bubbles, one after another behind the typing dots.
+        // The fixture reply is about 1,800 characters in three
+        // paragraphs: longer than one screen on either platform, so it
+        // arrives as two or three part bubbles (the Mac's screen holds
+        // more), one after another behind the typing dots.
         let parts = app.descendants(matching: .any)["chat-message-part"]
-        let threeParts = XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "count == 3"), object: parts)
+        let splitParts = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "count >= 2"), object: parts)
         XCTAssertEqual(
-            XCTWaiter.wait(for: [threeParts], timeout: 20), .completed,
-            "long reply did not arrive as three part bubbles; saw \(parts.count)")
+            XCTWaiter.wait(for: [splitParts], timeout: 20), .completed,
+            "long reply did not arrive as part bubbles; saw \(parts.count)")
+        XCTAssertLessThanOrEqual(parts.count, 3)
     }
 }

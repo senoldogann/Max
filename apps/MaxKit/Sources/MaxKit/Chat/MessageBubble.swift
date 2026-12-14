@@ -6,8 +6,9 @@ import SwiftUI
 /// messages sit on the right in the chat theme's bubble color. See `docs/design.md`,
 /// "Screens and components → Chat".
 ///
-/// A long assistant reply shows as two or three bubbles, one after
-/// another (`ReplyBubbleSplitter`); the stored message stays one, the menu
+/// A reply longer than one screen shows as two or three bubbles, one
+/// after another (`ReplyBubbleSplitter`); a reply that fits the screen
+/// stays one bubble. The stored message stays one, the menu
 /// and VoiceOver act on the whole, and the parts sit 4 pt apart where
 /// separate messages sit 12 pt apart. A reply that just completed pops in
 /// part by part, the typing dots standing in for each part still to come;
@@ -24,24 +25,34 @@ public struct MessageBubble: View {
 
     private let message: ChatMessage
     private let popsIn: Bool
+    /// Characters of reply text that fit one screen of the chat area;
+    /// only a reply longer than this splits.
+    private let partBudget: Int
     /// The question the Mac number keys can answer, when this reply holds it;
     /// every other question draws no number.
     private let numberedQuestionID: String?
     private let onChooseQuestion: (AskQuestion, QuestionOption) -> Void
     private let onPopped: () -> Void
+    /// A further part just showed during a live arrival, by index, so the
+    /// screen can scroll its top into view.
+    private let onPartRevealed: (Int) -> Void
 
     public init(
         _ message: ChatMessage,
         popsIn: Bool = false,
+        partBudget: Int = 600,
         numberedQuestionID: String? = nil,
         onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
-        onPopped: @escaping () -> Void = {}
+        onPopped: @escaping () -> Void = {},
+        onPartRevealed: @escaping (Int) -> Void = { _ in }
     ) {
         self.message = message
         self.popsIn = popsIn
+        self.partBudget = partBudget
         self.numberedQuestionID = numberedQuestionID
         self.onChooseQuestion = onChooseQuestion
         self.onPopped = onPopped
+        self.onPartRevealed = onPartRevealed
     }
 
     /// Whether the reply draws anything beside its text, and so needs the
@@ -52,7 +63,7 @@ public struct MessageBubble: View {
 
     /// The reply's display parts; the owner's messages never split.
     private var parts: [String] {
-        message.role.isOwner ? [message.text] : ReplyBubbleSplitter.split(message.text)
+        message.role.isOwner ? [message.text] : ReplyBubbleSplitter.split(message.text, budget: partBudget)
     }
 
     /// Parts on screen now: all of them, except during a live arrival,
@@ -107,6 +118,7 @@ public struct MessageBubble: View {
             try? await Task.sleep(for: ReplyBubbleSplitter.revealDelay(forPartOfLength: next.count))
             if Task.isCancelled { return }
             withAnimation(.spring(duration: 0.35)) { visibleParts += 1 }
+            onPartRevealed(visibleParts - 1)
         }
         onPopped()
     }
@@ -150,6 +162,7 @@ public struct MessageBubble: View {
         .accessibilityElement(children: hasItems && isLast ? .contain : .ignore)
         .accessibilityLabel(index == 0 ? spokenText : "")
         .accessibilityIdentifier(message.role.isOwner ? "" : "chat-message-part")
+        .id(ChatReplyPartID(messageID: message.id, index: index))
     }
 
     /// Assistant bubbles render Markdown blocks: lists, tasks, quotes,
@@ -215,11 +228,19 @@ public struct MessageBubble: View {
 
 extension MessageBubble: Equatable {
     /// Bubbles compare by what they draw, so a transcript change elsewhere
-    /// skips this body. `onPopped` is left out: the screen builds a new
-    /// closure on every body, and what it does depends only on the
+    /// skips this body. The callbacks are left out: the screen builds new
+    /// closures on every body, and what they do depends only on the
     /// message's id.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
         lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
+            && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID
     }
+}
+
+/// One display part of a split reply, as a scroll target: the screen
+/// scrolls a newly revealed part's top to the top of the visible area.
+struct ChatReplyPartID: Hashable {
+    let messageID: UUID
+    let index: Int
 }

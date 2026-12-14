@@ -69,4 +69,7 @@ final class ChatScrollTracker {
     var scrollPending = false
     /// A turn is already scheduled to run the pending work.
     var turnScheduled = false
+    /// The reply whose parts the transcript is following to their tops
+    /// as they arrive, until the owner scrolls or jumps to the end.
+    var partScrollMessageID: UUID?
 }
