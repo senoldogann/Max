@@ -11,9 +11,7 @@ import pytest
 from maxd.shell.classify import classify_shell
 
 
-@pytest.mark.parametrize(
-    "separator", ["\u00a0", "\v", "\f", "\x1c", "\x1f", "\x85", "\u2028"]
-)
+@pytest.mark.parametrize("separator", ["\u00a0", "\v", "\f", "\x1c", "\x1f", "\x85", "\u2028"])
 @pytest.mark.parametrize("program", ["xxd -g{sep}#x in out", "uniq -c{sep}#x in out"])
 def test_a_hash_after_a_non_zsh_space_is_no_comment(program: str, separator: str) -> None:
     """review-531-r2 (medium, found by the round-2 review of PR #531):
