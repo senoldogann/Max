@@ -1,5 +1,6 @@
 """Desktop MCP tools with resolved, approval-gated actions."""
 
+import asyncio
 import logging
 from typing import cast
 
@@ -7,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
@@ -77,7 +78,7 @@ class DesktopTools:
             decision = await self._gate.check(
                 run, "desktop_look", ToolTarget("", "look", app_bundle_id=bundle)
             )
-            if denied := decision.refusal("Desktop access was not approved."):
+            if denied := await refusal_off_loop(decision, "Desktop access was not approved."):
                 return ToolResult(denied, True)
             async with self._desktop.actions:
                 if (
@@ -85,7 +86,7 @@ class DesktopTools:
                     or await self._desktop.identify(request.app) != bundle
                 ):
                     return ToolResult(DESKTOP_TARGET_CHANGED, True)
-                if denied := decision.refusal("Desktop access was not approved."):
+                if denied := await refusal_off_loop(decision, "Desktop access was not approved."):
                     return ToolResult(denied, True)
                 if request.expand is not None:
                     return ToolResult(
@@ -168,7 +169,7 @@ class DesktopTools:
                 return _failed(error, completed, note)
         return ToolResult(f"{note}\n{view}" if note else view, False)
 
-    async def _targets(self, steps: list[Step]) -> list[Target]:
+    async def _targets(self, run: RunContext, steps: list[Step]) -> list[Target]:
         """Each step's target, app steps resolved to a real bundle ID.
 
         An open selector (bundle ID or name) resolves to the installed
@@ -180,7 +181,7 @@ class DesktopTools:
         targets: list[Target] = []
         async with self._desktop.actions:
             for step in steps:
-                target = self._desktop.resolve(step)
+                target = self._desktop.resolve(step, run.run_id)
                 if step.action == "open" and step.app is not None:
                     resolved = await self._desktop.resolve_open(step.app)
                     target = Target(
@@ -197,16 +198,16 @@ class DesktopTools:
             steps = _Act.model_validate(arguments).steps
             if len(steps) > 1 and any(step.action in APP_STEPS for step in steps):
                 raise DesktopError("Open or focus an app on its own before using its references.")
-            targets = await self._targets(steps)
+            targets = await self._targets(run, steps)
             approvals = [
                 self._tool_target(target, step) for target, step in zip(targets, steps, strict=True)
             ]
-            if risky_batch(self._gate, run, "desktop_act", approvals):
+            if await asyncio.to_thread(risky_batch, self._gate, run, "desktop_act", approvals):
                 raise DesktopError(RISKY_BATCH)
             decisions: list[GateDecision] = []
             for approval in approvals:
                 decision = await self._gate.check(run, "desktop_act", approval)
-                if denied := decision.refusal("Desktop action was not approved."):
+                if denied := await refusal_off_loop(decision, "Desktop action was not approved."):
                     raise DesktopError(denied)
                 decisions.append(decision)
         except ValidationError as error:

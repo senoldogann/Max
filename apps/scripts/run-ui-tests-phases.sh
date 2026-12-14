@@ -111,7 +111,8 @@ mac_approvals_act() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder \
+    -only-testing:MaxMacUITests/MaxMacMenuBarUITests
 }
 
 mac_approvals_expire() {

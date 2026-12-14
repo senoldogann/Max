@@ -94,7 +94,7 @@ def _act(
             if before_input is not None:
                 before_input()
             action = step or Step(action="type", ref="a1", text="Hello")
-            await service.apply_checked(service.resolve(action), action, live)
+            await service.apply_checked(service.resolve(action, None), action, live)
         finally:
             await service.close()
 

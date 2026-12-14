@@ -10,9 +10,20 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.ideas.models import IdeaSpec, StoredIdea
+
+
+class IdeaStoreError(RuntimeError):
+    """The ideas file exists but does not hold a readable state.
+
+    Its own type, not pydantic's ``ValidationError``: that type also
+    means the provider returned malformed suggestions, and a corrupt
+    file must not end an ideas run blaming the provider. Callers map it
+    like the ``OSError`` of a failed save.
+    """
+
 
 #: Open ideas kept, and the count at which no automatic attempt is due.
 MAX_OPEN_IDEAS = 20
@@ -125,6 +136,8 @@ class IdeaStore:
             return _State.model_validate_json(self.path.read_bytes())
         except FileNotFoundError:
             return _State()
+        except ValidationError as error:
+            raise IdeaStoreError("the ideas file is corrupt") from error
 
     def _write(self, state: _State) -> None:
         descriptor, name = tempfile.mkstemp(dir=self.path.parent, prefix=".ideas-", suffix=".tmp")

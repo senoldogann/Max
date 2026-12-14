@@ -13,8 +13,8 @@ carries the new length and tail, so two identical-looking lines never appear.
 A changed line also changes its context, which counts as changed as a whole and all its
 lines are printed. Lists and tables reuse item elements, so an item can come to show another
 item's data while its controls keep their refs; printing the whole context puts the
-controls in it beside the data they now act on. The refs actable after a diff are those it
-prints and those issued before whose element is still there. The rule lives in
+controls in it beside the data they now act on. Issuing those refs or retaining earlier
+ones is a separate rule in :mod:`maxd.desktop.view.look`. The rule lives in
 :mod:`maxd.desktop.view.context`:
 
 - The candidate context is the enclosing row when there is one; below a list, table,
@@ -40,7 +40,7 @@ prints and those issued before whose element is still there. The rule lives in
   item can sit beside its Delete in the built view, bare or in an "Actions" group or a
   toolbar, sometimes a level or two up; widening then puts that Delete inside the printed
   context, unless that toolbar is the window's only bar or that Delete is a pressable part
-  that shows text (see the known limits). A table
+  that shows text. A table
   whose cells are its direct children (no rows) is covered the same way: a cell of buttons
   beside the changed cell widens the context to the table.
 - When nothing encloses the changed line at all, the context is the whole view, except for
@@ -52,24 +52,9 @@ prints and those issued before whose element is still there. The rule lives in
   field with its Delete, a form's last field with its Submit. A focused checkbox, button or
   row gets no such exception; a re-sorted list reuses it for another item.
 
-Known limits. Above the outermost container the rule stops, so any control beside the
-outermost list, table or outline (a toolbar's Delete, a bare Delete, a Send) is carried
-over when a row inside changes; such a control is taken to act on the selection or on the
-whole window, not on a row, and the diff's marker says the selection is not shown. When
-exactly one toolbar or tab group, counted together, sits directly in the window after
-pruning, that bar is taken to act on the selection or the hovered item whatever it holds,
-so a change beside it does not widen; an item's own toolbar that is the only bar at window
-level, such as a hover toolbar, keeps its refs and is not printed. A focused field's typing
-context looks only at the field's own siblings, not at its ancestors'. In four more shapes
-a changed item's control keeps its ref and is not printed: a control wrapped together with
-a label, badge or shortcut text (the wrapper shows text, so it does not act beside data);
-a pressable part of an item that shows text: the item's own pressable text, a text button
-such as a pressable static text "Delete", or a pressable group holding its own text (a
-pressable node that shows text is data, so it does not act beside the changed text); a
-record that spans two rows, and an
-expanded outline row whose detail row holds the control (each row is a unit of its own); a
-text field that is one item's editor in a list whose other items are plain text (the field
-has no text-entry sibling, so it prints alone). Task 396 will withdraw such refs.
+Printing can omit an unprinted text button, a sibling row's action, or a hover bar
+hoisted to the window by pruning. It does not decide whether these refs stay actable.
+The selection is not represented; a genuine window toolbar can act on it.
 """
 
 from dataclasses import dataclass, replace

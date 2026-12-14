@@ -18,7 +18,7 @@ from maxd.browser.service import BrowserService
 from maxd.json_types import JsonObject
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 _ID = _RUN.run_id
 _PUBLIC = "https://shop.example/"
 
@@ -27,7 +27,7 @@ class _Page:
     def __init__(self) -> None:
         self.url = _PUBLIC
         self.closed = False
-        self.listeners: dict[str, Callable[..., None]] = {}
+        self.listeners: dict[str, list[Callable[..., None]]] = {}
         self.context = self
         self.browser = self
         self.cancelled: list[str] = []
@@ -42,10 +42,15 @@ class _Page:
         self.closed = True
 
     def on(self, name: str, callback: Callable[..., None]) -> None:
-        self.listeners[name] = callback
+        self.listeners.setdefault(name, []).append(callback)
+
+    def fire(self, name: str, *args: object) -> None:
+        """Call every listener of ``name``, as Playwright does."""
+        for callback in list(self.listeners[name]):
+            callback(*args)
 
     def remove_listener(self, name: str, callback: Callable[..., None]) -> None:
-        assert self.listeners.pop(name) is callback
+        self.listeners[name].remove(callback)
 
     async def new_cdp_session(self, page: Page) -> "_Page":
         return self
@@ -150,13 +155,13 @@ def test_background_confirm(tmp_path: Path) -> None:
         session = _Session(_config(tmp_path))
         page, other = _Page(), _Page()
         session.record(page)
-        page.listeners["popup"](other)
+        page.fire("popup", other)
         events = session.events
         events.begin_act(_ID)
         events.allow_confirm(_ID, True)
         for tab, expected in ((page, "yes"), (other, "no")):
             dialog = _Dialog(tab)
-            await cast(Callable[[_Dialog], Awaitable[None]], tab.listeners["dialog"])(dialog)
+            await cast(Callable[[_Dialog], Awaitable[None]], tab.listeners["dialog"][0])(dialog)
             assert dialog.answer == expected
 
     asyncio.run(run())
@@ -170,7 +175,7 @@ def test_unowned_popup(tmp_path: Path) -> None:
         page, popup = _Page(), _Page()
         session.record(page)
         await session.close_page(_ID)
-        page.listeners["popup"](popup)
+        page.fire("popup", popup)
         await asyncio.sleep(0)
         assert popup.closed
 
@@ -189,7 +194,7 @@ def test_unmatched_open(tmp_path: Path, background: bool) -> None:
         source = other if background else page
         await events.track_opens(_ID, cast(Page, source))
         events.begin_act(_ID)
-        source.listeners["Page.windowOpen"]({})
+        source.fire("Page.windowOpen", {})
         events.end_act(_ID)
         if not background:
             await events.wait_expected(_ID, 0)
@@ -231,7 +236,7 @@ def test_late_download(tmp_path: Path) -> None:
         await session.close_page(_ID)
         source = tmp_path / "source"
         source.write_bytes(b"test")
-        page.listeners["download"](_Download(source))
+        page.fire("download", _Download(source))
         await session.files.finish(_ID, 1)
         assert session.files.started(_ID) == 0
         assert not session.files.downloads_dir(_ID).exists()
@@ -249,17 +254,18 @@ def test_same_name_downloads_each_enforce_cap(tmp_path: Path) -> None:
         session.record(page)
         await session.files.track(_ID, cast(Page, page))
         for guid in ("first", "second"):
-            page.listeners["Page.downloadWillBegin"](
-                {"guid": guid, "url": _PUBLIC, "suggestedFilename": "file.txt"}
+            page.fire(
+                "Page.downloadWillBegin",
+                {"guid": guid, "url": _PUBLIC, "suggestedFilename": "file.txt"},
             )
-            page.listeners["Page.downloadProgress"](
-                {"guid": guid, "state": "inProgress", "receivedBytes": 11}
+            page.fire(
+                "Page.downloadProgress", {"guid": guid, "state": "inProgress", "receivedBytes": 11}
             )
         await asyncio.sleep(0)
         assert page.cancelled == ["first", "second"]
         source = tmp_path / "source"
         source.write_bytes(b"small")
-        page.listeners["download"](_Download(source))
+        page.fire("download", _Download(source))
         await session.files.finish(_ID, 1)
         assert (session.files.downloads_dir(_ID) / "file.txt").read_bytes() == b"small"
         assert "Max saved it" in session.notices(_ID)[0]
@@ -270,6 +276,7 @@ def test_same_name_downloads_each_enforce_cap(tmp_path: Path) -> None:
 class _LocalResponse:
     service_worker = None
     parent_frame = None
+    resource_type = "document"
 
     def __init__(self) -> None:
         self.frame = self
@@ -287,7 +294,7 @@ def test_same_url_changes_server_during_capture(tmp_path: Path) -> None:
 
     class Rebound(_Page):
         async def screenshot(self, type: str, timeout: int) -> bytes:
-            self.listeners["response"](_LocalResponse())
+            self.fire("response", _LocalResponse())
             return b"Private"
 
     async def run() -> None:
