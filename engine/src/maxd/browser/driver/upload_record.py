@@ -100,7 +100,9 @@ class UploadRecord:
         record = await self._install_record(handle, files)
         read_done = False
         try:
-            if denied := refusal():
+            # The refusal reads the gate's database state; a locked
+            # database must wait in a thread, not on the loop (task 397).
+            if denied := await asyncio.to_thread(refusal):
                 raise UploadRefusedError(denied)
             try:
                 await asyncio.wait_for(give(), self._timeout_s)

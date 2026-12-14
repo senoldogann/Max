@@ -7,7 +7,7 @@ from playwright.async_api import Error as PlaywrightError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import ToolResult
 from maxd.browser.driver import BrowserClosedError, BrowserDriverError
 from maxd.browser.driver.read import ApprovedRead
@@ -56,14 +56,14 @@ async def gated_read(
         if view.epoch != previous_epoch:
             return changed()
         try:
-            if denied := decision.refusal(refusal):
+            if denied := await refusal_off_loop(decision, refusal):
                 return ToolResult(denied, True)
             await browser.session()
             if url is not None and (
                 view.epoch != previous_epoch or await view.current_url() != url
             ):
                 return changed()
-            if denied := decision.refusal(refusal):
+            if denied := await refusal_off_loop(decision, refusal):
                 return ToolResult(denied, True)
             return await read(
                 view, ApprovedRead(target.url, target.local_network or is_local_url(target.url))

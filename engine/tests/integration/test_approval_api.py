@@ -2,6 +2,7 @@
 
 import asyncio
 import sqlite3
+import threading
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,7 +20,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.api import create_app
 from maxd.approvals.broker import ApprovalBroker
-from maxd.approvals.types import ApprovalRequest
+from maxd.approvals.types import Approval, ApprovalOpenRefusal, ApprovalRequest, ApprovalStatus
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -35,6 +36,32 @@ from support.approval_fixture import (
     enroll_proof_key,
     start_run,
 )
+from support.waits import HANG_GUARD_SECONDS
+
+
+async def _pending_approval(client: httpx.AsyncClient) -> dict[str, Any]:
+    """The one pending approval, once the gate has opened its card.
+
+    The gate reads the policy off the event loop (task 397), so the
+    card opens after the provider starts, not within its first step;
+    wait for the row instead of assuming it is already there.
+    """
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while True:
+            rows = (await client.get("/v1/approvals?status=pending&limit=1")).json()
+            if rows:
+                [approval] = rows
+                return cast("dict[str, Any]", approval)
+            await asyncio.sleep(0.01)
+
+
+async def _approval_in(store: ApprovalStore, status: ApprovalStatus) -> Approval:
+    """The one approval row in ``status``, once it lands there."""
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (rows := store.list([status], 10)):
+            await asyncio.sleep(0.01)
+    [approval] = rows
+    return approval
 
 
 async def _loosen_with_proof(
@@ -77,8 +104,7 @@ def test_first_decision_wins_and_denial_sticks(tmp_path: Path, allow: bool) -> N
             path, run = await start_run(client, "ask_risky")
             await fake.started.wait()
             assert not fake.effects
-            pending = await client.get("/v1/approvals?status=pending&limit=1")
-            [approval] = pending.json()
+            approval = await _pending_approval(client)
             assert approval["run_id"] == run and approval["category"] == "send"
             assert approval["categories"] == ["web_browsing", "send"]
             decision_path = f"/v1/approvals/{approval['id']}/decision"
@@ -136,7 +162,7 @@ def test_a_device_without_a_proof_key_decides_by_bearer(tmp_path: Path) -> None:
         async with approval_fixture(tmp_path, 3) as (client, fake, store, _, _):
             await start_run(client, "ask_risky")
             await fake.started.wait()
-            [approval] = (await client.get("/v1/approvals?status=pending&limit=1")).json()
+            approval = await _pending_approval(client)
             decision = await client.post(
                 f"/v1/approvals/{approval['id']}/decision", json={"allow": True}
             )
@@ -176,6 +202,10 @@ def test_expiry_and_cancellation_never_apply_the_action(tmp_path: Path, end: str
             await start_run(client, "ask_risky")
             await fake.started.wait()
             if end == "cancel":
+                # Cancel while the card is waiting, not before it opens:
+                # the gate's off-loop read means the provider starting
+                # no longer implies the card exists (task 397).
+                await _approval_in(store, "pending")
                 [task] = tasks
                 task.cancel()
                 with pytest.raises(asyncio.CancelledError):
@@ -184,7 +214,7 @@ def test_expiry_and_cancellation_never_apply_the_action(tmp_path: Path, end: str
             else:
                 result, again = await fake.results.get()
                 assert result.is_error and again is not None and again.is_error
-            [approval] = store.list(["expired"], 10)
+            approval = await _approval_in(store, "expired")
             assert store.list(["pending"], 10) == []
             refused = await client.post(
                 f"/v1/approvals/{approval.id}/decision", json={"allow": True}
@@ -405,10 +435,81 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
 
         task = asyncio.create_task(decide())
         await waiting.wait()
-        [pending] = store.list(["pending"], 1)
+        pending = await _approval_in(store, "pending")
         assert pending.category == "system_settings"
         assert pending.categories == ("memory", "system_settings")
         assert broker.decide(pending.id, True, device_id, None) is not None
         assert await task
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("allow", [True, False])
+def test_a_decision_landing_while_the_card_opens_is_not_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, allow: bool
+) -> None:
+    """Regression found in review of task 397: the card opens in a
+    thread, so its pending row was visible through the API before
+    the broker registered its waiter, and a decision landing in
+    that window was refused as no longer pending. Hold the open
+    after its commit, decide once, and the decision must take."""
+
+    async def scenario() -> None:
+        settings = Settings(data_dir=tmp_path)
+        create_app(settings, None)
+        conversations = ConversationStore(settings.database_path)
+        conversation = conversations.create_conversation("Opening race")
+        conversations.update_conversation(conversation.id, None, "ask_risky")
+        record = enqueue(
+            settings.database_path,
+            MessageRun(conversation.id, "fixture", "claude-subscription", "ask_risky", None),
+        )
+        assert record is not None
+        store = ApprovalStore(settings.database_path)
+        broker = ApprovalBroker(store, HANG_GUARD_SECONDS)
+        device_store = DeviceTokenStore(settings.database_path)
+        device_id = device_store.device_id(device_store.create_device_token("fixture"))
+        assert device_id is not None
+        committed = threading.Event()
+        release = threading.Event()
+        # The broker opens through ``try_open`` so it can report why no
+        # card opened (task 424); holding ``open`` would hold nothing
+        # and this test would wait on an event nobody sets.
+        real_try_open = ApprovalStore.try_open
+
+        def slow_try_open(
+            opening_store: ApprovalStore,
+            request: ApprovalRequest,
+            approval_id: str | None = None,
+        ) -> tuple[Approval | None, ApprovalOpenRefusal | None]:
+            result = real_try_open(opening_store, request, approval_id)
+            committed.set()
+            release.wait(HANG_GUARD_SECONDS)
+            return result
+
+        monkeypatch.setattr(ApprovalStore, "try_open", slow_try_open)
+        task = asyncio.create_task(
+            broker.request(
+                ApprovalRequest(record.id, "browser_act", "send", "Send", {}, categories=("send",))
+            )
+        )
+        try:
+            # The wait itself is bounded, so a broken hold fails this
+            # test instead of leaving a thread blocked past the guard.
+            opened = await asyncio.wait_for(
+                asyncio.to_thread(committed.wait, HANG_GUARD_SECONDS),
+                HANG_GUARD_SECONDS,
+            )
+            assert opened
+            [pending] = store.list(["pending"], 1)
+            decided = broker.decide(pending.id, allow, device_id, None)
+            assert decided is not None
+            assert decided.status == ("allowed" if allow else "denied")
+            # The first decision wins even while the card is opening.
+            assert broker.decide(pending.id, not allow, device_id, None) is None
+        finally:
+            release.set()
+        resolution = await asyncio.wait_for(task, HANG_GUARD_SECONDS)
+        assert resolution == ("allowed" if allow else "denied")
 
     asyncio.run(scenario())
