@@ -25,7 +25,7 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public var isUnknown: Bool {
         switch self {
         case .auth, .entitlement, .quota, .reset, .transient, .malformed,
-            .unavailable, .interrupted, .timedOut, .tooLate:
+            .unavailable, .interrupted, .timedOut, .tooLate, .noProgress:
             return false
         default:
             return true

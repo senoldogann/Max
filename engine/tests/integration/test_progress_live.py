@@ -35,7 +35,7 @@ from fastapi.responses import HTMLResponse
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools import mcp_server
+from maxd.agent.tools import dispatch
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolResult
@@ -125,7 +125,7 @@ def test_scrolling_a_long_page_finishes_without_a_progress_check(
         pytest.skip("set MAX_RUN_LIVE=1 to run the real Claude model")
     assert _CLAUDE is not None
     results: list[str] = []
-    original = mcp_server.observed_result
+    original = dispatch.observed_result
 
     def recording(
         run: RunContext, name: str, arguments: JsonObject, result: ToolResult
@@ -134,7 +134,7 @@ def test_scrolling_a_long_page_finishes_without_a_progress_check(
         results.append(judged.text)
         return judged
 
-    monkeypatch.setattr(mcp_server, "observed_result", recording)
+    monkeypatch.setattr(dispatch, "observed_result", recording)
     asyncio.run(_scenario(tmp_path, Path(_CLAUDE), results))
 
 

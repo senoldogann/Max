@@ -216,6 +216,7 @@ _DETAIL_KINDS = (
     "timed_out_scheduled",
     "timed_out_tidy",
     "timed_out_text_job",
+    "timed_out_silent",
 )
 _ERROR_CODES = (
     "auth",
@@ -228,6 +229,7 @@ _ERROR_CODES = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
@@ -366,6 +368,7 @@ RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
     ("timed_out", "timed_out_scheduled"),
     ("timed_out", "timed_out_tidy"),
     ("timed_out", "timed_out_text_job"),
+    ("timed_out", "timed_out_silent"),
     ("unavailable", "schedule_provider_mismatch"),
     ("unavailable", "desktop_locked"),
     ("unavailable", "display_asleep"),

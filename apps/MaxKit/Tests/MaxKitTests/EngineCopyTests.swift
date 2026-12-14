@@ -55,6 +55,7 @@ final class EngineCopyTests: XCTestCase {
             ),
         ]
         for (code, english, turkish) in cases {
+            XCTAssertFalse(code.isUnknown)
             let failure = MessageFailureOut(code: code, message: "wire diagnostic", errorDetail: nil)
             XCTAssertEqual(runErrorText(for: failure, locale: en), english)
             XCTAssertEqual(runErrorText(for: failure, locale: tr), turkish)

@@ -14,7 +14,7 @@ import pytest
 
 from maxd.agent.run_context import RunActivity
 from maxd.api.run_silence import SilenceTimeout, watched_events
-from maxd.providers.base import StreamEvent, TextDelta
+from maxd.providers.base import ProviderEvent, StreamEvent, TextDelta
 from support.waits import HANG_GUARD_SECONDS
 
 _LIMIT_SECONDS = 0.05
@@ -52,7 +52,7 @@ class _HangingStream:
         raise AssertionError("the hanging stream produced an event")
 
 
-async def _consume(stream: _HangingStream) -> list[StreamEvent]:
+async def _consume(stream: _HangingStream) -> list[ProviderEvent]:
     return [event async for event in watched_events(stream, RunActivity(), _never, _LIMIT_SECONDS)]
 
 
@@ -114,7 +114,7 @@ def test_a_stream_that_ends_normally_logs_no_pending_failure(
     async def stream() -> AsyncIterator[StreamEvent]:
         yield TextDelta("done")
 
-    async def scenario() -> list[StreamEvent]:
+    async def scenario() -> list[ProviderEvent]:
         return [
             event async for event in watched_events(stream(), RunActivity(), _never, _LIMIT_SECONDS)
         ]
@@ -137,7 +137,7 @@ def test_a_provider_failure_reaches_the_caller_and_is_not_logged_as_a_cleanup_fa
         yield TextDelta("one")
         raise RuntimeError("provider failed")
 
-    async def scenario() -> list[StreamEvent]:
+    async def scenario() -> list[ProviderEvent]:
         return [
             event async for event in watched_events(stream(), RunActivity(), _never, _LIMIT_SECONDS)
         ]
