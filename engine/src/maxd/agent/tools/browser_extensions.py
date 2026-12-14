@@ -141,8 +141,8 @@ class BrowserExtensionTools:
         except ExtensionRefusedError as error:
             return ToolResult(str(error), True)
         decision = await self._gate.check(run, LOAD_TOOL, _target(folder, "install"))
-        if denied := decision.refusal(_INSTALL_REFUSED):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result(_INSTALL_REFUSED):
+            return denied
         try:
             loaded = await self._extensions.load(folder)
         except ExtensionRefusedError as error:
@@ -150,12 +150,13 @@ class BrowserExtensionTools:
         except BrowserDriverError as error:
             return ToolResult(f"Chrome did not load the extension: {error}.", True)
         keep = await self._gate.check(run, LOAD_TOOL, _target(folder, "persistence"))
-        if keep.refusal(_INSTALL_REFUSED) is not None:
+        if (refused := keep.refused_result(_INSTALL_REFUSED)) is not None:
             return ToolResult(
                 f"Loaded {_describe(loaded)} into Max's browser for this run only. It is gone "
                 "at the next start of the browser, because the owner did not approve loading "
                 "it again at each start.",
                 False,
+                refusal=refused.refusal,
             )
         await self._extensions.remember(loaded)
         return ToolResult(
@@ -168,8 +169,8 @@ class BrowserExtensionTools:
 
     async def listed(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         decision = await self._gate.check(run, LIST_TOOL, ToolTarget("about:blank", "look"))
-        if denied := decision.refusal("Max did not allow listing the extensions."):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result("Max did not allow listing the extensions."):
+            return denied
         try:
             records = await self._extensions.records()
         except ExtensionRefusedError as error:
@@ -192,8 +193,8 @@ class BrowserExtensionTools:
         decision = await self._gate.check(
             run, REMOVE_TOOL, ToolTarget(parsed.extension_id, "remove", role="extension")
         )
-        if denied := decision.refusal(_REMOVE_REFUSED):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result(_REMOVE_REFUSED):
+            return denied
         try:
             removed = await self._extensions.remove(parsed.extension_id)
         except ExtensionRefusedError as error:

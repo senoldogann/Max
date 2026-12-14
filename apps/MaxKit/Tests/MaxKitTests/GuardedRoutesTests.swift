@@ -60,6 +60,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.saveBrowserTeach(lessonID: Self.lesson, name: "lesson", engine: engine)
             }
+        case "POST /v1/runs/{run_id}/resume":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.resumeRun(id: "run-old", engine: engine)
+            }
         default:
             return nil
         }
