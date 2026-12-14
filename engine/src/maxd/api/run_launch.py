@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import datetime
 from functools import partial
 
+from maxd.agent.history import HistoryTurn, build_history
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import (
     PROMPT_VERSION,
@@ -50,13 +51,14 @@ from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
-from maxd.store import ConversationStore, Run, RunStore
+from maxd.store import ConversationStore, Message, Run, RunStore
 from maxd.store.chat_queue import (
     accept_chat_message,
     claim_next_chat_message,
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
@@ -392,12 +394,10 @@ class RunLauncher:
         if run is None:
             return None
         try:
-            history = [
-                ChatMessage(role=item.role, text=item.text)
-                for item in ConversationStore(self.settings.database_path).list_messages(
-                    run.conversation_id
-                )
-            ]
+            history = self._history(
+                run.conversation_id,
+                ConversationStore(self.settings.database_path).list_messages(run.conversation_id),
+            )
             return run.id, self._spawn(
                 run, plan(history), failure, owner_visible, finish_existing_run, kind
             )
@@ -438,7 +438,31 @@ class RunLauncher:
             history,
             scheduled,
         )
-        return RunPlan(prompt, self._access, keep_event, choice, prompt_version=PROMPT_VERSION)
+        return RunPlan(
+            prompt,
+            self._access,
+            keep_event,
+            choice,
+            prompt_version=PROMPT_VERSION,
+            keep_tool_digest=True,
+        )
+
+    def _history(self, conversation_id: str, messages: list[Message]) -> list[ChatMessage]:
+        """The history a run receives: stored turns with their tool digests,
+        older turns folded into the conversation's stored summary once the
+        budget passes (task 338). A fold is stored before the run starts,
+        so the next run reuses it instead of folding the same turns again.
+        """
+        path = self.settings.database_path
+        turns = [
+            HistoryTurn(message.id, message.role, message.text, message.tool_digest)
+            for message in messages
+        ]
+        summary, through = read_history_summary(path, conversation_id)
+        window = build_history(turns, summary, through)
+        if window.folded:
+            store_history_summary(path, conversation_id, window.summary, window.summary_through)
+        return window.messages
 
     def _choice(self, schedule: ScheduleOut | None) -> ModelChoice:
         """A scheduled run may pin its own model and effort; a chat follows the settings."""
