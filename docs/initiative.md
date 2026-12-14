@@ -168,11 +168,12 @@ too_late | quiet_hours | daily_limit | busy | no_evidence | stale_evidence |
 search_failed | desktop | timed_out | quota | interrupted`. MaxKit maps these codes
 to strings; unknown future codes render a generic reason, never an action.
 
-Gate closed or plan unknown: 404 `{"detail":{"code":"not_found","error":"Not found."}}`
-(the closed gate wins before route work). Open gate with missing/invalid/revoked
+When closed, the Initiative router is not mounted: standard unknown-route 404
+`{"detail":"Not Found"}`, including with valid credentials. Cancel for an unknown
+plan matches that exact 404 on an open, authenticated route. Open gate with missing/invalid/revoked
 device credentials: existing 401 device-auth response; per-run tokens are never
 device credentials. Missing, invalid or unenrolled proof for enabling a changed value:
-403 format as above with code `needs_device_proof`. Stale PUT generation: 409
+403 `{"detail":{"code":"needs_device_proof","error":"Device proof required."}}`. Stale PUT generation: 409
 `initiative_generation_changed` (refetch before retry). Invalid typed input or extra
 fields: 422 `invalid_request` in the same envelope, without echoing rejected data.
 
@@ -180,7 +181,8 @@ Enabling expands unsolicited behavior, so only an enrolled device may turn it on
 Use the existing challenge and proof format with new purpose `initiative_enable`,
 target `initiative:enabled`, old `off`, new `on` and revision set to the current
 Initiative generation. Verify device, challenge and exact generation, consume and
-apply in one transaction. Off and no-ops need no proof; cancelling a plan uses
+apply in one transaction. See the [planned proof contract](device-proof.md#planned-initiative-opt-in).
+Off and no-ops need no proof; cancelling a plan uses
 device authentication only. Neither endpoint writes `permission_policy` or changes
 a chat/schedule mode. If proof is unavailable the apps keep Off, and never retry with
 a weaker path.
@@ -228,20 +230,7 @@ advance or schedule timeout hooks for this kind. Preserve existing shutdown and 
 terminal writer semantics. Cancellation or timeout after a natural finish cannot
 overwrite a committed result, and a late result cannot undo a persisted cancellation.
 
-Put non-run rechecks, defers and restart reconciliation in a launcher-owned
-`InitiativeCoordinator`, not detached callbacks. Start it only with the release gate
-open. At lifespan startup reconcile interrupted claims, cancellation and pending
-fresh results before `resume_queue()`; reconciliation updates durable state but
-doesn't perform research or publish before the queues resume. The coordinator owns
-one event/deadline worker. Every admitted claim/publication is a registered child
-(similar to `_stop_alls`), calls `refuse_when_closing()` under the launcher admission
-gate before dispatch, and retains epoch, generation, and policy checks in the store.
-At `close()`, set closing first, cancel and await waits/workers, and drain the
-registered children and stop finalizers. A final SQLite write already entered is
-shielded and joined as a registered child until commit or rollback; close does not
-permit a new claim or publish and never returns while a final write can still land.
-A deferred verdict survives via its plan/delivery rows, not a sleeping task or a
-repeat provider call. Recheck its destination, generation, freshness and quota on wake.
+See [the Initiative lifecycle contract](initiative-lifecycle.md) for restart, tool steps and shadow diagnostics.
 
 Only Max-owned `initiative_search(plan_id, query_id)` and one typed verdict tool are
 served on a dedicated per-run MCP endpoint. Disable the CLI's built-in WebSearch for
@@ -328,8 +317,8 @@ update, not replay of cancelled work. The shadow log cannot turn the feature on.
 | Surface | Mac | iPhone |
 | --- | --- | --- |
 | Chat | The normal chat column receives a short assistant message with one or two sources. | Same message and sources in the existing transcript; no new tab or unsolicited push. |
-| Activity | A small Initiative group: planned, checked, shared, expired or stopped, with one “why” line. Show Cancel on pending or active rows in the inspector. | The existing Activity screen gets the same rows, explanations and Cancel action. |
-| Settings | One Initiative switch in General, with a line explaining what turns off. | The same switch and wording in General. Older daemon hides it. |
+| Activity | An Initiative group in the inspector, with a state label, time and one plain reason. Cancel is available for pending, deferred or active plans. | Same Recent preparations rows and Cancel action in existing Activity. |
+| Settings | One “Prepare for upcoming plans” switch in General, with a line explaining what turns off. | The same switch and wording in General. Older daemon hides it. |
 
 Illustrative texts and layout, not new navigation:
 
@@ -337,17 +326,17 @@ Illustrative texts and layout, not new navigation:
 Mac  ·  Chat                              Activity
 ┌─────────────────────────────────────┐   ┌────────────────────────┐
 │ Tomorrow's roadworks add 20 min.   │   │ Initiative             │
-│ Source: Road agency · 17:20         │   │ Shared · road check    │
+│ Source: Road agency · 17:20         │   │ Shared · 17:20         │
 │                                     │   │ Planned · [Cancel]    │
 └─────────────────────────────────────┘   └────────────────────────┘
 
 iPhone  ·  Chat                        Settings > General
 ┌──────────────────────┐               ┌──────────────────────────┐
-│ Tomorrow's roadworks │               │ Initiative        [on]  │
+│ Tomorrow's roadworks │               │ Prepare for plans [on]  │
 │ add 20 min.          │               │ Prepare for plans I     │
 │ Road agency · 17:20 │               │ mention in chat.        │
 └──────────────────────┘               └──────────────────────────┘
-iPhone  ·  Activity > Initiative       Planned · road check  [Cancel]
+iPhone  ·  Activity > Initiative       Planned · 08:30  [Cancel]
 ```
 
 Later, Task 211 owns push and its delivery budget, generic lock-screen text, pause and
