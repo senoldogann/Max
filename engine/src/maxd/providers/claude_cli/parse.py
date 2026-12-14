@@ -126,7 +126,8 @@ def _tool_call(block: JsonObject, agent: AgentRef = MAIN_AGENT) -> ToolCall | No
         return None
     call_id = block.get("id")
     name = _tool_name(block.get("name"))
-    arguments = json_object(block.get("input"))
+    # MCP receives proposal fields separately; never copy them to run events.
+    arguments = None if name == "skill_propose" else json_object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
         arguments_json = json.dumps(arguments) if arguments is not None else None
         return ToolCall(call_id, name, arguments_json, agent.index, agent.depth)

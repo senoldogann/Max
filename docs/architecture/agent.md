@@ -115,7 +115,8 @@
   gets no activity row, and the transcript keeps the owner message where it was sent, before the
   reply that answers it. `steered_into` rides additively on the message and created-run responses
   (API 3). If the run ends or stops before any boundary, nothing is claimed and the queued run
-  starts next, as it did before steering.
+  starts next, as it did before steering. A queued skill run (task 236) is never steered: the claim
+  takes only the queued messages before the first one, and the rest start as their own turns.
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:
