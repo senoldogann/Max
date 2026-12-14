@@ -78,7 +78,7 @@ public func resolveChatStart(
 /// flight: its result was dropped, the newer selection owns the
 /// connection, and a root routes only a success's update gate from it,
 /// never its failure (task 356).
-public enum ChatStartOutcome {
+public enum ChatStartOutcome: Sendable {
     case applied(Result<VersionOut, any Error>)
     case superseded(Result<VersionOut, any Error>)
 
