@@ -2,9 +2,8 @@
 
 Both files are read from the data dir on every run (:mod:`maxd.memory.files`)
 and joined here by a pure function, so an owner's edit applies on the next run.
-The base prompt depends on the provider only in how Max searches; a run without
-tools gets ``TOOL_FREE_BASE_PROMPT``. The daily context block comes last and the
-time of day goes into the latest user turn, so the system prompt stays cacheable.
+The base prompt varies by provider only in search; a tool-free run gets ``TOOL_FREE_BASE_PROMPT``.
+The day's context comes last and the time of day goes in the latest user turn (cacheable).
 ``PROMPT_VERSION`` is an opaque hash of the templates on fixed inputs (provider
 set and memory transforms included), recorded by chat and scheduled runs; tool
 schemas are covered only by the prompt-surface snapshot.
