@@ -150,7 +150,7 @@ def _last_run_id(settings: Settings) -> str:
 
 async def _settle(fixture: _Fixture) -> None:
     """Wait for the run tasks, which push after the run is stored, then their pushes."""
-    await drain(fixture.launcher.tasks)
+    await drain(set(fixture.launcher.tasks))
     await fixture.notifier.wait_idle()
 
 
