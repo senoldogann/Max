@@ -12,7 +12,7 @@ from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
-from maxd.browser.view import BrowserView
+from maxd.browser.view import BrowserView, ViewToken
 from maxd.memory import MemoryFiles
 from support.gates import FullAutoGate
 
@@ -21,9 +21,15 @@ _CLOSED = "Target page, context or browser has been closed"
 
 
 class _ClosedView:
-    epoch = 0
     url = "https://shop.example/"
     served_from_lan = False
+    track_replay = False
+
+    def token(self) -> ViewToken:
+        return ViewToken(0, 0)
+
+    def changed_since(self, token: ViewToken) -> bool:
+        return self.token() != token
 
     async def current_url(self) -> str:
         return self.url

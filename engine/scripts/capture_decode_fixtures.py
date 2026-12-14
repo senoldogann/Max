@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Capture decode fixtures from a seeded engine.
+
+Boots maxd from one checkout, seeds it with the upgrade seed
+script, calls every route in ``decode_fixture_table.ROUTES`` and
+writes the raw JSON answers with a manifest. Values the seed does
+not produce are synthesised and marked (``decode_fixture_synth``).
+The schedule routes run after a restart under the real provider
+name, which a scripted engine refuses to store schedules without;
+the upgrade smoke seeds the same way. Nothing imports maxd, so the
+same script captures the baseline tag's engine. Run it from the
+checkout being captured, whose scripts sit beside this file.
+"""
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from decode_fixture_engine import (
+    capture_provider_script,
+    seed_engine,
+    start_engine,
+    wait_health,
+)
+from decode_fixture_routes import Capture, capture_schedules, capture_scripted
+from decode_fixture_synth import enum_fixtures, error_fixtures, event_fixtures
+from decode_fixture_table import ROUTES
+from upgrade_client import ApiError, connect
+from upgrade_json import as_object, parse
+
+
+def capture(engine_dir: Path, out: Path, expect_api: int, port: int, tailnet: int) -> None:
+    work = out.with_name(out.name + "-work")
+    (work / "data").mkdir(parents=True)
+    (work / "logs").mkdir(parents=True)
+    (work / "data" / "settings.json").write_text(
+        '{"version": 1, "opencode_go_model": "seed-model"}\n'
+    )
+    capture_state = Capture(out)
+    process = start_engine(engine_dir, work, port, tailnet, capture_provider_script(work))
+    try:
+        wait_health(port, process)
+        seed_engine(work, port, expect_api, "seed")
+        token = (work / "data" / "local-device-token").read_text().strip()
+        client = connect(f"http://127.0.0.1:{port}", token, expect_api)
+        capture_scripted(client, capture_state)
+    finally:
+        process.terminate()
+        process.wait(timeout=30)
+    process = start_engine(engine_dir, work, port, tailnet, None)
+    try:
+        wait_health(port, process)
+        seed_engine(work, port, expect_api, "seed-schedules")
+        token = (work / "data" / "local-device-token").read_text().strip()
+        client = connect(f"http://127.0.0.1:{port}", token, expect_api)
+        capture_schedules(client, capture_state)
+    finally:
+        process.terminate()
+        process.wait(timeout=30)
+    _finish(capture_state, engine_dir, expect_api)
+
+
+def _finish(capture_state: Capture, engine_dir: Path, expect_api: int) -> None:
+    missing = [route.name for route in ROUTES if route.name not in capture_state.bodies]
+    if missing:
+        raise ApiError(f"routes with no fixture: {', '.join(missing)}")
+    openapi = as_object(parse((engine_dir / "openapi.json").read_text()))
+    types = {route.name: route.swift_type for route in ROUTES}
+    entries, coverage = enum_fixtures(capture_state.bodies, types, openapi, capture_state.out)
+    event_entries, event_coverage = event_fixtures(capture_state.out)
+    errors = error_fixtures(capture_state.out)
+    all_entries = capture_state.entries + entries + event_entries + errors
+    manifest = {
+        "api_version": expect_api,
+        "entries": all_entries,
+        "enum_coverage": coverage | event_coverage,
+    }
+    (capture_state.out / "manifest.json").write_text(
+        json.dumps(manifest, indent=2, sort_keys=True) + "\n"
+    )
+    print(f"captured {len(all_entries)} fixtures in {capture_state.out}")
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine-dir", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--expect-api", required=True, type=int)
+    parser.add_argument("--port", type=int, default=18770)
+    parser.add_argument("--tailnet-port", type=int, default=18771)
+    args = parser.parse_args(argv)
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        capture(Path(args.engine_dir), out, args.expect_api, args.port, args.tailnet_port)
+    except (ApiError, subprocess.CalledProcessError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

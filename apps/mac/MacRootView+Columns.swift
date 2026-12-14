@@ -5,6 +5,185 @@ import SwiftUI
 /// of `MacRootView.swift` so each file stays under the size rule.
 extension MacRootView {
 
+    /// The segment on show, from this window's stored choice.
+    var inspectorPanel: InspectorPanel {
+        get { InspectorPanel(rawValue: storedInspectorPanel) ?? .activity }
+        nonmutating set { storedInspectorPanel = newValue.rawValue }
+    }
+
+    var inspectorPanelBinding: Binding<InspectorPanel> {
+        Binding(get: { inspectorPanel }, set: { inspectorPanel = $0 })
+    }
+
+    /// Approvals waiting whose card is not on screen: the Approvals
+    /// segment's badge count (decision 3319). The notifier's count can
+    /// lag the transcript, so it never goes below zero.
+    var approvalsBadge: Int {
+        let onScreen = connection.session.flatMap { session -> String? in
+            guard session.pendingCardVisible else { return nil }
+            return session.transcript.pendingApproval?.id
+        }
+        let standsDown = onScreen != nil && onScreen != highlightedApprovalID
+        return max(0, approvalNotifier.pendingCount - (standsDown ? 1 : 0))
+    }
+
+    /// The column beside the rail, with the floating pills over the chat:
+    /// "Chats" top-left; top-right the status pill while the inspector is
+    /// closed (its header shows the status while it is open, so the pill
+    /// stands down, decision 3317) and the inspector's one toggle at the
+    /// trailing edge in both states (task 534). Other destinations carry
+    /// their own titles until the page frame lands (step 5), and the rail
+    /// avatar's dot and badge carry the state there.
+    var column: some View {
+        detail
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(MaxTheme.ColorToken.background.color)
+            // The Live segment and the chat's live card never show
+            // together (decision 3319).
+            .environment(
+                \.maxLiveViewShownElsewhere,
+                showInspector && inspectorPanel == .live && showsInspectorToggle
+            )
+            .overlay(alignment: .topLeading) {
+                if selection == .chat, sideChatListAvailable {
+                    chatsPill
+                        .padding(.leading, 16)
+                        .padding(.top, 12)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if selection == .chat {
+                    HStack(spacing: 8) {
+                        if !showInspector {
+                            MacStatusPill(
+                                session: connection.session,
+                                connectionState: railConnectionState,
+                                pendingApprovals: approvalNotifier.pendingCount,
+                                isInspectorShown: showInspector,
+                                onOpenInspector: toggleInspector,
+                                onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
+                                onReconnect: retry
+                            )
+                        }
+                        if showsInspectorToggle {
+                            MacInspectorTogglePill(
+                                isInspectorShown: showInspector, action: toggleInspector
+                            )
+                        }
+                    }
+                    .padding(.trailing, 16)
+                    .padding(.top, 12)
+                }
+            }
+    }
+
+
+    /// The window frame: the rail, the column, and the inspector
+    /// (`docs/mac-design.md` step 4). On wide windows the 420 pt panel
+    /// pushes the column; below ~900 pt it overlays with a scrim that
+    /// closes it on a click. `Esc` closes it in both. The panel exists
+    /// only while shown and maxd answers, so closing stops the live
+    /// streams and a lost engine leaves no stale panel.
+    @ViewBuilder
+    func windowFrame(width: CGFloat) -> some View {
+        let overlays = width < 900
+        ZStack(alignment: .trailing) {
+            HStack(spacing: 0) {
+                MacRail(
+                    selection: selection,
+                    session: connection.session,
+                    connectionState: railConnectionState,
+                    pendingApprovals: approvalNotifier.pendingCount,
+                    showsAvatarStatus: selection != .chat && !showInspector,
+                    isInspectorShown: showInspector,
+                    canStartNewChat: sideChatListAvailable,
+                    onSelect: { selection = $0 },
+                    onSearch: openChatsPanel,
+                    onNewChat: startNewChat,
+                    onAvatar: toggleInspector,
+                    onStopEverything: stopEverythingAction
+                )
+                Rectangle()
+                    .fill(MaxTheme.ColorToken.separator.color)
+                    .frame(width: 1)
+                    .accessibilityHidden(true)
+                column
+                if showInspector, !overlays {
+                    Rectangle()
+                        .fill(MaxTheme.ColorToken.separator.color)
+                        .frame(width: 1)
+                        .accessibilityHidden(true)
+                    inspectorPanelView(width: MaxTheme.Spacing.inspectorWidth)
+                        .transition(inspectorTransition)
+                }
+            }
+            if showInspector, overlays {
+                Color.black.opacity(MaxTheme.Shadow.modalScrimOpacity)
+                    .ignoresSafeArea()
+                    .onTapGesture { showInspector = false }
+                    .accessibilityLabel(Text("Hide panel"))
+                    .accessibilityIdentifier("inspector-scrim")
+                    .transition(.opacity)
+                inspectorPanelView(width: overlayInspectorWidth(windowWidth: width))
+                    .shadow(
+                        color: .black.opacity(MaxTheme.Shadow.modalOpacity),
+                        radius: MaxTheme.Shadow.modalRadius, x: -MaxTheme.Shadow.modalY
+                    )
+                    .transition(inspectorTransition)
+            }
+            if showInspector {
+                // `Esc` closes the panel, wherever focus sits in it.
+                Button("") { showInspector = false }
+                    .keyboardShortcut(.cancelAction)
+                    .frame(width: 0, height: 0)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.2), value: showInspector
+        )
+    }
+
+    private var inspectorTransition: AnyTransition {
+        reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
+    }
+
+    /// The overlay keeps the rail in sight where the window allows.
+    private func overlayInspectorWidth(windowWidth: CGFloat) -> CGFloat {
+        min(
+            MaxTheme.Spacing.inspectorWidth,
+            max(300, windowWidth - MaxTheme.Spacing.railWidth)
+        )
+    }
+
+    /// The inspector itself, while maxd answers; nothing otherwise.
+    @ViewBuilder
+    private func inspectorPanelView(width: CGFloat) -> some View {
+        if case .ready(let session, let live, let desktop, _, let client) = connection {
+            MacInspector(
+                panel: inspectorPanelBinding,
+                isShown: showInspector,
+                connectionState: railConnectionState,
+                approvalsBadge: approvalsBadge,
+                live: live,
+                desktop: desktop,
+                client: client,
+                activitySession: activitySession,
+                schedulesSession: schedulesSession,
+                approvalsSession: approvalsSession,
+                chatSession: session,
+                highlightedApprovalID: highlightedApprovalID,
+                onClose: { showInspector = false },
+                onOpenApproval: openApprovalFromActivity,
+                onOpenConversation: { openSideChat($0) },
+                onOpenSchedules: { selection = .schedules }
+            )
+            .frame(width: width)
+            .frame(maxHeight: .infinity)
+        }
+    }
+
     @ViewBuilder
     var detail: some View {
         switch (selection, connection) {
@@ -16,10 +195,10 @@ extension MacRootView {
             feedColumn
         case (.ideas, .ready(_, _, _, _, _)):
             ideasColumn
-        case (.chat, .ready(let session, let live, let desktop, _, let client)):
-            liveChat(session: session, live: live, desktop: desktop, client: client)
+        case (.chat, .ready(let session, _, _, _, _)):
+            liveChat(session: session)
         case (.goals, .ready(_, _, _, let goals, _)):
-            GoalsScreen(session: goals)
+            GoalsScreen(session: goals, onCompose: composeInChat)
         case (.schedules, .ready(_, _, _, _, _)):
             schedulesColumn
         case (.chat, .offline(let session)):
@@ -49,13 +228,26 @@ extension MacRootView {
         MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
-    /// The live chat with its inspector. The panel's one toggle sits on the
-    /// window toolbar (`MacRootView`), so it stays at the trailing edge in
-    /// both states.
-    private func liveChat(
-        session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
-    ) -> some View {
-        ChatScreen(session: session)
+    /// The live chat. The inspector is the root frame's panel now
+    /// (`windowFrame`), beside whichever column shows; the floating
+    /// pill at the chat column's trailing edge toggles it in both
+    /// states (task 534), and the status pill's menu shares the chat,
+    /// so the chat itself carries no toolbar.
+    /// The chat column with the large mascot where the window's state
+    /// puts it: the inspector header while that panel is open, else the
+    /// middle of an empty chat. The rail keeps its own smaller mascot
+    /// either way (task 537).
+    private func chatColumn(session: ChatSession, hasInspector: Bool) -> ChatScreen {
+        let placement = chatMascotPlacement(
+            isChatShown: selection == .chat,
+            inspectorIsOpen: hasInspector && showInspector,
+            showsEmptyChat: session.showsEmptyChat
+        )
+        return ChatScreen(session: session, showsEmptyChatMascot: placement == .emptyChat)
+    }
+
+    private func liveChat(session: ChatSession) -> some View {
+        chatColumn(session: session, hasInspector: true)
             .onChange(of: session.connectionState) { _, state in
                 switch state {
                 case .lost:
@@ -70,36 +262,14 @@ extension MacRootView {
                     break
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    ChatShareControl(session: session)
-                }
-            }
-            .inspector(isPresented: $showInspector) {
-                MacInspector(
-                    panel: $inspectorPanel,
-                    isShown: showInspector,
-                    live: live,
-                    desktop: desktop,
-                    client: client,
-                    approvalsSession: approvalsSession,
-                    chatSession: session,
-                    highlightedApprovalID: highlightedApprovalID
-                )
-                .inspectorColumnWidth(min: 300, ideal: 360)
-            }
     }
 
     /// The chat on its cached history. Its own line under the composer
     /// offers the retry; a retry that reaches maxd turns the session live,
     /// and the root then reconnects fully so Goals and Live come back.
     private func offlineChat(session: ChatSession) -> some View {
-        ChatScreen(session: session)
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    ChatShareControl(session: session)
-                }
-            }
+        // No inspector here, so an empty chat centres its mascot.
+        chatColumn(session: session, hasInspector: false)
             .onChange(of: session.isConnected) { _, connected in
                 if connected { Task { await connect() } }
             }
@@ -112,7 +282,7 @@ extension MacRootView {
     /// The schedules screen, or a short wait while its session is made.
     ///
     /// The design lists Schedules among the inspector segments; it is a
-    /// sidebar destination for now, because its rows and create sheet need
+    /// rail destination too, because its rows and create sheet need
     /// more width than the chat inspector gives.
     @ViewBuilder
     var schedulesColumn: some View {
@@ -168,44 +338,11 @@ extension MacRootView {
         }
     }
 
-    /// New chat: opens a new conversation in the Chat destination and
-    /// refreshes the list, so the chat it replaced shows up there.
-    var newChatButton: some View {
-        Button {
-            startNewChat()
-        } label: {
-            Label {
-                Text("New chat")
-            } icon: {
-                MaxIcon.squarePen.image
-            }
-        }
-        .keyboardShortcut("n", modifiers: .command)
-        .help("New chat")
-        .accessibilityLabel("New chat")
-    }
     /// The inspector belongs to the chat: its toggle shows while a live chat
-    /// is the column on screen, and rides at the trailing edge of the toolbar
-    /// in both of the panel's states.
+    /// is the column on screen, and rides at the trailing edge of the column
+    /// in both of the panel's states (task 534).
     var showsInspectorToggle: Bool {
         guard selection == .chat, case .ready = connection else { return false }
         return true
-    }
-    /// The one toolbar toggle for the right panel, at the trailing edge of the
-    /// toolbar next to it. The badge counts approvals waiting.
-    var inspectorToggle: some View {
-        Button {
-            toggleInspector()
-        } label: {
-            Label {
-                Text(showInspector ? "Hide panel" : "Show panel")
-            } icon: {
-                MaxIcon.panelRight.image
-            }
-        }
-        .keyboardShortcut("i", modifiers: [.command, .option])
-        .help(showInspector ? "Hide panel" : "Show panel")
-        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
-        .badge(approvalNotifier.pendingCount)
     }
 }

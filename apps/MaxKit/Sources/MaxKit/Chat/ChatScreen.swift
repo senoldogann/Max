@@ -21,7 +21,10 @@ public struct ChatScreen: View {
     // `ChatScreen+Composer.swift` reads the locale too.
     @Environment(\.locale) var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
-    @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
+    @Environment(\.maxIsBehindDrawer) var isBehindDrawer
+    /// The inspector's Live segment shows the stream instead of the
+    /// card while it is open (decision 3319).
+    @Environment(\.maxLiveViewShownElsewhere) var liveViewShownElsewhere
     // The scroll state is internal, not private: the callbacks that write
     // it live in `ChatScreenScroll.swift`.
     /// What the scroll callbacks remember: where the owner reads, the
@@ -37,18 +40,32 @@ public struct ChatScreen: View {
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
+    /// The transcript's size, for the one-screen reply budget. Written
+    /// only when it changes; the budget buckets it, so a resize that does
+    /// not move the budget re-renders nothing.
+    @State private var transcriptSize: CGSize = .zero
+    /// The reply part that just showed during a live arrival; the
+    /// transcript scrolls its top to the top of the visible area.
+    @State private var revealedPart: ChatReplyPartID?
+    /// One body line at the owner's text size, for the reply budget.
+    @ScaledMetric(relativeTo: .body) private var bodyLineHeight: CGFloat = 22
     /// The full browser sheet, on the same shared model as the live card.
     // Internal, not private: the sheet is presented from
     // `ChatScreen+Composer.swift`.
     @State var showingBrowserSheet = false
+    /// Whether an empty chat centres the mascot above its prompt. The
+    /// iPhone always does; the Mac stands it down while the inspector
+    /// header shows the large mascot instead (task 537).
+    private let showsEmptyChatMascot: Bool
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession) {
+    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
         self.session = session
+        self.showsEmptyChatMascot = showsEmptyChatMascot
     }
 
     public var body: some View {
@@ -94,8 +111,11 @@ public struct ChatScreen: View {
                 transcriptContent
             }
             .overlay {
-                if showsChatEmptyState(session.transcript) && !session.isReadOnly {
-                    ChatEmptyState(isLoading: session.isLoading)
+                if session.showsEmptyChat {
+                    ChatEmptyState(
+                        isLoading: session.isLoading,
+                        mascotSession: showsEmptyChatMascot ? session : nil
+                    )
                 }
             }
             // Inside the composer bar's safe area, so it floats just above the
@@ -115,6 +135,12 @@ public struct ChatScreen: View {
             .defaultScrollAnchor(sizeChangeAnchor.unitPoint, for: .sizeChanges)
             .onScrollGeometryChange(for: ChatScrollMetrics.self, of: ChatScrollMetrics.init) { old, new in
                 followGeometry(from: old, to: new, proxy: proxy)
+            }
+            .onGeometryChange(for: CGSize.self, of: { $0.size }) { _, size in
+                if transcriptSize != size { transcriptSize = size }
+            }
+            .onChange(of: revealedPart) { _, part in
+                if let part { scrollToRevealedPart(part, proxy: proxy) }
             }
             .onScrollPhaseChange { _, phase, context in
                 scrollPhaseChanged(to: phase, metrics: ChatScrollMetrics(context.geometry), proxy: proxy)
@@ -137,7 +163,9 @@ public struct ChatScreen: View {
             .safeAreaBar(edge: .bottom, spacing: 0) {
                 composerArea
                     .opacity(isBehindDrawer ? 0 : 1)
-                    .accessibilityHidden(isBehindDrawer)
+                    .accessibilityHidden(
+                        DrawerCoveredControl.composer.isCovered(drawerOpen: isBehindDrawer)
+                    )
             }
             // A bubble popping in, the dots starting, the card showing or an approval
             // appearing all scroll to the content's end, so a bubble that pops in above
@@ -245,6 +273,7 @@ public struct ChatScreen: View {
         let bubble = MessageBubble(
             message,
             popsIn: popsIn(message),
+            partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),
             onChooseQuestion: { question, option in answer(question, option) },
             onPopped: {
@@ -253,6 +282,9 @@ public struct ChatScreen: View {
                     try? await Task.sleep(for: .milliseconds(450))
                     poppedReplyIDs.insert(message.id)
                 }
+            },
+            onPartRevealed: { index in
+                revealedPart = ChatReplyPartID(messageID: message.id, index: index)
             }
         )
         .equatable()
@@ -411,6 +443,35 @@ public struct ChatScreen: View {
         return .handled
     }
 
+    /// Characters of reply text that fit one screen of the chat area:
+    /// the transcript's height minus the top chrome and the composer,
+    /// the bubble's text width (the lane's 88% cap, at most 520 pt, minus
+    /// its padding), the body line height and an average glyph width.
+    /// Bucketed to 50 so a small resize does not re-split every reply.
+    /// Before the first measurement, the platform's rough screen.
+    private var replyPartBudget: Int {
+        guard transcriptSize.width > 0, transcriptSize.height > 0 else {
+            #if os(macOS)
+                return 1200
+            #else
+                return 600
+            #endif
+        }
+        #if os(macOS)
+            let columnWidth = min(transcriptSize.width, MaxReadableColumn.width)
+        #else
+            let columnWidth = transcriptSize.width
+        #endif
+        let bubbleTextWidth = min((columnWidth - 32) * 0.88, 520) - 32
+        let budget = ReplyBubbleSplitter.characterBudget(
+            visibleHeight: Double(transcriptSize.height - 240),
+            bubbleWidth: Double(bubbleTextWidth),
+            lineHeight: Double(bodyLineHeight),
+            averageGlyphWidth: Double(bodyLineHeight) * 0.42
+        )
+        return max(200, budget / 50 * 50)
+    }
+
     /// Only the reply that just completed pops in, and only once.
     private func popsIn(_ message: ChatMessage) -> Bool {
         message.id == session.transcript.completedReplyID
@@ -421,14 +482,21 @@ public struct ChatScreen: View {
     /// it is still going. Nothing when the run never browsed, or has ended.
     @ViewBuilder
     private var liveBrowserCard: some View {
-        if showsLiveBrowserCard(session.transcript),
+        if !liveViewShownElsewhere, showsLiveBrowserCard(session.transcript),
             let model = session.liveBrowserModel,
             let step = liveBrowserStepText(for: session.transcript, locale: locale)
         {
+            #if os(macOS)
+            LiveBrowserCard(model: model, stepText: step, managesStream: false) {
+                showingBrowserSheet = true
+            }
+            .id(ChatTimelineRow.ID.liveBrowserCard)
+            #else
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
             .id(ChatTimelineRow.ID.liveBrowserCard)
+            #endif
         }
     }
 

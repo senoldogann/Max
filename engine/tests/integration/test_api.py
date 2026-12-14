@@ -19,6 +19,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.api import create_app
 from maxd.api.app import create_app_with_mcp
+from maxd.api.message_attachments import attachment_limits
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.model_choice import ModelChoice
@@ -84,7 +85,20 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             # No APNs settings in this test, so no pushes from this Mac.
             "push_available": False,
             "lessons_file": True,
-            "features": ["message_edit", "schedule_home_chat", "claude_model_choice"],
+            # The optional route families this engine serves; an app hides a
+            # feature its engine does not list.
+            "features": [
+                "message_edit",
+                "attachments",
+                "conversation_change",
+                "schedule_home_chat",
+                "claude_model_choice",
+                "live_remote_input",
+                "scheduler_hold",
+            ],
+            # The limits the attachments feature enforces, from one place.
+            "attachment_limits": attachment_limits().model_dump(),
+            "goal_hierarchy": True,
         }
     finally:
         client.close()

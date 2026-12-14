@@ -17,8 +17,10 @@ classifier with a rule and a test instead.
 What this gate cannot see, so green never reads as "compatible"
 (the one place this list lives; docs and failure messages point
 here): a changed meaning with the same type (``timed_out`` gaining
-chat/tidy/text-job timeouts), the live socket (``/v1/live`` is not
-in openapi.json; task 391), error statuses and codes (401, 403
+chat/tidy/text-job timeouts), the live socket's binary frames and
+close codes (its JSON messages are ``engine/live-schema.json``,
+compared by ``classify_live`` once a stable tag carries that file;
+task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
 and omitted versus null. A route added is compatible for both pairs
 by the project's rule that an app reaches a new route only when
@@ -44,7 +46,7 @@ from support import api_compat_schema as _s
 from support import api_compat_siblings as _k
 from support.api_compat_rules import NEW_APP, OLD_APP, Context, Difference, Direction
 
-__all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify"]
+__all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify", "classify_live"]
 
 #: The unions whose new members the baseline app skips by design, in the
 #: response direction only (review item 2): run events, and the typed items
@@ -90,6 +92,70 @@ def classify(
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])
+                )
+    return differences
+
+
+#: The live schema's sections, with the direction each message travels:
+#: a client message is a request the old engine may refuse, a server
+#: message a response the old app may not decode.
+_LIVE_SECTIONS: tuple[tuple[str, str, Direction], ...] = (
+    ("client_messages", "client", "request"),
+    ("server_messages", "server", "response"),
+)
+
+_LIVE_KEYS = {"info", "components", *(section for section, _side, _direction in _LIVE_SECTIONS)}
+
+
+def classify_live(
+    baseline: JsonObject, head: JsonObject, open_response_fields: frozenset[str]
+) -> list[Difference]:
+    """Every difference between two live-socket schemas (task 391).
+
+    ``engine/live-schema.json`` names each JSON message of
+    ``/v1/live``; a message present in both compares field by field
+    through the same walk and rules as an OpenAPI operation, client
+    messages in the request direction and server messages in the
+    response direction. A message only in HEAD or only in the
+    baseline classifies like a union member added or removed in
+    that direction: a new client message breaks the new app against
+    the old engine, which answers it with an error; a new server
+    message breaks the old app, which cannot decode it. An
+    open-response-fields entry names a server field the baseline
+    app reads openly by its ``where`` here, for example
+    ``GET /v1/live server LiveHandOverReplyMessage.control``.
+    """
+    context = Context(_s.schemas(baseline), _s.schemas(head), open_response_fields)
+    differences: list[Difference] = []
+    for key in sorted((set(baseline) | set(head)) - _LIVE_KEYS):
+        differences += _r.both(
+            "unclassified", "unclassified", f"GET /v1/live: {key} changed (unrecognised)"
+        )
+    for section, side, direction in _LIVE_SECTIONS:
+        base_messages = _s.obj(baseline.get(section))
+        head_messages = _s.obj(head.get(section))
+        for name in sorted(set(base_messages) | set(head_messages)):
+            where = f"GET /v1/live {side} {name}"
+            if name not in head_messages:
+                differences += _r.both(
+                    "breaking" if direction == "request" else "compatible",
+                    "compatible" if direction == "request" else "breaking",
+                    f"{where}: message removed",
+                )
+            elif name not in base_messages:
+                differences += _r.both(
+                    "compatible" if direction == "request" else "breaking",
+                    "breaking" if direction == "request" else "compatible",
+                    f"{where}: message added",
+                )
+            else:
+                differences += _schema(
+                    context,
+                    where,
+                    direction,
+                    base_messages[name],
+                    head_messages[name],
+                    frozenset(),
                 )
     return differences
 
@@ -240,6 +306,7 @@ def _schema(
         )
     differences = _r.enum(context, where, direction, base, head)
     differences += _r.scalar(where, base, head)
+    differences += _r.bounds(where, direction, base, head)
     differences += _object(context, where, direction, base, head, seen)
     differences += _additional(context, where, direction, base, head, seen)
     if "items" in base or "items" in head:
@@ -268,7 +335,26 @@ def _additional(
         return []
     if isinstance(base_ap, dict) and isinstance(head_ap, dict):
         return _schema(context, f"{where}{{}}", direction, base_ap, head_ap, seen)
+    refused = _r.additional_forbidden(where, direction, base, head)
+    if refused is not None:
+        return refused
     return _r.both("unclassified", "unclassified", f"{where}: additionalProperties changed")
+
+
+def _gated_goal_parent(context: Context, where: str, required: bool) -> bool:
+    """Task 244: these two writes only send parent_id when version advertises it.
+
+    This is deliberately not a generic exception for optional request fields.
+    The client-side guard has a separate MaxKit test.
+    """
+    if required or where not in {
+        "POST /v1/goals request.parent_id",
+        "PATCH /v1/goals/{goal_id} request.parent_id",
+    }:
+        return False
+    version = _s.obj(context.head_components.get("VersionOut"))
+    capability = _s.obj(_s.obj(version.get("properties")).get("goal_hierarchy"))
+    return capability.get("type") == "boolean" and capability.get("default") is True
 
 
 def _object(
@@ -291,7 +377,13 @@ def _object(
         if field not in head_props:
             differences += _r.field_removed(field_where, direction, field in base_required)
         elif field not in base_props:
-            differences += _r.field_added(field_where, direction, base, field in head_required)
+            required = field in head_required
+            if direction == "request" and _gated_goal_parent(context, field_where, required):
+                differences += _r.both(
+                    "compatible", "compatible", f"{field_where}: capability-gated field added"
+                )
+            else:
+                differences += _r.field_added(field_where, direction, base, required)
         else:
             if (field in base_required) != (field in head_required):
                 differences += _r.required_changed(field_where, direction, field in head_required)

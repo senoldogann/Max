@@ -5,8 +5,11 @@ import SwiftUI
 /// report's terms and the visible screen. A ready root is usable;
 /// offline, needs-update, starting and unavailable keep their names.
 @MainActor
-func macReportContext(connection: MacConnection, selection: Destination?) -> MacReportContext {
-    let screen = selection?.rawValue ?? Destination.chat.rawValue
+func macReportContext(
+    connection: MacConnection, selection: Destination?, visibleInspector: InspectorPanel?
+) -> MacReportContext {
+    let screen = visibleInspector?.reportSegment.screen(in: .inspector)
+        ?? selection?.rawValue ?? Destination.chat.rawValue
     let conversationID = selection == .chat ? connection.session?.openConversationID : nil
     let chat = connection.session?.connectionState
     let root: ReportRootConnection
@@ -33,11 +36,13 @@ struct MacReportHooks: ViewModifier {
     let center: MacReportCenter
     let connection: MacConnection
     let selection: Destination?
+    let visibleInspector: InspectorPanel?
 
     func body(content: Content) -> some View {
         content
             .onAppear { updateContext() }
             .onChange(of: selection) { _, _ in updateContext() }
+            .onChange(of: visibleInspector) { _, _ in updateContext() }
             .onChange(of: connection.session?.connectionState) { _, _ in updateContext() }
             .onChange(of: connection.session?.openConversationID) { _, _ in updateContext() }
             .task(id: readyIdentity) {
@@ -60,6 +65,8 @@ struct MacReportHooks: ViewModifier {
     }
 
     private func updateContext() {
-        center.updateContext(macReportContext(connection: connection, selection: selection))
+        center.updateContext(macReportContext(
+            connection: connection, selection: selection, visibleInspector: visibleInspector
+        ))
     }
 }

@@ -16,6 +16,7 @@ from maxd.approvals.types import (
     ApprovalResolution,
     ApprovalTitleKey,
 )
+from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
@@ -24,6 +25,7 @@ from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
+from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
 
 class ConversationOut(BaseModel):
@@ -45,6 +47,18 @@ class ConversationOut(BaseModel):
     )
 
 
+class ConversationChangeOut(BaseModel):
+    """The change token of one conversation, for the live-update poll.
+
+    Opaque: a client records it and reloads the conversation when a
+    later token differs. It moves when a message lands and when a run
+    is claimed or finishes, so the bubble, the typing state and the
+    reply each show within one poll of the other device's action.
+    """
+
+    change_token: str
+
+
 class MessageFailureOut(BaseModel):
     """The error that ended the run a user message started, when it left no reply."""
 
@@ -55,6 +69,21 @@ class MessageFailureOut(BaseModel):
 
 ChatRunState = Literal["queued", "running", "done", "error"]
 ActiveRunState = Literal["queued", "running"]
+
+
+class MessageAttachmentOut(BaseModel):
+    """One stored file a message carries.
+
+    ``width`` and ``height`` are set for an image and null for a PDF or a
+    text file, which have no dimensions to show.
+    """
+
+    id: str
+    kind: AttachmentKind
+    name: str
+    byte_size: int
+    width: int | None
+    height: int | None
 
 
 class MessageOut(BaseModel):
@@ -81,6 +110,8 @@ class MessageOut(BaseModel):
     #: bytes it reads today.
     items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The files the message carries, empty when it has none.
+    attachments: list[MessageAttachmentOut] = Field(default_factory=list)
     #: ``scheduled_event`` on a scheduled run's user turn in its home
     #: chat (task 566), omitted on every other message, so an old app
     #: reads the same bytes. An open field gated by the
@@ -117,6 +148,27 @@ class StoppedRunsOut(BaseModel):
     stopped: list[str]
 
 
+class AttachmentLimitsOut(BaseModel):
+    """The composer attachment limits this engine enforces.
+
+    The apps read these instead of keeping their own copy, so a limit changes
+    with the engine alone (docs/composer-attachments.md, "Limits"). Sizes are
+    bytes; ``text_suffixes`` are lowercased with their dot.
+    """
+
+    max_per_message: int
+    max_message_bytes: int
+    max_message_pdf_pages: int
+    max_upload_bytes: int
+    image_max_edge_px: int
+    image_max_bytes: int
+    image_media_types: list[str]
+    pdf_max_bytes: int
+    pdf_max_pages: int
+    text_max_bytes: int
+    text_suffixes: list[str]
+
+
 class VersionOut(BaseModel):
     """The engine and API versions.
 
@@ -134,6 +186,11 @@ class VersionOut(BaseModel):
     ``features`` names the optional route families this engine has, so an app
     reaches one of those routes only when its name is listed and hides the
     action on a Mac that has not updated; an engine that predates it omits it.
+    ``attachment_limits`` is set when ``features`` lists ``attachments``.
+    ``conversation_change`` there says the engine serves
+    ``GET /v1/conversations/{id}/change``, so a device polls it only when the
+    name is listed and never reads an older engine's unknown route as a
+    deleted chat.
     """
 
     api_version: int
@@ -143,6 +200,8 @@ class VersionOut(BaseModel):
     push_available: bool = False
     lessons_file: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    attachment_limits: AttachmentLimitsOut | None = None
+    goal_hierarchy: bool = True
 
 
 class HealthOut(BaseModel):
@@ -242,6 +301,52 @@ class ApprovalResolvedEvent(BaseModel):
     status: ApprovalResolution
 
 
+class VaultFillEvent(BaseModel):
+    """A saved password was filled into a field; the trail records the
+    length, never the value."""
+
+    type: Literal["vault_fill"]
+    ref: str
+    kind: str
+    host: str
+    field_role: str
+    length: int
+
+
+class ToolStepCountsEvent(BaseModel):
+    """How much a step touched, where the call itself said so."""
+
+    results: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    files: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    tabs: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    items: int | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ToolStepEventOut(BaseModel):
+    """One tool call a run made, as an account plus technical details.
+
+    ``target`` names a site's host, an app or a file, never content: no
+    typed value, query or page text rides in a step. ``kind``,
+    ``outcome`` and ``reason`` are closed sets the apps read openly, so
+    a newer engine's value decodes as unknown there; an older app skips
+    the whole event type, which is how this member joins the union
+    without an API version bump.
+    """
+
+    type: Literal["tool_step"]
+    call_id: str
+    agent: int
+    depth: int
+    kind: ToolStepKind
+    tool: str
+    target: str | None
+    outcome: ToolStepOutcome
+    reason: ToolStepReason | None
+    counts: ToolStepCountsEvent
+    started_at: str
+    duration_ms: int | None
+
+
 class SecretRequestedEvent(BaseModel):
     """The private card asking the owner for a secret. Copy only:
     the value the owner types is never in an event."""
@@ -274,6 +379,8 @@ RunEventOut = Annotated[
     | ErrorEvent
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
+    | VaultFillEvent
+    | ToolStepEventOut
     | SecretRequestedEvent
     | SecretResolvedEvent
     | StartedEvent,

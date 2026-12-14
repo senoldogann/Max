@@ -65,6 +65,8 @@ public final class ApprovalsSession {
                     try await client.decideApproval(id: id, allow: allow, proof: proof)
                 }
             )
+            removeApprovalDecisionFailureNotice(approvalID: id)
+            removeQueuedApprovalDecision(approvalID: id)
         } catch {
             failure = approvalDecisionErrorText(for: error)
         }
@@ -75,15 +77,23 @@ public final class ApprovalsSession {
         }
     }
 
+    /// How many pending approvals one load asks for.
+    private static let pendingPageLimit = 30
+
     private func fetch() async throws {
         // One request for the history statuses: maxd lists every status in
         // one call, newest first across them, so the limit covers all three.
         // The old four-request load read 30 rows per status; 90 keeps that.
-        async let pendingRows = client.listApprovals(status: .pending, limit: 30)
+        async let pendingRows = client.listApprovals(
+            status: .pending, limit: Self.pendingPageLimit
+        )
         async let historyRows = client.listApprovals(
             statuses: [.allowed, .denied, .expired], limit: 90
         )
         pending = try await pendingRows
+        await removeStaleApprovalDecisionFailureNotices(
+            pendingApprovalIDs: pending.map(\.id), pendingLimit: Self.pendingPageLimit
+        )
         history = mergedApprovalHistory([try await historyRows])
         hasLoaded = true
     }
