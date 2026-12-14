@@ -126,8 +126,9 @@ The "Chats" pill opens a floating panel (~340 pt wide, radius 24, `surface`, sof
 anchored under the pill, over the chat. It holds what the sidebar's Chats section holds today:
 a search field at the top (the same engine `query` filtering, 250 ms debounce), then the side
 chats newest first — title in `body`, one-line `textSecondary` preview, relative time on the
-right — and a New chat row pinned at the bottom. Right-click renames (the same 1–120 character
-rule). `Esc` or a click outside closes it; opening a chat closes it and shows that chat. The
+right — and a New chat row pinned at the bottom. Right-click Rename opens an editor inside the
+panel (the same 1–120 character rule). `Esc` or a click outside closes the panel; opening a
+chat closes it and shows that chat. The
 caption "Chats you start show up here." stays for the empty state. The panel is a popover, not
 a column: the chat behind it does not resize.
 
@@ -159,7 +160,7 @@ segmented control with icon tabs, in this order:
    28 pt accent capsule and "Expand". A double click on the picture or "Expand" opens the live
    viewer in its own window on the same shared streams. While this panel shows, the in-chat live
    card hides, so the picture never shows twice. Closing the inspector still stops both streams;
-   the panel exists only while shown. The segments carry VoiceOver labels and ⌥⌘1–3 shortcuts.
+   the panel exists only while shown. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
 4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
    stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
    `MemoryInspector`.

@@ -1,12 +1,6 @@
 import Foundation
 import SwiftUI
 
-extension EnvironmentValues {
-    /// True while the Mac inspector shows its live panel. The in-chat live
-    /// card hides then: the same picture never shows twice (decision 3319).
-    @Entry public var maxLiveInspectorShown = false
-}
-
 /// Which live picture a run offers to watch: its browser page or the Mac's
 /// desktop. One kind at a time, so the card, the mini player and the viewer
 /// all name the same picture.

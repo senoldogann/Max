@@ -17,7 +17,7 @@ extension ChatScreen {
     /// out of view. Half the card in the viewport counts as on screen.
     @ViewBuilder
     var liveCard: some View {
-        if !liveInspectorShown {
+        if !liveViewShownElsewhere {
             switch liveWatchKind(for: session.transcript) {
             case .browser:
                 if let model = session.liveBrowserModel,

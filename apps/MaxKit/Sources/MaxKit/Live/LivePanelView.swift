@@ -7,6 +7,13 @@ import AppKit
 import UIKit
 #endif
 
+extension EnvironmentValues {
+    /// True while a live view outside the chat shows the stream (the
+    /// Mac inspector's Live segment): the chat's live card then stands
+    /// down, so the frame shows in one place at a time (decision 3319).
+    @Entry public var maxLiveViewShownElsewhere = false
+}
+
 /// Which live stream a panel shows.
 public enum LiveStreamChoice: String, CaseIterable, Identifiable, Sendable {
     case browser

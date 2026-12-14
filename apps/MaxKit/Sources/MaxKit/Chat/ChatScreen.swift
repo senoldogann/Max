@@ -22,6 +22,9 @@ public struct ChatScreen: View {
     @Environment(\.locale) var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) var isBehindDrawer
+    /// The inspector's Live segment shows the stream instead of the
+    /// card while it is open (decision 3319).
+    @Environment(\.maxLiveViewShownElsewhere) var liveViewShownElsewhere
     // The scroll state is internal, not private: the callbacks that write
     // it live in `ChatScreenScroll.swift`.
     /// What the scroll callbacks remember: where the owner reads, the
@@ -54,12 +57,8 @@ public struct ChatScreen: View {
     /// Which stream the viewer opens on: the picture the run offers.
     @State var liveViewerChoice: LiveStreamChoice = .browser
     /// The composer area's top edge in global coordinates, reported by
-    /// `composerArea`, so the mini player floats above it. Infinite until
-    /// the composer first lays out.
+    /// `composerArea`, so the mini player floats above it.
     @State var composerTopY: CGFloat = .infinity
-    /// True while the Mac inspector shows its live panel: the in-chat live
-    /// card hides, so the same picture never shows twice.
-    @Environment(\.maxLiveInspectorShown) var liveInspectorShown
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
