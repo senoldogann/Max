@@ -201,6 +201,47 @@ def test_accept_dispatches_once_with_safe_permissions(
         assert len(_model_ideas(client)) == 1
 
 
+def test_a_corrupt_ideas_file_ends_the_run_as_unsaved_not_malformed(
+    tmp_path: Path,
+) -> None:
+    """Task 473 item 3, from the review of PR #338: ideas.json corrupted
+    while the provider answered ended the run as ``malformed`` ("the
+    provider did not return valid suggestions") although the reply was
+    fine and the store was at fault."""
+
+    class CorruptingIdeas(FakeIdeas):
+        async def stream(
+            self,
+            messages: list[ChatMessage],
+            system_prompt: str,
+            mcp: McpConnection | None,
+            choice: ModelChoice,
+        ) -> AsyncIterator[StreamEvent]:
+            _ = (tmp_path / "ideas.json").write_text("{corrupt", encoding="utf-8")
+            async for event in super().stream(messages, system_prompt, mcp, choice):
+                yield event
+
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, CorruptingIdeas())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        key = cast(str, client.post("/v1/ideas/refresh").json()["run_id"])
+        _finish(client, key, "error")
+        # The ideas chat is an engine chat (task 565): open it from Activity.
+        activity = client.get("/v1/activity?limit=20").json()[0]
+        conversation_id = activity["conversation_id"]
+        messages = client.get(f"/v1/conversations/{conversation_id}/messages").json()
+        assert messages[0]["failure"]["code"] == "transient"
+        assert messages[0]["failure"]["message"] == "the result could not be saved"
+        # The routes still answer 503 for the same corrupt file.
+        assert client.get("/v1/ideas").status_code == 503
+        assert client.post("/v1/ideas/refresh").status_code == 503
+
+
 def test_refresh_with_an_unreadable_zone_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

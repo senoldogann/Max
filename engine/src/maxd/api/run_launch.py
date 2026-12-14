@@ -114,6 +114,12 @@ class RunLauncher:
         self._closing = False
         self._stopping_all = 0
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
+        # Waiting runs a stop everything snapshot could not end, by
+        # conversation, in snapshot order (task 473, decision D): they
+        # must never start afterwards, so the next advance of their
+        # chat ends them instead of claiming them. In memory only:
+        # no store column carries the mark across a restart.
+        self._held_waiting: dict[str, list[str]] = {}
         self._blocked_logged: set[tuple[str, str]] = set()
         self._push_tasks: set[asyncio.Task[None]] = set()
 
@@ -244,11 +250,16 @@ class RunLauncher:
 
         This ends runs; it does not pause schedules, so a stopped schedule
         still fires at its next slot. A stop that fails does not end the
-        loop: every other run is still stopped, the chats of the failed
-        runs are not advanced (their queued messages belong to the stop),
-        nor retried by an advance that was already waiting to retry, and
-        one ``StopAllIncomplete`` names the failed runs at the end. A
-        later stop of a failed run retries it and advances its chat.
+        loop: every other run is still stopped, including the waiting
+        messages of a chat whose running run could not be stopped, the
+        chats of the failed runs are not advanced (their queued messages
+        belong to the stop), nor retried by an advance that was already
+        waiting to retry, and one ``StopAllIncomplete`` names the failed
+        runs at the end. A waiting message whose own end write failed
+        too is remembered as held: it never starts afterwards, and the
+        next advance of its chat (the owner's next message, a hand
+        stop, the end retry) ends it instead of claiming it. A later
+        stop of a failed run retries it and advances its chat.
 
         The loop is owned here, not by the request, and the caller awaits
         it through a shield, as a single stop's finalization is. The
@@ -297,7 +308,12 @@ class RunLauncher:
                 except Exception as error:
                     logger.error("run_stop_all_failed", extra={"run_id": run.id}, exc_info=error)
                     failed.append((run, error))
+                    if run.status == "queued":
+                        held = self._held_waiting.setdefault(run.conversation_id, [])
+                        if run.id not in held:
+                            held.append(run.id)
                     continue
+                self._forget_held(run)
                 if outcome == "stopped":
                     stopped.append(run.id)
         finally:
@@ -470,10 +486,11 @@ class RunLauncher:
             # The owner's message, sent after stop everything has
             # finished, un-holds the chat it held back, even while its
             # failed start's end write is still retrying: that retry
-            # then advances the oldest waiting message first. Only an
-            # owner message releases.
+            # then advances the chat, ending any waiting message stop
+            # everything held before the owner's new message runs.
+            # Only an owner message releases.
             self.advances.release(conversation_id)
-            self._advance(conversation_id)
+            self._dispatch(conversation_id)
         return run_id
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
@@ -495,8 +512,22 @@ class RunLauncher:
         )
         if run_id is not None:
             self.advances.release(conversation_id)
-            self._advance(conversation_id)
+            self._dispatch(conversation_id)
         return run_id
+
+    def _dispatch(self, conversation_id: str) -> None:
+        """Advance a chat for an owner message that is already durable.
+
+        A transient store error (ending a held waiting message, or
+        the claim itself) must not answer the owner's committed
+        message with a failure or strand it: the advance retry tries
+        again on the bounded schedule, and the held waiting messages
+        stay waiting until their end write lands.
+        """
+        try:
+            self._advance(conversation_id)
+        except (sqlite3.OperationalError, OSError) as error:
+            self.advances.advance_failed(conversation_id, error)
 
     def refuse_when_closing(self) -> None:
         """Every run entry point starts nothing once closing has begun.
@@ -507,9 +538,49 @@ class RunLauncher:
         if self._closing:
             raise EngineClosing
 
+    def _forget_held(self, run: Run) -> None:
+        held = self._held_waiting.get(run.conversation_id)
+        if held is not None and run.id in held:
+            held.remove(run.id)
+            if not held:
+                del self._held_waiting[run.conversation_id]
+
+    def _end_held_waiting(self, conversation_id: str) -> None:
+        """End the waiting messages stop everything held in this chat.
+
+        Each ends with the same ``interrupted`` event a successful
+        stop everything wrote, and only a landed end write (or a row
+        another stop already ended) drops it from the held set: a
+        store error leaves it waiting, propagates to the advance
+        retry, and no claim passes it meanwhile, because the claim
+        would take the oldest waiting message first. A held
+        scheduled run frees its concurrency place once ended.
+        """
+        held = self._held_waiting.get(conversation_id)
+        if not held:
+            return
+        ended: list[str] = []
+        try:
+            for run_id in list(held):
+                RunStore(self.settings.database_path).try_end_run(
+                    run_id, Error(code="interrupted", message=STOPPED_MESSAGE)
+                )
+                held.remove(run_id)
+                ended.append(run_id)
+        finally:
+            if not held:
+                self._held_waiting.pop(conversation_id, None)
+            for run_id in ended:
+                self._scheduled.ended(run_id)
+
     def _advance(self, conversation_id: str) -> None:
         if self._paused():
             return
+        # Before any claim, on every path that advances a chat (the
+        # owner's message, a hand stop, the end retry, a run ending,
+        # a resume): a waiting message stop everything could not end
+        # is ended here, never claimed.
+        self._end_held_waiting(conversation_id)
         path = self.settings.database_path
         while (run := claim_next_chat_message(path, conversation_id)) is not None:
             try:
