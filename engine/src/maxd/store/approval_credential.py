@@ -15,6 +15,7 @@ from typing import cast
 
 from maxd.approvals.types import DecidedCredentialKind
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.device_status import ACTIVE_SQL
 from maxd.store.tokens import DeviceKind
 
 
@@ -25,8 +26,7 @@ class DeviceKeyRequiredError(RuntimeError):
 def any_proof_key_registered(db: sqlite3.Connection) -> bool:
     """Whether any active (not revoked, not pending) device has a proof key."""
     row = db.execute(
-        "SELECT 1 FROM devices WHERE proof_public_key IS NOT NULL"
-        " AND revoked_at IS NULL AND pending_until IS NULL LIMIT 1"
+        f"SELECT 1 FROM devices WHERE proof_public_key IS NOT NULL AND {ACTIVE_SQL} LIMIT 1"
     ).fetchone()
     return row is not None
 
@@ -61,8 +61,7 @@ def decision_credential(
     device = cast(
         "tuple[int, DeviceKind] | None",
         db.execute(
-            "SELECT proof_public_key IS NOT NULL, kind FROM devices"
-            " WHERE id=? AND revoked_at IS NULL AND pending_until IS NULL",
+            f"SELECT proof_public_key IS NOT NULL, kind FROM devices WHERE id=? AND {ACTIVE_SQL}",
             (device_id,),
         ).fetchone(),
     )

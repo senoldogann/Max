@@ -31,6 +31,10 @@ class ToolTarget:
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: For a browser_upload of files the run downloaded: the origin
+    #: each file came from, distinct, in file order. ``None``
+    #: is a download whose origin Max does not know (task 398).
+    downloaded_from: tuple[str | None, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
