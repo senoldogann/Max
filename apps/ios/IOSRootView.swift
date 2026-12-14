@@ -48,6 +48,7 @@ struct IOSRootView: View {
     /// the one a tapped push names. The sheet reads the segment from the item, so it never
     /// opens on a stale one.
     @State var profileSheetSegment: ProfileSegmentedBar.Segment?
+    @State var profileReportSelection: ReportProfileSelection?
     @State var isSettingsPresented = false
     /// Problem reports: the outbox, the shake setting and the sheet.
     @State var reportCenter = IOSReportCenter(defaults: .standard)
@@ -120,6 +121,7 @@ struct IOSRootView: View {
             connection: connection,
             chatSession: chatSession,
             profileSheetSegment: $profileSheetSegment,
+            profileReportSelection: $profileReportSelection,
             isSettingsPresented: $isSettingsPresented,
             onOpenConversation: { openConversation($0) },
             onUnpaired: { Task { await leavePairing() } },

@@ -8,9 +8,11 @@ tool access gets ``TOOL_FREE_BASE_PROMPT`` instead, which promises no tool.
 The context block comes last and changes once a day; the time of day goes
 into the latest user turn, so the system prompt stays cacheable.
 
-``PROMPT_VERSION`` names the text of every template here; a chat or
-scheduled run records the version it was built with. A unit test hashes
-the templates and fails when the text changes but the version does not.
+``PROMPT_VERSION`` is the opaque identity of this template set: a hash-derived
+integer computed from the templates on fixed inputs, including the provider set
+and the memory transforms, and recorded by chat and scheduled runs. It is not
+ordered, not a counter to bump, and not every byte a run sends: tool schemas are
+covered only by the prompt-surface snapshot, which also records the id.
 """
 
 import re
@@ -22,11 +24,6 @@ from maxd.memory.files import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
 from maxd.settings import ProviderName
-
-#: The version of the prompt templates in this module. Bump it in the same
-#: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
-#: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 17
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -206,8 +203,8 @@ def chat_working_prompt(base: str, mode: ApprovalMode | None) -> str:
     return base + _WITHOUT_CLARIFICATION if mode == "full_auto" else base
 
 
-_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-_MONTHS = (
+WEEKDAY_NAMES = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+MONTH_NAMES = (
     "January",
     "February",
     "March",
@@ -244,7 +241,7 @@ def context_block(now: datetime, zone: str, locale: str) -> str:
     offset = local.strftime("%z")
     return (
         "<context>\n"
-        f"Today: {_WEEKDAYS[local.weekday()]}, {local.day} {_MONTHS[local.month - 1]} "
+        f"Today: {WEEKDAY_NAMES[local.weekday()]}, {local.day} {MONTH_NAMES[local.month - 1]} "
         f"{local.year} ({local.date().isoformat()})\n"
         f"Time zone: {zone} (UTC{offset[:3]}:{offset[3:]})\n"
         f"Locale: {locale}\n"

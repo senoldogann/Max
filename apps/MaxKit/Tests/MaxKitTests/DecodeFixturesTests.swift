@@ -121,6 +121,16 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    private struct SchedulerHoldMirror: Decodable {
+        let paused: Bool
+        let updatedAt: String?
+
+        enum CodingKeys: String, CodingKey {
+            case paused
+            case updatedAt = "updated_at"
+        }
+    }
+
     func testEveryCapturedFixtureDecodes() throws {
         let environment = ProcessInfo.processInfo.environment
         guard let directory = environment["MAX_DECODE_FIXTURES_DIR"] else {
@@ -277,6 +287,7 @@ final class DecodeFixturesTests: XCTestCase {
             _ = try decoder.decode(ConversationChangeMirror.self, from: data)
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
+        case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }

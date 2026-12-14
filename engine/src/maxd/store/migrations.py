@@ -283,7 +283,7 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # Migration 19 (task 285), after task 272's migration 18: the system
     # prompt version a chat or scheduled run was built with
-    # (maxd.agent.prompt.PROMPT_VERSION). Additive; older runs, and runs on
+    # (maxd.agent.prompt_version.PROMPT_VERSION). Additive; older runs, and runs on
     # their own prompt (memory tidy, ideas), keep NULL.
     """
     ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);
@@ -486,11 +486,25 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE conversations ADD COLUMN history_summary TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary_through TEXT;
     """,
-    # Migration 29 (task 333): the once-only resume claim for a cut-off
+    # Migration 29 (task 448): the scheduler-wide hold. One singleton row,
+    # like permission_policy, so "pause all schedules" survives a restart
+    # instead of silently resuming on the next launch. No row is inserted:
+    # a missing row reads as not paused, and the first PUT creates it.
+    # Additive only. Renumbered 29 at the merge after history took 28 on
+    # main (#445).
+    """
+    CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
+    """,
+    # Migration 30 (task 333): the once-only resume claim for a cut-off
     # run. One row per original run, ever, shared by the owner's manual
     # resume and the automatic scheduled retry; the note stored with the
     # claim briefs the resumed run when it starts, and due_at is when a
-    # claimed scheduled retry fires. Additive only.
+    # claimed scheduled retry fires. Additive only. Renumbered 30 at the
+    # merge after the scheduler hold took 29 on main.
     """
     CREATE TABLE run_resumes (
         original_run_id TEXT PRIMARY KEY REFERENCES runs(id),

@@ -44,7 +44,7 @@ class FlakyClaim:
         self._failing = failing
         original = run_launch.claim_next_chat_message
 
-        def flaky(path: Path, conversation_id: str) -> Run | None:
+        def flaky(path: Path, conversation_id: str, *, include_scheduled: bool) -> Run | None:
             self.calls.append(conversation_id)
             if len(self.calls) in self._failing:
                 raise sqlite3.OperationalError("database is locked")
@@ -61,7 +61,7 @@ class FlakyChatClaim:
         self._failures = failures
         original = run_launch.claim_next_chat_message
 
-        def flaky(path: Path, claimed: str) -> Run | None:
+        def flaky(path: Path, claimed: str, *, include_scheduled: bool) -> Run | None:
             self.calls.append(claimed)
             if claimed == conversation_id and self._failures > 0:
                 self._failures -= 1
@@ -305,7 +305,7 @@ def test_a_defect_in_the_advance_is_raised_not_retried(
         )
         assert waiting is not None
 
-        def broken(_path: Path, _conversation_id: str) -> Run | None:
+        def broken(_path: Path, _conversation_id: str, *, include_scheduled: bool) -> Run | None:
             raise sqlite3.ProgrammingError("Incorrect number of bindings supplied")
 
         monkeypatch.setattr(run_launch, "claim_next_chat_message", broken)
