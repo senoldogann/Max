@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from maxd.store.device_status import is_active
 from maxd.store.tokens import DeviceTokenStore
 
 LOCAL_TOKEN_FILE_NAME = "local-device-token"
@@ -45,7 +46,11 @@ def ensure_local_token(store: DeviceTokenStore, data_dir: Path) -> Path:
     path = data_dir / LOCAL_TOKEN_FILE_NAME
     existing = _read_token(path)
     current = store.lookup(existing) if existing else None
-    if current is not None and current.kind == "local" and current.pending_until is None:
+    if (
+        current is not None
+        and current.kind == "local"
+        and is_active(current.pending_until, current.revoked_at)
+    ):
         store.revoke_other_locals(current.id)
         path.chmod(0o600)
         return path

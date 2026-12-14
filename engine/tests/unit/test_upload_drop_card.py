@@ -61,3 +61,23 @@ def test_a_run_file_drop_card_says_send_too() -> None:
     )
     assert rows["Action"] == "drop"
     assert rows["Control"] == 'generic "Drop files here"'
+
+
+def test_a_cross_site_drop_card_names_zone_and_origin() -> None:
+    """Task 398 on the drop path (task 504): a download dropped on
+    another site's zone asks as a send, and the card names both the
+    zone and where the file came from."""
+    rows = _rows(
+        ToolTarget(
+            "https://other.example/upload",
+            "upload",
+            "generic",
+            "statement.csv",
+            drop_target='generic "Drop files here"',
+            downloaded_from=("https://bank.example",),
+        )
+    )
+    assert rows["Site"] == "https://other.example"
+    assert rows["Downloaded from"] == "https://bank.example"
+    assert rows["Action"] == "drop"
+    assert rows["Control"] == 'generic "Drop files here"'
