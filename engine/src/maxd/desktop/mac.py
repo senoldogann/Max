@@ -1,6 +1,5 @@
 """Lazy PyObjC driver. All methods run on the desktop worker."""
 
-import re
 import sys
 import time
 from collections.abc import Callable
@@ -26,6 +25,7 @@ from maxd.desktop.focus import bring_forward_needed, plan_focus
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
 from maxd.desktop.input import Step
 from maxd.desktop.input_guard import (
+    controllable_bundle,
     guard_app_input,
     guard_control,
     require_not_max,
@@ -39,7 +39,6 @@ from maxd.desktop.pointer_gestures import PointerEvents
 from maxd.desktop.protected import (
     PROTECTED_INPUT_DENIED,
     app_refused,
-    system_refused,
 )
 from maxd.desktop.restoring import restore_owner_focus
 from maxd.desktop.screen import DisplayAPI, require_ready
@@ -59,7 +58,6 @@ from maxd.desktop.view import AxNode, label_of
 from maxd.desktop.window_root import focused_window_key
 from maxd.desktop.windows import read_tree, settle
 
-_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
 FOCUS_SETTLE_SECONDS = 1.0
 OPEN_SETTLE_SECONDS = 5.0
 _NOT_RUNNING = "This Mac app is not running. Open it with an open step first."
@@ -118,14 +116,7 @@ class MacDriver:
         return found
 
     def _bundle(self, app: AppInfo) -> str:
-        bundle = app.bundle_id
-        if bundle and system_refused(bundle):
-            raise DesktopRefusal(
-                "This Mac app is not available for desktop control.", hard_denied(bundle)
-            )
-        if not bundle or not _ID.fullmatch(bundle):
-            raise DesktopError("This Mac app is not available for desktop control.")
-        return bundle
+        return controllable_bundle(app)
 
     def identify(self, app: str | None) -> str:
         _, _, _, apps, frontmost = self._interfaces()

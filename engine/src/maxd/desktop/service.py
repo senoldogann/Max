@@ -8,6 +8,10 @@ from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.desktop.errors import ACTION_STOPPED as ACTION_STOPPED
+from maxd.desktop.errors import DesktopError as DesktopError
+from maxd.desktop.errors import DesktopRefusal as DesktopRefusal
+from maxd.desktop.errors import hard_denied as hard_denied
 from maxd.desktop.input import OBSERVE_STEPS, Step
 from maxd.desktop.service_types import LookBase
 from maxd.desktop.service_types import PreparedControl as PreparedControl
@@ -27,10 +31,6 @@ from maxd.desktop.view import (
 from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
 from maxd.desktop.view.fence import fenced_view, presentation_budget
 from maxd.desktop.window_root import focused_window_key
-from maxd.desktop.errors import ACTION_STOPPED as ACTION_STOPPED
-from maxd.desktop.errors import DesktopError as DesktopError
-from maxd.desktop.errors import DesktopRefusal as DesktopRefusal
-from maxd.desktop.errors import hard_denied as hard_denied
 
 #: Max's own bundle ids, named once: desktop_act against either is
 #: hard-denied at the gate and again, by bundle id and pid, right before
