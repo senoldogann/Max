@@ -56,7 +56,7 @@ from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
-from maxd.schedules.hooks import hook_run_text
+from maxd.schedules.hooks import HOOK_APPROVAL_MODE, hook_run_text
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
@@ -1016,7 +1016,8 @@ class RunLauncher:
         schedule is dropped and logged instead of starting. The
         stored turn is the schedule's current prompt plus the fenced
         payload, in a fresh chat of its own (never the home chat:
-        the payload is untrusted), and the provider prompt carries
+        the payload is untrusted) at Ask Risky whatever the
+        schedule's mode, and the provider prompt carries
         the hook frame. The concurrency place is reserved once the
         run row is stored, in the same synchronous step, so an
         instantly-ending run cannot leak it.
@@ -1027,7 +1028,8 @@ class RunLauncher:
             logger.info("hook_dropped", extra={"schedule_id": call.schedule_id})
             return None
         text = hook_run_text(schedule.prompt, call.payload)
-        message = MessageRun(None, text, schedule.provider, schedule.approval_mode, None, schedule)
+        # Never the schedule's mode: see HOOK_APPROVAL_MODE.
+        message = MessageRun(None, text, schedule.provider, HOOK_APPROVAL_MODE, None, schedule)
         failure = self._desktop_failure(schedule)
         plan: Callable[[list[ChatMessage]], RunPlan]
         if self.settings.provider == "opencode-go":

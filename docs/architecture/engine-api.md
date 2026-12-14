@@ -140,8 +140,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   now with `POST /hooks/{schedule_id}` on either listener, without a device token or the `X-Max-API`
   header; the HMAC is the only auth. The caller sends `X-Max-Hook-Timestamp` (unix seconds) and
   `X-Max-Hook-Signature: sha256=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>`, compared in
-  constant time. The timestamp must sit within 300 seconds of the Mac's clock, and an accepted
-  signature is remembered in memory until its timestamp leaves that window, so the same signed
+  constant time. The timestamp must sit within 300 seconds of the Mac's clock, judged on the same
+  clock reading as the replay check, and an accepted signature is remembered in memory for twice
+  that window after its timestamp, so the same signed
   request sent twice starts one run and the repeat answers 401; a restart forgets the set, and a
   caller that sends the same payload twice signs each call with its own timestamp. The body is raw
   UTF-8 text up to 64 KiB (413 over, 422 not UTF-8), empty allowed. Every authentication failure —
@@ -149,14 +150,22 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `401 {"detail": {"code": "hook_unauthorized", …}}` and logs one `hook_rejected` line with the
   schedule id and a reason code, never the payload, secret or signature. Accepted hooks are
   rate-limited per schedule to 10 per rolling minute (429 with `Retry-After`); rejected attempts
-  have their own per-minute budget, after which the secret is not even read. A disabled or
+  have their own budget of 60 per rolling minute, keyed by the path id and checked before the
+  schedule is looked up, after which the secret is not even read, so an unknown id turns to 429
+  exactly like a real one. An unknown id is checked against a dummy secret for the same HMAC cost;
+  the one difference left is the Keychain read a real id costs, and schedule ids are 128-bit random
+  hex, so the route does not offer enumeration. A disabled or
   provider-blocked schedule answers 409 and never starts. An admitted call answers
   `202 {run_id, conversation_id, schedule_id, state}` with state `started`, or `queued` with null
   ids while it waits behind due slots under the same scheduled concurrency cap (the scheduler
   hold holds it in line the same way); a queued call's
-  payload lives in memory only, so a restart loses it. The run is an ordinary scheduled run — fresh
-  chat, the schedule's approval mode, provider and desktop need, the signed-hook firing frame — but
-  it claims no slot, so `last_slot` and the schedule's own timing are untouched. The payload goes
+  payload lives in memory only, so a restart loses it; stop everything drops waiting hook calls,
+  and a call that waited is re-checked at launch and dropped when its schedule was switched off,
+  deleted or changed. The run is an ordinary scheduled run — fresh chat, the schedule's provider
+  and desktop need, the signed-hook firing frame — but always at Ask Risky, whatever the schedule's
+  mode (`HOOK_APPROVAL_MODE` in `schedules/hooks.py`): the payload is untrusted and the taint effects
+  are not built, so until conversation taint lands a Full Auto schedule's hook run still asks before
+  anything risky. It claims no slot, so `last_slot` and the schedule's own timing are untouched. The payload goes
   into the stored turn after the schedule's prompt, in a fenced block labelled as untrusted data
   from the hook caller; the fence grows past any backtick run in the payload. The conversation is
   tainted from its first step: `mark_hook_conversation_tainted` in `store/run_queue.py` is the seam
@@ -164,7 +173,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   it is empty and the fence is the mitigation. The per-schedule secret (256 bits) lives only in the
   `Max` Keychain service, account `hook:{schedule_id}`, written through `/usr/bin/security -i` with
   the command on stdin so it never appears on argv, and never in the database, a log or the activity
-  record. A device-authenticated `POST /v1/schedules/{id}/hook-secret` rotates it and returns
+  record. A device-authenticated `POST /v1/schedules/{id}/hook-secret` rotates it (a Full Auto
+  schedule's rotation also needs a device proof, purpose `hook_secret`, as in
+  `docs/device-proof.md` section 4; otherwise 403 `needs_device_proof`) and returns
   `{schedule_id, hook_path, secret}` once with `Cache-Control: no-store`; `DELETE` on the same path
   removes it, deleting the schedule removes it too, and `ScheduleOut.hook_enabled` says whether one
   exists without ever returning it.

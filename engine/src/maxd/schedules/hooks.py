@@ -11,7 +11,7 @@ device token:
 The timestamp must sit inside the replay window, so a captured request
 stops working minutes later. Inside the window a captured request would
 still replay, so accepted signatures are remembered until their
-timestamp leaves the window and a repeat is refused; there is no
+timestamp is twice the window old and a repeat is refused; there is no
 nonce header and no database table, and a restart forgets the set.
 Everything here is pure: the clock, the secret and the body arrive
 as arguments, and the route owns the side effects.
@@ -24,10 +24,21 @@ from collections import deque
 from datetime import datetime
 from typing import Literal
 
+from maxd.schedules.models import ApprovalMode
+
 TIMESTAMP_HEADER = "x-max-hook-timestamp"
 SIGNATURE_HEADER = "x-max-hook-signature"
 #: How far the caller's clock may sit from this Mac's, either way.
 REPLAY_WINDOW_SECONDS = 300
+#: How long an accepted signature is remembered: the whole window it
+#: can be accepted in, plus as much again for clock steps between the
+#: reading that admitted it and the one that checks a repeat.
+REPLAY_RETENTION_SECONDS = 2 * REPLAY_WINDOW_SECONDS
+#: The approval mode of every hook run, whatever its schedule's mode.
+#: The payload is untrusted and conversation taint (shell, network and
+#: memory effects in docs/architecture/hands.md) has not landed, so a
+#: hook run must never get Full Auto; review-511-r1 finding 1.
+HOOK_APPROVAL_MODE: ApprovalMode = "ask_risky"
 #: The largest payload a hook may carry into a run.
 MAX_HOOK_PAYLOAD_BYTES = 64 * 1024
 #: Accepted hooks per schedule per minute. A schedule's own cron slots
@@ -49,6 +60,9 @@ type HookRejection = Literal[
     "malformed_signature",
     "bad_signature",
 ]
+
+#: Limiter keys kept before a record sweeps the expired ones.
+_SWEEP_AT = 1024
 
 _SIGNATURE = re.compile(r"sha256=([0-9a-f]{64})")
 
@@ -132,6 +146,7 @@ class HookRateLimiter:
         self._limit = limit
         self._window = window_seconds
         self._hits: dict[str, deque[float]] = {}
+        self._sweep_at = _SWEEP_AT
 
     def retry_after(self, schedule_id: str, now: datetime) -> float | None:
         """Seconds until a place frees, or None when one is free now."""
@@ -144,6 +159,18 @@ class HookRateLimiter:
         hits = self._prune(schedule_id, now.timestamp())
         hits.append(now.timestamp())
         self._hits[schedule_id] = hits
+        if len(self._hits) > self._sweep_at:
+            # Unknown ids are limited too, so a caller inventing ids
+            # adds keys; drop every key whose window has passed. The
+            # next sweep waits for twice what survived, so a flood of
+            # live ids costs amortized constant time per record.
+            for key in list(self._hits):
+                self._prune(key, now.timestamp())
+            self._sweep_at = max(_SWEEP_AT, 2 * len(self._hits))
+
+    def keys(self) -> int:
+        """How many ids hold a place now; for tests of the sweep."""
+        return len(self._hits)
 
     def _prune(self, schedule_id: str, moment: float) -> deque[float]:
         hits = self._hits.get(schedule_id, deque())
@@ -157,7 +184,7 @@ class HookRateLimiter:
 
 
 class HookReplayGuard:
-    """Accepted signatures, remembered until their window closes.
+    """Accepted signatures, remembered past the window they can pass in.
 
     A repeat of an accepted request inside the replay window is a
     replay, whoever sends it: a caller that legitimately sends the
@@ -193,7 +220,7 @@ class HookReplayGuard:
         live = {
             signature: timestamp
             for signature, timestamp in accepted.items()
-            if now.timestamp() - timestamp <= REPLAY_WINDOW_SECONDS
+            if now.timestamp() - timestamp <= REPLAY_RETENTION_SECONDS
         }
         if live:
             self._accepted[schedule_id] = live

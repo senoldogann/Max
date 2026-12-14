@@ -83,13 +83,45 @@ def test_rate_limiter_is_a_rolling_window_per_schedule() -> None:
     assert limiter.retry_after("a", NOW + timedelta(seconds=61)) is None
 
 
-def test_replay_guard_remembers_until_the_window_closes() -> None:
+def test_replay_guard_remembers_past_the_window() -> None:
     guard = HookReplayGuard()
     timestamp, signature = _headers(NOW)
     assert not guard.seen("a", signature, NOW)
     guard.record("a", signature, int(timestamp))
     assert guard.seen("a", signature, NOW + timedelta(seconds=299))
     assert not guard.seen("b", signature, NOW)
-    assert not guard.seen("a", signature, NOW + timedelta(seconds=301))
+    assert guard.seen("a", signature, NOW + timedelta(seconds=301))
+    assert not guard.seen("a", signature, NOW + timedelta(seconds=601))
+    guard.record("a", signature, int(timestamp))
     guard.forget("a", signature)
     assert not guard.seen("a", signature, NOW)
+
+
+def test_a_replay_at_the_edge_of_the_window_is_still_seen() -> None:
+    """review-511-r1 finding 2: the header check read the clock before
+    the Keychain read and the replay check after it, so a replay whose
+    window closed in between found its record already pruned."""
+    timestamp = 1_000_000
+    signature = "sha256=" + "a" * 64
+    accepted_at = datetime.fromtimestamp(timestamp + 299.95, UTC)
+    assert check_hook_headers(str(timestamp), signature, accepted_at) == timestamp
+    guard = HookReplayGuard()
+    guard.record("s", signature, timestamp)
+    later = datetime.fromtimestamp(timestamp + 300.05, UTC)
+    assert guard.seen("s", signature, later)
+    assert guard.seen("s", signature, datetime.fromtimestamp(timestamp + 2 * 300, UTC))
+    assert not guard.seen("s", signature, datetime.fromtimestamp(timestamp + 2 * 300 + 1, UTC))
+
+
+def test_rate_limiter_sweeps_ids_whose_window_passed() -> None:
+    """review-511-r1 finding 4: unknown ids are limited too, so a caller
+    inventing ids must not grow the limiter without bound."""
+    limiter = HookRateLimiter(60, 60.0)
+    for index in range(1100):
+        limiter.record(f"id-{index}", NOW)
+    assert limiter.keys() == 1100
+    # The sweep at 1025 kept everything, so the next one waits for
+    # 2050 keys; it then drops the 1100 whose window has passed.
+    for index in range(951):
+        limiter.record(f"late-{index}", NOW + timedelta(seconds=61))
+    assert limiter.keys() == 951

@@ -1577,6 +1577,23 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/HookSecretIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "Successful Response",
@@ -1587,6 +1604,9 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "A Full Auto schedule needs a device proof."
           },
           "422": {
             "description": "Validation Error",
@@ -4498,6 +4518,24 @@
         ],
         "title": "HookRunOut",
         "description": "A hook call was admitted; ``queued`` waits for a scheduled slot."
+      },
+      "HookSecretIn": {
+        "properties": {
+          "proof": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProofBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "HookSecretIn",
+        "description": "The optional rotate body: the proof a Full Auto schedule needs."
       },
       "HookSecretOut": {
         "properties": {

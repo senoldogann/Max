@@ -12,17 +12,22 @@ the reason goes to one log line, never with the payload, the secret
 or the signature.
 
 Provisioning is ordinary device-authenticated API: rotating a secret
-returns it once, deleting it turns the hook off. The secret itself
+returns it once, deleting it turns the hook off. Rotating the secret
+of a Full Auto schedule also needs a device proof, as creating or
+editing one does (``maxd.store.hook_proof``). The secret itself
 lives only in the Keychain (``maxd.schedules.hook_secrets``).
 """
 
+import asyncio
 import logging
 import math
-from typing import Literal
+from datetime import datetime
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
+from maxd.api.auth import require_device_token
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.schedules.hook_secrets import HookSecretError, HookSecretStore, new_hook_secret
 from maxd.schedules.hooks import (
@@ -37,12 +42,18 @@ from maxd.schedules.hooks import (
     check_hook_headers,
     hook_signature_matches,
 )
-from maxd.schedules.models import schedule_blocked
+from maxd.schedules.models import ProofBody, schedule_blocked
 from maxd.schedules.scheduler import Clock
 from maxd.settings import ProviderName as EngineProviderName
+from maxd.store.device_proof import DeviceProof, DeviceProofError
 from maxd.store.goals import ScheduleStore
+from maxd.store.hook_proof import prove_hook_rotation
 
 _LOG = logging.getLogger(__name__)
+
+#: Signs nothing: an unknown schedule id is checked against it so the
+#: refusal costs the same HMAC as a real id's bad signature.
+_UNKNOWN_SECRET = new_hook_secret()
 
 
 class HookRunOut(BaseModel):
@@ -52,6 +63,14 @@ class HookRunOut(BaseModel):
     conversation_id: str | None
     schedule_id: str
     state: Literal["started", "queued"]
+
+
+class HookSecretIn(BaseModel):
+    """The optional rotate body: the proof a Full Auto schedule needs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    proof: ProofBody | None = None
 
 
 class HookSecretOut(BaseModel):
@@ -123,6 +142,10 @@ class _HookRoute:
 
     async def call(self, schedule_id: str, request: Request) -> HookRunOut:
         body = await _read_body(request)
+        # One clock reading for the whole call: the header window and
+        # the replay check must judge the same instant, or a replay
+        # whose window closes during the secret read finds its record
+        # pruned (review-511-r1 finding 2).
         now = self._clock.now()
         checked = check_hook_headers(
             request.headers.get(TIMESTAMP_HEADER),
@@ -131,14 +154,21 @@ class _HookRoute:
         )
         if isinstance(checked, str):
             raise _unauthorized(schedule_id, checked)
-        schedule = self._schedules.get(schedule_id)
-        if schedule is None:
-            raise _unauthorized(schedule_id, "unknown_schedule")
+        # The budget is keyed by the path id and checked before the
+        # lookup, so an unknown id turns to 429 exactly like a real
+        # one (review-511-r1 finding 4).
         retry = self._rejected.retry_after(schedule_id, now)
         if retry is not None:
             raise self._rate_limited(schedule_id, retry)
-        secret = await self._secret(schedule_id)
         signature = request.headers.get(SIGNATURE_HEADER, "")
+        schedule = self._schedules.get(schedule_id)
+        if schedule is None:
+            # Spend the same HMAC an unknown id would cost if it were
+            # real; the result is thrown away.
+            hook_signature_matches(_UNKNOWN_SECRET, checked, signature, body)
+            self._rejected.record(schedule_id, now)
+            raise _unauthorized(schedule_id, "unknown_schedule")
+        secret = await self._secret(schedule_id)
         if secret is None or not hook_signature_matches(secret, checked, signature, body):
             self._rejected.record(schedule_id, now)
             reason = "no_secret" if secret is None else "bad_signature"
@@ -152,7 +182,7 @@ class _HookRoute:
                 "hook_schedule_blocked",
                 "This schedule cannot run on the configured provider.",
             )
-        return self._admit(schedule_id, payload, checked, signature)
+        return self._admit(schedule_id, payload, checked, signature, now)
 
     async def _secret(self, schedule_id: str) -> str | None:
         try:
@@ -184,8 +214,9 @@ class _HookRoute:
         refusal.headers = {"Retry-After": str(max(1, math.ceil(retry_after)))}
         return refusal
 
-    def _admit(self, schedule_id: str, payload: str, timestamp: int, signature: str) -> HookRunOut:
-        now = self._clock.now()
+    def _admit(
+        self, schedule_id: str, payload: str, timestamp: int, signature: str, now: datetime
+    ) -> HookRunOut:
         if self._replay.seen(schedule_id, signature, now):
             self._rejected.record(schedule_id, now)
             raise _unauthorized(schedule_id, "replay")
@@ -282,14 +313,48 @@ def register_hooks(
     _register_provisioning(protected, schedules, secrets)
 
 
+async def _prove_rotation(
+    schedules: ScheduleStore, schedule_id: str, proof: DeviceProof | None
+) -> None:
+    """404 for no schedule, 403 for a Full Auto one without a valid proof."""
+    try:
+        found = await asyncio.to_thread(
+            prove_hook_rotation, schedules.database_path, schedule_id, proof
+        )
+    except DeviceProofError as error:
+        # Every proof failure answers the same 403; the reason goes
+        # only to the structured log, never to the client.
+        _LOG.info("hook_secret_proof_rejected", extra={"reason": str(error)})
+        raise _refuse(
+            403,
+            "needs_device_proof",
+            "Arming the hook of a Full Auto schedule needs proof on this device.",
+        ) from None
+    if not found:
+        raise HTTPException(404, detail="Schedule not found")
+
+
 def _register_provisioning(
     protected: APIRouter, schedules: ScheduleStore, secrets: HookSecretStore
 ) -> None:
 
-    @protected.post("/v1/schedules/{schedule_id}/hook-secret", status_code=201)
-    async def rotate_hook_secret(schedule_id: str, response: Response) -> HookSecretOut:
-        if schedules.get(schedule_id) is None:
-            raise HTTPException(404, detail="Schedule not found")
+    @protected.post(
+        "/v1/schedules/{schedule_id}/hook-secret",
+        status_code=201,
+        responses={403: {"description": "A Full Auto schedule needs a device proof."}},
+    )
+    async def rotate_hook_secret(
+        schedule_id: str,
+        response: Response,
+        device_id: Annotated[int, Depends(require_device_token)],
+        body: HookSecretIn | None = None,
+    ) -> HookSecretOut:
+        proof = (
+            DeviceProof(device_id, body.proof.challenge_id, body.proof.signature)
+            if body is not None and body.proof is not None
+            else None
+        )
+        await _prove_rotation(schedules, schedule_id, proof)
         secret = new_hook_secret()
         try:
             await secrets.put(schedule_id, secret)

@@ -22,6 +22,9 @@ A conversation is **tainted** once untrusted text has entered it.
   - `desktop_look` text;
   - `file_read` outside the Max workspace;
   - memory written while the conversation is tainted.
+  - a signed hook's payload (task 345): `mark_hook_conversation_tainted` in `store/run_queue.py` is the
+    seam. Until taint lands it sets nothing, so a hook run is Ask Risky whatever its schedule's mode
+    (`HOOK_APPROVAL_MODE`), and rotating a Full Auto schedule's hook secret needs a device proof.
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
   - every shell command outside the allowlist asks, even in full_auto;

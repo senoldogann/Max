@@ -55,7 +55,7 @@ def enqueue(path: Path, message: MessageRun) -> Run | None:
             conversation_id = _claim_schedule(db, due, stamp)
             mode = message.approval_mode
         elif hook is not None:
-            conversation_id = _open_hook_conversation(db, hook, stamp)
+            conversation_id = _open_hook_conversation(db, hook, message.approval_mode, stamp)
             mode = message.approval_mode
         else:
             conversation_id = message.conversation_id
@@ -94,9 +94,12 @@ def _insert_conversation(db: sqlite3.Connection, stamp: str, mode: ApprovalMode)
 
 
 def _open_hook_conversation(
-    db: sqlite3.Connection, schedule: ScheduleOut, stamp: str
+    db: sqlite3.Connection, schedule: ScheduleOut, mode: ApprovalMode, stamp: str
 ) -> str | None:
-    """Open a hook run's chat; None when the schedule moved on.
+    """Open a hook run's chat at ``mode``; None when the schedule moved on.
+
+    ``mode`` is the run's, not the schedule's: a hook run is Ask Risky
+    whatever its schedule's mode until conversation taint lands.
 
     No slot is claimed: ``last_slot`` stays exactly as it was, so the
     schedule's own next slot still fires. The fields that shape the
@@ -119,7 +122,7 @@ def _open_hook_conversation(
     snapshot += (schedule.needs_desktop, schedule.timezone)
     if shaped != snapshot:
         return None
-    conversation_id = _insert_conversation(db, stamp, schedule.approval_mode)
+    conversation_id = _insert_conversation(db, stamp, mode)
     mark_hook_conversation_tainted(db, conversation_id, schedule.id)
     return conversation_id
 
