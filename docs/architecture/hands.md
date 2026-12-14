@@ -1,6 +1,6 @@
 # Hands: shell, files and apps (planned)
 
-Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323), which has landed.
+Everything on this page is **planned** (tasks 316 and 319–322), except app opening (task 323) and the shell tools (task 321, engine-side; the taint and `run_commands` seams below are defined and wired, and tasks 319/320 fill them in), which have landed.
 
 Max must be able to do anything a person at the Mac can. Today it acts only through the desktop (accessibility)
 and the browser. It cannot create a file, run a command or open an app that is not running. Hands add three MCP
@@ -24,7 +24,7 @@ A conversation is **tainted** once untrusted text has entered it.
   - memory written while the conversation is tainted.
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
 - **Effect:**
-  - every shell command outside the allowlist asks, even in full_auto;
+  - every shell command asks, allowlisted ones included, even in full_auto (lead decision on task 321, matching memory writes);
   - the shell's sandbox profile switches to `(deny network*)`, which also closes DNS exfiltration;
   - memory writes ask.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
@@ -41,7 +41,9 @@ The policy table gains a `run_commands` category, with the default "inherit".
 - The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
 - Deletes still use `delete`, and network sends use `send`.
 
-## `shell_run`, `shell_poll`, `shell_kill` (task 321)
+## `shell_run`, `shell_poll`, `shell_kill` (task 321, landed engine-side)
+
+Until task 320 lands the `run_commands` category, a command outside the allowlist interim-maps to `system_settings` in the gate and always asks, which is stricter than the design below, never looser; landing 320 replaces that mapping. Until task 319 lands taint, no conversation is tainted; the profile builder and the gate already take the flag. The spawn helper is `MaxShellHelper`, embedded at `Contents/Helpers/` in Max.app; MaxAgent points maxd at it with `MAX_SHELL_HELPER_PATH`, and without it the shell is unavailable.
 
 **Spawn.** Commands run in `/bin/zsh -c` under `sandbox-exec`, started by a small C helper that calls
 `responsibility_spawnattrs_setdisclaim`. Children therefore never inherit MaxAgent's Accessibility, Screen Recording,

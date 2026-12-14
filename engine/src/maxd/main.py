@@ -27,6 +27,7 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.shell import ShellTools
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
@@ -163,6 +164,16 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(
+            ShellTools.on_this_mac(
+                gate,
+                home=Path.home(),
+                data_dir=settings.data_dir,
+                # Taint is task 319; until it lands no conversation is
+                # tainted, and the profile and gate already take the flag.
+                tainted=lambda run: False,
+            ).registry()
+        )
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
         .combined(AskOwner().registry())

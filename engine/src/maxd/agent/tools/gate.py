@@ -6,6 +6,7 @@ from typing import Protocol
 
 from maxd.agent.run_context import RunContext
 from maxd.memory.diff import LineChange, LineCounts
+from maxd.shell.classify import ShellKind
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +23,14 @@ class ToolTarget:
     change: LineChange | LineCounts | None = field(default=None, repr=False)
     #: The page was served from a local address though its URL names a public host.
     local_network: bool = False
+    #: A shell command and the folder it runs in, for the card: the owner
+    #: approves the command itself, so unlike typed text it is shown.
+    #: ``shell_kind`` is its classification and ``tainted`` whether the
+    #: conversation carries untrusted text (task 319).
+    command: str | None = field(default=None, repr=False)
+    cwd: str | None = None
+    shell_kind: ShellKind | None = None
+    tainted: bool = False
 
 
 @dataclass(frozen=True, slots=True)

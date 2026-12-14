@@ -69,6 +69,10 @@ From `engine/`:
   - The default provider runs the signed-in Claude Code CLI: `claude` on PATH, or `MAX_CLAUDE_PATH`.
   - The vault helper path comes from `MAX_VAULT_HELPER_PATH` (set by MaxAgent); when it is missing or
     empty the vault is unavailable, with no fallback and no cached values.
+  - The shell spawn helper path comes from `MAX_SHELL_HELPER_PATH` (set by MaxAgent from its own
+    bundle location, `Contents/Helpers/MaxShellHelper` in Max.app); when it is missing, empty or
+    not executable the shell tools are unavailable, with no fallback spawn. Running maxd directly
+    for shell work means setting it to a built helper by hand.
 - Live tests against real providers: `uv run pytest -m live` (skipped where the provider is not set up).
 - Every fix comes with a regression test that fails before the fix.
 - The test docstring says where the bug was found.

@@ -206,6 +206,30 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
     )
 
 
+def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A shell command's card: the command itself, whole.
+
+    The owner approves the command, so it is shown in full, chunked
+    across rows under the stored-row limit; the tool caps its length so
+    the chunks always fit. The title stays generic until the apps word
+    a shell title (task 320's category brings its own card words).
+    """
+    command = clean_label(target.command, 2000)
+    chunks = [
+        command[index : index + _EXCERPT_LIMIT] for index in range(0, len(command), _EXCERPT_LIMIT)
+    ]
+    rows = [
+        _row("Command" if len(chunks) == 1 else f"Command {index + 1}/{len(chunks)}", chunk)
+        for index, chunk in enumerate(chunks)
+    ]
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(),
+        "generic",
+        _rows(*rows, _row("Folder", clean_label(target.cwd, _EXCERPT_LIMIT)), _category(category)),
+    )
+
+
 def _goal(category: ApprovalCategory, target: ToolTarget, update: bool) -> ApprovalPresentation:
     return ApprovalPresentation(
         "goal_update" if update else "goal_read",
@@ -269,6 +293,8 @@ def approval_presentation(
             return _goal(category, target, update=False)
         case "goal_create" | "goal_update_progress" | "schedule_create":
             return _goal(category, target, update=True)
+        case "shell_run":
+            return _shell(category, target)
         case _:
             return _generic(category, target)
 

@@ -1,0 +1,20 @@
+{
+  "name": "shell_poll",
+  "description": "Read a background shell job started by shell_run: whether it still runs, its exit code when it ended, and its output so far.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "job_id": {
+        "maxLength": 64,
+        "minLength": 1,
+        "title": "Job Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "job_id"
+    ],
+    "title": "_Job",
+    "type": "object"
+  }
+}

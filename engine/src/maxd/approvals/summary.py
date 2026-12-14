@@ -69,6 +69,10 @@ def target_details(target: ToolTarget) -> JsonObject:
         "fields": [
             clean_label(field, 80) for field in target.fields[:20] if clean_label(field, 80)
         ],
+        # A shell command is what the owner approves, so it is stored
+        # bounded like the card's first row; the card shows it whole.
+        "command": clean_label(target.command, 280),
+        "cwd": clean_label(target.cwd, 160),
     }
 
 
@@ -87,6 +91,8 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         "system_settings": "System settings",
     }[category]
     parts = [f"{title}: {quoted('action')}"]
+    if command := quoted("command"):
+        parts.append(f"command {command}")
     for field in ("host", "bundle_id", "role", "name", "key"):
         if value := quoted(field):
             parts.append(f"{field.replace('_', ' ')} {value}")

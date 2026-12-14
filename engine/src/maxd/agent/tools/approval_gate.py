@@ -95,6 +95,42 @@ def _tool_category(tool: str) -> CategoryId | None:
     return None
 
 
+def _shell_category(target: ToolTarget) -> CategoryId | None:
+    """The category a shell command's classification maps to (task 321).
+
+    A safe read-only command has none and never asks in a clean chat;
+    in a tainted chat every command asks, safe ones included, in every
+    mode (lead decision on task 321, matching memory writes). Deletes
+    and network senders use their own categories. Everything else is
+    the ``run_commands`` category of task 320, which has not landed:
+    until it does, it interim-maps to ``system_settings`` and always
+    asks (see ``_always_asks``), which is stricter than the design,
+    never looser. Landing 320 replaces this mapping with
+    ``run_commands``.
+    """
+    match target.shell_kind:
+        case "delete":
+            return "delete"
+        case "send":
+            return "send"
+        case "run_commands" | "always_ask":
+            return "system_settings"
+        case "safe" if target.tainted:
+            return "system_settings"
+        case _:
+            return None
+
+
+def _risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    if tool == "memory_write" and target.name == "soul":
+        # A SOUL.md write changes standing behavior: system settings on top
+        # of memory, so a Block on either refuses it.
+        return "system_settings"
+    if tool == "shell_run":
+        return _shell_category(target)
+    return _RISK.get(classify(classifier_target(tool, target)).category)
+
+
 def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
     """Applicable categories in catalog order, and the most specific one.
 
@@ -103,12 +139,7 @@ def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], 
     ``category`` older readers see.
     """
     own = _tool_category(tool)
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
-        # of memory, so a Block on either refuses it.
-        risk: CategoryId | None = "system_settings"
-    else:
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+    risk = _risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
@@ -129,6 +160,15 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     itself reaches the gate as ``upload_run_file``, never ``upload``."""
     if tool == "memory_write" and target.name == "soul":
         return True
+    if tool == "shell_run":
+        # osascript always asks, and so does every command in a tainted
+        # conversation, safe ones included, Full Auto included (lead
+        # decision on task 321). A plain run_commands command also asks
+        # until the category lands (task 320): the interim mapping is
+        # stricter than the design, and landing 320 drops that clause.
+        if target.shell_kind in ("run_commands", "always_ask"):
+            return True
+        return target.tainted and target.shell_kind not in (None, "refused")
     return tool == "browser_upload" and target.action == "upload"
 
 
@@ -168,7 +208,7 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+        risk = _risk_category(tool, target)
         if risk is None:
             return False
         categories, _ = _applicable(tool, target)
@@ -235,6 +275,11 @@ class ApprovalGate:
         if not self.tokens.is_live(run):
             _REASON.set("ended")
             return GateDecision(False, _ENDED)
+        if tool == "shell_run" and target.shell_kind == "refused":
+            # Hard deny, defense in depth: the tool refuses sudo before
+            # the gate, and no approval may allow it here either.
+            _REASON.set("hard_deny")
+            return GateDecision(False, "sudo is refused; the owner runs it.")
         # Bundle IDs compare case-folded: Launch Services resolves them
         # case-insensitively, so a wrong-case ID is the same app (task 323).
         bundle = (target.app_bundle_id or "").casefold()
