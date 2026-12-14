@@ -20,6 +20,7 @@ import unicodedata
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from maxd.agent.prompt_claude import CLAUDE_TOOL_RULES
 from maxd.memory.files import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
@@ -167,11 +168,6 @@ Working rules:
 - Do not quit or close apps you did not open.
 """
 
-_SEARCH_WITH_TOOL = """\
-- For web research, use your WebSearch tool, not a search engine in the browser. Open the
-  primary source in the browser when you need more than the results show or must act on the page.
-"""
-
 _SEARCH_IN_BROWSER = """\
 - For web research, use https://html.duckduckgo.com/html/?q=... or bing.com rather than
   google.com, then open the primary source.
@@ -180,10 +176,11 @@ _SEARCH_IN_BROWSER = """\
 
 def base_system_prompt(provider: ProviderName) -> str:
     """The base prompt for a run on ``provider``, then the working rules: the Claude CLI
-    searches with its own web search tool; a provider without one searches in the browser."""
+    searches with its own web search tool and may start sub-agents; a provider without
+    them searches in the browser."""
     match provider:
         case "claude-subscription":
-            return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
+            return _BASE + CLAUDE_TOOL_RULES + _WORKING_RULES
         case "opencode-go" | "scripted":
             return _BASE + _SEARCH_IN_BROWSER + _WORKING_RULES
 
