@@ -31,7 +31,6 @@ from maxd.settings import PushEnvironment, Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
-from maxd.store.policy import PolicyStore
 from support.waits import HANG_GUARD_SECONDS
 
 NOW = datetime(2026, 12, 10, 9, 0, tzinfo=UTC)
@@ -159,7 +158,7 @@ def build(
         settings,
         FinishingProvider(event),
         desktop_ready,
-        RunToolAccess(MCP_URL, RunTokens(), True, PolicyStore(settings.database_path)),
+        RunToolAccess(MCP_URL, RunTokens()),
         broker,
         RUN_LIMITS,
         lambda: DUE,

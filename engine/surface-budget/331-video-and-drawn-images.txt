@@ -1,0 +1,1 @@
++2100 task 331: watch_video and generate_image are two new tools with one prompt line each: the run sends 46,135, and the two descriptions carry the captions-only, never-guess rule and the drawing's no-network sandbox, which cannot be cut.

@@ -63,11 +63,13 @@ def test_a_correction_saves_one_lesson_inside_the_memory_fence(tmp_path: Path) -
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
     soul_before = files.snapshot("soul").data
-    system = build_system_prompt(base_system_prompt("scripted"), files.read(), "")
+    system = build_system_prompt(base_system_prompt(), files.read(), "")
     assert '"yanlış"' in system and "Lessons go to MEMORY.md only, never SOUL.md." in system
 
     run = fixture.run("ask_risky")
-    tools = MemoryTools(files, fixture.gate, tmp_path / "backups").registry()
+    tools = MemoryTools(
+        files, fixture.gate, tmp_path / "backups", tmp_path / "maxd.sqlite3"
+    ).registry()
     provider = ScriptedProvider(load_script(_script(tmp_path)), fixture.gate, fixture.tokens)
 
     async def scenario() -> tuple[list[ProviderEvent], list[ToolResult]]:
@@ -92,7 +94,7 @@ def test_a_correction_saves_one_lesson_inside_the_memory_fence(tmp_path: Path) -
     assert reply == _SAID and len(reply.splitlines()) == 1
 
     after = files.read()
-    next_prompt = build_system_prompt(base_system_prompt("scripted"), after, "")
+    next_prompt = build_system_prompt(base_system_prompt(), after, "")
     memory = _fenced(next_prompt, "memory", after.memory_revision)
     assert memory.count(_LESSON) == 1
     assert _LESSON not in _fenced(next_prompt, "soul", after.soul_revision)

@@ -1,15 +1,13 @@
-"""The approval card for filling a saved password (task 359)."""
+"""The approval card for filling a saved password (task 359), and the
+redaction of a run's filled secrets from any card."""
+
+from collections.abc import Callable
+from dataclasses import replace
 
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.card_rows import (
-    ApprovalPresentation,
-    category_row,
-    row,
-    rows,
-    site_icon,
-)
+from maxd.approvals.card_rows import category_row, row, rows, site_icon
 from maxd.approvals.summary import clean_label, punycode_host
-from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs
+from maxd.approvals.types import ApprovalCategory, ApprovalPresentation, ApprovalTitleArgs
 
 
 def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
@@ -41,5 +39,28 @@ def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> Approval
             row("Username", username),
             row("Field", field),
             category_row(category),
+        ),
+    )
+
+
+def redacted_presentation(
+    presentation: ApprovalPresentation, redact: Callable[[str], str]
+) -> ApprovalPresentation:
+    """The card with ``redact`` (the run's filled secrets) applied to its
+    title args and rows."""
+    args = presentation.title_args
+    return replace(
+        presentation,
+        title_args=ApprovalTitleArgs(
+            site=redact(args.site),
+            app=redact(args.app),
+            control=redact(args.control),
+            goal=redact(args.goal),
+            file=redact(args.file),
+            entry=redact(args.entry),
+            username=redact(args.username),
+        ),
+        details=tuple(
+            replace(detail, value=redact(detail.value)) for detail in presentation.details
         ),
     )

@@ -41,7 +41,9 @@ def test_approval_run_events_match_maxkit_wire_shape() -> None:
                     "username": "",
                 },
                 "icon": "memory",
-                "details": [{"label": "File", "value": "SOUL.md", "sensitive": False}],
+                "details": [
+                    {"label": "File", "value": "SOUL.md", "sensitive": False, "kind": "detail"}
+                ],
             },
         ),
         (

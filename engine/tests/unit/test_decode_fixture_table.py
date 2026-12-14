@@ -90,6 +90,16 @@ def test_every_schema_route_is_called_or_named_not_called() -> None:
         assert key not in rows, f"{key} is both captured and named not called"
 
 
+def test_no_maxkit_call_site_builds_a_not_called_route() -> None:
+    """The contract gate calls a route in NOT_CALLED compatible for the new
+    app with an old engine because the app never sends it (PR #530:
+    ``POST /v1/runs/{run_id}/resume``); a call site for one fails here,
+    and the route moves to guarded-routes.json with its capability."""
+    not_called = {(method, _normalised(template)) for method, template in NOT_CALLED}
+    built = _called_routes() & not_called
+    assert not built, f"MaxKit builds {sorted(built)}, which NOT_CALLED says no app calls"
+
+
 def _response_enum_fields() -> dict[tuple[str, str], set[str]]:
     """(route name, field) -> values, for every 2xx response enum."""
     components = _schema_components()
@@ -158,6 +168,10 @@ _ALIASES = {
     "secret-save": "secret-requests",
     "secret-cancel": "secret-requests",
     "ideas-refresh": "message-send",
+    "browser-teach-start": "browser-teach",
+    "browser-teach-stop": "browser-teach",
+    "browser-teach-discard": "browser-teach",
+    "browser-teach-save": "browser-teach",
 }
 
 

@@ -101,7 +101,13 @@ def event_to_dict(event: RunEvent) -> JsonObject:
                 },
                 "icon": icon,
                 "details": [
-                    {"label": d.label, "value": d.value, "sensitive": d.sensitive} for d in details
+                    {
+                        "label": d.label,
+                        "value": d.value,
+                        "sensitive": d.sensitive,
+                        "kind": d.kind,
+                    }
+                    for d in details
                 ],
             }
         case ApprovalResolved(approval_id=key, status=status):
@@ -174,6 +180,7 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             | "unavailable"
             | "interrupted"
             | "timed_out"
+            | "too_late"
         ):
             return code
         case _:
@@ -189,7 +196,11 @@ def _approval_details(raw: JsonValue) -> tuple[ApprovalDetail, ...]:
             continue
         label, value = item.get("label"), item.get("value")
         if isinstance(label, str) and isinstance(value, str):
-            rows.append(ApprovalDetail(label, value, item.get("sensitive") is True))
+            kind = item.get("kind")
+            if kind not in ("detail", "command"):
+                # Events stored before the kind field: derive it once.
+                kind = "command" if label == "Command" or label.startswith("Command ") else "detail"
+            rows.append(ApprovalDetail(label, value, item.get("sensitive") is True, kind))
     return tuple(rows)
 
 

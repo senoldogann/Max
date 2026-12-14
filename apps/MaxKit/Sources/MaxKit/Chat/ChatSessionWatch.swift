@@ -47,6 +47,7 @@ extension ChatSession {
     /// would otherwise start a new chat or its watch.
     public func stopWatching() {
         isDiscarded = true
+        invalidateSkillScope()
         watchTask?.cancel()
         watchTask = nil
         acceptsPosts = false
@@ -67,6 +68,7 @@ extension ChatSession {
             let info = try await client.serverInfo()
             if let side = updateSide(compatibility(server: info, client: .current)) {
                 consecutiveFailures = 0
+                updateSkillCapability(false)
                 await applyConnectionSignal(
                     .updateNeeded(side),
                     error: MaxClientError.updateNeeded(body: ""),
@@ -75,6 +77,7 @@ extension ChatSession {
                 return
             }
             engineHasQueue = info.chatQueue == true
+            updateSkillCapability(info.supportsSkills)
             engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
@@ -103,12 +106,13 @@ extension ChatSession {
                     ),
                     error: error, saveCache: true
                 )
-            } else if let clientError = error as? MaxClientError,
-                case .http(let statusCode, _) = clientError,
-                statusCode == 401
-            {
+            } else if (error as? MaxClientError) == .deviceTokenRejected {
                 consecutiveFailures = 0
                 await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
+            } else if case .http(401, _) = error as? MaxClientError {
+                // A gateway's 401 neither proves a revoked token nor
+                // authenticates the engine's return.
+                return
             } else if isConnectionError(error) || isEngineStopping(error) {
                 consecutiveFailures += 1
                 if consecutiveFailures >= Self.lostAfterFailures {
@@ -137,6 +141,7 @@ extension ChatSession {
         let previous = connectionState
         let next = resolveConnectionTransition(state: previous, signal: signal)
         guard next != previous else { return }
+        if next != .live { invalidateSkillScope() }
         switch next {
         case .live:
             guard await returnLive() else { return }

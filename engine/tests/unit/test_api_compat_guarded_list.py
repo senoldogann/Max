@@ -4,8 +4,8 @@ Composer attachments let ``text`` be empty beside ``attachment_ids`` without
 changing the API version: the app sends the wider value only after
 ``GET /v1/version`` listed ``attachments`` (docs/composer-attachments.md). The
 gate excuses that one field by name and keeps every other widened request
-bound breaking for the new app (review M4). Added routes need no list: the
-gate's added-route rule covers them (support.api_compat.classify).
+bound breaking for the new app (review M4). Added routes have their own list,
+``guarded-routes.json`` in MaxKit (support.api_compat_guarded, task 526).
 """
 
 import json

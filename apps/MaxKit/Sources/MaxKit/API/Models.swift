@@ -192,6 +192,15 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
     }
 }
 
+/// A pending review reference, intentionally without its instructions or digest.
+public struct SkillProposalReferenceOut: Codable, Equatable, Sendable {
+    public var proposalID: String
+
+    enum CodingKeys: String, CodingKey {
+        case proposalID = "proposal_id"
+    }
+}
+
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -205,6 +214,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// The typed items envelope. Both are absent on a plain text message.
     public var itemsSchema: Int?
     public var items: [MessageItemOut]?
+    public var skillProposal: SkillProposalReferenceOut?
     /// `scheduled_event` on a scheduled run's user turn in its home chat
     /// (task 567), absent on every other message and from an older engine.
     /// An open field: a kind this build does not know decodes as
@@ -239,6 +249,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case runState = "run_state"
         case itemsSchema = "items_schema"
         case items
+        case skillProposal = "skill_proposal"
         case kind
     }
 }
@@ -312,6 +323,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
     public var engineBuild: String?
     /// Whether the engine queues messages sent while a reply is running.
     public var chatQueue: Bool?
+    public var supportsSkills: Bool { features?.contains("skills") == true }
     /// Whether this Mac can send pushes: nil from an older engine, which
     /// never said, so the phone keeps asking as before.
     public var pushAvailable: Bool?
@@ -369,6 +381,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// lists no `scheduler_hold`, so the app sends no request and the
     /// contract's 404 probe is not needed (task 448 review, item 3).
     case schedulerHold = "scheduler_hold"
+    /// Teaching a browser action: `GET /v1/browser-teach` and its start,
+    /// stop, discard and save posts. Listed only when the engine enables
+    /// teaching, so the panel and every request wait for it (PR #530).
+    case browserTeach = "browser_teach"
 }
 
 /// The engine health check.
