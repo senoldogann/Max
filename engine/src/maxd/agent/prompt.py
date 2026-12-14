@@ -1,12 +1,10 @@
 """Max's system prompt: the base prompt, SOUL.md, MEMORY.md and the owner's local day.
 
-The two files are read from the data dir on every run (see
-:mod:`maxd.memory.files`) and joined here, a pure function, so an edit the
-owner makes while maxd runs takes effect on the next run. The base prompt
-depends on the provider only in how Max searches the web; a run without
-tool access gets ``TOOL_FREE_BASE_PROMPT`` instead, which promises no tool.
-The context block comes last and changes once a day; the time of day goes
-into the latest user turn, so the system prompt stays cacheable.
+The two files are read from the data dir on every run (:mod:`maxd.memory.files`) and joined
+here, purely, so an owner's edit takes effect on the next run. The base prompt depends on the
+provider only in how Max searches the web; a run without tool access gets
+``TOOL_FREE_BASE_PROMPT``, which promises no tool. The context block comes last and changes
+daily; the time of day goes into the latest user turn, so the system prompt stays cacheable.
 
 ``PROMPT_VERSION`` is the opaque identity of this template set: a hash-derived
 integer computed from the templates on fixed inputs, including the provider set
