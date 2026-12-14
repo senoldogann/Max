@@ -147,6 +147,11 @@ public final class ChatSession {
     /// Set by `prepare(replacing:)`: the next start opens a new chat
     /// instead of the newest one. The start clears it.
     var startsOnNewConversation = false
+    /// Set by `prepare(replacing:)`: the chat the replaced session had
+    /// open, which the next start opens in place of the newest chat, so a
+    /// return to maxd leaves an owner reading an older chat where they
+    /// were. The start clears it; see `takeCarriedConversationID()`.
+    var carriedConversationID: String?
     /// What `prepare(replacing:)` was given, so `finish(replacing:)` sees
     /// what changed on the replaced session while this one started.
     var preparedHandover: ChatSessionHandover?
@@ -476,7 +481,10 @@ public final class ChatSession {
     ///
     /// Nil when another chat was selected while the conversation was being
     /// created: it belongs to the new chat no longer open, so it is not
-    /// adopted, and a failure then is logged instead of shown.
+    /// adopted, and a failure then is logged instead of shown. A session
+    /// the root discarded meanwhile still keeps the chat it created: maxd
+    /// has that chat, and the session replacing this one puts the carried
+    /// draft into it (task 379), so the discard alone never drops the id.
     func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
         let ticket = continuingTicket()
@@ -490,12 +498,22 @@ public final class ChatSession {
             }
             throw error
         }
-        guard applies(ticket) else {
+        // Only a newer selection makes the answer stale. The extra discard
+        // check in `applies(_:)` is left out on purpose: the created chat is
+        // handed over to the replacing session, not thrown away.
+        guard
+            chatLoadApplies(
+                ticket, currentGeneration: selectionGeneration, openConversationID: conversationID
+            )
+        else {
             dropStaleLoad("conversation creation", failure: nil)
             return nil
         }
         self.conversationID = conversation.id
-        approvalMode = conversationApprovalMode(conversation)
+        // A discarded session shows nothing; its flags die with it.
+        if !isDiscarded {
+            approvalMode = conversationApprovalMode(conversation)
+        }
         return conversation.id
     }
 }

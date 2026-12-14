@@ -161,7 +161,9 @@ final class DeletedChatMacOrderTests: DeletedChatTestCase {
     /// The Mac's connect while the old session's post of the entry is held:
     /// once the start read the journal, that post gets the 404 and the old
     /// session recovers the text, `ownerActs` runs on it, and then the start's round is answered
-    /// with A, the newest and only chat. Returns once the connect ended.
+    /// with A, the chat the old session had open: the start carries that
+    /// chat, so it reads A's messages and A itself and never the chat list
+    /// (task 379, item 1). Returns once the connect ended.
     private func connectAsMac(
         _ session: ChatSession, store: ChatCacheStore, recoveringOn put: HeldRequest,
         entry post: PendingChatSend, ownerActs: () async throws -> Void
@@ -172,8 +174,8 @@ final class DeletedChatMacOrderTests: DeletedChatTestCase {
         await until("the old session recovered the text") { session.draft == "hi" && session.postTask == nil }
         try await ownerActs()
         XCTAssertNil(successor.postTask, "the start posted before its round ended")
-        try await held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
         try await answerMessages("A")
+        try await answerMode("A")
         await settle(connecting, "the connect ended")
         return successor
     }

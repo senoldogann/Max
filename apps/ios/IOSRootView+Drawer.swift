@@ -76,11 +76,13 @@ extension IOSRootView {
     private func deleteSideChat(id: String) {
         chatSession?.deletionStarted(id: id)
         Task {
-            if await sideChatList?.delete(id: id) == true {
-                await chatSession?.conversationWasDeleted(id: id)
-            } else {
+            guard let outcome = await sideChatList?.delete(id: id) else {
                 chatSession?.deletionFailed(id: id)
+                return
             }
+            // The session decides what the outcome leaves: see
+            // `deletionEnded(id:outcome:)`.
+            await chatSession?.deletionEnded(id: id, outcome: outcome)
         }
     }
 
