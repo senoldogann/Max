@@ -37,6 +37,7 @@ from maxd.providers.claude_cli.agents import (
     SUBAGENT_TOOLS,
     AgentRef,
     AgentTracker,
+    agent_type,
 )
 from maxd.providers.claude_cli.command import (
     MINIMUM_CLAUDE_VERSION,
@@ -119,7 +120,9 @@ def _tool_name(raw_name: object) -> str:
     return raw_name.removeprefix(_MCP_PREFIX) if raw_name.startswith(_MCP_PREFIX) else ""
 
 
-def _tool_call(block: JsonObject, agent: AgentRef = MAIN_AGENT) -> ToolCall | None:
+def _tool_call(
+    block: JsonObject, agent: AgentRef = MAIN_AGENT, kind: str | None = None
+) -> ToolCall | None:
     """One content block as ``agent``'s ``ToolCall``, or ``None`` when it is not a usable call."""
     if block.get("type") != "tool_use":
         return None
@@ -129,8 +132,19 @@ def _tool_call(block: JsonObject, agent: AgentRef = MAIN_AGENT) -> ToolCall | No
     arguments = None if name == "skill_propose" else json_object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
         arguments_json = json.dumps(arguments) if arguments is not None else None
-        return ToolCall(call_id, name, arguments_json, agent.index, agent.depth)
+        return ToolCall(call_id, name, arguments_json, agent.index, agent.depth, kind)
     return None
+
+
+def _started_type(call: ToolCall) -> str | None:
+    """The ``subagent_type`` an ``Agent`` call asks for, as Max records it."""
+    if call.name != SUBAGENT_TOOL_NAME or call.arguments_json is None:
+        return None
+    try:
+        arguments = json_object(json.loads(call.arguments_json))
+    except ValueError:
+        return None
+    return agent_type(arguments.get("subagent_type")) if arguments is not None else None
 
 
 def _tool_calls(line: JsonObject) -> list[ProviderEvent]:
@@ -312,7 +326,7 @@ class ReplyStream:
 
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
         if call.name == SUBAGENT_TOOL_NAME:
-            self._agents.start(call.id, MAIN_AGENT)
+            self._agents.start(call.id, MAIN_AGENT, _started_type(call))
         self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
@@ -331,11 +345,11 @@ class ReplyStream:
         self._agents.note_message(agent, line)
         events: list[ProviderEvent] = []
         for block in content_blocks(line):
-            call = _tool_call(block, agent)
+            call = _tool_call(block, agent, self._agents.type_of(agent.index))
             if call is None:
                 continue
             if call.name == SUBAGENT_TOOL_NAME:
-                self._agents.start(call.id, agent)
+                self._agents.start(call.id, agent, _started_type(call))
             events.append(call)
         return events
 

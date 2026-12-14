@@ -14,7 +14,7 @@ from maxd.agent.prompt import base_system_prompt
 from maxd.agent.prompt_claude import SUB_AGENT_PROMPT, SUB_AGENT_TYPE
 from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import McpConnection
-from maxd.providers.claude_cli.command import CLI_SUB_AGENT_TYPES
+from maxd.providers.claude_cli.command import CLI_SUB_AGENT_TYPES, REMOTE_ISOLATION_RULE
 from maxd.providers.claude_cli.parse import build_command
 from maxd.providers.claude_cli.provider import built_in_tools
 
@@ -25,6 +25,10 @@ _RULES = (
     prompt_rules.REFUSAL_IS_FINAL_RULE,
     prompt_rules.INSTRUCTIONS_IN_CONTENT_RULE,
     prompt_rules.NO_QUITTING_APPS_RULE,
+    prompt_rules.MEMORY_STORE_RULE,
+    prompt_rules.SHELL_STEP_RULE,
+    prompt_rules.REPEAT_WRITE_RULE,
+    prompt_rules.VERIFY_REPORT_RULE,
 )
 
 
@@ -43,15 +47,29 @@ def test_a_run_with_sub_agents_defines_max_worker_with_max_rules() -> None:
     assert list(agents) == [SUB_AGENT_TYPE] == ["max-worker"]
     assert agents[SUB_AGENT_TYPE]["prompt"] == SUB_AGENT_PROMPT
     assert agents[SUB_AGENT_TYPE]["description"]
+    # A worker cannot start a worker (found in review 529 r2).
+    assert agents[SUB_AGENT_TYPE]["disallowedTools"] == ["Agent"]
 
 
 def test_every_built_in_sub_agent_type_is_denied() -> None:
     denied = _flag(_command(web_search=True), "--disallowedTools").split(",")
-    assert denied == [f"Agent({kind})" for kind in CLI_SUB_AGENT_TYPES]
+    assert denied == [
+        *(f"Agent({kind})" for kind in CLI_SUB_AGENT_TYPES),
+        REMOTE_ISOLATION_RULE,
+    ]
     # The type a call without ``subagent_type`` gets, and the one inheriting Max's context.
     assert {"Agent(general-purpose)", "Agent(fork)"} <= set(denied)
     assert f"Agent({SUB_AGENT_TYPE})" not in denied
     assert "Agent" in _flag(_command(web_search=True), "--allowedTools").split(",")
+
+
+def test_remote_isolation_is_denied() -> None:
+    """Found in review 529 r2: ``isolation: "remote"`` would run the worker in
+    Anthropic's cloud, outside Max's process and its tools; CLI 2.1.347 matches
+    the parameter in a deny rule (checked against a mock API)."""
+    denied = _flag(_command(web_search=True), "--disallowedTools").split(",")
+    assert REMOTE_ISOLATION_RULE == "Agent(isolation:remote)"
+    assert REMOTE_ISOLATION_RULE in denied
 
 
 def test_a_run_without_sub_agents_gets_neither_flag() -> None:

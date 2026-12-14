@@ -243,7 +243,7 @@ async def _keep_event(
     if isinstance(event, ToolCall):
         # Before anything awaits: the MCP call this names may
         # already be running, and its step reads the agent here.
-        run.activity.note_call_agent(event.id, event.agent, event.depth)
+        run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
     kept = plan.keep(event)
     if isinstance(kept, ToolCall):
         # The digest records the kept call, so a redacted

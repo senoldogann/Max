@@ -10,6 +10,7 @@ import asyncio
 import logging
 from time import perf_counter
 
+from maxd.agent.prompt_claude import SUB_AGENT_TYPE
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.diagnostics.current import write_line
@@ -28,6 +29,9 @@ logger = logging.getLogger(__name__)
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
 ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+#: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
+#: saves memory, after the main agent's review of the worker's report.
+MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
 #: How long a finished call waits for the stream to name the agent that made
 #: it (task 547). The CLI writes the call's line before calling, so this is
 #: normally zero; it only covers a stream reader that is a line behind.
@@ -36,6 +40,14 @@ _AGENT_WAIT_SECONDS = 0.25
 SUB_AGENT_ITEM_REFUSAL = (
     "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
 )
+#: A sub-agent's memory write: its report is the only way its finding reaches Max.
+SUB_AGENT_MEMORY_REFUSAL = "Only Max saves memory; put it in your report instead."
+#: The CLI sent a call id and the stream still never named it, so Max cannot tell
+#: which agent made the call: it runs nothing it cannot trace (review 529 r2).
+UNTRACED_AGENT_REFUSAL = "Max could not tell which agent made this call, so it did not run."
+#: An agent type Max did not define: a future or renamed CLI type would otherwise
+#: run on its own prompt with Max's tools (review 529 r2).
+FOREIGN_AGENT_REFUSAL = "Only the max-worker sub-agent may use Max's tools."
 
 
 def _sink_step(
@@ -96,18 +108,30 @@ def _record_step(
         )
 
 
-async def _from_sub_agent(run: RunContext, call_id: str | None) -> bool:
-    """Whether the stream names a sub-agent as the maker of ``call_id``.
+async def _call_agent(run: RunContext, call_id: str | None) -> tuple[int, int, str | None] | None:
+    """The agent the stream named for ``call_id``, or ``None`` when it named none.
 
-    A call with no provider id, or one the stream has not named within the wait, is the
-    main agent's: the CLI writes a call's line before it calls, so the wait is a guard.
+    A call with no provider id is not a CLI call: it stays the main agent's. A call with
+    an id waits for the stream to name it; a stream that still has not named it leaves
+    ``None``, and the caller refuses the call (review 529 r2).
     """
     if call_id is None:
-        return False
-    if run.activity.agent_of(call_id) is None:
+        return None
+    if run.activity.agent_record(call_id) is None:
         await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
-    agent = run.activity.agent_of(call_id)
-    return agent is not None and agent[0] > 0
+    return run.activity.agent_record(call_id)
+
+
+def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult | None:
+    """Max's refusal for a sub-agent's call, or ``None`` when the call may run."""
+    _, _, kind = record
+    if name in ITEM_TOOLS:
+        return ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
+    if name in MEMORY_TOOLS:
+        return ToolResult(SUB_AGENT_MEMORY_REFUSAL, True)
+    if kind != SUB_AGENT_TYPE:
+        return ToolResult(FOREIGN_AGENT_REFUSAL, True)
+    return None
 
 
 async def _call(
@@ -118,14 +142,22 @@ async def _call(
     call_id: str | None,
     alongside: bool,
 ) -> ToolResult:
-    """The call itself, after the item tools' two refusals: a card drawn beside a running
-    tool, and a card, question or secret request from a sub-agent, whose words would
-    reach the owner without passing Max's review (found in review 529 r1)."""
-    if name in ITEM_TOOLS:
-        if alongside:
-            return ToolResult("draw it from the results", True)
-        if await _from_sub_agent(run, call_id):
-            return ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
+    """The call itself, after the refusals that keep its effects with the main agent.
+
+    A card drawn beside a running tool is refused (task 547), a call the CLI sent an id
+    for but the stream never named is refused (review 529 r2), and a sub-agent's call is
+    refused where only Max may act: a card, question or secret request (review 529 r1),
+    a memory write, or any tool when its type is not ``max-worker`` (review 529 r2).
+    """
+    if name in ITEM_TOOLS and alongside:
+        return ToolResult("draw it from the results", True)
+    record = await _call_agent(run, call_id)
+    if call_id is not None and record is None:
+        return ToolResult(UNTRACED_AGENT_REFUSAL, True)
+    if record is not None and record[0] > 0:
+        refusal = _agent_refusal(record, name)
+        if refusal is not None:
+            return refusal
     return await registry.call(run, name, arguments)
 
 

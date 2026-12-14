@@ -39,10 +39,13 @@ class RunActivity:
     step_sink: Callable[[ToolStepEvent], None] | None = field(
         default=None, compare=False, repr=False
     )
-    #: The agent (index, depth) that made each provider call, by the
-    #: provider's call id (task 547). The run's stream fills it as tool
-    #: calls arrive; a step a call records reads its agent from here.
-    _call_agents: dict[str, tuple[int, int]] = field(default_factory=dict[str, tuple[int, int]])
+    #: The agent (index, depth, subagent_type) that made each provider call,
+    #: by the provider's call id (task 547). The run's stream fills it as
+    #: tool calls arrive; a step a call records reads its agent from here,
+    #: and a sub-agent's type decides what Max lets it call (review 529 r2).
+    _call_agents: dict[str, tuple[int, int, str | None]] = field(
+        default_factory=dict[str, tuple[int, int, str | None]]
+    )
     _in_flight: int = 0
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
@@ -76,13 +79,26 @@ class RunActivity:
             step = replace(step, agent=agent[0], depth=agent[1])
         self.step_sink(step)
 
-    def note_call_agent(self, call_id: str, agent: int, depth: int) -> None:
-        """Remember which agent made the provider call ``call_id``."""
+    def note_call_agent(
+        self, call_id: str, agent: int, depth: int, agent_type: str | None = None
+    ) -> None:
+        """Remember which agent made the provider call ``call_id``.
+
+        ``agent_type`` is the ``subagent_type`` the stream gave that agent
+        (review 529 r2); absent means the stream never named it, which
+        Max treats as untrusted rather than as the main agent.
+        """
         with self._lock:
-            self._call_agents[call_id] = (agent, depth)
+            self._call_agents[call_id] = (agent, depth, agent_type)
 
     def agent_of(self, call_id: str) -> tuple[int, int] | None:
         """The (index, depth) of the agent that made ``call_id``, once the stream named it."""
+        with self._lock:
+            record = self._call_agents.get(call_id)
+        return None if record is None else (record[0], record[1])
+
+    def agent_record(self, call_id: str) -> tuple[int, int, str | None] | None:
+        """The (index, depth, subagent_type) of the agent that made ``call_id``."""
         with self._lock:
             return self._call_agents.get(call_id)
 
@@ -91,7 +107,8 @@ class RunActivity:
 
         The CLI writes a call's line before it calls the tool, so the stream
         has named it by the time a call ends; this only covers a reader that
-        is a line behind. A call the stream never names keeps the main agent.
+        is a line behind. A call the stream never names stays unnamed, and
+        Max refuses its item, memory and other tools (review 529 r2).
         """
         try:
             async with asyncio.timeout(limit_seconds):

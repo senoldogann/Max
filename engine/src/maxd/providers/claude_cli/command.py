@@ -59,22 +59,37 @@ CLI_SUB_AGENT_TYPES = (
     "fork",
     "statusline-setup",
 )
+#: ``isolation: "remote"`` would launch the worker in Anthropic's cloud, outside Max's
+#: process, its tools and its gate. CLI 2.1.347 matches the parameter in a deny rule:
+#: checked against a mock API, the call was refused with "Permission to use Agent with
+#: isolation:remote has been denied." (found in review 529 r2).
+REMOTE_ISOLATION_RULE = f"{SUBAGENT_TOOL}(isolation:remote)"
 
 
 def sub_agent_arguments() -> list[str]:
     """The flags that make ``max-worker`` the only sub-agent type a run may start.
 
     ``--agents`` defines it with Max's safety rules as its prompt (a CLI sub-agent never
-    sees Max's own prompt), and ``--disallowedTools`` denies every built-in type (found
-    in review 529 r1). An allow rule pinned to ``Agent(max-worker)`` would be the tighter
-    form, but CLI 2.1.347 does not honour it in ``--allowedTools``: checked against a
-    mock API, ``general-purpose`` still ran, while the deny rules refused it.
+    sees Max's own prompt) and with no ``Agent`` tool, so a worker cannot start a worker;
+    ``--disallowedTools`` denies every built-in type and remote isolation (found in
+    reviews 529 r1 and 529 r2). An allow rule pinned to ``Agent(max-worker)`` would be the
+    tighter form, but CLI 2.1.347 does not honour it in ``--allowedTools``: checked against
+    a mock API, ``general-purpose`` still ran, while the deny rules refused it.
     """
     definition = {
-        SUB_AGENT_TYPE: {"description": SUB_AGENT_DESCRIPTION, "prompt": SUB_AGENT_PROMPT}
+        SUB_AGENT_TYPE: {
+            "description": SUB_AGENT_DESCRIPTION,
+            "prompt": SUB_AGENT_PROMPT,
+            "disallowedTools": [SUBAGENT_TOOL],
+        }
     }
     denied = ",".join(f"{SUBAGENT_TOOL}({kind})" for kind in CLI_SUB_AGENT_TYPES)
-    return ["--agents", json.dumps(definition), "--disallowedTools", denied]
+    return [
+        "--agents",
+        json.dumps(definition),
+        "--disallowedTools",
+        f"{denied},{REMOTE_ISOLATION_RULE}",
+    ]
 
 
 def _mcp_config(mcp_url: str) -> str:

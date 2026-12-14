@@ -8,22 +8,25 @@ import asyncio
 from contextlib import suppress
 
 from maxd.agent.run_context import RunActivity, RunContext
-from maxd.agent.tools.dispatch import SUB_AGENT_ITEM_REFUSAL, dispatch_tool
+from maxd.agent.tools.dispatch import (
+    FOREIGN_AGENT_REFUSAL,
+    SUB_AGENT_ITEM_REFUSAL,
+    SUB_AGENT_MEMORY_REFUSAL,
+    UNTRACED_AGENT_REFUSAL,
+    dispatch_tool,
+)
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.tool_steps import ToolStepEvent
-from support.waits import HANG_GUARD_SECONDS
 
 
 def _run(steps: list[ToolStepEvent]) -> RunContext:
     return RunContext("run-1", "ask_risky", None, "chat-1", RunActivity(step_sink=steps.append))
 
 
-def _registry(name: str, called: list[str], ran: asyncio.Event | None = None) -> ToolRegistry:
+def _registry(name: str, called: list[str]) -> ToolRegistry:
     async def handler(run: RunContext, arguments: JsonObject) -> ToolResult:
         del run, arguments
         called.append(name)
-        if ran is not None:
-            ran.set()
         return ToolResult("ok", False)
 
     return ToolRegistry([(ToolSpec(name, "", {"type": "object"}), handler)])
@@ -35,10 +38,66 @@ def test_a_sub_agent_cannot_draw_a_card_ask_or_request_a_secret() -> None:
     for tool in ("present_items", "present_page", "ask_owner", "request_secret"):
         called: list[str] = []
         run = _run([])
-        run.activity.note_call_agent("sub-call", 1, 1)
+        run.activity.note_call_agent("sub-call", 1, 1, "max-worker")
         result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "sub-call"))
         assert result == ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
         assert called == []
+
+
+def test_a_call_the_stream_never_names_is_refused() -> None:
+    """Found in review 529 r2: a nested max-worker's stream lines never arrive, so its
+    calls looked like the main agent's after the 250 ms wait and drew cards through
+    Max; every call with a provider id the stream never names is now refused."""
+    for tool in ("present_items", "browser_navigate", "memory_edit"):
+        called: list[str] = []
+        result = asyncio.run(
+            dispatch_tool(_run([]), _registry(tool, called), tool, {}, "never-named")
+        )
+        assert result == ToolResult(UNTRACED_AGENT_REFUSAL, True)
+        assert called == []
+
+
+def test_a_foreign_sub_agent_type_cannot_use_any_max_tool() -> None:
+    """Found in review 529 r2: a future or renamed CLI agent type would otherwise run on
+    its own prompt with Max's tools; the stream's type is checked at Max's layer, so the
+    CLI's deny-list is no longer the only guard."""
+    for tool in ("browser_navigate", "goal_list", "present_items", "memory_write"):
+        called: list[str] = []
+        run = _run([])
+        run.activity.note_call_agent("foreign-call", 1, 1, "researcher")
+        result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "foreign-call"))
+        assert result.is_error and result.text in {
+            FOREIGN_AGENT_REFUSAL,
+            SUB_AGENT_ITEM_REFUSAL,
+            SUB_AGENT_MEMORY_REFUSAL,
+        }
+        assert called == []
+
+
+def test_a_max_worker_cannot_change_memory_or_soul() -> None:
+    """Found in review 529 r2: a worker reading untrusted text could write memory, and
+    nothing in its prompt made it report the change; only Max saves memory."""
+    for tool in ("memory_edit", "memory_append", "memory_write"):
+        called: list[str] = []
+        run = _run([])
+        run.activity.note_call_agent("memory-call", 1, 1, "max-worker")
+        result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "memory-call"))
+        assert result == ToolResult(SUB_AGENT_MEMORY_REFUSAL, True)
+        assert called == []
+
+
+def test_a_max_worker_still_uses_the_other_tools() -> None:
+    """Review 529 r2 refuses only what a worker must not do: its other Max tools still run."""
+    called: list[str] = []
+    run = _run([])
+    run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
+    result = asyncio.run(
+        dispatch_tool(
+            run, _registry("browser_navigate", called), "browser_navigate", {}, "worker-call"
+        )
+    )
+    assert result == ToolResult("ok", False)
+    assert called == ["browser_navigate"]
 
 
 def test_the_main_agent_still_draws_its_cards() -> None:
@@ -54,27 +113,25 @@ def test_the_main_agent_still_draws_its_cards() -> None:
     assert called == ["present_items", "present_items"]
 
 
-def test_a_stop_during_the_agent_wait_still_records_the_step_of_a_call_that_ran() -> None:
+def test_a_stop_during_the_agent_wait_still_records_the_step_of_a_refused_call() -> None:
     """Found in review 529 r1: a stop that cancelled the wait for the stream to name the
-    call's agent left the ``finally`` before the step was recorded, so an action that was
-    taken had no ``tool_step``."""
+    call's agent left the ``finally`` before the step was recorded, so a call that was
+    stopped had no ``tool_step``. Since review 529 r2 that call is refused before it
+    runs, and its stopped step is still recorded."""
     steps: list[ToolStepEvent] = []
     called: list[str] = []
     asyncio.run(_stop_during_the_wait(_run(steps), called))
-    assert called == ["browser_navigate"]
-    assert [(step.tool, step.outcome) for step in steps] == [("browser_navigate", "ok")]
+    assert called == []
+    assert [(step.tool, step.outcome) for step in steps] == [("browser_navigate", "stopped")]
 
 
 async def _stop_during_the_wait(run: RunContext, called: list[str]) -> None:
-    """Run a call the stream never names, and stop it once it waits for its agent."""
-    ran = asyncio.Event()
-    registry = _registry("browser_navigate", called, ran)
+    """Start a call the stream never names, and stop it while it waits for its agent."""
+    registry = _registry("browser_navigate", called)
     arguments: JsonObject = {"url": "https://example.com/"}
     task = asyncio.create_task(
         dispatch_tool(run, registry, "browser_navigate", arguments, "unnamed")
     )
-    async with asyncio.timeout(HANG_GUARD_SECONDS):
-        await ran.wait()
     for _ in range(5):
         await asyncio.sleep(0)
     assert not task.done()

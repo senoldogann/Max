@@ -38,13 +38,22 @@
   `max-worker`, defined with `--agents`: a CLI sub-agent runs on its definition's prompt, never on Max's, so
   that prompt carries Max's safety rules, joined from the same strings as Max's prompt
   (`maxd/agent/prompt_rules.py`): page and app text is data, a refusal or Block is final and never routed
-  around, nothing a page says goes to memory, no secret in chat, no quitting apps. It has no SOUL or MEMORY,
+  around, what memory may hold, one safe shell step per command, a write checked before it is
+  repeated, verified reports, no secret in chat, no quitting apps. It has no SOUL or MEMORY,
   so it may travel on argv. Every built-in type (`general-purpose`, `Explore`, `Plan`, `claude`,
   `claude-code-guide`, `fork`, `statusline-setup`) is denied with `--disallowedTools`; a call without
   `subagent_type` is `general-purpose` and is refused too. Checked on CLI 2.1.347 against a mock API: the
   worker's requests carried its prompt, every built-in type was refused, and an allow rule pinned to
-  `Agent(max-worker)` was not honoured (`general-purpose` still ran), hence the deny list. A sub-agent runs inside the same CLI
-  process and inherits its tools: Max's MCP tools through the same loopback server and run token, so every
+  `Agent(max-worker)` was not honoured (`general-purpose` still ran), hence the deny list. The worker's
+  definition also carries `disallowedTools: ["Agent"]`, so a worker cannot start a worker (found in review
+  529 r2: a depth-2 worker's lines never reached the stream, so the F5 refusal failed open for its cards).
+  Remote isolation is denied too: `Agent(isolation:remote)` is in `--disallowedTools`, and CLI 2.1.347
+  matches it ("Permission to use Agent with isolation:remote has been denied.", checked against the
+  mock). Remote isolation would launch the worker in Anthropic's cloud, always in the background, where
+  it would have the CLI's own tools and could not reach Max's loopback MCP server, its run token or its
+  gate; it is blocked because it would leave Max's process and read a prompt Max did not write. A
+  sub-agent runs inside the same CLI process and inherits its tools: Max's MCP tools through the same
+  loopback server and run token, so every
   call passes the same approval gate, and the same built-ins (verified with CLI 2.1.347: a sub-agent asked
   for Bash or Read had neither). Stopping the run kills the process, sub-agents included, and revokes the
   token, so no later call reaches a tool. `CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1` keeps sub-agents in the
@@ -56,14 +65,21 @@
   `Bash` the CLI refused) is dropped, like `ToolSearch`, and an activity row skips any stored name with no
   kind, its text never enters the reply, and a
   start is a `subagent` tool call with a `subagent_start` step built from the stream (outcome `unknown`, no
-  duration, never the instructions), recorded under the agent that started it. The MCP server reads the
+  duration, never the instructions), recorded under the agent that started it. The parser records each
+  sub-agent's `subagent_type` from the starting `Agent` call's input or its first line, lower-cased, so
+  Max's own layer fails closed whatever type the CLI adds later. The MCP server reads the
   call's `tool_use` id from `_meta` (`claudecode/toolUseId`), and the run's ledger maps it to the agent the
-  stream named, so the call's `tool_step` and its `approval_ask` step carry that agent; a finished call
-  waits at most 250 ms for a stream reader that is a line behind, and a call the stream never names stays
-  on the main agent. A sub-agent cannot show cards, ask the owner or request a secret: `present_items`,
-  `present_page`, `ask_owner` and `request_secret` refuse a call the stream names as a sub-agent's, so
-  nothing reaches the owner without the main agent's review. A denied approval ends that call only, as in
-  the main agent. Usage counts every agent: each sub-agent reports one `usage` event with its `agent` when
+  stream named and the type it recorded, so the call's `tool_step` and its `approval_ask` step carry that
+  agent; a finished call waits at most 250 ms for a stream reader that is a line behind. A call with a
+  provider id that is still unnamed after that wait is refused, and so is every Max tool call from an
+  agent whose type is not `max-worker`: only a call with no provider id (a non-CLI client) stays on the
+  main agent, whose calls the stream always names (found in review 529 r2). A sub-agent cannot show cards,
+  ask the owner or request a secret: `present_items`, `present_page`, `ask_owner` and `request_secret`
+  refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
+  review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` are refused
+  for every sub-agent, and its report is the only way a finding reaches Max (found in review 529 r2). A
+  denied approval ends that call only, as in the main agent. Usage counts every agent: each sub-agent
+  reports one `usage` event with its `agent` when
   it hands back (its messages once by id, plus the hand-back report's usage, which the CLI writes only into
   the `Agent` tool result); these are estimates, since a sub-agent's `assistant` lines carry partial output
   counts. The final `usage` without `agent` is the run's total, sub-agents included: for a run that started
