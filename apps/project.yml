@@ -186,3 +186,25 @@ schemes:
     test:
       targets:
         - MaxMacUITests
+  # Xcode Cloud runs MaxKit's unit tests through this scheme (its "Test"
+  # action, started by hand from max-assets/xcode-cloud.py); GitHub CI runs
+  # them with `swift test` instead. A scheme needs one build target; MaxAgent,
+  # the small C launcher, is the cheapest.
+  MaxKitTests:
+    build:
+      targets:
+        MaxAgent: [test]
+    test:
+      targets:
+        - package: MaxKit/MaxKitTests
+          # Xcode Cloud runs tests on a machine without the repository, so
+          # tests that read repository files (catalogs, openapi.json, fixtures,
+          # assets) are skipped here; GitHub CI's `swift test` runs them.
+          skippedTests:
+            - "ApiCompatibilityTests/testClientVersionMatchesTheGeneratedSchema()"
+            - "AvatarTests/testStatesMirrorTheManifest()"
+            - "DiagnosticsTests/testSharedFixtureDecodesAndReencodes()"
+            - "LocalizationTests"
+            - "MaxIconTests/testEveryIconResolvesToAnAsset()"
+            - "ReportTests/testReportDecodingRefusesUnknownKeys()"
+            - "ReportTests/testSharedFixtureDecodesAndReencodes()"
