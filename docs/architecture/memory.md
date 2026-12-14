@@ -40,7 +40,9 @@
   A SOUL.md write whose added and removed lines do not fit on the card in full is refused before any approval,
   and the tool asks for one small SOUL.md change per write.
   A tool write to MEMORY.md over 16 KiB can start a separate "Tidy up memory"
-  run in Activity. It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
+  run in Activity, in the one `engine` conversation every tidy pass reuses (kept out of the chat
+  list; its Activity row opens it by id, and the prompt is built from the snapshot alone, so earlier
+  passes never become instructions). It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a separate token
   set, so it reaches only a MEMORY.md rewrite tool, never browser, desktop, goals or SOUL.md, and `/mcp` refuses its
   token. Only one runs at a time; it waits at least ten minutes after the last finish, including across restart.
   Before a whole-file agent write and before each tidy, Max keeps a private copy in `memory-backups/` under

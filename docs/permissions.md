@@ -87,7 +87,12 @@ never suffices to loosen policy.
 
 An effective Ask creates the same pending card in either mode, Full Auto included;
 an effective Block refuses without asking. Decisions keep their run and verified
-target, and are not tied to the UI's interpretation of the category.
+target, and are not tied to the UI's interpretation of the category. One card at
+a time per run: a second overlapping Ask opens no card and is refused as already
+waiting, never as an owner decision on a question the owner never saw; after a
+denial or an expiry no new card opens in that run and the refusal names the
+earlier card. A Block that lands between the gate's policy read and the card
+opening leaves no pending card the owner could allow (task 424).
 
 An approval record carries every applicable category: the approvals list
 (`GET /v1/approvals`) and `approval_requested` events carry a nonempty `categories`

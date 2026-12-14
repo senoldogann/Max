@@ -36,13 +36,17 @@ from maxd.private_data import (
 )
 from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.scheduler import SystemClock
+from maxd.secret_requests.broker import SecretBroker
+from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
+from maxd.store.secret_requests import SecretRequestStore
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +75,18 @@ def create_app_with_mcp(settings: Settings, provider: Provider, mcp: LocalMcp) -
 
 
 def create_app_with_approvals(
-    settings: Settings, provider: Provider, mcp: LocalMcp, broker: ApprovalBroker
+    settings: Settings,
+    provider: Provider,
+    mcp: LocalMcp,
+    broker: ApprovalBroker,
+    secret_broker: SecretBroker | None = None,
 ) -> FastAPI:
-    """Create the local tool app, sharing one broker between its gate and device routes."""
-    return _create_app(settings, provider, mcp.browser, mcp, broker, None)
+    """Create the local tool app, sharing one broker between its gate and device routes.
+
+    ``secret_broker`` shares the secret-card broker between the tool
+    and the device routes the same way.
+    """
+    return _create_app(settings, provider, mcp.browser, mcp, broker, None, secret_broker)
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,11 +103,12 @@ def create_app_with_maintenance(
     mcp: LocalMcp,
     broker: ApprovalBroker,
     memory: MemoryMaintenance,
+    secret_broker: SecretBroker | None = None,
 ) -> FastAPI:
     """Create the local tool app plus the restricted endpoint for memory tidy runs."""
     if memory.mcp.tokens is mcp.tokens:
         raise ValueError("The memory tidy endpoint needs its own run tokens.")
-    return _create_app(settings, provider, mcp.browser, mcp, broker, memory)
+    return _create_app(settings, provider, mcp.browser, mcp, broker, memory, secret_broker)
 
 
 def _start_memory_maintenance(
@@ -149,7 +162,8 @@ def _build_launcher(
     broker: ApprovalBroker | None,
     browser: BrowserService,
     clock: SystemClock,
-) -> tuple[ApprovalBroker, RunLauncher]:
+    secret_broker: SecretBroker | None = None,
+) -> tuple[ApprovalBroker, SecretBroker, RunLauncher]:
     access = (
         RunToolAccess(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
@@ -163,6 +177,13 @@ def _build_launcher(
     approval_broker = broker or ApprovalBroker(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
     )
+    # The vault seam stays unavailable until tasks 309/310 wire the
+    # signed helper; the card, the wait and the signed save are live.
+    secrets = secret_broker or SecretBroker(
+        SecretRequestStore(settings.database_path),
+        APPROVAL_TIMEOUT_SECONDS,
+        UnavailableSecretVault(),
+    )
     launcher = RunLauncher(
         settings,
         provider,
@@ -173,8 +194,9 @@ def _build_launcher(
         clock.now,
         browser,
         system_keep_awake(),
+        secrets,
     )
-    return approval_broker, launcher
+    return approval_broker, secrets, launcher
 
 
 def _build_parts(
@@ -184,6 +206,7 @@ def _build_parts(
     mcp: LocalMcp | None,
     broker: ApprovalBroker | None,
     memory: MemoryMaintenance | None,
+    secret_broker: SecretBroker | None = None,
 ) -> EngineParts:
     live_hub = BrowserLiveHub(browser.session)
     desktop = desktop_hub()
@@ -198,7 +221,9 @@ def _build_parts(
         confirm_seconds=settings.pairing_confirm_seconds,
     )
     sessions = DeviceSessions(token_store, clock.now)
-    approval_broker, launcher = _build_launcher(settings, provider, mcp, broker, browser, clock)
+    approval_broker, secrets, launcher = _build_launcher(
+        settings, provider, mcp, broker, browser, clock, secret_broker
+    )
     goals = GoalStore(settings.database_path)
     ideas = IdeaGeneration(
         IdeaStore(settings.data_dir / "ideas.json"),
@@ -225,11 +250,13 @@ def _build_parts(
         pairing,
         sessions,
         approval_broker,
+        secrets,
         launcher,
         goals,
         ideas,
         mcps,
         browser.owner_control,
+        RunWatchers(),
     )
 
 
@@ -277,6 +304,8 @@ def _build_surfaces(
     app.state.live_browser = parts.live_hub
     app.state.desktop_live = parts.desktop
     app.state.run_tasks = parts.launcher.tasks
+    app.state.run_watchers = parts.run_watchers
+    app.state.approval_broker = parts.approval_broker
     return app, tailnet, restart
 
 
@@ -287,8 +316,9 @@ def _create_app(
     mcp: LocalMcp | None,
     broker: ApprovalBroker | None,
     memory: MemoryMaintenance | None,
+    secret_broker: SecretBroker | None = None,
 ) -> FastAPI:
-    parts = _build_parts(settings, provider, browser, mcp, broker, memory)
+    parts = _build_parts(settings, provider, browser, mcp, broker, memory, secret_broker)
     app, tailnet, restart = _build_surfaces(settings, provider, browser, parts, mcp, memory)
     register_routes(settings, app, tailnet, parts, restart)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

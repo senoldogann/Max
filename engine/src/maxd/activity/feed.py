@@ -289,6 +289,10 @@ def _item(
     conversation_titles: Mapping[str, str | None],
     main_chat_id: str | None,
 ) -> ActivityItem | None:
+    if run.steered_into is not None:
+        # Steering (task 340): the message joined another run's reply, so
+        # this run never ran and gets no row of its own.
+        return None
     conversation_title = conversation_titles.get(run.conversation_id)
     is_main_chat = run.conversation_id == main_chat_id
     waiting = _waiting_approval(events)

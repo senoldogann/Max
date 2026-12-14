@@ -43,6 +43,8 @@ EXPECTED_EVENT_REFS = {
     "ErrorEvent",
     "ApprovalRequestedEvent",
     "ApprovalResolvedEvent",
+    "SecretRequestedEvent",
+    "SecretResolvedEvent",
 }
 
 

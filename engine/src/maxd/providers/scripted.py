@@ -31,6 +31,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.json_types import JsonObject, JsonValue
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ERROR_CODES,
     ChatMessage,
@@ -159,9 +160,14 @@ class ScriptedProvider:
         return TextDelta(step.allowed_text if decision.allowed else step.denied_text)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
-        del messages, system_prompt  # the script, not the prompt, drives the reply
+        # The script drives the reply: no model and effort of its own.
+        del messages, system_prompt, choice
         if self._next_turn >= len(self._turns):
             yield Error("malformed", "scripted provider ran out of turns")
             return

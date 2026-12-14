@@ -23,6 +23,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.approvals.broker import ApprovalBroker
 from maxd.memory import MemoryContents
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.store.approvals import ApprovalStore
@@ -63,7 +64,9 @@ def _reply(provider: ScriptedProvider, scenario: ToneScenario) -> str:
     )
 
     async def collect() -> str:
-        events = [event async for event in provider.stream(history, _system_prompt(), None)]
+        events = [
+            event async for event in provider.stream(history, _system_prompt(), None, CLI_DEFAULT)
+        ]
         return "".join(event.text for event in events if isinstance(event, TextDelta))
 
     return asyncio.run(collect())

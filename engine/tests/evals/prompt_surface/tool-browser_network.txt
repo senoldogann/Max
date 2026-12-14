@@ -1,0 +1,37 @@
+{
+  "name": "browser_network",
+  "description": "Read the XHR and fetch calls the current page made, newest first, each with a number; give that number to read the one answer your list, search or feed is drawn from.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "needle": {
+        "default": "",
+        "maxLength": 200,
+        "title": "Needle",
+        "type": "string"
+      },
+      "number": {
+        "anyOf": [
+          {
+            "minimum": 0,
+            "type": "integer"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Number"
+      },
+      "limit": {
+        "default": 20,
+        "maximum": 100,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+      }
+    },
+    "title": "_Network",
+    "type": "object"
+  }
+}

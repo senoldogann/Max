@@ -14,7 +14,7 @@ from maxd.store import ConversationStore, initialize_database
 from maxd.store.conversation_delete import delete_conversation
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None)
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
 
 
 class _DenyGate:

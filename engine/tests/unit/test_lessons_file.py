@@ -18,7 +18,7 @@ from maxd.approvals.presentation import approval_presentation
 from maxd.memory import DEFAULT_TEMPLATES_DIR, LESSONS_BUDGET_BYTES, MemoryFiles
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 class _DenyGate:
@@ -125,7 +125,7 @@ def test_append_and_write_lessons_with_the_revision_read(tmp_path: Path) -> None
         assert stale.is_error and "changed since you read it" in stale.text
         # A later run, so the write backs up what it replaces.
         written = await tools.call(
-            RunContext("later", "full_auto", None),
+            RunContext("later", "full_auto", None, "fixture-chat"),
             "memory_write",
             {
                 "file": "lessons",
