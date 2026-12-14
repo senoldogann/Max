@@ -191,7 +191,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
-  If one run cannot be stopped, every other run is still stopped, including that chat's waiting messages,
+  If reading its snapshot of in-flight runs fails, nothing is stopped, no chat is resumed and no scheduled
+  slot drains, so no queued message starts as a side effect of the failure; the pause lifts, the error
+  answers the request, and the waiting messages stay waiting until the next advance or the owner presses
+  Stop everything again. If one run cannot be stopped, every other run is still stopped, including that chat's waiting messages,
   which end with the same `interrupted` event as in a successful stop everything; the failed run stays
   active and visible, and the request answers 500 naming it. A message the owner sends that chat afterwards
   is new work: it queues behind the run that could not be stopped and starts when that run ends. Only a

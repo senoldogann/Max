@@ -312,13 +312,27 @@ class RunStore:
         place a stopped or timed-out run ends; a later approvals hook
         belongs here.
         """
+        return self._try_end_run(run_id, event, queued_only=False)
+
+    def try_end_queued_run(self, run_id: str, event: Error) -> bool:
+        """End a run only while it is still ``queued``.
+
+        Returns ``False`` when the run has started or is already
+        terminal, writing nothing: a started run ends through its stop
+        path, which also ends its task and broker state, so ending a
+        held waiting message must never reach a ``running`` row.
+        """
+        return self._try_end_run(run_id, event, queued_only=True)
+
+    def _try_end_run(self, run_id: str, event: Error, *, queued_only: bool) -> bool:
         self.initialize()
         data = event_to_dict(event)
         now = _utc_now()
+        statuses = "('queued')" if queued_only else "('queued', 'running')"
         with closing(connect(self.database_path)) as connection, connection:
             cursor = connection.execute(
                 "UPDATE runs SET status = ?, finished_at = ?"
-                " WHERE id = ? AND status IN ('queued', 'running')",
+                f" WHERE id = ? AND status IN {statuses}",
                 ("error", now, run_id),
             )
             if cursor.rowcount == 0:

@@ -39,18 +39,25 @@ def _accept(launcher: run_launch.RunLauncher, conversation_id: str, text: str) -
 
 
 class FailingEnds:
-    """``try_end_run`` raises a store error for the named runs."""
+    """Both end writes raise a store error for the named runs."""
 
     def __init__(self, monkeypatch: MonkeyPatch) -> None:
         self.run_ids: set[str] = set()
         original = RunStore.try_end_run
+        original_queued = RunStore.try_end_queued_run
 
         def failing(store: RunStore, run_id: str, event: Error) -> bool:
             if run_id in self.run_ids:
                 raise sqlite3.OperationalError("disk I/O error")
             return original(store, run_id, event)
 
+        def failing_queued(store: RunStore, run_id: str, event: Error) -> bool:
+            if run_id in self.run_ids:
+                raise sqlite3.OperationalError("disk I/O error")
+            return original_queued(store, run_id, event)
+
         monkeypatch.setattr(RunStore, "try_end_run", failing)
+        monkeypatch.setattr(RunStore, "try_end_queued_run", failing_queued)
 
 
 def test_a_failed_stop_still_ends_the_waiting_messages(

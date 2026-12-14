@@ -12,6 +12,7 @@ import sqlite3
 import pytest
 
 from maxd.api.chat_advance import ChatAdvances
+from support.queue_errors import HeldTimers
 from support.waits import HANG_GUARD_SECONDS
 
 
@@ -75,3 +76,40 @@ def test_a_defect_on_the_retry_timer_is_logged_with_its_chat(
     assert failed[0].__dict__["conversation_id"] == "chat-2"
     assert failed[0].__dict__["attempt"] == 2
     assert failed[0].__dict__["error_type"] == "DatabaseError"
+
+
+def test_advance_failed_keeps_the_retry_already_pending(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Task 587 (b): ``advance_failed`` for a chat whose retry is
+    already pending schedules no second retry and logs no second
+    warning; the pending retry is the one that advances the chat."""
+    calls: list[str] = []
+
+    def flaky(conversation_id: str) -> None:
+        calls.append(conversation_id)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError("database is locked")
+
+    async def scenario() -> None:
+        timers = HeldTimers(monkeypatch)
+        advances = ChatAdvances(flaky, (3600.0,), _end_failed_start)
+        advances.advance("chat-3")
+        assert advances.retrying() == frozenset({"chat-3"})
+        assert len(timers.timers) == 1
+        advances.advance_failed("chat-3", sqlite3.OperationalError("database is locked"))
+        assert advances.retrying() == frozenset({"chat-3"})
+        assert len(timers.timers) == 1
+        timers.fire_all()
+        assert calls == ["chat-3", "chat-3"]
+        assert advances.retrying() == frozenset()
+        # With nothing pending, advance_failed schedules the retry.
+        advances.advance_failed("chat-4", sqlite3.OperationalError("database is locked"))
+        assert advances.retrying() == frozenset({"chat-4"})
+        timers.fire_all()
+        assert calls == ["chat-3", "chat-3", "chat-4"]
+
+    with caplog.at_level(logging.DEBUG, logger="maxd.api.chat_advance"):
+        asyncio.run(scenario())
+    retries = [record for record in caplog.records if record.getMessage() == "chat_advance_retry"]
+    assert [record.__dict__["conversation_id"] for record in retries] == ["chat-3", "chat-4"]
