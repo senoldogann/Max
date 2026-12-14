@@ -216,24 +216,40 @@ def capture_scripted(client: Client, capture: Capture) -> None:
     _capture_policy_devices(client, capture)
 
 
-def _capture_conversation_change(client: Client, capture: Capture, conversation_id: str) -> None:
-    """The change token, live where served.
+def _capture_live_or_synthesised(
+    client: Client, capture: Capture, name: str, path: str, synthesised: Json
+) -> None:
+    """Capture one GET live, or synthesise it where the route is absent.
 
-    A baseline engine predates the route and answers 404, so its
-    fixture is synthesised there and marked as such.
+    A baseline engine predates some routes and answers 404 for them;
+    only that answer synthesises. http_status_json raises ApiError
+    for every HTTP error, so the 404 arrives as an exception, and
+    any other failure (a broken engine, a refused credential) still
+    fails the capture instead of masking itself as a fixture.
     """
-    status, answer = http_status_json(
-        "GET",
-        client.base_url + f"/v1/conversations/{conversation_id}/change",
-        None,
-        client.headers(client.token),
-    )
-    if status == 200:
-        capture.record(
-            next(item for item in ROUTES if item.name == "conversation-change"), status, answer
+    try:
+        status, answer = http_status_json(
+            "GET", client.base_url + path, None, client.headers(client.token)
         )
-    else:
-        capture.synthesise_body("conversation-change", {"change_token": "fixture-change-token"})
+    except ApiError as error:
+        if error.status != 404:
+            raise
+        capture.synthesise_body(name, synthesised)
+        return
+    if status != 200:
+        raise ApiError(f"GET {path} answered {status}, expected 200", status=status)
+    capture.record(next(item for item in ROUTES if item.name == name), status, answer)
+
+
+def _capture_conversation_change(client: Client, capture: Capture, conversation_id: str) -> None:
+    """The change token, live where served, synthesised on a baseline."""
+    _capture_live_or_synthesised(
+        client,
+        capture,
+        "conversation-change",
+        f"/v1/conversations/{conversation_id}/change",
+        {"change_token": "fixture-change-token"},
+    )
 
 
 def _capture_chat(client: Client, capture: Capture) -> None:
@@ -534,33 +550,25 @@ def _capture_secret_settings(client: Client, capture: Capture) -> None:
     decodes no body either way, and the settings save's answer is
     the saved file and the restart that follows it.
     """
-    status, answer = http_status_json(
-        "GET",
-        client.base_url + "/v1/secret-requests?status=pending&limit=100",
-        None,
-        client.headers(client.token),
+    _capture_live_or_synthesised(
+        client,
+        capture,
+        "secret-requests",
+        "/v1/secret-requests?status=pending&limit=100",
+        [_SECRET_ROW],
     )
-    if status == 200:
-        capture.record(
-            next(item for item in ROUTES if item.name == "secret-requests"), status, answer
-        )
-    else:
-        capture.synthesise_body("secret-requests", [_SECRET_ROW])
     capture.synthesise_body("secret-save", {**_SECRET_ROW, "status": "saved"})
     capture.synthesise_body("secret-cancel", {**_SECRET_ROW, "status": "cancelled"})
-    status, answer = http_status_json(
-        "GET", client.base_url + "/v1/settings", None, client.headers(client.token)
+    _capture_live_or_synthesised(
+        client,
+        capture,
+        "settings",
+        "/v1/settings",
+        {
+            "values": {"claude_model": "", "claude_effort": "default"},
+            "sources": {},
+            "file_problem": None,
+        },
     )
-    if status == 200:
-        capture.record(next(item for item in ROUTES if item.name == "settings"), status, answer)
-    else:
-        capture.synthesise_body(
-            "settings",
-            {
-                "values": {"claude_model": "", "claude_effort": "default"},
-                "sources": {},
-                "file_problem": None,
-            },
-        )
     capture.synthesise_body("settings-save", {"restart_follows": True, "path": "settings.json"})
     capture.synthesise_body("settings-claude", {"status": 200})
