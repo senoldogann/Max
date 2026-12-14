@@ -26,7 +26,7 @@ under the rows says what Default means in each chat mode.
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
 | `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, and `web_fetch`, which reads a page over plain HTTP; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
-| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants, and the Apple Mail tools (`mail_search`, `mail_read`, `mail_draft`), which control the Mail app. The owner's native live view is separate. |
+| `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants, and the Apple Mail tools (`mail_search`, `mail_read`, `mail_draft`), which control the Mail app. Until conversation taint (task 319) lands, every Mail call asks in every mode, Full Auto included; Allow cannot relax it below Ask, and a Block refuses it. A Block also stops the Mail reply sweep. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_edit`, `memory_write` and `memory_append`, including SOUL.md writes and the background reflection and review passes. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
 | `send` | Sending / Gönderim | A resolved send or publish control or shortcut, or a Confirm, Submit or Sign in a form with a non-search field or in a messaging app or page; giving a page's file chooser any file but one the run downloaded itself. Viewing and draft typing are not sending. |

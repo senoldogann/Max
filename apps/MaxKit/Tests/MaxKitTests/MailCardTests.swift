@@ -50,7 +50,7 @@ final class MailCardTests: XCTestCase {
 
     func testAReplyNamesItsSenderAndNeedsAnID() throws {
         let reply = MessageItemOut(
-            id: "mail_r1", type: "mail_reply", fallback: "Reply in Mail from s: Re: Lunch",
+            id: "mail_r1", type: "mail_reply", fallback: "A reply to your draft arrived in Mail.",
             subject: "Re: Lunch", sender: "s", messageID: "r1@y"
         )
         let orphan = MessageItemOut(id: "mail_r2", type: "mail_reply", fallback: "x")

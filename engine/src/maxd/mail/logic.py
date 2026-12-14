@@ -212,6 +212,12 @@ def _when(moment: datetime | None, zone: tzinfo) -> str:
     return moment.astimezone(zone).strftime("%Y-%m-%d %H:%M") if moment else "unknown date"
 
 
+def _flat(text: str) -> str:
+    """One header value on one line: a newline in a stranger's subject or
+    name could otherwise forge a result line or a header (review-522-r1)."""
+    return " ".join(text.split())
+
+
 def format_search(result: SearchResult, zone: tzinfo) -> str:
     if not result.messages:
         return "No messages matched."
@@ -222,19 +228,19 @@ def format_search(result: SearchResult, zone: tzinfo) -> str:
     for item in result.messages:
         flag = " | unread" if item.unread else ""
         lines.append(
-            f"- ref {encode_ref(item.ref)} | {_when(item.received, zone)} | from {item.sender}"
-            f" | subject {item.subject or '(no subject)'}{flag}"
+            f"- ref {encode_ref(item.ref)} | {_when(item.received, zone)}"
+            f" | from {_flat(item.sender)} | subject {_flat(item.subject) or '(no subject)'}{flag}"
         )
     return "\n".join(lines)
 
 
 def format_message(message: MailMessage, zone: tzinfo) -> str:
     head = [
-        f"From: {message.sender}",
-        f"To: {', '.join(message.to)}",
+        f"From: {_flat(message.sender)}",
+        f"To: {_flat(', '.join(message.to))}",
     ]
     if message.cc:
-        head.append(f"Cc: {', '.join(message.cc)}")
+        head.append(f"Cc: {_flat(', '.join(message.cc))}")
     head.append(f"Date: {_when(message.received, zone)}")
-    head.append(f"Subject: {message.subject or '(no subject)'}")
+    head.append(f"Subject: {_flat(message.subject) or '(no subject)'}")
     return "\n".join(head) + "\n\n" + message.body.strip()

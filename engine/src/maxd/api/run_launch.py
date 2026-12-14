@@ -134,6 +134,9 @@ class RunLauncher:
         )
         self._closing = False
         self._stopping_all = 0
+        #: Every Stop everything that has started, so background work
+        #: that is not a run (the Mail reply sweep) can stop on one.
+        self._stop_all_count = 0
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
         # Waiting runs a stop everything snapshot could not end, by
         # conversation, in snapshot order (task 473, decision D): they
@@ -151,6 +154,14 @@ class RunLauncher:
 
     def _paused(self) -> bool:
         return self._closing or self._stopping_all > 0
+
+    def stopping(self) -> bool:
+        """Whether a Stop everything or shutdown is in progress."""
+        return self._paused()
+
+    def stop_all_count(self) -> int:
+        """How many Stop everything requests have started since launch."""
+        return self._stop_all_count
 
     def _scheduler_held(self) -> bool:
         """Whether the scheduler-wide hold is on, read fresh on every call.
@@ -362,6 +373,7 @@ class RunLauncher:
         failed: list[tuple[Run, Exception]] = []
         snapshot_read = False
         self._stopping_all += 1
+        self._stop_all_count += 1
         try:
             snapshot = RunStore(self.settings.database_path).list_in_flight()
             snapshot_read = True

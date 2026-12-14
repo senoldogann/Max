@@ -297,7 +297,9 @@ Two item types carry Apple Mail, built by the engine only (`maxd.rich_items`):
 - `mail_draft`: `subject`, `to`, `preview` (the start of Max's own text) and the draft's
   `message_id` when Mail listed it in time. `mail_draft` puts it on the reply.
 - `mail_reply`: `sender`, `subject` and the reply's `message_id`, posted into the chat that saved
-  the draft it answers.
+  the draft it answers. The message text and the `fallback` are fixed words ("A reply to your
+  draft arrived in Mail."): the sender and subject are a stranger's, so they live only in the
+  card's fields, which never reach the model.
 
 Both apps draw one card (`MailCardBlock`) whose only action opens the mail in Mail
 (`message://%3C<id>%3E`, or Mail itself without an id); a draft says it is not sent. There is no

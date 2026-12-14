@@ -11,7 +11,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
-from maxd.agent.tools.mail import MAIL_BUNDLE_ID, TAINT_SOURCES, MailTools
+from maxd.agent.tools.mail import MAIL_BUNDLE_ID, MailTools
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation
@@ -92,7 +92,6 @@ def test_search_and_read_are_fenced_and_say_mail_is_data(tmp_path: Path) -> None
     message = _call(tools, run, "mail_read", {"ref": ref})
     assert not message.is_error and "Body text" in message.text
     assert '"message_id":"m@x"' in runner.scripts[1]
-    assert {"mail_search", "mail_read"} == TAINT_SOURCES
 
 
 def test_a_draft_is_saved_recorded_and_shown_as_a_card(tmp_path: Path) -> None:

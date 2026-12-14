@@ -7,18 +7,27 @@ while drafts from the last ``WATCH_DAYS`` exist and only while Mail is
 already running: it never launches Mail, and a draft existing means the
 owner already let Max control Mail, so it never raises the Automation
 prompt either. Nothing about a reply is logged but a count.
+
+Before each sweep the guard is read: a Block on Mac control (or an
+unreadable policy), the scheduler hold and a Stop everything in progress
+each skip it. A Stop everything that starts during a sweep, and engine
+shutdown, stop it before the Mail call and before each chat write.
+
+A notice's text is fixed words: the reply's sender and subject are a
+stranger's, so they stay on the card, which never reaches the model.
 """
 
 import asyncio
 import logging
 import sqlite3
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from maxd.mail.adapter import AppleMail
 from maxd.mail.logic import IncomingReply, MailError
-from maxd.rich_items import ITEMS_SCHEMA, encode_items, mail_reply_item
+from maxd.rich_items import ITEMS_SCHEMA, MAIL_REPLY_TEXT, encode_items, mail_reply_item
 from maxd.store.mail_drafts import MailDraftStore, PendingDraft, ReplyNotice
 
 logger = logging.getLogger(__name__)
@@ -29,6 +38,29 @@ WATCH_DAYS = 30
 SWEEP_INTERVAL_SECONDS = 300.0
 #: How long one sweep may wait on Mail.
 SWEEP_TIMEOUT_SECONDS = 90.0
+#: How far before the last sweep the next one looks again, for a reply
+#: Mail filed late or a clock step.
+SWEEP_OVERLAP = timedelta(hours=1)
+
+
+@dataclass(frozen=True, slots=True)
+class SweepGuard:
+    """What may skip or stop a sweep; each read fails closed.
+
+    ``blocked``: Mac control is Blocked in some mode, or the policy is
+    unreadable. ``held``: the scheduler-wide hold is on. ``stopping``: a
+    Stop everything or shutdown is in progress. ``stops``: how many Stop
+    everything requests have started, so one landing mid-sweep is seen.
+    """
+
+    blocked: Callable[[], bool]
+    held: Callable[[], bool]
+    stopping: Callable[[], bool]
+    stops: Callable[[], int]
+
+
+#: A guard that never skips, for a caller with no policy or launcher.
+OPEN_GUARD = SweepGuard(lambda: False, lambda: False, lambda: False, lambda: 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,36 +86,74 @@ def route_replies(
 
 
 def reply_notice(routed: RoutedReply) -> ReplyNotice:
-    """The chat message that says a reply arrived, with its card."""
+    """The chat message that says a reply arrived, with its card.
+
+    The text is fixed: sender and subject live only on the card's fields.
+    """
     item = mail_reply_item(
         f"mail_{routed.reply.message_id[:100]}",
         routed.reply.sender,
         routed.reply.subject,
         routed.reply.message_id,
     )
-    return ReplyNotice(item.fallback, encode_items([item]), ITEMS_SCHEMA)
+    return ReplyNotice(MAIL_REPLY_TEXT, encode_items([item]), ITEMS_SCHEMA)
+
+
+def sweep_since(drafts: Sequence[PendingDraft], last_sweep: datetime | None) -> datetime:
+    """Where a sweep starts: the last sweep less the overlap, never before the oldest draft."""
+    oldest = drafts[0].created_at
+    if last_sweep is None:
+        return oldest
+    return max(oldest, last_sweep - SWEEP_OVERLAP)
 
 
 class MailReplyWatch:
-    def __init__(self, store: MailDraftStore, mail: AppleMail, now: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        store: MailDraftStore,
+        mail: AppleMail,
+        now: Callable[[], datetime],
+        guard: SweepGuard = OPEN_GUARD,
+    ) -> None:
         self._store = store
         self._mail = mail
         self._now = now
+        self._guard = guard
+        self._closed = threading.Event()
+        self._last_sweep: datetime | None = None
+
+    def close(self) -> None:
+        """Stop the sweep in flight before its next Mail call or chat write."""
+        self._closed.set()
+
+    def _may_start(self) -> bool:
+        guard = self._guard
+        return not (self._closed.is_set() or guard.stopping() or guard.held() or guard.blocked())
+
+    def _cut_short(self, stops: int) -> bool:
+        return self._closed.is_set() or self._guard.stops() != stops
 
     def sweep(self) -> int:
         """One blocking pass; how many replies it posted."""
-        drafts = self._store.pending(self._now() - timedelta(days=WATCH_DAYS))
-        if not drafts:
+        stops = self._guard.stops()
+        if not self._may_start():
+            return 0
+        started = self._now().astimezone(UTC)
+        drafts = self._store.pending(started - timedelta(days=WATCH_DAYS))
+        if not drafts or self._cut_short(stops):
             return 0
         found = self._mail.replies(
-            tuple(draft.message_id for draft in drafts), drafts[0].created_at
+            tuple(draft.message_id for draft in drafts), sweep_since(drafts, self._last_sweep)
         )
         if found is None:
             return 0
         posted = 0
         for routed in route_replies(found, drafts):
+            if self._cut_short(stops):
+                return posted
             if self._store.deliver(routed.draft, routed.reply.message_id, reply_notice(routed)):
                 posted += 1
+        self._last_sweep = started
         return posted
 
     async def sweep_once(self) -> None:
@@ -97,6 +167,11 @@ class MailReplyWatch:
             logger.info("mail_replies_posted", extra={"count": posted})
 
     async def run_forever(self, interval: float = SWEEP_INTERVAL_SECONDS) -> None:
-        while True:
-            await self.sweep_once()
-            await asyncio.sleep(interval)
+        """Sweep until cancelled; cancelling also stops the pass in its thread."""
+        try:
+            while True:
+                await self.sweep_once()
+                await asyncio.sleep(interval)
+        finally:
+            # ``wait_for`` cannot stop the worker thread: the flag does.
+            self.close()

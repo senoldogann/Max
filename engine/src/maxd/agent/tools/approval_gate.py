@@ -17,17 +17,25 @@ a locked database waits in a thread and never holds the loop
 import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
-from dataclasses import replace
 from time import perf_counter
 from typing import Protocol
 
-from maxd.agent.gate.classifier import RiskCategory, classify
+from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
+from maxd.agent.tools.gate_categories import (
+    RISK,
+    always_asks,
+    applicable,
+    blocked_reason,
+    blocking_category,
+    line_category,
+    never_asks,
+)
+from maxd.agent.tools.gate_redaction import redacted_details, redacted_presentation
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import (
-    ApprovalPresentation,
     approval_presentation,
     presentation_json,
 )
@@ -36,7 +44,6 @@ from maxd.approvals.types import (
     ApprovalOpenRefusal,
     ApprovalRequest,
     ApprovalResolution,
-    ApprovalTitleArgs,
 )
 from maxd.desktop.protected import (
     PROTECTED_APP_BUNDLE_IDS,
@@ -48,11 +55,8 @@ from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
-from maxd.json_types import JsonObject
-from maxd.schedules.models import ApprovalMode
 from maxd.store.gate_state import GateState, read_gate_state
 from maxd.store.policy import (
-    CATEGORIES,
     CategoryId,
     EffectiveResult,
     PolicyCorruptError,
@@ -87,156 +91,11 @@ _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
 _REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
 
-_RISK: dict[RiskCategory, CategoryId] = {
-    RiskCategory.PAYMENT: "payment",
-    RiskCategory.SEND: "send",
-    RiskCategory.DELETE: "delete",
-    RiskCategory.SYSTEM_SETTINGS: "system_settings",
-    # An unreadable click asks under the send choice: no wire category
-    # names it, and a form commit it might be is most often a send.
-    RiskCategory.UNKNOWN: "send",
-}
-
 _ENDED = "This run has ended. The action was not taken."
-
-
-def _line_category(tool: str, target: ToolTarget) -> CategoryId | None:
-    """The category the sink's gate line names: the primary one, else the first.
-
-    A goal tool has no category at all, so its line carries none rather than
-    failing the check it reports on.
-    """
-    categories, primary = _applicable(tool, target)
-    if primary is not None:
-        return primary
-    return categories[0] if categories else None
-
-
-def _tool_category(tool: str) -> CategoryId | None:
-    """The tool's own category; goal tools have none, risk only.
-
-    ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
-    browser tools: a Block refuses it and an Ask asks (task 325 review).
-    """
-    if tool.startswith("browser_") or tool == "web_fetch":
-        return "web_browsing"
-    if tool == "fill_secret":
-        # A fill can sign in, so it is web browsing on the top-level host.
-        return "web_browsing"
-    if tool.startswith("desktop_"):
-        return "desktop_control"
-    if tool.startswith("mail_"):
-        # Max reads and drafts in Apple Mail by controlling the app
-        # (task 612), so Mac control governs it: a Block refuses every
-        # Mail call and an Ask asks before Max touches Mail.
-        return "desktop_control"
-    if tool.startswith("memory_"):
-        return "memory"
-    return None
-
-
-def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
-    """Applicable categories in catalog order, and the most specific one.
-
-    The most specific is the resolved risk category when there is one,
-    else the tool category; it drives the card's summary and the single
-    ``category`` older readers see.
-    """
-    own = _tool_category(tool)
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
-        # of memory, so a Block on either refuses it.
-        risk: CategoryId | None = "system_settings"
-    else:
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
-    found = {category for category in (own, risk) if category is not None}
-    return tuple(category for category in CATEGORIES if category in found), risk or own
-
-
-def _never_asks(tool: str) -> bool:
-    """``memory_recall`` reads the owner's own past chats: a Memory
-    Block refuses it, but an Ask never turns the read into a card."""
-    return tool == "memory_recall"
-
-
-def _always_asks(tool: str, target: ToolTarget) -> bool:
-    """A SOUL.md write asks in every mode, Full Auto included (owner
-    decision 2026-12-11). A Block still refuses it; an Allow or the mode
-    cannot relax it below Ask. So does giving a page a file the run did
-    not download itself (task 327): the upload happens after the run read
-    a web page, so the instruction may have come from the page, and a file
-    that leaves the Mac cannot be taken back. A file the run downloaded
-    itself reaches the gate as ``upload_run_file``, never ``upload``."""
-    if tool == "memory_write" and target.name == "soul":
-        return True
-    # Loading an extension is code that sees every page and every sign-in and is
-    # loaded again at each start (task 560): both cards are asked in every mode.
-    if tool == "browser_extension_load" and target.action in ("install", "persistence"):
-        return True
-    return tool == "browser_upload" and target.action == "upload"
-
-
-def _blocking_category(
-    state: GateState, categories: tuple[CategoryId, ...], mode: ApprovalMode
-) -> CategoryId | None:
-    """The first applicable Block in catalog order, from one snapshot.
-
-    An unreadable policy blocks categorized tools, reported against
-    their first applicable category.
-    """
-    if not categories:
-        return None
-    if state.policy is None:
-        return categories[0]
-    for category in categories:
-        if effective_result(category, state.policy.choice_for(category), mode) == "block":
-            return category
-    return None
-
-
-def _blocked_reason(category: CategoryId) -> str:
-    return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
 
 
 class RunLiveness(Protocol):
     def is_live(self, run: RunContext) -> bool: ...
-
-
-def _redacted_presentation(
-    run: RunContext, presentation: ApprovalPresentation
-) -> ApprovalPresentation:
-    """The card with the run's filled secrets redacted from its title args and rows."""
-    redact = run.activity.redact
-    args = presentation.title_args
-    return replace(
-        presentation,
-        title_args=ApprovalTitleArgs(
-            site=redact(args.site),
-            app=redact(args.app),
-            control=redact(args.control),
-            goal=redact(args.goal),
-            file=redact(args.file),
-        ),
-        details=tuple(
-            replace(detail, value=redact(detail.value)) for detail in presentation.details
-        ),
-    )
-
-
-def _redacted_details(run: RunContext, details: JsonObject) -> JsonObject:
-    """``details`` with every string (and every string in a list) redacted
-    through the run's filled secrets."""
-    redacted: JsonObject = {}
-    for key, value in details.items():
-        if isinstance(value, str):
-            redacted[key] = run.activity.redact(value)
-        elif isinstance(value, list):
-            redacted[key] = [
-                run.activity.redact(item) if isinstance(item, str) else item for item in value
-            ]
-        else:
-            redacted[key] = value
-    return redacted
 
 
 class ApprovalGate:
@@ -269,10 +128,10 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+        risk = RISK.get(classify(classifier_target(tool, target)).category)
         if risk is None:
             return False
-        categories, _ = _applicable(tool, target)
+        categories, _ = applicable(tool, target)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
@@ -317,14 +176,14 @@ class ApprovalGate:
                 self.broker.take_decision_request(run.run_id),
                 tool,
                 "asked" if _ASKED.get() else ("allowed" if allowed else "refused"),
-                _line_category(tool, target),
+                line_category(tool, target),
                 _RESOLUTION.get(),
                 _REASON.get(),
             )
         )
 
     async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        categories, primary = _applicable(tool, target)
+        categories, primary = applicable(tool, target)
         mode = run.approval_mode
 
         def live() -> bool:
@@ -337,7 +196,7 @@ class ApprovalGate:
             if not self.tokens.is_live(run):
                 return False
             state = self._snapshot(run)
-            return state.running and _blocking_category(state, categories, mode) is None
+            return state.running and blocking_category(state, categories, mode) is None
 
         if not self.tokens.is_live(run):
             _REASON.set("ended")
@@ -379,8 +238,8 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             _REASON.set("block")
-            return GateDecision(False, _blocked_reason(blocking))
-        if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
+            return GateDecision(False, blocked_reason(blocking))
+        if ("ask" not in results.values() or never_asks(tool)) and not always_asks(tool, target):
             if not self.tokens.is_live(run) or not state.running:
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)
@@ -402,9 +261,9 @@ class ApprovalGate:
         # carry a filled secret (a page echo, a field name): redact them
         # — and the card built from the same target — through the run's
         # ledger before they reach a card or the trail.
-        details = _redacted_details(run, target_details(target))
+        details = redacted_details(run, target_details(target))
         summary = run.activity.redact(approval_summary(primary, details))
-        presentation = _redacted_presentation(run, approval_presentation(tool, primary, target))
+        presentation = redacted_presentation(run, approval_presentation(tool, primary, target))
         details["presentation"] = presentation_json(presentation)
         try:
             status = await self.broker.request(
@@ -440,10 +299,10 @@ class ApprovalGate:
         # landed while waiting (expiring this card) refuses as a Block,
         # not as an owner decision, and never dispatches.
         state = await asyncio.to_thread(self._snapshot, run)
-        blocking = _blocking_category(state, categories, run.approval_mode)
+        blocking = blocking_category(state, categories, run.approval_mode)
         if blocking is not None:
             _REASON.set("block")
-            return GateDecision(False, _blocked_reason(blocking))
+            return GateDecision(False, blocked_reason(blocking))
         if status != "allowed":
             _REASON.set("owner" if status == "denied" else "expired")
             return GateDecision(
@@ -472,8 +331,8 @@ class ApprovalGate:
                 _REASON.set("block")
                 # One fresh snapshot, off the loop (task 397).
                 state = await asyncio.to_thread(self._snapshot, run)
-                blocking = _blocking_category(state, categories, run.approval_mode)
-                return GateDecision(False, _blocked_reason(blocking or primary))
+                blocking = blocking_category(state, categories, run.approval_mode)
+                return GateDecision(False, blocked_reason(blocking or primary))
             case "not_running":
                 _REASON.set("ended")
                 return GateDecision(False, _ENDED)

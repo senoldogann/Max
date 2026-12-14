@@ -114,6 +114,8 @@ MAX_MAIL_PREVIEW = 280
 MAX_MAIL_SENDER = 200
 #: RFC 5322 caps a header line at 998 characters.
 MAX_MAIL_MESSAGE_ID = 998
+#: A reply notice's text and fallback: no word of the reply itself.
+MAIL_REPLY_TEXT = "A reply to your draft arrived in Mail."
 
 
 class MailDraftItem(BaseModel):
@@ -300,14 +302,17 @@ def mail_draft_item(
 
 
 def mail_reply_item(item_id: str, sender: str, subject: str, message_id: str) -> MailReplyItem:
-    """Build the stored entry for one routed reply."""
+    """Build the stored entry for one routed reply.
+
+    The fallback is fixed words: the sender and subject are a stranger's,
+    so they stay in the card's fields (review-522-r1).
+    """
     clean_sender = _bounded(sender, MAX_MAIL_SENDER)
     clean_subject = _bounded(subject, MAX_MAIL_SUBJECT)
     return MailReplyItem(
         id=item_id,
         type="mail_reply",
-        fallback=f"Reply in Mail from {clean_sender or 'unknown sender'}:"
-        f" {clean_subject or '(no subject)'}",
+        fallback=MAIL_REPLY_TEXT,
         sender=clean_sender,
         subject=clean_subject,
         message_id=message_id,

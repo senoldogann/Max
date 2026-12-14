@@ -103,9 +103,10 @@ def test_a_reply_is_posted_once_into_the_drafting_chat(
     assert len(messages) == 1
     [message] = messages
     assert message.role == "assistant"
-    assert message.text == "Reply in Mail from Ayşe <ayse@x.example>: Re: Lunch"
+    assert message.text == "A reply to your draft arrived in Mail."
     [item] = decode_items(message.items_json, message.items_schema) or []
     assert isinstance(item, MailReplyItem) and item.message_id == "r1@y"
+    assert (item.sender, item.subject) == ("Ayşe <ayse@x.example>", "Re: Lunch")
     assert '"drafts":["d1@mac"]' in runner.scripts[0]
     logged = " ".join(record.getMessage() + str(record.__dict__) for record in caplog.records)
     assert "Ayşe" not in logged and "Lunch" not in logged

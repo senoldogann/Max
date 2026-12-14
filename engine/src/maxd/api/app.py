@@ -29,6 +29,7 @@ from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.mail.adapter import AppleMail
+from maxd.mail.guard import sweep_guard
 from maxd.mail.replies import MailReplyWatch
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation
@@ -276,16 +277,22 @@ def _build_parts(
     )
 
 
-def background_loops(settings: Settings, mcp: LocalMcp | None) -> tuple[BackgroundLoop, ...]:
+def background_loops(
+    settings: Settings, mcp: LocalMcp | None, launcher: RunLauncher
+) -> tuple[BackgroundLoop, ...]:
     """The loops beside the scheduler: the Mail reply sweep (task 612).
 
     Only a run with Max's tools can save a Mail draft, and only a Mac
-    has Mail, so the sweep runs only there.
+    has Mail, so the sweep runs only there, under the policy, the
+    scheduler hold and Stop everything (``sweep_guard``).
     """
     if mcp is None or sys.platform != "darwin":
         return ()
     watch = MailReplyWatch(
-        MailDraftStore(settings.database_path), AppleMail.on_this_mac(), lambda: datetime.now(UTC)
+        MailDraftStore(settings.database_path),
+        AppleMail.on_this_mac(),
+        lambda: datetime.now(UTC),
+        sweep_guard(settings.database_path, launcher),
     )
     return (("mail-reply-sweep", watch.run_forever),)
 
@@ -316,7 +323,7 @@ def _build_surfaces(
             parts.pairing,
             parts.desktop,
             parts.attachments,
-            background_loops(settings, mcp),
+            background_loops(settings, mcp, parts.launcher),
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)

@@ -17,12 +17,17 @@ The design was reviewed by an independent red team on 2026-12-12. Every change b
 
 A conversation is **tainted** once untrusted text has entered it.
 
-- **Sources:**
+- **Sources:** one registry, `TAINT_SOURCES` in `engine/src/maxd/agent/taint_sources.py`, names
+  every tool whose result holds outside words; a unit test fails when a served tool is in neither it
+  nor `OWN_TEXT_TOOLS`, so a new tool must be classed. Taint marks the conversation for exactly
+  these names. Today:
   - every `browser_*` tool, `web_search` and `web_fetch`;
-  - `desktop_look` text;
-  - `mail_search` and `mail_read` (task 612; the hook is `TAINT_SOURCES` in
-    `engine/src/maxd/agent/tools/mail.py`), and a reply notice posted into a chat, whose sender and
-    subject are a stranger's words;
+  - `desktop_look` and `desktop_act` text;
+  - `calendar_events` and `reminders_list` (an invite is a stranger's words) and `memory_recall`
+    (an earlier chat may hold them);
+  - `mail_search` and `mail_read` (task 612). A reply notice the Mail sweep posts into a chat is
+    not a source: its text is fixed words, and the stranger's sender and subject live only on its
+    `mail_reply` card (`UNTRUSTED_ITEM_TYPES`), which never reaches the model;
   - `file_read` outside the Max workspace;
   - memory written while the conversation is tainted.
 - **Scope:** taint lives on the conversation, not the run, because the prompt replays the history every turn.
@@ -33,6 +38,11 @@ A conversation is **tainted** once untrusted text has entered it.
   - uploading a file the run did not download itself always asks, even in full_auto: the upload
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
+  - until taint lands, `mail_search`, `mail_read` and `mail_draft` ask in every mode, Full Auto
+    included, whatever the chat read (review of task 612): a page could otherwise have Max search
+    and read the owner's mail with no card and carry it out through the web tools. A Block on Mac
+    control still refuses them. The rule is in the always-asks list
+    (`engine/src/maxd/agent/tools/gate_categories.py`, `MAIL_TOOLS`).
 
 ## The `run_commands` permission category (task 320)
 

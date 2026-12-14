@@ -3,13 +3,13 @@
 Reads are fenced like web content: a mail is other people's words. A
 draft goes into the owner's own Drafts and stops there; no tool, script
 or argument here can send, so sending stays the owner's, from Mail. All
-three are Mac control in the permission policy: a Block refuses them and
-an Ask asks before Max touches Mail. Mail's words never reach a log.
+three are Mac control in the permission policy: a Block refuses them,
+and until conversation taint (task 319) lands every other choice asks,
+in every mode (``gate_categories.MAIL_TOOLS``). Mail's words never reach
+a log or a history digest.
 
-Taint hook (tasks 319 and 358): ``TAINT_SOURCES`` are the calls that bring
-untrusted text into the conversation; when conversation taint lands, the
-registry wrapper marks the conversation for exactly these names before
-the model reads the result.
+``mail_search`` and ``mail_read`` are taint sources in the one registry,
+``maxd.agent.taint_sources``.
 """
 
 import asyncio
@@ -41,7 +41,6 @@ from maxd.store.mail_drafts import MailDraftStore
 
 logger = logging.getLogger(__name__)
 
-TAINT_SOURCES = frozenset({"mail_search", "mail_read"})
 MAIL_BUNDLE_ID = "com.apple.mail"
 #: The whole result, fence included, stays within this many characters.
 MAX_RESULT_CHARS = 12_000

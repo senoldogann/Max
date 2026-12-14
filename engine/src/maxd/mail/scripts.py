@@ -6,6 +6,14 @@ a query can never become a statement. Each script prints one JSON object
 that ``maxd.mail.logic`` parses. No script ever sends: the draft script
 saves the message into Drafts and stops there, and the test that reads
 every script refuses a ``send`` command in any of them.
+
+Mail is addressed by bundle id (``com.apple.mail``), never by name. The
+reply sweep checks ``Mail.running()`` before each batched read, so an
+owner who quits Mail mid-sweep never sees it relaunched.
+
+Not verified without a Mac (review-522-r1): that ``close`` on a saved
+hidden outgoing message closes its compose window and keeps the draft,
+and that a batched ``allHeaders()`` returns one string per message.
 """
 
 import json
@@ -15,7 +23,7 @@ from maxd.json_types import JsonObject
 from maxd.mail.refs import MailRef, MailScope
 
 _PRELUDE = """
-const Mail = Application('Mail');
+const Mail = Application('com.apple.mail');
 function box(scope) {
   if (scope === 'sent') return Mail.sentMailbox;
   if (scope === 'drafts') return Mail.draftsMailbox;
@@ -71,12 +79,19 @@ function draftIds(subject) {
   return Mail.draftsMailbox.messages.whose({subject: subject}).messageId().map(text);
 }
 function newDraftId(subject, before) {
+  // Only one new draft with this subject is surely ours; two (another
+  // chat or the owner saving the same subject) record nothing.
   for (let attempt = 0; attempt < 10; attempt++) {
     const fresh = draftIds(subject).filter(id => id !== '' && !before.includes(id));
-    if (fresh.length > 0) return fresh[0];
+    if (fresh.length === 1) return fresh[0];
+    if (fresh.length > 1) return null;
     delay(0.5);
   }
   return null;
+}
+function closeHidden(message) {
+  // The hidden compose window would stay in Mail.outgoingMessages.
+  try { message.close({saving: 'yes'}); } catch (error) {}
 }
 function compose() {
   if (input.reply_to !== null) {
@@ -100,12 +115,10 @@ function run() {
   const subject = text(message.subject());
   const before = draftIds(subject);
   message.save();
-  return JSON.stringify({
-    ok: true,
-    message_id: newDraftId(subject, before),
-    subject: subject,
-    to: message.toRecipients.address().map(text)
-  });
+  const to = message.toRecipients.address().map(text);
+  const id = newDraftId(subject, before);
+  closeHidden(message);
+  return JSON.stringify({ok: true, message_id: id, subject: subject, to: to});
 }
 """
 
@@ -123,19 +136,27 @@ function header(all, name) {
 function run() {
   if (!Mail.running()) return JSON.stringify({running: false});
   const found = Mail.inbox.messages.whose({dateReceived: {_greaterThan: new Date(input.since_ms)}});
-  const ids = found.messageId();
+  // One Apple Event per field for every message, never one per message;
+  // Mail is checked before each, so a Mail the owner quits stays quit.
+  const fields = ['messageId', 'dateReceived', 'allHeaders', 'sender', 'subject'];
+  const columns = {};
+  for (const field of fields) {
+    if (!Mail.running()) return JSON.stringify({running: false});
+    columns[field] = found[field]();
+  }
+  const order = columns.messageId.map((_, i) => i).sort((a, b) =>
+    text(iso(columns.dateReceived[b])).localeCompare(text(iso(columns.dateReceived[a]))));
   const rows = [];
-  for (let i = 0; i < Math.min(ids.length, input.limit); i++) {
-    const message = found[i];
-    const headers = text(message.allHeaders());
+  for (const i of order.slice(0, input.limit)) {
+    const headers = text(columns.allHeaders[i]);
     if (!input.drafts.some(id => headers.includes(id))) continue;
     rows.push({
-      message_id: text(ids[i]),
+      message_id: text(columns.messageId[i]),
       in_reply_to: header(headers, 'in-reply-to'),
       references: header(headers, 'references'),
-      sender: text(message.sender()),
-      subject: text(message.subject()),
-      received: iso(message.dateReceived())
+      sender: text(columns.sender[i]),
+      subject: text(columns.subject[i]),
+      received: iso(columns.dateReceived[i])
     });
   }
   return JSON.stringify({running: true, messages: rows});
