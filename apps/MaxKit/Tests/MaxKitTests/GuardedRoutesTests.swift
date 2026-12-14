@@ -26,6 +26,9 @@ final class GuardedRoutesTests: XCTestCase {
         let call: @Sendable (MaxClient, VersionOut) async throws -> Void
     }
 
+    /// A lesson id in the shape the engine accepts (32 hex digits).
+    private static let lesson = String(repeating: "a", count: 32)
+
     /// The client call per listed route. A new entry adds its case here.
     private static func call(for route: String) -> GuardedCall? {
         switch route {
@@ -36,6 +39,26 @@ final class GuardedRoutesTests: XCTestCase {
         case "PUT /v1/schedules/hold":
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.setSchedulerHold(paused: true, engine: engine)
+            }
+        case "GET /v1/browser-teach":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.browserTeachState(engine: engine)
+            }
+        case "POST /v1/browser-teach/start":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.startBrowserTeach(engine: engine)
+            }
+        case "POST /v1/browser-teach/stop":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.stopBrowserTeach(lessonID: Self.lesson, engine: engine)
+            }
+        case "POST /v1/browser-teach/discard":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.discardBrowserTeach(lessonID: Self.lesson, engine: engine)
+            }
+        case "POST /v1/browser-teach/save":
+            return GuardedCall(request: route) { client, engine in
+                _ = try await client.saveBrowserTeach(lessonID: Self.lesson, name: "lesson", engine: engine)
             }
         default:
             return nil

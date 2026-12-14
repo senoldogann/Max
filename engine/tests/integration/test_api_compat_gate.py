@@ -102,6 +102,11 @@ def test_head_against_the_stable_baseline() -> None:
         f"guarded-routes.json lists {route}, which HEAD does not serve"
         for route in _g.unknown_routes(guards.entries, head)
     ]
+    failures += [
+        f"{route} is both in guarded-routes.json and NOT_CALLED; the app calls it, "
+        "so drop it from NOT_CALLED"
+        for route in _g.listed_and_not_called(guards)
+    ]
     live_baseline = _b.live_baseline(tag)
     if live_baseline is not None:
         # The live socket's messages under the same classes and the

@@ -334,6 +334,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   always compatible. What the gate still cannot see: a second caller that reaches the route without
   the client method, a capability the engine reports while the route does not work, and an older
   engine that reports the capability by another means (see guarded-routes.md).
+  An added route no app calls (`NOT_CALLED` in `engine/scripts/decode_fixture_table.py`, proven by a
+  scan of MaxKit's call sites) is compatible for both pairs; once the app calls it, it moves to
+  `guarded-routes.json` with its capability.
   The optional `goal_hierarchy` capability enables goal create and patch requests
   with `parent_id`; a client must omit that field unless the capability is true (including an explicit
   null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.

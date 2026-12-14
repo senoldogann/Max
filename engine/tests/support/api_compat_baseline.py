@@ -26,6 +26,9 @@ GUARDED_ROUTES_PATH = "apps/MaxKit/Sources/MaxKit/Resources/guarded-routes.json"
 #: Where the engine names its ``features`` (``VERSION_FEATURES``); moving
 #: the constant fails test_api_compat_guarded until this path follows it.
 FEATURES_SOURCE_PATH = "engine/src/maxd/api/routes.py"
+#: HEAD's table of the routes no app calls (``NOT_CALLED``), proven by
+#: tests/unit/test_decode_fixture_table.py against the MaxKit sources.
+DECODE_TABLE_PATH = "engine/scripts/decode_fixture_table.py"
 #: Tags from before the schema carried x-max-api-version, and the API
 #: version each speaks. Nothing else is recorded per tag.
 _UNSTAMPED_TAGS: dict[str, int] = {"stable-20261212": 3}
@@ -215,11 +218,40 @@ def guarded_routes() -> dict[str, str]:
     return _g.parse_entries(parsed)
 
 
+def _module_path(module: str) -> str:
+    return "engine/src/" + module.replace(".", "/") + ".py"
+
+
 def head_features() -> frozenset[str]:
-    """The feature names HEAD's engine lists on ``GET /v1/version``."""
-    names = _g.version_features((REPO / FEATURES_SOURCE_PATH).read_text(encoding="utf-8"))
+    """The feature names HEAD's engine can list on ``GET /v1/version``:
+    ``VERSION_FEATURES`` and the names the route adds when enabled."""
+    source = (REPO / FEATURES_SOURCE_PATH).read_text(encoding="utf-8")
+    names = _g.version_features(source)
     assert names is not None, f"{FEATURES_SOURCE_PATH} no longer defines VERSION_FEATURES"
-    return names
+    found = _g.conditional_features(source)
+    assert found is not None, f"{FEATURES_SOURCE_PATH} no longer builds VersionOut(features=...)"
+    return names | _g.resolve_features(
+        source, found, lambda module: (REPO / _module_path(module)).read_text(encoding="utf-8")
+    )
+
+
+def _tag_conditional_features(tag: str, source: str) -> frozenset[str]:
+    """The names the tag's version route adds beside ``VERSION_FEATURES``."""
+    found = _g.conditional_features(source)
+    if found is None:
+        return frozenset()
+
+    def read(module: str) -> str:
+        shown = _git("show", f"{tag}:{_module_path(module)}")
+        assert shown.returncode == 0, f"cannot read {module} at {tag}: {shown.stderr.strip()}"
+        return shown.stdout
+
+    return _g.resolve_features(source, found, read)
+
+
+def not_called() -> frozenset[str]:
+    """HEAD's routes no app calls, as ``"METHOD /path"``."""
+    return _g.not_called_routes((REPO / DECODE_TABLE_PATH).read_text(encoding="utf-8"))
 
 
 def baseline_features(tag: str, schema: JsonObject) -> frozenset[str]:
@@ -236,7 +268,7 @@ def baseline_features(tag: str, schema: JsonObject) -> frozenset[str]:
         raise AssertionError(f"cannot read {FEATURES_SOURCE_PATH} at {tag}: {shown.stderr.strip()}")
     names = _g.version_features(shown.stdout) if shown.returncode == 0 else None
     if names is not None:
-        return names
+        return names | _tag_conditional_features(tag, shown.stdout)
     assert "features" not in _g.capabilities(schema, frozenset()).fields, (
         f"{tag}'s version answer has features but {FEATURES_SOURCE_PATH} at the tag defines "
         "no VERSION_FEATURES; read them from where that tag defines them"
@@ -250,6 +282,7 @@ def guards(tag: str, baseline_schema: JsonObject, head_schema: JsonObject) -> _g
         guarded_routes(),
         _g.capabilities(head_schema, head_features()),
         _g.capabilities(baseline_schema, baseline_features(tag, baseline_schema)),
+        not_called(),
     )
 
 

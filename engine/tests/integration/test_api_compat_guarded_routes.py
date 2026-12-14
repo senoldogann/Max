@@ -109,3 +109,22 @@ def test_the_old_app_pair_is_compatible_whatever_the_list_says() -> None:
         guards = _g.Guards(entries)
         added = [d for d in classify(baseline, head, frozenset(), guards) if _ROUTE in d.detail]
         assert [d.verdict for d in added if d.pair == OLD_APP] == ["compatible"], added
+
+
+def test_an_added_route_no_app_calls_passes() -> None:
+    """PR #530: ``POST /v1/runs/{run_id}/resume`` is served and never called."""
+    baseline, baseline_api, head = _planted()
+    tag = _b.newest_stable_tag()
+    features = _b.baseline_features(tag, baseline)
+    called = _g.Guards({}, _g.capabilities(head, features), _g.capabilities(baseline, features))
+    not_called = _g.Guards(
+        {},
+        _g.capabilities(head, features),
+        _g.capabilities(baseline, features),
+        frozenset({_ROUTE}),
+    )
+    assert (
+        failures(classify(baseline, head, frozenset(), not_called), baseline_api, baseline_api)
+        == []
+    )
+    assert failures(classify(baseline, head, frozenset(), called), baseline_api, baseline_api) != []

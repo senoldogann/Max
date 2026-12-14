@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from maxd.api.browser_teach import TEACH_FEATURE
 from maxd.api.routes import VERSION_FEATURES
 from maxd.json_types import JsonValue
 from support import api_compat_baseline as _b
@@ -12,8 +13,10 @@ from support import api_compat_guarded as _g
 
 def test_head_features_are_what_the_engine_lists() -> None:
     """Moving or rebuilding ``VERSION_FEATURES`` fails here, naming the path
-    the gate reads, instead of reading as no features."""
-    assert _b.head_features() == frozenset(VERSION_FEATURES)
+    the gate reads, instead of reading as no features. ``TEACH_FEATURE`` is
+    listed only when teaching is enabled, and counts all the same (PR #530:
+    the gate called the browser-teach routes unlisted)."""
+    assert _b.head_features() == frozenset({*VERSION_FEATURES, TEACH_FEATURE})
 
 
 def test_the_list_in_head_parses_and_names_routes_head_serves() -> None:
