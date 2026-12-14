@@ -27,7 +27,14 @@ from maxd.desktop.pointer import (
     thinking_command,
 )
 from maxd.desktop.pointer_look import arrow, curve_control, label_flips
-from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
+from maxd.desktop.service import (
+    DesktopRefusal,
+    DesktopService,
+    PreparedControl,
+    ResolvedApp,
+    Snapshot,
+    hard_denied,
+)
 from maxd.desktop.view import AxNode, Frame
 from support.gates import FullAutoGate
 
@@ -200,9 +207,10 @@ def test_a_helper_that_cannot_start_only_costs_the_pointer(
 
 
 class _Driver:
-    def __init__(self, fail: bool = False) -> None:
+    def __init__(self, fail: bool = False, refuse: bool = False) -> None:
         self.applied: list[str] = []
         self.fail = fail
+        self.refuse = refuse
 
     def identify(self, app: str | None) -> str:
         return app or "test.editor"
@@ -236,6 +244,8 @@ class _Driver:
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
     ) -> PreparedControl:
         def act() -> None:
+            if self.refuse:
+                raise DesktopRefusal("Refused.", hard_denied("test.editor"))
             if self.fail:
                 raise RuntimeError("stopped")
             self.applied.append(step.action)
@@ -281,6 +291,28 @@ def test_a_failed_batch_rests_the_pointer_at_once() -> None:
                 _RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a2"}]}
             )
             assert result.is_error
+            assert [command.op for command in process.commands()] == ["move", "rest"]
+        finally:
+            await service.close()
+
+    asyncio.run(scenario())
+
+
+def test_a_hard_deny_mid_batch_rests_the_pointer_and_keeps_its_refusal() -> None:
+    """Found merging main into task 607: both sides changed the batch's
+    failure path (the pointer rest here, the typed refusal of task 387
+    on main), so one must not drop the other."""
+
+    async def scenario() -> None:
+        driver, process = _Driver(refuse=True), _Process()
+        service, tools = _tools(driver, process)
+        try:
+            assert not (await tools.call(_RUN, "desktop_look", {})).is_error
+            result = await tools.call(
+                _RUN, "desktop_act", {"steps": [{"action": "click", "ref": "a2"}]}
+            )
+            assert result.is_error
+            assert result.refusal == hard_denied("test.editor")
             assert [command.op for command in process.commands()] == ["move", "rest"]
         finally:
             await service.close()
