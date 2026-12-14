@@ -5,8 +5,9 @@ import XCTest
 /// Shared setup for the outbox tests: a temporary outbox directory, a
 /// client against the stub engine, and a report to send.
 class ReportOutboxTestCase: XCTestCase {
-    /// A fixed moment in the past, so a backing-off entry never
-    /// schedules a real retry inside the test run.
+    /// A fixed moment in the past. A backing-off entry's retry is
+    /// measured from it, so it sleeps its full delay, and it ends with
+    /// the outbox the test drops.
     let now = Date(timeIntervalSince1970: 1_766_000_000)
 
     override func setUp() {

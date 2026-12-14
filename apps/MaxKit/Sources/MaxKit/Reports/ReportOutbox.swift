@@ -296,15 +296,18 @@ public actor ReportOutbox {
             .compactMap(\.nextAttemptAt)
             .min()
         guard let due, due > passNow else { return }
-        let delay = max(0, due.timeIntervalSince(.now))
+        // Measured on the pass's own clock: a caller's `now` that differs
+        // from the wall clock must not make a backing-off entry due at once.
+        let delay = due.timeIntervalSince(passNow)
         guard delay <= 3600 else { return }
-        scheduledRetry = Task {
+        // Weak: a retry still sleeping must not keep a dropped outbox alive.
+        scheduledRetry = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, let self else { return }
             // Clear the handle first: `flush` cancels the scheduled
             // retry, and it must not cancel this task itself, or the
             // request it makes would be cancelled with it.
-            self.clearScheduledRetry()
+            await self.clearScheduledRetry()
             guard !Task.isCancelled else { return }
             _ = await self.flush(client: client, versionsMatch: true, now: .now)
         }
