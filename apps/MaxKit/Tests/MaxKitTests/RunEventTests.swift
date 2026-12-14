@@ -36,6 +36,42 @@ final class RunEventTests: XCTestCase {
         XCTAssertEqual(event, .usage(inputTokens: nil, outputTokens: nil))
     }
 
+    func testToolStep() throws {
+        let event = try decode(
+            #"{"type":"tool_step","call_id":"call-1","agent":0,"depth":0,"kind":"page_open","tool":"browser_navigate","target":"example.com","outcome":"denied","reason":"owner_denied","counts":{"files":2},"started_at":"2026-12-14T00:00:00+00:00","duration_ms":12}"#
+        )
+        guard case .toolStep(let step) = event else {
+            XCTFail("expected a tool step, got \(event)")
+            return
+        }
+        XCTAssertEqual(step.callID, "call-1")
+        XCTAssertEqual(step.kind, .pageOpen)
+        XCTAssertEqual(step.tool, "browser_navigate")
+        XCTAssertEqual(step.target, "example.com")
+        XCTAssertEqual(step.outcome, .denied)
+        XCTAssertEqual(step.reason, .ownerDenied)
+        XCTAssertEqual(step.counts.files, 2)
+        XCTAssertNil(step.counts.results)
+        XCTAssertEqual(step.durationMs, 12)
+        XCTAssertFalse(event.isTerminal)
+    }
+
+    /// The wire's `unknown` outcome is a known value (the engine never
+    /// saw the search finish), distinct from a future outcome.
+    func testToolStepUnknownOutcomeIsNotSeen() throws {
+        let event = try decode(
+            #"{"type":"tool_step","call_id":"call-2","agent":0,"depth":0,"kind":"web_search","tool":"web_search","target":null,"outcome":"unknown","reason":null,"counts":{},"started_at":"2026-12-14T00:00:00+00:00","duration_ms":null}"#
+        )
+        guard case .toolStep(let step) = event else {
+            XCTFail("expected a tool step, got \(event)")
+            return
+        }
+        XCTAssertEqual(step.outcome, .notSeen)
+        XCTAssertFalse(step.outcome.isUnknown)
+        XCTAssertNil(step.reason)
+        XCTAssertNil(step.durationMs)
+    }
+
     func testDone() throws {
         XCTAssertEqual(try decode(#"{"type":"done"}"#), .done)
     }
