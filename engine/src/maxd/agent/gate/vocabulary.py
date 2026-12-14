@@ -31,6 +31,8 @@ UPLOAD_ACTIONS = frozenset({"upload"})
 PAGE_VISIT_ACTIONS = frozenset({"navigate", "look"})
 TYPING_ACTIONS = frozenset({"type", "paste", "fill", "set value", "setvalue"})
 SUBMIT_ACTIONS = frozenset({"submit", "press enter", "pressenter", "enter"})
+# Actions that press the resolved control (folded spellings).
+PRESS_ACTIONS = frozenset({"click", "click at", "drag at"})
 SUBMIT_KEYS = frozenset({"enter", "return"})
 SETTINGS_CHANGE_ACTIONS = frozenset({"toggle", "set value", "setvalue", "select"})
 
@@ -207,6 +209,56 @@ GENERIC_COMMIT_EXEMPT_TOKENS = frozenset(
         "çerezler",
         "çerezleri",
     }
+)
+# Labels already decided harmless elsewhere, so the form judge does not
+# ask about them inside a form either: subscribing pays nothing, signing
+# in opens a session, continuing only moves through the form, and
+# adding to a cart is undone in the cart. Anything else unreadable in a
+# content form asks (gate/judge.py).
+SAFE_FORM_PHRASES = (
+    "subscribe",
+    "abone ol",
+    "abonnieren",
+    "sign in",
+    "sign up",
+    "sign out",
+    "log in",
+    "log out",
+    "login",
+    "logout",
+    "search",
+    "ara",
+    "suchen",
+    "continue",
+    "devam et",
+    "weiter",
+    "next",
+    "ileri",
+    "previous",
+    "add to cart",
+    "sepete ekle",
+    "in den warenkorb",
+    "confirm you are human",
+)
+# Labels that only open a file chooser or stage a file in the form:
+# opening the chooser sends nothing, and the upload itself has its own
+# gate, so these stay harmless inside a content form too (task 344).
+# The judge still asks when the same label also carries a commit word
+# ("Upload and send"), so this list alone never clears a send.
+ATTACH_FORM_PHRASES = (
+    "attachment",
+    "attachments",
+    "attach",
+    "upload",
+    "add file",
+    "add files",
+    "ekle",
+    "dosya ekle",
+    "dosya yükle",
+    "anhang",
+    "anhängen",
+    "datei anhängen",
+    "hochladen",
 )
 # Folded tokens that mark a form field as a search box, not content.
 SEARCH_FIELD_TOKENS = frozenset(

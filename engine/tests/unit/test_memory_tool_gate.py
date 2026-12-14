@@ -223,8 +223,8 @@ def test_a_soul_change_is_reported_with_its_run_and_nothing_else_is(tmp_path: Pa
     async def scenario() -> None:
         files = _files(tmp_path)
         tools = MemoryTools(files, FullAutoGate(), tmp_path / "backups")
-        changed: list[str] = []
-        tools.on_soul_change(changed.append)
+        changed: list[tuple[str, str]] = []
+        tools.on_soul_change(lambda run_id, chat_id: changed.append((run_id, chat_id)))
         registry = tools.registry()
         other = RunContext("other", "full_auto", None, "fixture-chat", ConversationTaint(False))
         stale = _write(files, "soul", "stale")
@@ -236,7 +236,7 @@ def test_a_soul_change_is_reported_with_its_run_and_nothing_else_is(tmp_path: Pa
         assert not (await registry.call(_RUN, "memory_append", {"text": "Likes tea."})).is_error
         assert not (await registry.call(other, "memory_write", _write(files, "soul", "B"))).is_error
 
-        assert changed == ["fixture", "other"]
+        assert changed == [("fixture", _RUN.conversation_id), ("other", "fixture-chat")]
 
     asyncio.run(scenario())
 
