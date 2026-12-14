@@ -1,0 +1,1 @@
++1200 task 248: the attachments branch (task 248, read_attachment) merged main's browser_action tools: the union sends 41,655, and neither side's guidance can be cut in a merge without dropping reviewed text.

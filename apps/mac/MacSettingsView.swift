@@ -32,12 +32,21 @@ struct MacSettingsView: View {
     /// behind one is listed only when the engine has it. Nil before the answer
     /// and while Max is not reachable, which keeps such a row out.
     @State private var engineFeatures: Set<EngineFeature>?
+    @State private var skillsLookup: UInt64 = 0
+    @State private var skillsToken: String?
+
+    private var supportsSkills: Bool {
+        guard case .connected(let token, _) = connection else { return false }
+        return skillsToken == token
+    }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section {
-                    ForEach(MacSettingsPane.mirrored(engineFeatures: engineFeatures)) { pane in
+                    ForEach(
+                        MacSettingsPane.mirrored(engineFeatures: engineFeatures, supportsSkills: supportsSkills)
+                    ) { pane in
                         sidebarRow(pane)
                     }
                 }
@@ -55,27 +64,19 @@ struct MacSettingsView: View {
                 .navigationTitle(selection.title)
         }
         .frame(minWidth: 720, idealWidth: 860, minHeight: 540, idealHeight: 640)
-        .onAppear { connection = readSettingsConnection(keeping: connection) }
-        .task(id: connectionToken) { await loadEngineFeatures() }
+        .onAppear(perform: refreshSettingsConnection)
+        .task(id: skillsLookup) { await discoverSkills() }
+        .task(id: connection.token) { await loadEngineFeatures() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in
-            connection = readSettingsConnection(keeping: connection)
+            refreshSettingsConnection()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
         ) { _ in
-            connection = readSettingsConnection(keeping: connection)
+            refreshSettingsConnection()
         }
-    }
-
-    /// The token of the live connection, so a restart with the same token is
-    /// not read again while a new client is.
-    private var connectionToken: String? {
-        if case .connected(let token, _) = connection {
-            return token
-        }
-        return nil
     }
 
     /// Reads the engine's features, so a sidebar row appears only where the
@@ -86,6 +87,27 @@ struct MacSettingsView: View {
             return
         }
         engineFeatures = await readEngineFeatures(client)
+    }
+
+    private func refreshSettingsConnection() {
+        connection = readSettingsConnection(keeping: connection)
+        skillsLookup &+= 1
+    }
+
+    private func discoverSkills() async {
+        let lookup = skillsLookup
+        guard case .connected(let token, let client) = connection else {
+            skillsToken = nil
+            if selection == .skills { selection = .devices }
+            return
+        }
+        let info = try? await client.serverInfo()
+        guard !Task.isCancelled, lookup == skillsLookup else { return }
+        let enabled = info.map {
+            compatibility(server: $0, client: .current) == .ok && $0.supportsSkills
+        } == true
+        skillsToken = enabled ? token : nil
+        if !enabled && selection == .skills { selection = .devices }
     }
 
     private func sidebarRow(_ pane: MacSettingsPane) -> some View {
@@ -141,6 +163,13 @@ struct MacSettingsView: View {
             .id(connection.token)
         case .dictation:
             dictationPane
+        case .skills:
+            if supportsSkills {
+                connected { client, token in
+                    SkillsSettingsView(client: client)
+                        .id(token)
+                }
+            }
         case .reports:
             MacReportsPane(center: reportCenter)
         case .quickAsk:
@@ -169,7 +198,7 @@ struct MacSettingsView: View {
                     icon: .alert, title: "Max isn’t running", failure: message,
                     action: MaxStateAction(
                         title: "Try again", isRunning: false,
-                        perform: { connection = readSettingsConnection(keeping: connection) }
+                        perform: refreshSettingsConnection
                     )
                 )
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -244,6 +273,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     case claude
     case about
     case dictation
+    case skills
     case engine
     case quickAsk
     case reports
@@ -253,8 +283,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
 
     /// The sections that mirror the iOS Settings list: one per catalog row,
     /// in the catalog's order, so the two apps' lists never drift apart.
-    static func mirrored(engineFeatures: Set<EngineFeature>?) -> [MacSettingsPane] {
-        SettingsCatalog.rows(for: engineFeatures)
+    static func mirrored(engineFeatures: Set<EngineFeature>?, supportsSkills: Bool) -> [MacSettingsPane] {
+        SettingsCatalog.groups(for: engineFeatures, supportsSkills: supportsSkills).flatMap { $0 }
             .compactMap { MacSettingsPane(rawValue: $0.id.lowercased()) }
     }
 
@@ -266,6 +296,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .devices, .permissions, .appearance, .dictation, .about, .privacy:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
+        case .skills:
+            SettingsCatalog.skillsItem
         case .engine, .quickAsk, .claude, .reports, .setup:
             nil
         }
@@ -286,7 +318,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .dictation, .about, .privacy:
+        case .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
             return rawValue.capitalized
         }
     }
@@ -304,7 +336,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .zap
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .dictation, .about, .privacy:
+        case .setup, .devices, .permissions, .appearance, .dictation, .skills, .about, .privacy:
             return .listChecks
         }
     }

@@ -48,6 +48,7 @@ EXPECTED_EVENT_REFS = {
     "ApprovalResolvedEvent",
     "VaultFillEvent",
     "ToolStepEventOut",
+    "StepRefusedEvent",
     "SecretRequestedEvent",
     "SecretResolvedEvent",
 }

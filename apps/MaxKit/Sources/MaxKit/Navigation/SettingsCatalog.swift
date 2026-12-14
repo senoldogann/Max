@@ -47,6 +47,15 @@ public enum SettingsCatalog {
         ],
     ]
 
+    public static let skillsItem = SettingsItem(
+        id: "Skills", title: String(localized: "Skills", bundle: .module), icon: .listChecks
+    )
+
+    /// Both apps opt in only after the current compatible engine advertises the feature.
+    public static func groups(supportsSkills: Bool) -> [[SettingsItem]] {
+        supportsSkills ? groups + [[skillsItem]] : groups
+    }
+
     /// Every row, in the order the sheet shows them.
     public static var rows: [SettingsItem] {
         groups.flatMap { $0 }
@@ -60,6 +69,15 @@ public enum SettingsCatalog {
     /// engine refuses.
     public static func groups(for engineFeatures: Set<EngineFeature>?) -> [[SettingsItem]] {
         groups.map { rows in rows.filter { $0.isAvailable(for: engineFeatures) } }
+    }
+
+    /// The card for an engine that lists `engineFeatures`, plus the Skills
+    /// card when the current compatible engine advertises skills.
+    public static func groups(
+        for engineFeatures: Set<EngineFeature>?, supportsSkills: Bool
+    ) -> [[SettingsItem]] {
+        let gated = groups(for: engineFeatures)
+        return supportsSkills ? gated + [[skillsItem]] : gated
     }
 
     /// Every row the sheet shows for an engine that lists `engineFeatures`.

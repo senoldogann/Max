@@ -36,6 +36,20 @@ struct SettingsSheet: View {
     /// and when Max is not reachable, which keeps such a row out.
     @State private var engineFeatures: Set<EngineFeature>?
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var skillsToken: String?
+
+    private var supportsSkills: Bool {
+        guard let token = connection.token else { return false }
+        return skillsToken == token
+    }
+
+    /// The card the sheet lists: the catalog without the rows this engine has
+    /// no route for, plus Skills when the engine offers it.
+    private var settingGroups: [[SettingsItem]] {
+        SettingsCatalog.groups(for: engineFeatures, supportsSkills: supportsSkills)
+    }
+
     init(
         connection: IOSConnection,
         onUnpaired: @escaping () -> Void,
@@ -54,8 +68,8 @@ struct SettingsSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: MaxTheme.Spacing.settingsSectionGap) {
-                    ForEach(settingsGroups.indices, id: \.self) { index in
-                        card(rows: settingsGroups[index])
+                    ForEach(settingGroups.indices, id: \.self) { index in
+                        card(rows: settingGroups[index])
                     }
                     ReportSettingsCard(
                         center: reportCenter, onReportProblem: onReportProblem
@@ -104,18 +118,60 @@ struct SettingsSheet: View {
                         onErased: onUnpaired,
                         unavailableButton: unavailableButton
                     )
+                case "Skills":
+                    skillsDestination
                 default:
                     // The catalog lists only built rows, so no other row can be pushed.
                     EmptyView()
                 }
             }
         }
+        .task(id: SkillsLookupKey(token: connection.token, active: scenePhase == .active)) {
+            await discoverSkills()
+        }
     }
 
-    /// The card the sheet lists: the catalog without the rows this engine has
-    /// no route for.
-    private var settingsGroups: [[SettingsItem]] {
-        SettingsCatalog.groups(for: engineFeatures)
+    private struct SkillsLookupKey: Equatable {
+        let token: String?
+        let active: Bool
+    }
+
+    @ViewBuilder
+    private var skillsDestination: some View {
+        Group {
+            if supportsSkills, case .connected(let client, let token) = connection {
+                SkillsSettingsView(client: client)
+                    .id(token)
+            } else {
+                IOSUnavailableView(
+                    title: nil,
+                    reason: String(localized: "Skills are not available on this connection."),
+                    button: unavailableButton
+                )
+            }
+        }
+        .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
+        .scrollEdgeEffectStyle(.soft, for: .top)
+        .settingsHeader(
+            title: SettingsCatalog.skillsItem.title,
+            buttonIcon: .back,
+            buttonLabel: String(localized: "Back"),
+            buttonEdge: .leading
+        )
+    }
+
+    private func discoverSkills() async {
+        guard scenePhase == .active else { return }
+        guard case .connected(let client, let token) = connection else {
+            skillsToken = nil
+            return
+        }
+        let info = try? await client.serverInfo()
+        guard !Task.isCancelled, connection.token == token, scenePhase == .active else { return }
+        let enabled = info.map {
+            compatibility(server: $0, client: .current) == .ok && $0.supportsSkills
+        } == true
+        skillsToken = enabled ? token : nil
     }
 
     /// Reads the engine's features once per connection, so a gated row appears

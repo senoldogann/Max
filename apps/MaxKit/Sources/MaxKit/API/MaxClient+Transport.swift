@@ -54,8 +54,10 @@ extension MaxClient {
 
     /// A call whose answer has no body to decode, such as a 204 delete.
     /// The status is checked exactly as for a decoding call.
-    func performVoid(_ method: Method, path: String) async throws {
-        let request = try authorizedRequest(method: method, path: path, query: [])
+    func performVoid(
+        _ method: Method, path: String, query: [URLQueryItem] = []
+    ) async throws {
+        let request = try authorizedRequest(method: method, path: path, query: query)
         _ = try await send(request, path: path)
     }
 
@@ -129,7 +131,12 @@ extension MaxClient {
                     milliseconds: milliseconds, errorCode: nil, requestID: requestID
                 )
             }
-            try check(response: response, body: data)
+            // Pairing state and self-removal receipts belong to the
+            // requested Mac, not to an endpoint reached by a redirect.
+            if path == "v1/version" || (method == "DELETE" && path.hasPrefix("v1/devices/")) {
+                guard http.url == request.url else { throw MaxClientError.invalidResponse }
+            }
+            try check(response: response, body: data, requestedURL: request.url)
             return data
         } catch let error as URLError where error.code == .cancelled {
             throw error
@@ -245,13 +252,13 @@ extension MaxClient {
         return request
     }
 
-    func check(response: URLResponse, body: Data) throws {
+    func check(response: URLResponse, body: Data, requestedURL: URL?) throws {
         guard let http = response as? HTTPURLResponse else {
             throw MaxClientError.invalidResponse
         }
         guard (200..<300).contains(http.statusCode) else {
             let text = String(decoding: body, as: UTF8.self)
-            throw MaxClientError.httpError(statusCode: http.statusCode, body: text)
+            throw MaxClientError.httpError(response: http, body: text, requestedURL: requestedURL)
         }
     }
 }

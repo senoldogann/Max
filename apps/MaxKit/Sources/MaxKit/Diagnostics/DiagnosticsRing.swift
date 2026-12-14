@@ -3,7 +3,7 @@ import Foundation
 /// The routes the apps call on a timer: the chat's two-second version
 /// watch, and the Mac's approval and pairing notifiers.
 private let reportPolledRoutes: Set<String> = [
-    "v1/version", "v1/approvals", "v1/pairing/pending",
+    "v1/version", "v1/approvals", "v1/pairing/pending", "v1/browser-teach",
 ]
 
 /// Whether a call is one of the timer polls, as a pure function. A

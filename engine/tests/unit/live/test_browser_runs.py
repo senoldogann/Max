@@ -24,6 +24,7 @@ class _Cdp:
         self.run_id = run_id
         self.page = page
         self.commands: list[str] = []
+        self.starts: list[tuple[int, int]] = []
         self.detached = False
         self._handlers: dict[str, Callable[[dict[str, object]], None]] = {}
 
@@ -35,6 +36,8 @@ class _Cdp:
         self, method: str, params: dict[str, object] | None = None
     ) -> dict[str, object] | None:
         self.commands.append(method)
+        if method == "Page.startScreencast" and params is not None:
+            self.starts.append((cast(int, params["maxWidth"]), cast(int, params["maxHeight"])))
         return None
 
     async def detach(self) -> None:
@@ -129,6 +132,101 @@ def test_a_named_watch_moves_capture_to_that_runs_page() -> None:
         assert isinstance(item, bytes)
         await hub.unsubscribe(first)
         assert hub.watcher_count == 1
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_leaving_watcher_restores_the_remaining_watchers_run_and_size() -> None:
+    """Audit M47: the capture target and size were
+    last-writer-wins state, so when the newer watcher left, the
+    remaining watcher kept the departed watcher's run and size.
+    The capture is a function of the remaining requests now."""
+
+    async def run() -> None:
+        session = _Session({"run-a", "run-b"})
+        hub = _hub(session)
+        first = await hub.subscribe(320, 200, "run-a")
+        second = await hub.subscribe(1024, 640, "run-b")
+        assert session.requests == ["run-a", "run-b"]
+        assert session.cdps[1].starts == [(1024, 640)]
+
+        await hub.unsubscribe(second)
+        assert session.requests == ["run-a", "run-b", "run-a"]
+        assert session.cdps[1].detached
+        assert session.cdps[2].starts == [(320, 200)]
+        session.cdps[2].emit()
+        item = await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS)
+        assert isinstance(item, bytes)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_capture_size_follows_the_remaining_watchers() -> None:
+    """Audit M47: the wanted size only grew while any
+    watcher remained, so a large watcher leaving kept the capture
+    at its size for a small remaining watcher."""
+
+    async def run() -> None:
+        session = _Session({"run-a"})
+        hub = _hub(session)
+        small = await hub.subscribe(320, 200, "run-a")
+        large = await hub.subscribe(1024, 640, "run-a")
+        assert session.cdps[0].starts == [(320, 200), (1024, 640)]
+
+        await hub.unsubscribe(large)
+        assert session.cdps[0].starts == [(320, 200), (1024, 640), (320, 200)]
+        assert not session.cdps[0].detached
+        await hub.unsubscribe(small)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_unnamed_newest_watcher_wins_and_leaving_restores_the_named_run() -> None:
+    """Audit M47: newest request wins, and naming no run is a request
+    for the newest run, so an unnamed watcher joining a named one
+    moves capture, and leaving gives it back."""
+
+    async def run() -> None:
+        session = _Session({"run-a", "run-b"})
+        hub = _hub(session)
+        named = await hub.subscribe(640, 400, "run-a")
+        unnamed = await hub.subscribe(640, 400, None)
+        assert session.requests == ["run-a", None]
+
+        await hub.unsubscribe(unnamed)
+        assert session.requests == ["run-a", None, "run-a"]
+        await hub.unsubscribe(named)
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_leaving_watcher_restores_idle_when_the_remaining_run_has_no_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Audit M47: giving capture back to the remaining watcher means
+    its idle state too, not the departed watcher's frames, and the
+    watchdog follows its page when one appears."""
+    monkeypatch.setattr(live_browser, "PROBE_INTERVAL_SECONDS", 0.01)
+
+    async def run() -> None:
+        session = _Session({"run-a", "run-b"})
+        hub = _hub(session)
+        first = await hub.subscribe(640, 400, "run-a")
+        second = await hub.subscribe(640, 400, "run-b")
+        session.runs.discard("run-a")
+
+        await hub.unsubscribe(second)
+        assert not hub.is_capturing
+        assert await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS) == BrowserIdle(True)
+
+        session.runs.add("run-a")
+        assert await asyncio.wait_for(first.get(), HANG_GUARD_SECONDS) == BrowserIdle(False)
+        assert hub.is_capturing
+        assert session.requests[-1] == "run-a"
         await hub.close()
 
     asyncio.run(run())

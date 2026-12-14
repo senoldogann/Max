@@ -11,12 +11,13 @@ import SQLite3
 /// this needs no endpoint and no subprocess.
 ///
 /// Agreed with the Mac report test (tasks 170/171): one shared
-/// helper, `storedNotes(dataDirectory:)`, and each test polls it
+/// helper, `awaitStoredNote(_:dataDirectory:timeout:screen:)`, and each test polls it
 /// for its own unique note.
 enum ReportStore {
     enum Failure: Error {
         case sqlite(String)
         case notStored(String)
+        case wrongScreen(expected: String, actual: String?)
     }
 
     /// The note of every stored report, oldest first.
@@ -29,24 +30,24 @@ enum ReportStore {
     /// it may not create the WAL itself (the Mac runner cannot write
     /// into the data directory at all). Without a WAL the main file
     /// holds every commit, so the store is then read as `immutable`.
-    static func storedNotes(dataDirectory: String) throws -> [String] {
+    private static func storedReports(dataDirectory: String) throws -> [Body] {
         let store = URL(fileURLWithPath: dataDirectory)
             .appendingPathComponent("maxd.sqlite3")
         do {
-            return try notes(in: store.absoluteString + "?mode=ro")
+            return try reports(in: store.absoluteString + "?mode=ro")
         } catch Failure.sqlite(let message)
             where !FileManager.default.fileExists(atPath: store.path + "-wal")
         {
             do {
-                return try notes(in: store.absoluteString + "?immutable=1")
+                return try reports(in: store.absoluteString + "?immutable=1")
             } catch Failure.sqlite(let immutableMessage) {
                 throw Failure.sqlite("\(message); immutable: \(immutableMessage)")
             }
         }
     }
 
-    /// The notes in the store a SQLite `file:` URI names.
-    private static func notes(in uri: String) throws -> [String] {
+    /// The report fields in the store a SQLite `file:` URI names.
+    private static func reports(in uri: String) throws -> [Body] {
         var database: OpaquePointer?
         guard sqlite3_open_v2(uri, &database, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil)
             == SQLITE_OK, let database
@@ -69,15 +70,15 @@ enum ReportStore {
         }
         defer { sqlite3_finalize(statement) }
 
-        var notes: [String] = []
+        var reports: [Body] = []
         while sqlite3_step(statement) == SQLITE_ROW {
             guard let text = sqlite3_column_text(statement, 0) else { continue }
             let body = Data(String(cString: text).utf8)
             if let decoded = try? JSONDecoder().decode(Body.self, from: body) {
-                notes.append(decoded.note)
+                reports.append(decoded)
             }
         }
-        return notes
+        return reports
     }
 
     /// Waits until maxd has stored a report with `note`, polling
@@ -86,23 +87,29 @@ enum ReportStore {
     /// until the deadline, so a slow first write only makes the
     /// wait longer.
     static func awaitStoredNote(
-        _ note: String, dataDirectory: String, timeout: TimeInterval
+        _ note: String, dataDirectory: String, timeout: TimeInterval, screen: String? = nil
     ) async throws {
         let deadline = Date().addingTimeInterval(timeout)
-        var stored: [String] = []
+        var stored: [Body] = []
         while Date() < deadline {
-            stored = (try? storedNotes(dataDirectory: dataDirectory)) ?? []
-            if stored.contains(note) { return }
+            stored = (try? storedReports(dataDirectory: dataDirectory)) ?? []
+            if let report = stored.first(where: { $0.note == note }) {
+                if let screen, report.screen != screen {
+                    throw Failure.wrongScreen(expected: screen, actual: report.screen)
+                }
+                return
+            }
             try await Task.sleep(for: .milliseconds(250))
         }
         throw Failure.notStored(
             "maxd never stored a report with note '\(note)' "
-                + "within \(Int(timeout)) s; the stored notes are \(stored)"
+                + "within \(Int(timeout)) s; the stored notes are \(stored.map(\.note))"
         )
     }
 
-    /// The one field of `body_json` the tests assert on.
+    /// The report content used by the UI assertions.
     private struct Body: Decodable {
         let note: String
+        let screen: String?
     }
 }

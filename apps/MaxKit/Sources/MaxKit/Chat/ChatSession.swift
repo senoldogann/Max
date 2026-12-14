@@ -91,6 +91,12 @@ public final class ChatSession {
     /// Mac, which never shows the phone's cause line.
     let lastReached: LastReachedStore?
     var conversationID: String?
+    /// The conversation creation in flight for a new chat, shared by every
+    /// caller that needs the conversation before it exists: a send racing
+    /// an approval-mode change (or a second send) joins this one creation
+    /// instead of creating a second conversation. The token tells the
+    /// caller that clears it from a later creation. Nil once it ends.
+    @ObservationIgnored var conversationCreation: (token: UUID, task: Task<ConversationOut, Error>)?
     /// Advances on every action that selects a conversation: opening one,
     /// the cold start, a new chat and the reopen after a delete. A load
     /// applies its result only while its generation is still this one; see
@@ -140,6 +146,11 @@ public final class ChatSession {
     /// Set by `prepare(replacing:)`: the next start opens a new chat
     /// instead of the newest one. The start clears it.
     var startsOnNewConversation = false
+    /// Set by `prepare(replacing:)`: the chat the replaced session had
+    /// open, which the next start opens in place of the newest chat, so a
+    /// return to maxd leaves an owner reading an older chat where they
+    /// were. The start clears it; see `takeCarriedConversationID()`.
+    var carriedConversationID: String?
     /// What `prepare(replacing:)` was given, so `finish(replacing:)` sees
     /// what changed on the replaced session while this one started.
     var preparedHandover: ChatSessionHandover?
@@ -156,6 +167,17 @@ public final class ChatSession {
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
+    /// The authenticated version's optional skills feature. Nil until discovered.
+    var engineHasSkills: Bool?
+    public var supportsSkills: Bool { engineHasSkills == true }
+    var conversationAllowsSkills = false
+    var skillCatalog: [SkillSummary]?
+    var skillPin: SkillSummary?
+    var skillReviewSlug: String?
+    var skillIssue: SkillDraftIssue?
+    var skillScope = UUID()
+    @ObservationIgnored var skillCatalogRequest: UUID?
+
     /// Whether the engine reports this Mac can send pushes; nil from an
     /// older engine, which never said. The iPhone asks for notification
     /// permission only when pushes can arrive.
@@ -172,6 +194,13 @@ public final class ChatSession {
     /// engine that has no features list: a scheduled event then reads
     /// as it does today, the owner's bubble.
     var engineHasScheduleHomeChat: Bool?
+    /// The engine's last version answer, kept so a guarded route's
+    /// client method can check its capability before sending (the
+    /// resume route, task 346). Nil before a version check.
+    var engineInfo: VersionOut?
+    /// The message whose cut-off run a resume call is in flight for, so
+    /// a second tap sends no second one and its button spins.
+    public internal(set) var resumingMessageID: UUID?
     /// The message a feed row or a finished run's push asked the chat
     /// to scroll to, resolved when its conversation opened; nil when
     /// the open named no run or the transcript holds no such turn.
@@ -322,6 +351,13 @@ public final class ChatSession {
     /// The conversation the transcript shows, or nil before the first start.
     public var openConversationID: String? { conversationID }
 
+    /// Whether the chat has nothing to read: the empty prompt's place, and
+    /// on the Mac the mascot's, so the two always agree. A chat saved from
+    /// an older session keeps its history and shows the retry row instead.
+    public var showsEmptyChat: Bool {
+        showsChatEmptyState(transcript) && !isReadOnly
+    }
+
     /// Whether the ask-first switch can change the mode: in a known
     /// conversation, or in a new chat that gets its conversation on the tap.
     public var canSetApprovalMode: Bool { approvalMode != nil || conversationID == nil }
@@ -340,6 +376,7 @@ public final class ChatSession {
         stopSpeaking()
         editingMessageID = nil
         conversationID = nil
+        conversationAllowsSkills = true
         landedOnNewConversation = true
         approvalMode = nil
         approvalModeError = nil
@@ -358,10 +395,12 @@ public final class ChatSession {
 
     /// The text field's write: a change away from the dictated text clears the dictated flag.
     public func setDraft(_ newValue: String) {
+        let previous = draft
         draft = newValue
         if newValue != lastDictatedDraft {
             draftIsDictated = false
         }
+        skillDraftEdited(previous: previous)
         if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // The owner emptied the composer: recovered text goes with it.
             acknowledgeRecoveredDraft()
@@ -375,6 +414,7 @@ public final class ChatSession {
         draft = text
         draftIsDictated = dictated
         lastDictatedDraft = dictated ? text : ""
+        markRestoredSkillDraftForReview()
     }
 
     /// Stops reading the reply aloud and drops what was queued.
@@ -410,7 +450,8 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep:
+        case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep,
+            .stepRefused:
             break
         }
     }
@@ -433,26 +474,58 @@ public final class ChatSession {
     ///
     /// Nil when another chat was selected while the conversation was being
     /// created: it belongs to the new chat no longer open, so it is not
-    /// adopted, and a failure then is logged instead of shown.
+    /// adopted, and a failure then is logged instead of shown. A session
+    /// the root discarded meanwhile still keeps the chat it created: maxd
+    /// has that chat, and the session replacing this one puts the carried
+    /// draft into it (task 379), so the discard alone never drops the id.
     func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
         let ticket = continuingTicket()
+        // One creation at a time, shared: the first caller starts it and
+        // every caller that arrives while it runs joins the same task, so
+        // a send racing an approval-mode change creates one conversation.
+        let creation: (token: UUID, task: Task<ConversationOut, Error>)
+        if let conversationCreation {
+            creation = conversationCreation
+        } else {
+            creation = (
+                token: UUID(),
+                task: Task { [client] in try await client.createConversation(title: nil) }
+            )
+            conversationCreation = creation
+        }
         let conversation: ConversationOut
         do {
-            conversation = try await client.createConversation(title: nil)
+            conversation = try await creation.task.value
         } catch {
+            if conversationCreation?.token == creation.token {
+                conversationCreation = nil
+            }
             guard applies(ticket) else {
                 dropStaleLoad("conversation creation", failure: error)
                 return nil
             }
             throw error
         }
-        guard applies(ticket) else {
+        if conversationCreation?.token == creation.token {
+            conversationCreation = nil
+        }
+        // Only a newer selection makes the answer stale. The extra discard
+        // check in `applies(_:)` is left out on purpose: the created chat is
+        // handed over to the replacing session, not thrown away. A caller
+        // that joined the creation finds the conversation already adopted
+        // by the caller that resumed first; that adoption is its own, so
+        // it takes the id instead of reading it as another chat opening.
+        guard ticket.generation == selectionGeneration else {
             dropStaleLoad("conversation creation", failure: nil)
             return nil
         }
+        if let conversationID { return conversationID }
         self.conversationID = conversation.id
-        approvalMode = conversationApprovalMode(conversation)
+        // A discarded session shows nothing; its flags die with it.
+        if !isDiscarded {
+            approvalMode = conversationApprovalMode(conversation)
+        }
         return conversation.id
     }
 }
