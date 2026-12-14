@@ -18,9 +18,10 @@ extension IOSRootView {
     /// the chat applies nothing from it, as on the Mac.
     func connectAndStart() async {
         chatSession?.setForegroundActive(scenePhase == .active)
-        guard let session = chatSession else { return }
+        guard let session = chatSession, case .connected(let client, _) = connection else { return }
+        let captured = try? PairedDeviceStore.load()
         let server = await session.start()
-        guard case .connected(let client, _) = connection else { return }
+        guard chatSession === session, connection.client === client, !isLeavingPairing else { return }
         switch server {
         case .success(let info):
             if let side = updateSide(compatibility(server: info, client: .current)) {
@@ -38,7 +39,11 @@ extension IOSRootView {
             case .openOffline:
                 switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
                 return
+            case .waitingForPairing:
+                await resumePairingWait(captured, client: client)
+                return
             case .unavailableTokenRejected:
+                if let captured, client.matchesPairing(captured) { recordRejectedPairing(captured) }
                 becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
                 return
             case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
@@ -60,16 +65,48 @@ extension IOSRootView {
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
         await startOwnerNotes(client: client)
-        guard connection.client === client else { return }
+        guard !isLeavingPairing, connection.client === client else { return }
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }
     }
 
-    /// This iPhone is no longer paired: the chat stops and waits for its
-    /// last cache write, so the app can then delete the old Mac's chat
-    /// from this device and show pairing.
+    /// A pending credential must not remain attached to any app session.
+    private func resumePairingWait(_ captured: PairedCredentials?, client: MaxClient) async {
+        guard let captured, client.matchesPairing(captured),
+            (try? PairedDeviceStore.load()) == captured
+        else {
+            becomeUnavailable(reason: IOSConnection.pairingUnreadableReason, transition: nil)
+            return
+        }
+        guard !isLeavingPairing else { return }
+        isLeavingPairing = true
+        let previous = chatSession
+        push.stop()
+        ownerNotes = nil
+        becomeUnavailable(reason: "", transition: .waitingForPairing)
+        await previous?.shutDown()
+        guard (try? PairedDeviceStore.load()) == captured else {
+            isLeavingPairing = false
+            becomeUnavailable(reason: IOSConnection.pairingUnreadableReason, transition: nil)
+            return
+        }
+        onWaitingForPairing(captured)
+    }
+
+    /// Keep the exact tuple captured before the rejection. A Keychain read
+    /// here could fail while the phone is locked and lose the retry target.
+    /// Pair again reads again and only clears a tuple matching this one.
+    private func recordRejectedPairing(_ captured: PairedCredentials) {
+        guard captured.token == currentToken else { return }
+        rejectedPairing = captured
+    }
+
+    /// This iPhone is no longer paired. Only one entry point may stop
+    /// the chat and hand off to pairing, even when callbacks race.
     func leavePairing() async {
+        guard !isLeavingPairing else { return }
+        isLeavingPairing = true
         await chatSession?.shutDown()
         onUnpaired()
     }
@@ -91,7 +128,7 @@ extension IOSRootView {
     /// finished, is queued by the gate and run next instead of starting
     /// a second reconnect or being dropped.
     func reconnect(trigger: ReconnectTrigger) async {
-        guard reconnectGate.request(trigger) else { return }
+        guard !isLeavingPairing, reconnectGate.request(trigger) else { return }
         await runReconnects(from: trigger)
     }
 
@@ -119,9 +156,12 @@ extension IOSRootView {
         {
             return false
         }
+        let previousPairing = try? PairedDeviceStore.load()
         switch IOSConnection.connect() {
         case .connected(let client, let token):
-            return await connectCandidate(client, token: token, trigger: trigger)
+            return await connectCandidate(
+                client, token: token, trigger: trigger, previousPairing: previousPairing
+            )
         case .offline:
             // connect() never returns offline; the chat keeps its session.
             return false
@@ -135,9 +175,13 @@ extension IOSRootView {
     }
 
     private func connectCandidate(
-        _ client: MaxClient, token: String, trigger: ReconnectTrigger
+        _ client: MaxClient, token: String, trigger: ReconnectTrigger,
+        previousPairing: PairedCredentials?
     ) async -> Bool {
         guard resolveReconnectCandidate(trigger: trigger, candidateToken: token) == .start else {
+            if let previousPairing, client.matchesPairing(previousPairing) {
+                recordRejectedPairing(previousPairing)
+            }
             becomeUnavailable(
                 reason: IOSConnection.tokenRejectedReason, transition: .unavailableTokenRejected
             )
@@ -200,6 +244,7 @@ extension IOSRootView {
     }
 
     private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {
+        rejectedPairing = nil
         currentToken = token
         if sessions.chat !== chatSession {
             chatSession = sessions.chat

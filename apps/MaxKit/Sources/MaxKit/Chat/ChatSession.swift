@@ -91,6 +91,12 @@ public final class ChatSession {
     /// Mac, which never shows the phone's cause line.
     let lastReached: LastReachedStore?
     var conversationID: String?
+    /// The conversation creation in flight for a new chat, shared by every
+    /// caller that needs the conversation before it exists: a send racing
+    /// an approval-mode change (or a second send) joins this one creation
+    /// instead of creating a second conversation. The token tells the
+    /// caller that clears it from a later creation. Nil once it ends.
+    @ObservationIgnored var conversationCreation: (token: UUID, task: Task<ConversationOut, Error>)?
     /// Advances on every action that selects a conversation: opening one,
     /// the cold start, a new chat and the reopen after a delete. A load
     /// applies its result only while its generation is still this one; see
@@ -188,6 +194,13 @@ public final class ChatSession {
     /// engine that has no features list: a scheduled event then reads
     /// as it does today, the owner's bubble.
     var engineHasScheduleHomeChat: Bool?
+    /// The engine's last version answer, kept so a guarded route's
+    /// client method can check its capability before sending (the
+    /// resume route, task 346). Nil before a version check.
+    var engineInfo: VersionOut?
+    /// The message whose cut-off run a resume call is in flight for, so
+    /// a second tap sends no second one and its button spins.
+    public internal(set) var resumingMessageID: UUID?
     /// The message a feed row or a finished run's push asked the chat
     /// to scroll to, resolved when its conversation opened; nil when
     /// the open named no run or the transcript holds no such turn.
@@ -439,7 +452,8 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep:
+        case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep,
+            .stepRefused:
             break
         }
     }
@@ -469,27 +483,46 @@ public final class ChatSession {
     func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
         let ticket = continuingTicket()
+        // One creation at a time, shared: the first caller starts it and
+        // every caller that arrives while it runs joins the same task, so
+        // a send racing an approval-mode change creates one conversation.
+        let creation: (token: UUID, task: Task<ConversationOut, Error>)
+        if let conversationCreation {
+            creation = conversationCreation
+        } else {
+            creation = (
+                token: UUID(),
+                task: Task { [client] in try await client.createConversation(title: nil) }
+            )
+            conversationCreation = creation
+        }
         let conversation: ConversationOut
         do {
-            conversation = try await client.createConversation(title: nil)
+            conversation = try await creation.task.value
         } catch {
+            if conversationCreation?.token == creation.token {
+                conversationCreation = nil
+            }
             guard applies(ticket) else {
                 dropStaleLoad("conversation creation", failure: error)
                 return nil
             }
             throw error
         }
+        if conversationCreation?.token == creation.token {
+            conversationCreation = nil
+        }
         // Only a newer selection makes the answer stale. The extra discard
         // check in `applies(_:)` is left out on purpose: the created chat is
-        // handed over to the replacing session, not thrown away.
-        guard
-            chatLoadApplies(
-                ticket, currentGeneration: selectionGeneration, openConversationID: conversationID
-            )
-        else {
+        // handed over to the replacing session, not thrown away. A caller
+        // that joined the creation finds the conversation already adopted
+        // by the caller that resumed first; that adoption is its own, so
+        // it takes the id instead of reading it as another chat opening.
+        guard ticket.generation == selectionGeneration else {
             dropStaleLoad("conversation creation", failure: nil)
             return nil
         }
+        if let conversationID { return conversationID }
         self.conversationID = conversation.id
         // A discarded session shows nothing; its flags die with it.
         if !isDiscarded {

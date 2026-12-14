@@ -72,6 +72,7 @@ extension ChatSession {
             engineHasLiveRemoteInput = info.features.map {
                 $0.contains(EngineFeature.liveRemoteInput.rawValue)
             }
+            engineInfo = info
             if let liveBrowserModel {
                 syncLiveControl(to: liveBrowserModel)
             }

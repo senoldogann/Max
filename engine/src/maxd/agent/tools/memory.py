@@ -41,6 +41,7 @@ from maxd.agent.tools.memory_edit import (
 from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.presentation import change_fits_card
+from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.backups import back_up
 from maxd.memory.diff import line_change
@@ -48,6 +49,7 @@ from maxd.memory.entries import Applied, Dropped
 from maxd.memory.entry_ops import apply_ops
 from maxd.memory.files import MemoryChangedError
 from maxd.memory.writer import MemoryWriter
+from maxd.step_refused import StepRefusal
 from maxd.store.memory_history import MemoryHistoryStore
 
 _LOG = logging.getLogger(__name__)
@@ -63,6 +65,29 @@ _SOUL_TOO_LARGE = (
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
 _STALE = "Memory was not changed: op 1 was refused (stale_base). Nothing was written."
+
+
+def _scheduled_result(tool: str) -> ToolResult:
+    """A scheduled run's memory write, refused before any card (task 387).
+
+    The engine hard-refuses every memory write tool in a scheduled run,
+    so the step records as ``hard_denied`` under the name its card would
+    have carried.
+    """
+    file = "SOUL.md" if tool == "memory_write" else "MEMORY.md"
+    categories: tuple[ApprovalCategory, ...] = (
+        ("memory", "system_settings") if tool == "memory_write" else ("memory",)
+    )
+    return ToolResult(
+        SCHEDULED_REFUSAL,
+        True,
+        refusal=StepRefusal(
+            "hard_denied",
+            categories,
+            "memory_append" if tool == "memory_append" else "memory_edit",
+            ApprovalTitleArgs(file=file),
+        ),
+    )
 
 
 def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
@@ -144,7 +169,7 @@ class MemoryTools:
 
     async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return _scheduled_result("memory_write")
         request = parse_write(arguments)
         if isinstance(request, ToolResult):
             return request
@@ -157,13 +182,24 @@ class MemoryTools:
             return changed_result("soul", current)
         change = await asyncio.to_thread(line_change, previous, request.content)
         if not change_fits_card(change):
-            return ToolResult(_SOUL_TOO_LARGE, True)
+            # Too large to show in full on the card: refused before any
+            # card, and recorded as unshowable (task 387).
+            return ToolResult(
+                _SOUL_TOO_LARGE,
+                True,
+                refusal=StepRefusal(
+                    "unshowable",
+                    ("memory", "system_settings"),
+                    "memory_edit",
+                    ApprovalTitleArgs(file="SOUL.md"),
+                ),
+            )
         target = ToolTarget("", "memory_write", name="soul", text=request.content, change=change)
         decision = await self._gate.check(run, "memory_write", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 keep = partial(self._keep_copy, run.run_id, "soul")
                 try:
                     written = await asyncio.to_thread(
@@ -189,7 +225,7 @@ class MemoryTools:
 
     async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return _scheduled_result("memory_edit")
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -240,8 +276,8 @@ class MemoryTools:
         decision = await self._gate.check(run, "memory_edit", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 # The base is checked here, after the gate: an owner save
                 # during the Ask wait drops the op as stale_base.
                 outcome = await asyncio.to_thread(
@@ -270,7 +306,7 @@ class MemoryTools:
 
     async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return _scheduled_result("memory_append")
         try:
             request = AppendRequest.model_validate(arguments)
         except ValidationError:
@@ -311,8 +347,8 @@ class MemoryTools:
         decision = await self._gate.check(run, "memory_append", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 outcome = await asyncio.to_thread(
                     lambda: self._writer.apply(
                         (op,), actor="chat", owner_messages=messages, copy_keys=None

@@ -108,7 +108,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   reconnect, is logged and dropped: it never replaces the open chat on screen or in the disk cache, never shows its
   error there and never marks it lost, and the spinner stays until the latest selection's load ends.
 - **Pairing:** the Mac app shows a QR code with the tailnet URL and a one-time code; the phone exchanges it for a
-  device token in the Keychain.
+  pending device token in the Keychain. Only the Mac's authenticated reply completes or refuses pairing. The phone
+  checks again after it wakes; its polling budget pauses the wait without deleting the pending credential. **Check
+  again** resumes the wait. **Start over** forgets this attempt locally; a pending row can remain on the Mac until it
+  expires, or the owner can remove it in Devices. An interrupted exchange can likewise leave a pending row.
+  **Unpair this iPhone** forgets only the captured pairing, after the Mac confirms removal or rejects that exact
+  credential on a retry after a lost response. An ambiguous failure keeps the credentials for another attempt.
 - **Tailnet exposure:** maxd binds two loopback sockets: the Mac app uses 8770; only `MAX_TAILNET_PORT`
   (default 8771) is for `tailscale serve`. The second listener does not mount pairing administration or
   either local MCP endpoint. It alone reads proxy identity headers, which do not grant authorization.

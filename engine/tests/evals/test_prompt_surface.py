@@ -109,6 +109,10 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "shell_run",
         "shell_poll",
         "shell_kill",
+        # Task 331: reading a video and drawing a picture are rare; their
+        # prompt lines name them, which sends the model to ToolSearch.
+        "watch_video",
+        "generate_image",
         "vault_list",
         "fill_secret",
         "present_page",

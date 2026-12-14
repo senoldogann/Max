@@ -118,6 +118,7 @@ ROUTES: tuple[Route, ...] = (
     _route("memory-write", "PUT", "/v1/memory/{file}", "MemoryDocument", "json"),
     _route("runs-active", "GET", "/v1/runs/active", "[ActiveRun]", "json"),
     _route("run-stop", "POST", "/v1/runs/{run_id}/stop", "Void", "void"),
+    _route("run-resume", "POST", "/v1/runs/{run_id}/resume", "CreatedRun", "json"),
     _route("runs-stop", "POST", "/v1/runs/stop", "StoppedRuns", "json"),
     _route("run-events", "GET", "/v1/runs/{run_id}/events", "RunEvent", "sse"),
     _route("policy", "GET", "/v1/policy", "PermissionPolicy", "json"),
@@ -170,7 +171,6 @@ ROUTES: tuple[Route, ...] = (
 #: table test fails until it does.
 NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
-    ("POST", "/v1/runs/{run_id}/resume"): "no MaxKit call site resumes a run yet",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
@@ -182,6 +182,13 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
         "no MaxKit call site sets a schedule's model yet"
+    ),
+    ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
+    ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
+        "no MaxKit call site rotates a hook secret yet"
+    ),
+    ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
+        "no MaxKit call site removes a hook secret yet"
     ),
 }
 
@@ -257,6 +264,35 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
         ),
     ),
     _slot("activity", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot(
+        "activity",
+        "[].refusal.reason",
+        (
+            "blocked_by_policy",
+            "policy_unreadable",
+            "owner_control",
+            "hard_denied",
+            "unshowable",
+        ),
+    ),
+    _slot(
+        "activity",
+        "[].refusal.title_key",
+        (
+            "browser_open_site",
+            "browser_read_site",
+            "browser_use_control",
+            "browser_submit_form",
+            "desktop_read_app",
+            "desktop_control_app",
+            "settings_change",
+            "memory_append",
+            "memory_edit",
+            "goal_read",
+            "goal_update",
+            "generic",
+        ),
+    ),
     _slot("approvals", "[].category", _CATEGORIES),
     _slot("approvals", "[].categories[]", _CATEGORIES),
     _slot("approvals", "[].status", ("pending", "allowed", "denied", "expired")),
