@@ -35,6 +35,18 @@ public enum MenuBarStatus: Equatable, Sendable {
         }
     }
 
+    /// A token for this state that no locale changes, so a UI test can ask
+    /// for the status without comparing the words the owner reads.
+    public var accessibilityToken: String {
+        switch self {
+        case .unknown: return "unknown"
+        case .idle: return "idle"
+        case .working: return "working"
+        case .needsYou: return "needs-you"
+        case .notRunning: return "not-running"
+        }
+    }
+
     /// The glyph shown in the menu bar and next to the status line.
     public var icon: MaxIcon {
         switch self {

@@ -25,6 +25,7 @@ from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
+from maxd.ideas.store import IdeaStoreError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
@@ -312,7 +313,7 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
@@ -450,7 +451,7 @@ async def _finish_private_reply(
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run_id})
         return _Outcome(Error("malformed", str(error)), "")
-    except OSError as error:
+    except (OSError, IdeaStoreError) as error:
         logger.error(
             "text_job_commit_failed",
             extra={"run_id": run_id, "error": type(error).__name__},

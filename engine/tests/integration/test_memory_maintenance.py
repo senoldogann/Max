@@ -39,7 +39,7 @@ from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("owner-chat", "full_auto", None)
+_RUN = RunContext("owner-chat", "full_auto", None, "fixture-chat")
 
 
 def _never_refuses() -> None:
@@ -136,7 +136,7 @@ async def _scenario(tmp_path: Path) -> None:
         assert len(app.state.run_tasks) == 1
         [tidy_run] = RunStore(settings.database_path).list_in_flight()
         edit = await setup.restricted.call(
-            RunContext(tidy_run.id, "full_auto", None),
+            RunContext(tidy_run.id, "full_auto", None, tidy_run.conversation_id),
             "memory_write",
             {"file": "memory", "content": "stale rewrite"},
         )
@@ -151,10 +151,16 @@ async def _scenario(tmp_path: Path) -> None:
         rows = cast(list[JsonObject], response.json())
         assert [row["title"] for row in rows] == ["Tidy up memory"]
         assert rows[0]["engine_title_kind"] == "memory_tidy"
+        # The tidy conversation is an engine chat: out of the list
+        # (task 565), opened by id from its Activity row.
         listed = await client.get("/v1/conversations", headers=headers)
         assert listed.status_code == 200
-        assert listed.json()[0]["title_kind"] == "memory_tidy"
-        assert listed.json()[0]["preview_kind"] == "memory_tidy_prompt"
+        assert listed.json() == []
+        tidy_chat = await client.get(
+            f"/v1/conversations/{rows[0]['conversation_id']}", headers=headers
+        )
+        assert tidy_chat.json()["title_kind"] == "memory_tidy"
+        assert tidy_chat.json()["preview_kind"] == "memory_tidy_prompt"
         chat = await client.get(
             f"/v1/conversations/{rows[0]['conversation_id']}/messages", headers=headers
         )
@@ -199,7 +205,9 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         connection = provider.connections[0]
         assert connection is not None
         limited = {"X-Max-API": "3", "Authorization": f"Bearer {connection.token}"}
-        chat_token = setup.mcp.tokens.mint(RunContext("chat-run", "full_auto", None))
+        chat_token = setup.mcp.tokens.mint(
+            RunContext("chat-run", "full_auto", None, "fixture-chat")
+        )
         broad = {"X-Max-API": "3", "Authorization": f"Bearer {chat_token}"}
         assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
         assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401
