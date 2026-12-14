@@ -5,6 +5,9 @@ import SwiftUI
 
 @main
 struct MaxMacApp: App {
+    @NSApplicationDelegateAdaptor(MacLaunchDelegate.self) private var launchDelegate
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.scenePhase) private var scenePhase
     /// Shared so "Show live view" in the menu bar opens the main window's inspector.
     @State private var showInspector = false
     @State private var inspectorPanel: InspectorPanel = .live
@@ -65,12 +68,6 @@ struct MaxMacApp: App {
                 )
             }
                 .modifier(OnboardingLauncher(session: onboardingSession))
-                .task { engineInstall.startIfNeeded(agent: agentRegistration) }
-                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                    agentRegistration.refresh()
-                    loginItem.refresh()
-                    engineInstall.startIfNeeded(agent: agentRegistration)
-                }
                 // No window-wide tint: the chat reads the theme accent itself,
                 // and the light ink accent of dark mode would turn the system's
                 // white-on-tint controls unreadable.
@@ -85,6 +82,8 @@ struct MaxMacApp: App {
                 }
         }
         .defaultSize(width: 1100, height: 720)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
         .commands {
             CommandGroup(after: .help) {
                 ReportProblemMenuItem(center: reportCenter)
@@ -103,6 +102,8 @@ struct MaxMacApp: App {
                 .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 600, height: 620)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)
 
         // Its own window, not a sheet: a sheet inside the menu bar panel
@@ -113,6 +114,8 @@ struct MaxMacApp: App {
                 .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 520, height: 600)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)
 
         Settings {
@@ -124,6 +127,8 @@ struct MaxMacApp: App {
             .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 860, height: 640)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
 
         MenuBarExtra {
             MaxMenuBar(
@@ -142,11 +147,29 @@ struct MaxMacApp: App {
                 .accessibilityIdentifier("menu-bar-extra")
         }
         .menuBarExtraStyle(.window)
+        .onChange(of: launchDelegate.didFinishLaunching, initial: true) { _, launched in
+            if launched { refreshEngine() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshEngine() }
+        }
+        .onChange(of: launchDelegate.hasMainWindowRequest, initial: true) { _, requested in
+            guard requested else { return }
+            Task { @MainActor in
+                guard launchDelegate.takeMainWindowRequest() else { return }
+                openWindow.openMaxMainWindow()
+            }
+        }
+    }
+
+    private func refreshEngine() {
+        agentRegistration.refresh()
+        loginItem.refresh()
+        engineInstall.startIfNeeded(agent: agentRegistration)
     }
 }
 
-/// Help → Report a Problem…: a view of its own, because the
-/// `openWindow` action lives in the environment of a view, not the app.
+/// Help → Report a Problem… lives with the report window environment.
 private struct ReportProblemMenuItem: View {
     let center: MacReportCenter
     @Environment(\.openWindow) private var openWindow

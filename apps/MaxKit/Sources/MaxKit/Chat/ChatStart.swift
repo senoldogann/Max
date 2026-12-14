@@ -7,8 +7,10 @@ public enum ChatStartState: Equatable, Sendable {
     /// maxd answered: the live transcript, not read-only.
     case live(messages: [ChatMessage])
     /// maxd did not answer but a cache exists: the cached transcript, read-only,
-    /// with the connection error still shown.
-    case readOnly(messages: [ChatMessage], savedAt: Date, error: String)
+    /// with the connection error still shown and why it failed.
+    case readOnly(
+        messages: [ChatMessage], savedAt: Date, error: String, reason: UnreachableReason
+    )
     /// maxd did not answer and there is no usable cache: the error, on the
     /// transcript as it was.
     case failed(error: String)
@@ -20,8 +22,8 @@ let chatCacheLogger = Logger(subsystem: "dev.senoldogan.max", category: "ChatCac
 public enum ChatConnection: Equatable, Sendable {
     /// maxd answered with the conversation's messages.
     case connected([ChatMessage])
-    /// maxd did not answer; the error's words.
-    case unreachable(String)
+    /// maxd did not answer; the error's words and why it failed.
+    case unreachable(error: String, reason: UnreachableReason)
     /// maxd answered with an error, so the failure is not a lost engine:
     /// a rejected token or a response the app could not read. The
     /// error's words.
@@ -50,7 +52,7 @@ public func resolveChatStart(
         return .live(messages: messages)
     case .failed(let error):
         return .failed(error: error)
-    case .unreachable(let error):
+    case .unreachable(let error, let reason):
         switch cache {
         case .none:
             return .failed(error: error)
@@ -59,7 +61,9 @@ public func resolveChatStart(
         case .cache(let cached):
             do {
                 let messages = try chatMessages(from: cached.messages)
-                return .readOnly(messages: messages, savedAt: cached.savedAt, error: error)
+                return .readOnly(
+                    messages: messages, savedAt: cached.savedAt, error: error, reason: reason
+                )
             } catch {
                 return .failed(error: ownerFacingErrorText(for: error))
             }
