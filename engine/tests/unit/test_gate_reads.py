@@ -36,7 +36,7 @@ def _gate(
     if policy_db is not None:
         initialize_database(policy_db)
     tokens = RunTokens()
-    run = RunContext("gate-reads-run", "full_auto", None)
+    run = RunContext("gate-reads-run", "full_auto", None, "fixture-chat")
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("gate reads")
     with closing(sqlite3.connect(database)) as connection, connection:
