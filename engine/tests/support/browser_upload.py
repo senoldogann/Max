@@ -27,6 +27,9 @@ class NoDesktop:
     def identify(self, app: str | None) -> str:
         raise AssertionError("desktop not used")
 
+    def window_key(self, app: str | None) -> int | None:
+        raise AssertionError("desktop not used")
+
     def read(self, app: str | None) -> Snapshot:
         raise AssertionError("desktop not used")
 
@@ -42,7 +45,9 @@ class NoDesktop:
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("desktop not used")
 
 

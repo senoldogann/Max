@@ -51,6 +51,12 @@ class AskOwner:
         return ToolRegistry(((_ask_spec(), self.call),))
 
     async def call(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        if run.approval_mode == "full_auto" and run.schedule_id is None:
+            return ToolResult(
+                "This chat runs without clarifying questions. Take the safe part, "
+                "state any assumption, and keep every required approval.",
+                True,
+            )
         try:
             payload = _AskOwner.model_validate(arguments)
         except ValidationError:
