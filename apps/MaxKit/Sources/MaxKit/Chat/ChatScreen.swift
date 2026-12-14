@@ -11,7 +11,8 @@ import SwiftUI
 /// reply would have been, so an old failure stays with its message as the chat goes on.
 public struct ChatScreen: View {
     // Internal, not private: the scroll callbacks in
-    // `ChatScreenScroll.swift` read the session too.
+    // `ChatScreenScroll.swift` read the session too, and the run a
+    // feed row or a push asked to scroll to.
     @Bindable var session: ChatSession
     // Internal, not private: the composer area in
     // `ChatScreen+Composer.swift` reads the calendar too.
@@ -120,8 +121,11 @@ public struct ChatScreen: View {
             }
             // Opening a chat, switching to another one or coming back to it
             // lands at its end, cached or fresh, short or long.
-            .onAppear { landAtEnd(proxy) }
-            .onChange(of: session.openConversationID) { landAtEnd(proxy) }
+            .onAppear { land(proxy) }
+            .onChange(of: session.openConversationID) { land(proxy) }
+            // A feed row or a finished run's push opened this chat at
+            // one run: scroll to that run's event line (task 567).
+            .onChange(of: session.scrollRequestCount) { scrollToRun(proxy) }
             // On iOS the keyboard covers the tab bar; dragging the transcript hides it.
             .scrollDismissesKeyboard(.immediately)
             // The Mac's 1 to 4 answer the newest waiting question, but only
@@ -296,12 +300,25 @@ public struct ChatScreen: View {
     /// the waiting caption, the failure and the review button below, on the
     /// message's own side.
     private func messageRow(_ message: ChatMessage, separator: ChatTimeSeparator?) -> some View {
-        VStack(spacing: 8) {
-            if let separator {
+        // Behind `schedule_home_chat`: an engine that lists its
+        // features without it keeps today's owner bubble. Before a
+        // version check answers (saved history offline) the kind
+        // itself is the proof: an older engine never sent one.
+        let isEvent = message.isScheduledEvent && session.engineHasScheduleHomeChat != false
+        return VStack(spacing: 8) {
+            // The event line carries its own day and time, so the
+            // separator above it would say the time twice.
+            if let separator, !isEvent {
                 ChatDateSeparator(separator.label(calendar: calendar, locale: locale, now: .now))
                     .padding(.bottom, 4)
             }
-            messageBubble(message)
+            if isEvent {
+                ScheduledEventLine(
+                    scheduledEventText(message, calendar: calendar, locale: locale, now: .now)
+                )
+            } else {
+                messageBubble(message)
+            }
             queuedCaptionLine(for: message)
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)

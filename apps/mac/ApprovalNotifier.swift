@@ -31,6 +31,12 @@ final class ApprovalNotifier: NSObject {
     /// covers a tap that arrived while no root view was on screen.
     private(set) var reconnectRequestCount = 0
     private(set) var pendingReconnectRequest = false
+    /// Bumped when a finished run's notification is clicked, so the
+    /// root view can open its home chat scrolled to that run (task
+    /// 567); the pending request covers a click with no root view up.
+    /// Set in `ApprovalNotifier+RunOpen.swift`, like `failedNoticeIDs`.
+    var runOpenRequestCount = 0
+    var pendingRunOpenRequest: (conversationID: String, runID: String?)?
     /// Bumped after a decision made from a notification succeeded, so an
     /// open panel reloads without waiting for its next poll. A refused
     /// decision does not bump it: nothing was decided.
@@ -358,10 +364,14 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             completionHandler()
             return
         }
+        if content.categoryIdentifier == RunNotifier.categoryID {
+            openRunFromNotification(content.userInfo)
+            completionHandler()
+            return
+        }
         guard content.categoryIdentifier == Self.categoryID else {
-            // Another notifier's banner, such as a device asking to pair or a
-            // scheduled run that finished: bring Max forward, where the app
-            // shows its own news.
+            // Another notifier's banner, such as a device asking to pair:
+            // bring Max forward, where the app shows its own news.
             Task { @MainActor in NSApp.activate() }
             completionHandler()
             return
