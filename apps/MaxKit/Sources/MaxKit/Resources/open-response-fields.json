@@ -28,14 +28,6 @@
     "type": "ApprovalStatus"
   },
   {
-    "field": "GET /v1/approvals response 200[].icon",
-    "type": "ApprovalIcon"
-  },
-  {
-    "field": "GET /v1/approvals response 200[].title_key",
-    "type": "ApprovalTitleKey"
-  },
-  {
     "field": "GET /v1/approvals response 200[].categories[]",
     "type": "ApprovalCategory"
   },

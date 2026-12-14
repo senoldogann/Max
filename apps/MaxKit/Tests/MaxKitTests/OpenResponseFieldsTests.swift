@@ -216,10 +216,6 @@ final class OpenResponseFieldsTests: XCTestCase {
             return try activityRow("actions")
         case "GET /v1/approvals response 200[].status":
             return try approvalRow("status")
-        case "GET /v1/approvals response 200[].icon":
-            return try approvalRow("icon")
-        case "GET /v1/approvals response 200[].title_key":
-            return try approvalRow("title_key")
         case "GET /v1/approvals response 200[].categories[]":
             return try approvalRow("categories")
         case "GET /v1/approvals response 200[].category":
