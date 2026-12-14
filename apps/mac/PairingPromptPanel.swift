@@ -71,7 +71,12 @@ private struct PairingPromptView: View {
     let notifier: PairingNotifier
     @Environment(\.locale) private var locale
     /// The device the buttons may answer; set `armDelay` after it appeared.
-    @State private var armedID: Int?
+    @State private var armed: Arm?
+
+    private struct Arm: Hashable {
+        let request: PairingRequestIdentity
+        let epoch: UUID
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -88,7 +93,8 @@ private struct PairingPromptView: View {
     }
 
     private func question(for device: PendingDevice) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let arm = Arm(request: device.requestIdentity, epoch: notifier.identityEpoch)
+        return VStack(alignment: .leading, spacing: 10) {
             MaxIcon.smartphone.image
                 .renderingMode(.template)
                 .resizable()
@@ -122,24 +128,24 @@ private struct PairingPromptView: View {
             }
             HStack(spacing: 12) {
                 Spacer(minLength: 0)
-                if notifier.decidingID != nil {
+                if notifier.deciding != nil {
                     ProgressView().controlSize(.small)
                 }
-                Button("Don't pair") { answer(device, allow: false) }
+                Button("Don't pair") { answer(arm, allow: false) }
                     .accessibilityIdentifier("pairing-prompt-deny")
-                Button("Pair") { answer(device, allow: true) }
+                Button("Pair") { answer(arm, allow: true) }
                     .accessibilityIdentifier("pairing-prompt-allow")
             }
-            .disabled(notifier.decidingID != nil || armedID != device.id)
+            .disabled(notifier.deciding != nil || armed != arm)
         }
-        .task(id: device.id) {
-            armedID = nil
+        .task(id: arm) {
+            armed = nil
             do {
                 try await Task.sleep(for: Self.armDelay)
             } catch {
                 return
             }
-            armedID = device.id
+            armed = arm
         }
     }
 
@@ -156,7 +162,7 @@ private struct PairingPromptView: View {
         }
     }
 
-    private func answer(_ device: PendingDevice, allow: Bool) {
-        Task { await notifier.decide(id: device.id, allow: allow) }
+    private func answer(_ arm: Arm, allow: Bool) {
+        Task { await notifier.decide(request: arm.request, epoch: arm.epoch, allow: allow) }
     }
 }

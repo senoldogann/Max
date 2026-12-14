@@ -1,7 +1,19 @@
 import Foundation
 
+/// A pending request, not the database row number alone.
+public struct PairingRequestIdentity: Hashable, Sendable {
+    public let id: Int
+    public let createdAt: String
+}
+
+extension PendingDevice {
+    public var requestIdentity: PairingRequestIdentity {
+        PairingRequestIdentity(id: id, createdAt: createdAt)
+    }
+}
+
 /// What the Mac's pairing prompt is doing: the device it is asking about,
-/// the devices waiting behind it, and every id it has ever taken in.
+/// the devices waiting behind it, and the unexpired requests it has already taken in.
 ///
 /// A device is asked about once. It leaves the prompt when the owner
 /// answers it (`advancePairingPrompt`) or when it drops out of maxd's
@@ -11,16 +23,16 @@ import Foundation
 public struct PairingPromptState: Equatable, Sendable {
     public var asking: PendingDevice?
     public var queue: [PendingDevice]
-    public var seenIDs: Set<Int>
+    public var seen: [PairingRequestIdentity: Date]
 
-    public init(asking: PendingDevice?, queue: [PendingDevice], seenIDs: Set<Int>) {
+    public init(asking: PendingDevice?, queue: [PendingDevice], seen: [PairingRequestIdentity: Date]) {
         self.asking = asking
         self.queue = queue
-        self.seenIDs = seenIDs
+        self.seen = seen
     }
 
     /// Nothing asked, nothing waiting, nothing seen.
-    public static let empty = PairingPromptState(asking: nil, queue: [], seenIDs: [])
+    public static let empty = PairingPromptState(asking: nil, queue: [], seen: [:])
 }
 
 /// The prompt after one poll, and the devices that left maxd's pending list
@@ -42,26 +54,30 @@ public struct PairingPromptUpdate: Equatable, Sendable {
 /// in maxd's order, once each, even when a poll repeats an id. When nothing
 /// is on screen, the first queued device is asked about next.
 public func applyPendingPairings(
-    _ state: PairingPromptState, pending: [PendingDevice]
+    _ state: PairingPromptState, pending: [PendingDevice], now: Date = .now
 ) -> PairingPromptUpdate {
-    let pendingIDs = Set(pending.map(\.id))
+    let active = pending.filter { $0.expiresAt > now }
+    let pendingIDs = Set(active.map(\.requestIdentity))
     var lapsed: [PendingDevice] = []
     var asking = state.asking
-    if let current = asking, !pendingIDs.contains(current.id) {
+    if let current = asking, !pendingIDs.contains(current.requestIdentity) {
         lapsed.append(current)
         asking = nil
     }
-    lapsed.append(contentsOf: state.queue.filter { !pendingIDs.contains($0.id) })
-    var queue = state.queue.filter { pendingIDs.contains($0.id) }
-    var seenIDs = state.seenIDs
-    for device in pending where seenIDs.insert(device.id).inserted {
+    lapsed.append(contentsOf: state.queue.filter { !pendingIDs.contains($0.requestIdentity) })
+    var queue = state.queue.filter { pendingIDs.contains($0.requestIdentity) }
+    // Retain a lapsed request until its original deadline, in case a
+    // delayed poll repeats it. A different creation time remains distinct.
+    var seen = state.seen.filter { pendingIDs.contains($0.key) || $0.value > now }
+    for device in active where seen[device.requestIdentity] == nil {
+        seen[device.requestIdentity] = device.expiresAt
         queue.append(device)
     }
     if asking == nil, !queue.isEmpty {
         asking = queue.removeFirst()
     }
     return PairingPromptUpdate(
-        state: PairingPromptState(asking: asking, queue: queue, seenIDs: seenIDs),
+        state: PairingPromptState(asking: asking, queue: queue, seen: seen),
         lapsed: lapsed
     )
 }
@@ -71,7 +87,7 @@ public func applyPendingPairings(
 public func advancePairingPrompt(_ state: PairingPromptState) -> PairingPromptState {
     var queue = state.queue
     let next = queue.isEmpty ? nil : queue.removeFirst()
-    return PairingPromptState(asking: next, queue: queue, seenIDs: state.seenIDs)
+    return PairingPromptState(asking: next, queue: queue, seen: state.seen)
 }
 
 /// Whether a failed decision means the device is no longer pending on
@@ -89,14 +105,14 @@ public func isPairingNoLongerPending(_ error: Error) -> Bool {
 /// reporting it already gone. Only that id leaves: when it is on screen
 /// the next queued device is asked; when a poll already moved on while the
 /// answer was in flight, the device now on screen stays where it is.
-public func settlePairingPrompt(_ state: PairingPromptState, id: Int) -> PairingPromptState {
-    if state.asking?.id == id {
+public func settlePairingPrompt(_ state: PairingPromptState, request: PairingRequestIdentity) -> PairingPromptState {
+    if state.asking?.requestIdentity == request {
         return advancePairingPrompt(state)
     }
     return PairingPromptState(
         asking: state.asking,
-        queue: state.queue.filter { $0.id != id },
-        seenIDs: state.seenIDs
+        queue: state.queue.filter { $0.requestIdentity != request },
+        seen: state.seen
     )
 }
 
@@ -104,7 +120,7 @@ public func settlePairingPrompt(_ state: PairingPromptState, id: Int) -> Pairing
 /// the device the owner answered. Nil when the screen moved on to another
 /// device before the answer was handled, so a click never lands on a device
 /// the owner did not see.
-public func pairingAnswerTarget(_ state: PairingPromptState, id: Int) -> PendingDevice? {
-    guard let asking = state.asking, asking.id == id else { return nil }
+public func pairingAnswerTarget(_ state: PairingPromptState, request: PairingRequestIdentity) -> PendingDevice? {
+    guard let asking = state.asking, asking.requestIdentity == request else { return nil }
     return asking
 }

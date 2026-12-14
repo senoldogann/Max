@@ -37,6 +37,7 @@ struct MacDevicesSection: View {
                 .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 Button("Pair an iPhone…") {
+                    session.endPairingSheet()
                     showingPairing = true
                 }
                 .accessibilityIdentifier("devices-pair-iphone")
@@ -50,7 +51,10 @@ struct MacDevicesSection: View {
         }
         // The sheet reloads only every few seconds while open, so a device
         // approved just before Done would otherwise stay missing from the list.
-        .sheet(isPresented: $showingPairing, onDismiss: reloadAfterPairing) {
+        .sheet(isPresented: $showingPairing, onDismiss: {
+            session.endPairingSheet()
+            reloadAfterPairing()
+        }) {
             MacPairingSheet(session: session, showEngineSettings: showEngineSettings)
         }
         .confirmationDialog(

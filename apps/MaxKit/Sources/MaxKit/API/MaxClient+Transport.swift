@@ -102,7 +102,9 @@ extension MaxClient {
         let method = request.httpMethod ?? "GET"
         let started = ContinuousClock.now
         do {
-            let (data, response) = try await session.data(for: request)
+            let sameEndpoint = Self.bindsDeviceEndpoint(method: method, path: path)
+            let delegate = sameEndpoint ? DeviceEndpointRedirectGuard() : nil
+            let (data, response) = try await session.data(for: request, delegate: delegate)
             let milliseconds = Self.milliseconds(since: started)
             guard let http = response as? HTTPURLResponse else {
                 await recordHTTP(
@@ -123,7 +125,7 @@ extension MaxClient {
             }
             // Pairing state and self-removal receipts belong to the
             // requested Mac, not to an endpoint reached by a redirect.
-            if path == "v1/version" || (method == "DELETE" && path.hasPrefix("v1/devices/")) {
+            if sameEndpoint {
                 guard http.url == request.url else { throw MaxClientError.invalidResponse }
             }
             try check(response: response, body: data, requestedURL: request.url)
@@ -151,6 +153,13 @@ extension MaxClient {
             }
             throw error
         }
+    }
+
+    private static func bindsDeviceEndpoint(method: String, path: String) -> Bool {
+        path == "v1/version" || path == "v1/devices" || path == "v1/devices/self/proof-key"
+            || path == "v1/policy/challenges"
+            || path == "v1/pairing" || path.hasPrefix("v1/pairing/pending")
+            || (method == "DELETE" && path.hasPrefix("v1/devices/"))
     }
 
     /// One `http` event in the trail.
@@ -250,5 +259,17 @@ extension MaxClient {
             let text = String(decoding: body, as: UTF8.self)
             throw MaxClientError.httpError(response: http, body: text, requestedURL: requestedURL)
         }
+    }
+}
+
+/// With a redirect, the response cannot attest to the requested device
+/// endpoint. Do not send the redirected request in the first place.
+private final class DeviceEndpointRedirectGuard: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }

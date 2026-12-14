@@ -74,10 +74,8 @@ enum MacConnection {
             session.stopWatching()
             return .needsUpdate(side)
         }
-        // Enroll this Mac's device-proof key once, in the
-        // background: silent when a key already exists, when this
-        // Mac has no Touch ID, and when the engine is too old to
-        // have the route, in which case the next launch retries.
+        // Reconfirm the current local row's key without blocking chat
+        // startup. Foreground proof also checks the row before signing.
         Task {
             _ = await enrollMacProofKey(client: client, keyStore: DeviceProofKeyStore())
         }
