@@ -8,21 +8,11 @@ import XCTest
 /// one approval from `apps/uitests/fixtures/approvals.json`. The Dock badge
 /// carries the same count, but the Dock belongs to another process, so the
 /// panel's status line is the proof here.
+///
+/// Every lookup is an accessibility identifier, never a visible word: the
+/// apps are localized, and the status line carries a locale-free state token
+/// (`menu-bar-status-<state>`).
 final class MaxMacMenuBarUITests: XCTestCase {
-
-    /// Turkish labels, each the `tr` value of a shipped string.
-    private enum Label {
-        /// MaxKit's needs-you status line, "Max needs you · %lld approvals".
-        static let needsYou = "Max seni bekliyor"
-        /// MaxKit's idle status line, "Max is idle".
-        static let idle = "Max boşta"
-        /// The panel's report row, which only an open panel holds.
-        static let panelMarker = "menu-bar-report-problem"
-        /// Approval card deny button, "Deny".
-        static let deny = "Reddet"
-        /// The denied reply the fixture scripts.
-        static let deniedText = "E2E reddedildi: izin verilmedi, duruyorum."
-    }
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -34,25 +24,27 @@ final class MaxMacMenuBarUITests: XCTestCase {
         let app = try launchAskingChat()
         send(E2EHarness.outgoingText, in: app)
         XCTAssertTrue(
-            app.buttons[Label.deny].waitForExistence(timeout: 15),
+            app.buttons[E2EHarness.ID.approvalCardDeny].waitForExistence(timeout: 15),
             "the approval card did not appear. Accessibility tree:\n\(app.debugDescription)"
         )
 
         // The poller runs for the app, so the item knows this without the
         // panel ever having been opened.
         openMenuBarPanel(in: app)
-        assertStatusLine(Label.needsYou, in: app)
+        assertStatus("needs-you", in: app)
         closeMenuBarPanel(in: app)
 
-        E2EHarness.activate(app.buttons[Label.deny].firstMatch)
-        let denied = E2EHarness.transcriptElement(containingLabel: Label.deniedText, in: app)
+        let deny = app.buttons[E2EHarness.ID.approvalCardDeny]
+        E2EHarness.activate(deny.firstMatch)
+        // The card goes away only once the run ends, so this is the proof that
+        // the decision arrived; what the reply says is the approval tests' job.
         XCTAssertTrue(
-            denied.waitForExistence(timeout: 15),
+            deny.waitForNonExistence(timeout: 15),
             "denying did not end the run. Accessibility tree:\n\(app.debugDescription)"
         )
 
         openMenuBarPanel(in: app)
-        assertStatusLine(Label.idle, in: app)
+        assertStatus("idle", in: app)
     }
 
     // MARK: - Chat helpers
@@ -85,23 +77,20 @@ final class MaxMacMenuBarUITests: XCTestCase {
 
     // MARK: - Menu bar helpers
 
-    /// The panel's status line, by the words it shows. The line is one
-    /// accessibility element labeled with the status title; a plain SwiftUI
-    /// text can carry it as its value instead, so both match.
+    /// The panel's status line, by the state token its identifier carries.
     @MainActor
-    private func statusLine(containing text: String, in app: XCUIApplication) -> XCUIElement {
-        app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text))
-            .firstMatch
+    private func statusLine(_ state: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[E2EHarness.ID.menuBarStatus(state)].firstMatch
     }
 
-    /// Waits until the open panel's status line says `text`.
+    /// Waits until the open panel's status line reports `state` (`idle`,
+    /// `needs-you`, `working`, `not-running`).
     @MainActor
-    private func assertStatusLine(_ text: String, in app: XCUIApplication) {
-        let line = statusLine(containing: text, in: app)
+    private func assertStatus(_ state: String, in app: XCUIApplication) {
+        let line = statusLine(state, in: app)
         XCTAssertTrue(
             line.waitForExistence(timeout: 20),
-            "the menu bar never said '\(text)'. Accessibility tree:\n\(app.debugDescription)"
+            "the menu bar never reported \(state). Accessibility tree:\n\(app.debugDescription)"
         )
     }
 
@@ -129,7 +118,7 @@ final class MaxMacMenuBarUITests: XCTestCase {
     /// A control only the open panel holds.
     @MainActor
     private func panelMarker(in app: XCUIApplication) -> XCUIElement {
-        app.buttons[Label.panelMarker].firstMatch
+        app.buttons[E2EHarness.ID.menuBarReportProblem].firstMatch
     }
 
     /// The status item in the menu bar, which XCUITest exposes as a status

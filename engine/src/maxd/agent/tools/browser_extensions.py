@@ -43,7 +43,7 @@ _REMOVE_REFUSED = "Max did not allow removing this extension."
 _PATH = Field(
     min_length=1,
     max_length=4096,
-    description="The extension's folder, holding its manifest.json; an absolute path.",
+    description="Absolute path of the folder holding manifest.json.",
 )
 
 
@@ -100,10 +100,9 @@ class BrowserExtensionTools:
                 (
                     _spec(
                         "browser_extension_load",
-                        "Load an unpacked Chrome extension from its folder into Max's own "
-                        "browser. The owner approves the install, then whether Max loads it "
-                        "again at each start; without that second approval it is gone at the "
-                        "next start.",
+                        "Load an unpacked Chrome extension folder into Max's browser. The "
+                        "owner approves the install, then whether it reloads at each start; "
+                        "without that second approval it is gone at the next start.",
                         _Load,
                     ),
                     self.load,
@@ -111,8 +110,8 @@ class BrowserExtensionTools:
                 (
                     _spec(
                         "browser_extension_list",
-                        "List the unpacked extensions loaded into Max's own browser, with the "
-                        "id browser_extension_remove takes.",
+                        "List unpacked extensions loaded in Max's browser, with the ids "
+                        "browser_extension_remove takes.",
                         _List,
                     ),
                     self.listed,
@@ -120,8 +119,8 @@ class BrowserExtensionTools:
                 (
                     _spec(
                         "browser_extension_remove",
-                        "Remove an extension browser_extension_load loaded. It stays active "
-                        "until Max's browser restarts and is not loaded again.",
+                        "Remove an extension browser_extension_load loaded; it stays active "
+                        "until the browser restarts and is not reloaded.",
                         _Remove,
                     ),
                     self.remove,

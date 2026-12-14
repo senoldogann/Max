@@ -58,6 +58,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     # shows them replied.
     "present_items": "replied",
     "ask_owner": "replied",
+    # The secret card is part of the answer itself, like the question.
+    "request_secret": "replied",
 }
 
 

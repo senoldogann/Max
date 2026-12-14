@@ -116,6 +116,7 @@ struct MaxMenuBar: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.status.title)
+        .accessibilityIdentifier("menu-bar-status-\(session.status.accessibilityToken)")
     }
 
     /// Shown only while Max does not run in the background, with the one

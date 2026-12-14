@@ -11,9 +11,12 @@ import os
 /// stops for an approval, with no chat and possibly no window open. One loop
 /// reads the runs in flight, the waiting approvals and the feed together; the
 /// snapshots go to the notifiers that word them, so the app polls maxd in one
-/// place instead of one loop per feature. It connects on its own and reconnects
-/// when polls keep failing, because maxd may have restarted and written a new
-/// local token.
+/// place instead of one loop per feature. The notifiers run in their own task,
+/// chained one poll after the next, so the permission question or a banner can
+/// never hold the bar, the badge and the next poll (task 584: the bar stayed on
+/// needs-you with the approval already denied). It connects on its own and
+/// reconnects when polls keep failing, because maxd may have restarted and
+/// written a new local token.
 @MainActor
 @Observable
 final class MaxStatusPoller {
@@ -31,6 +34,11 @@ final class MaxStatusPoller {
     private let finishedRuns: RunNotifier
     private var client: MaxClient?
     private var pollTask: Task<Void, Never>?
+    /// The notifier work of the polls so far, chained so each poll's
+    /// notifications run after the one before it and the loop never waits
+    /// for them: the first approval of a run asks for the notification
+    /// permission, and the owner may take their time to answer.
+    private var notifierWork: Task<Void, Never>?
     private var failedPolls = 0
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "MaxStatusPoller")
 
@@ -104,10 +112,14 @@ final class MaxStatusPoller {
             return
         }
         failedPolls = 0
-        await apply(polled)
+        apply(polled)
     }
 
-    private func apply(_ polled: PolledState) async {
+    /// Publishes one poll's state, then hands its approvals and feed to the
+    /// notifiers without waiting for them. The state comes first and on its
+    /// own: what the bar, the badge and the next poll show must not depend on
+    /// a banner.
+    private func apply(_ polled: PolledState) {
         let waiting = polled.approvals.count
         runs = polled.runs
         needsYou = waiting
@@ -118,8 +130,22 @@ final class MaxStatusPoller {
             needsYou: waiting
         )
         NSApp.dockTile.badgeLabel = dockBadgeLabel(needsYou: waiting)
-        await approvals.applyPolled(polled.approvals)
-        await finishedRuns.applyPolled(polled.feed)
+        scheduleNotifierWork(polled)
+    }
+
+    /// Runs one poll's notifier work after the work of the polls before it. A
+    /// notifier marks what it has seen before it awaits anything, so the chain
+    /// still never notifies twice, and a poll that finds a new approval keeps
+    /// polling while the permission question or the banner is on screen.
+    private func scheduleNotifierWork(_ polled: PolledState) {
+        let previous = notifierWork
+        let approvals = approvals
+        let finishedRuns = finishedRuns
+        notifierWork = Task {
+            await previous?.value
+            await approvals.applyPolled(polled.approvals)
+            await finishedRuns.applyPolled(polled.feed)
+        }
     }
 
     /// No answer: the bar says Max is not running and the Dock badge clears,

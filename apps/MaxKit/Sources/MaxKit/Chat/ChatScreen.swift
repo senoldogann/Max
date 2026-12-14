@@ -11,11 +11,15 @@ import SwiftUI
 /// reply would have been, so an old failure stays with its message as the chat goes on.
 public struct ChatScreen: View {
     // Internal, not private: the scroll callbacks in
-    // `ChatScreenScroll.swift` read the run a feed row or a push
-    // asked to scroll to.
+    // `ChatScreenScroll.swift` read the session too, and the run a
+    // feed row or a push asked to scroll to.
     @Bindable var session: ChatSession
-    @Environment(\.calendar) private var calendar
-    @Environment(\.locale) private var locale
+    // Internal, not private: the composer area in
+    // `ChatScreen+Composer.swift` reads the calendar too.
+    @Environment(\.calendar) var calendar
+    // Internal, not private: the composer area in
+    // `ChatScreen+Composer.swift` reads the locale too.
+    @Environment(\.locale) var locale
     /// The open drawer hides the composer; it keeps its place so the transcript never moves.
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
     // The scroll state is internal, not private: the callbacks that write
@@ -34,11 +38,15 @@ public struct ChatScreen: View {
     /// Reply bubbles that already popped in, so scrolling never replays one.
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
-    @State private var showingBrowserSheet = false
+    // Internal, not private: the sheet is presented from
+    // `ChatScreen+Composer.swift`.
+    @State var showingBrowserSheet = false
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
-    @FocusState private var composerFocused: Bool
+    // Internal, not private: the composer in
+    // `ChatScreen+Composer.swift` binds the focus.
+    @FocusState var composerFocused: Bool
     public init(session: ChatSession) {
         self.session = session
     }
@@ -59,116 +67,6 @@ public struct ChatScreen: View {
             }
     }
 
-    /// The composer and the status lines under it, in the bottom safe-area bar so the
-    /// transcript scrolls under them. The bar has no background of its own; only the
-    /// composer's surface and the offline row keep their opaque `surface` fills.
-    private var composerArea: some View {
-        VStack(spacing: 8) {
-            if session.editingMessageID != nil {
-                ChatEditingRow(onCancel: { session.cancelEditingMessage() })
-            }
-            Composer(
-                text: draftBinding,
-                placeholder: composerPlaceholder,
-                onSend: {
-                    Task {
-                        await session.send(
-                            spoken: session.draftIsDictated,
-                            language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
-                        )
-                    }
-                },
-                onMic: { Task { await session.toggleDictation() } },
-                // A second tap while the stop is in flight is ignored by the session.
-                onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
-                dictation: session.dictation.state,
-                focusRequested: session.isComposerFocusRequested,
-                onFocused: { session.composerFocusHandled() },
-                isFocused: $composerFocused
-            )
-            .disabled(!session.canCompose)
-            dictationStatus
-            readOnlyStatus
-        }
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .padding(.top, 8)
-        .padding(.bottom, 10)
-        // On the Mac, the composer's edges line up with the transcript column.
-        .readableColumn()
-        // The card needs its shared model before it can render a frame: create
-        // it when the card first shows, and keep it with the session after.
-        .task(id: showsLiveBrowserCard(session.transcript)) {
-            if showsLiveBrowserCard(session.transcript) {
-                _ = await session.makeLiveBrowserModel()
-            }
-        }
-        .sheet(isPresented: $showingBrowserSheet) {
-            if let model = session.liveBrowserModel {
-                ChatBrowserSheet(model: model)
-            }
-        }
-    }
-
-    /// What the empty composer says: it writes as usual while Max answers,
-    /// says the message will wait while the chat is offline but can still
-    /// take one, and says Max is offline where it cannot.
-    private var composerPlaceholder: LocalizedStringResource {
-        if !session.isReadOnly { return localized("Message") }
-        return session.canCompose ? localized("Offline. Sends when Max is back.") : localized("Max is offline")
-    }
-
-    /// The text field's binding: writes go through the session so an edit clears the
-    /// dictated flag.
-    private var draftBinding: Binding<String> {
-        Binding(
-            get: { session.draft },
-            set: { session.setDraft($0) }
-        )
-    }
-
-    /// The saved-history line under the composer, with a way back to the live chat.
-    @ViewBuilder
-    private var readOnlyStatus: some View {
-        if session.isReadOnly, let savedAt = session.cacheSavedAt {
-            // One instant for the cause and for the times the line shows.
-            let now = Date.now
-            ChatOfflineRow(
-                notice: chatOfflineNotice(
-                    cause: session.lostCause(now: now),
-                    savedAt: savedAt,
-                    now: now,
-                    calendar: calendar,
-                    locale: locale
-                ),
-                isRetrying: session.isLoading,
-                onRetry: { Task { await session.start() } }
-            )
-        }
-    }
-
-    /// The session's one-time notice, as an alert the owner dismisses.
-    private var noticeBinding: Binding<Bool> {
-        Binding(
-            get: { session.notice != nil },
-            set: { isPresented in if !isPresented { session.dismissNotice() } }
-        )
-    }
-
-    /// The dictation download or failure, if any, under the composer.
-    @ViewBuilder
-    private var dictationStatus: some View {
-        if session.dictation.state == .downloading {
-            MaxTheme.text(localized("Downloading the dictation model…"), style: .caption, color: .textSecondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        } else if let error = session.dictationError {
-            ChatNotice(
-                icon: .alert, iconColor: .destructive, text: ownerFacingErrorText(for: error),
-                alignment: .leading
-            )
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        }
-    }
 
     /// The rows, then the items under them in the order `chatScrollTarget` reads them.
     private var timelineStack: some View {
@@ -247,6 +145,9 @@ public struct ChatScreen: View {
             .onChange(of: chatScrollTail(session.transcript)) { old, new in
                 followTail(from: old, to: new, proxy: proxy)
             }
+            // A tap on the waiting caption brings the pending card back
+            // into view (decision 3317).
+            .onChange(of: session.pendingCardScrollRequests) { scrollToPendingCard(proxy) }
         }
     }
 
@@ -287,9 +188,47 @@ public struct ChatScreen: View {
             ChatRecoveryRow(step: step, locale: locale)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case .approval(let approval):
-            ApprovalCard(approval: approval) { allow in
-                Task { await session.decideApproval(id: approval.id, allow: allow) }
-            }
+            pendingCardTracked(
+                ApprovalCard(approval: approval) { allow in
+                    Task { await session.decideApproval(id: approval.id, allow: allow) }
+                },
+                card: approval.status == .pending ? .approval(approval.id) : nil
+            )
+        case .secret(let request):
+            pendingCardTracked(
+                SecretRequestCard(
+                    request: request,
+                    onSave: { value in
+                        Task { await session.saveSecret(id: request.id, value: value) }
+                    },
+                    onCancel: {
+                        Task { await session.cancelSecret(id: request.id) }
+                    }
+                ),
+                card: request.status == .pending ? .secret(request.id) : nil
+            )
+        }
+    }
+
+    /// A pending card reports whether it is on screen, so the waiting
+    /// caption shows only while the card is scrolled out of view
+    /// (decision 3317: one place per thing). Half the card in the
+    /// viewport counts as on screen. A resolved card reports nothing:
+    /// it no longer waits on anybody. Leaving the lazy stack also
+    /// reports not visible, for a card scrolled far away between two
+    /// visibility callbacks.
+    @ViewBuilder
+    private func pendingCardTracked<Content: View>(
+        _ content: Content, card: PendingChatCard?
+    ) -> some View {
+        if let card {
+            content
+                .onScrollVisibilityChange(threshold: 0.5) { visible in
+                    session.pendingCardVisibilityChanged(card, visible: visible)
+                }
+                .onDisappear { session.pendingCardVisibilityChanged(card, visible: false) }
+        } else {
+            content
         }
     }
 

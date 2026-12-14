@@ -46,6 +46,7 @@ from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ApprovalMode, ScheduleOut
+from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
@@ -84,6 +85,7 @@ class RunLauncher:
         now: Callable[[], datetime],
         tabs: RunTabs | None,
         keep_awake: KeepAwake,
+        secret_broker: SecretBroker | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -92,6 +94,7 @@ class RunLauncher:
         self._desktop_ready = desktop_ready
         self._access = access
         self._broker = broker
+        self._secret_broker = secret_broker
         self._tabs = RunTabCloser(tabs)
         self._keep_awake = keep_awake
         self._shutdown_cancelled: set[asyncio.Task[None]] = set()
@@ -261,6 +264,15 @@ class RunLauncher:
         stop, the end retry) ends it instead of claiming it. A later
         stop of a failed run retries it and advances its chat.
 
+        If reading the snapshot itself fails, nothing is stopped and
+        this call resumes no chat and drains no scheduled slot: with
+        no snapshot there is no held set to resume around, so resuming
+        would start the very queued messages the owner asked to stop.
+        The pause still lifts, so the launcher is not wedged; the
+        waiting messages stay waiting until the next advance (the
+        owner's next message, a run ending) or the owner presses Stop
+        everything again, and the read error reaches the caller.
+
         The loop is owned here, not by the request, and the caller awaits
         it through a shield, as a single stop's finalization is. The
         request is cancelled in one case, a shutdown: uvicorn cancels
@@ -300,9 +312,12 @@ class RunLauncher:
     async def _stop_all_snapshot(self) -> list[str]:
         stopped: list[str] = []
         failed: list[tuple[Run, Exception]] = []
+        snapshot_read = False
         self._stopping_all += 1
         try:
-            for run in RunStore(self.settings.database_path).list_in_flight():
+            snapshot = RunStore(self.settings.database_path).list_in_flight()
+            snapshot_read = True
+            for run in snapshot:
                 try:
                     outcome = await self.stop(run.id)
                 except Exception as error:
@@ -318,10 +333,15 @@ class RunLauncher:
                     stopped.append(run.id)
         finally:
             self._stopping_all -= 1
-            held = frozenset(run.conversation_id for run, _ in failed)
-            for conversation_id in held:
-                self.advances.cancel(conversation_id)
-            self._resume_queue_except(held, 1)
+            # Only a snapshot that was read may resume the queue: a
+            # failed read has no held set, and resuming around an
+            # empty one would start the queued messages this stop
+            # everything was asked to stop (task 587).
+            if snapshot_read:
+                held = frozenset(run.conversation_id for run, _ in failed)
+                for conversation_id in held:
+                    self.advances.cancel(conversation_id)
+                self._resume_queue_except(held, 1)
         if failed:
             raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped
@@ -346,6 +366,7 @@ class RunLauncher:
                 self._broker.notify,
                 owner_visible,
                 finalize,
+                self._secret_broker,
             )
         )
         self._run_tasks[run.id] = task
@@ -554,19 +575,30 @@ class RunLauncher:
         store error leaves it waiting, propagates to the advance
         retry, and no claim passes it meanwhile, because the claim
         would take the oldest waiting message first. A held
-        scheduled run frees its concurrency place once ended.
+        scheduled run frees its concurrency place once ended. Only a
+        ``queued`` row ends here: one that has started since it was
+        held stays held and ends through its stop path, never behind
+        RunStopper's back, and its scheduled place stays taken.
         """
         held = self._held_waiting.get(conversation_id)
         if not held:
             return
         ended: list[str] = []
+        store = RunStore(self.settings.database_path)
         try:
             for run_id in list(held):
-                RunStore(self.settings.database_path).try_end_run(
+                if store.try_end_queued_run(
                     run_id, Error(code="interrupted", message=STOPPED_MESSAGE)
-                )
-                held.remove(run_id)
-                ended.append(run_id)
+                ):
+                    held.remove(run_id)
+                    ended.append(run_id)
+                    continue
+                run = store.get_run(run_id)
+                if run is None or run.status not in ("queued", "running"):
+                    # Another stop already ended it; drop it and free
+                    # any place that stop left behind.
+                    held.remove(run_id)
+                    ended.append(run_id)
         finally:
             if not held:
                 self._held_waiting.pop(conversation_id, None)
