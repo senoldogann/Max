@@ -10,6 +10,7 @@ apps. Each test here fails on that code.
 import asyncio
 import logging
 import plistlib
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -27,6 +28,10 @@ from maxd.desktop.service import DesktopError
 from maxd.schedules.models import ApprovalMode
 from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 from support.policy_fixture import PolicyFixture
+
+
+def _live() -> bool:
+    return True
 
 
 def _driver(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, mac: FakeMac) -> MacDriver:
@@ -73,7 +78,7 @@ def test_a_refused_app_is_refused_beside_a_regular_namesake(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match="refused app"):
-        driver.open("Shared")
+        driver.open("Shared", _live)
     assert mac.launches == []
 
 
@@ -85,9 +90,9 @@ def test_finder_opens_from_its_exact_coreservices_path(
     mac = FakeMac([owner], owner, installed_apps=[finder])
     driver = _driver(monkeypatch, tmp_path, mac)
 
-    assert driver.open("Finder") == "com.apple.finder"
+    assert driver.open("Finder", _live) == "com.apple.finder"
     assert mac.launches == [(True, FINDER_PATH)]
-    assert driver.open("com.apple.finder") == "com.apple.finder"
+    assert driver.open("com.apple.finder", _live) == "com.apple.finder"
 
 
 @pytest.mark.parametrize(
@@ -104,7 +109,7 @@ def test_coreservices_apps_other_than_finder_are_outside_the_folders(
     driver = _driver(monkeypatch, tmp_path, mac)
 
     with pytest.raises(DesktopError, match="outside the folders"):
-        driver.open(name if form == "name" else bundle)
+        driver.open(name if form == "name" else bundle, _live)
     assert mac.launches == []
 
 
@@ -158,13 +163,15 @@ def test_a_non_desktop_error_still_gives_focus_back_and_propagates(
     driver = _driver(monkeypatch, tmp_path, mac)
     boom = RuntimeError("boom")
 
-    def explode(path: str, background: bool, bundle_id: str) -> None:
+    def explode(
+        path: str, background: bool, bundle_id: str, sleep: Callable[[float], None]
+    ) -> None:
         mac.front = editor
         raise boom
 
     monkeypatch.setattr(mac, "launch", explode)
     with pytest.raises(RuntimeError) as caught:
-        driver.open("test.editor")
+        driver.open("test.editor", _live)
     assert caught.value is boom
     assert mac.front is owner
 
