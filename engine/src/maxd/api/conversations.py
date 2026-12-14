@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -115,6 +115,8 @@ def register_conversations(
     attachments: AttachmentStore,
     chat_deleted: Callable[[str], Awaitable[None]] | None = None,
     resume_supported: bool = True,
+    *,
+    pending_skills: Callable[[str], Mapping[str, str]] | None = None,
 ) -> None:
     """Register conversation and message-listing routes.
 
@@ -203,4 +205,5 @@ def register_conversations(
             conversation,
             attachments.by_message(conversation_id),
             resume_supported,
+            pending_skills=pending_skills,
         )

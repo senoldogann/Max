@@ -186,6 +186,7 @@ class McpConnection:
 
     url: str
     token: str = field(repr=False)
+    private_diagnostics: bool = False
 
     def __post_init__(self) -> None:
         parsed = urlsplit(self.url)
