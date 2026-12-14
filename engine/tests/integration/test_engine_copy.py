@@ -16,6 +16,7 @@ from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.db import connect, initialize_database
 from maxd.store.migrations import MIGRATIONS
+from support.run_store import finish_run
 
 
 def test_a_preexisting_exact_title_stays_owner_text_on_migration(tmp_path: Path) -> None:
@@ -69,8 +70,7 @@ def test_provider_mismatch_is_structured_in_activity_and_sse(tmp_path: Path) -> 
     runs = RunStore(settings.database_path)
     run = runs.create_run(title.id)
     legacy = "Schedule requires claude-subscription; Max is configured for scripted."
-    runs.append_event(run.id, Error("unavailable", legacy))
-    runs.finish_run(run.id, "error")
+    finish_run(runs, run.id, Error("unavailable", legacy))
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,

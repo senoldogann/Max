@@ -171,7 +171,7 @@ async def wait_sends(sender: RecordingSender, count: int) -> None:
 
 async def settle(fixture: PushFixture) -> None:
     """Wait for the run tasks, which push after the run is stored, then their pushes."""
-    await drain(fixture.launcher.tasks)
+    await drain(set(fixture.launcher.tasks))
     await fixture.notifier.wait_idle()
 
 
