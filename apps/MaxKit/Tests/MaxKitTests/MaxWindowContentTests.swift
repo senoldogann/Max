@@ -86,12 +86,28 @@
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
 
+        /// The real line the offline chat shows, worded by the same function
+        /// the screen uses, so its length is the owner's, not the test's.
         private var offlineLine: some View {
             VStack {
                 Spacer(minLength: 0)
-                ChatOfflineRow(savedText: "now", isRetrying: false, onRetry: {})
+                ChatOfflineRow(
+                    notice: chatOfflineNotice(
+                        cause: .macAsleep(lastSeenAt: noticeDate),
+                        savedAt: noticeDate,
+                        now: noticeDate,
+                        calendar: Calendar(identifier: .gregorian),
+                        locale: Locale(identifier: "en")
+                    ),
+                    isRetrying: false,
+                    onRetry: {}
+                )
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+
+        private var noticeDate: Date {
+            Date(timeIntervalSince1970: 1_800_000_000)
         }
 
         private func size(of view: some View, in proposal: CGSize) -> CGSize {

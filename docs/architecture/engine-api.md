@@ -159,7 +159,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   repo or the phone.
 - **Settings:** each setting comes from its `MAX_*` environment variable, then `<data_dir>/settings.json`
   (version 1, strict schema), then the default; an empty environment variable or file value counts as unset.
-  The file holds only `provider`, `opencode_go_model`, `public_url`, `tailnet_port` and the three APNs ids; it
+  The file holds only `provider`, `opencode_go_model`, `claude_model`, `claude_effort`, `public_url`, `tailnet_port` and the three APNs ids; it
   never holds `data_dir`, `log_dir`, `host`, `port`, a key or a token, which stay in the environment or the
   Keychain. Only maxd writes it: `GET /v1/settings` returns the values, their source and `file_problem` (null
   when the file is fine; otherwise `path`, `setting` and `reason`, never a value; the name is `setting`, not
