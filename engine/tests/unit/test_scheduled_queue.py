@@ -1,4 +1,4 @@
-"""A failed durable enqueue cannot lose a slot or leave a partial conversation."""
+"""A failed durable enqueue cannot lose a slot or leave a partial run."""
 
 import sqlite3
 from contextlib import closing
@@ -36,7 +36,9 @@ def test_a_failed_insert_does_not_consume_the_slot(tmp_path: Path) -> None:
         enqueue(db, message)
     with closing(connect(db)) as conn, conn:
         assert conn.execute("SELECT last_slot FROM schedules").fetchall() == [(None,)]
-        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone() == (0,)
+        # The one conversation is the dedicated home chat created
+        # with the schedule (task 566); the failed claim added none.
+        assert conn.execute("SELECT COUNT(*) FROM conversations").fetchone() == (1,)
         assert conn.execute("SELECT COUNT(*) FROM messages").fetchone() == (0,)
         conn.execute("DROP TRIGGER reject_run")
     assert enqueue(db, message) is not None

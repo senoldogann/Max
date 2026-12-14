@@ -22,6 +22,7 @@ from fastapi import FastAPI
 
 from maxd.api import create_app
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
@@ -32,7 +33,11 @@ class HangingProvider:
     """Streams one text delta and then never yields again."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta(text="partial")
         await asyncio.Event().wait()

@@ -11,7 +11,8 @@ import dataclasses
 import logging
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
-from maxd.browser.modes import MODE_OWNER, BrowserMode, ModeStore
+from maxd.browser.driver.extensions import ExtensionLoader
+from maxd.browser.modes import MODE_OWN, MODE_OWNER, BrowserMode, ModeStore
 from maxd.browser.pool import SessionFactory, SessionPool
 from maxd.browser.view import BrowserView
 from maxd.live.handoff import OwnerControl
@@ -125,6 +126,15 @@ class BrowserService:
         """How many ended runs still hold their tab open for the owner."""
         return len(self._keep)
 
+    @property
+    def extensions(self) -> ExtensionLoader:
+        """The unpacked extensions of Max's own profile (task 560).
+
+        Extensions live in Max's Chrome, never the owner's, so this always
+        reads the own-mode session, whichever mode new work goes to.
+        """
+        return self._pool.session_for(MODE_OWN).extensions
+
     def has_tab(self, run_id: str) -> bool:
         """Whether this run still owns a tab, in either mode's session."""
         return any(session.has_page(run_id) for session in self._pool.made())
@@ -135,7 +145,8 @@ class BrowserService:
         Set when a human check is left unfinished for the owner; the tab then
         outlives the run by ``handoff_keep_seconds``.
         """
-        self._held.add(run_id)
+        if not self._closed and run_id not in self._keep and self.has_tab(run_id):
+            self._held.add(run_id)
 
     def release_hold(self, run_id: str) -> None:
         """The owner no longer needs the run's tab after it ends."""

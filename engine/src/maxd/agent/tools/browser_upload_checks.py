@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import ElementHandle, FileChooser
 
 from maxd.agent.tools.browser_read import changed
-from maxd.agent.tools.gate import GateDecision
+from maxd.agent.tools.gate import GateDecision, refusal_off_loop
 from maxd.agent.tools.registry import ToolResult
 from maxd.approvals.summary import site_origin
 from maxd.browser.driver import (
@@ -224,6 +224,6 @@ async def recheck(
             return ToolResult(f"The browser could not give the page the files: {error}.", True)
         if count > 1 and not multiple:
             return ToolResult(single_file_refusal(count), True)
-    if denied := decision.refusal("Max did not allow this upload."):
+    if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
         return ToolResult(denied, True)
     return None

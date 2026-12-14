@@ -9,6 +9,7 @@ from maxd.store import ConversationStore, RunStore, db
 from maxd.store.chat_queue import accept_chat_message
 from maxd.store.conversation_delete import delete_conversation
 from maxd.store.run_wake import RunChangeWaiter
+from support.run_store import finish_run
 
 
 def test_deleting_a_chat_wakes_its_runs_readers(tmp_path: Path) -> None:
@@ -17,8 +18,7 @@ def test_deleting_a_chat_wakes_its_runs_readers(tmp_path: Path) -> None:
     chat = ConversationStore(path).create_conversation(None)
     runs = RunStore(path)
     run = runs.create_run(chat.id)
-    runs.append_event(run.id, Done())
-    runs.finish_run(run.id, "done")
+    finish_run(runs, run.id, Done())
 
     async def scenario() -> None:
         with RunChangeWaiter(path, run.id) as waiter:

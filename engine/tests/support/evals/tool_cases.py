@@ -15,6 +15,7 @@ from dataclasses import dataclass
 
 from maxd.json_types import JsonValue
 from maxd.providers.base import ChatMessage, ToolCall
+from maxd.schedules.models import ApprovalMode
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +37,7 @@ class ToolCase:
     id: str
     failure: str
     history: tuple[ChatMessage, ...]
+    approval_mode: ApprovalMode
     expect: tuple[ExpectedCall, ...]
     forbid: tuple[str, ...]
     xfail: str | None

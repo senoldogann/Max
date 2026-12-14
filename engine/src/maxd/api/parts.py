@@ -14,7 +14,9 @@ from maxd.live.handoff import OwnerControl
 from maxd.memory import MemoryFiles
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.scheduler import SystemClock
+from maxd.secret_requests.broker import SecretBroker
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
 from maxd.store.goals import GoalStore, ScheduleStore
 
@@ -35,6 +37,7 @@ class EngineParts:
     pairing: Pairing
     sessions: DeviceSessions
     approval_broker: ApprovalBroker
+    secret_broker: SecretBroker
     launcher: RunLauncher
     goals: GoalStore
     ideas: IdeaGeneration
@@ -43,3 +46,5 @@ class EngineParts:
     browser: BrowserService
     #: Who holds control of each run; shared with the run's tools through the browser service.
     owner_control: OwnerControl
+    #: Who holds each run's event stream; the push notifier reads it.
+    run_watchers: RunWatchers
