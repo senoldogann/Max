@@ -74,9 +74,12 @@
   files in hidden folders, anything in Max's data folder other than the run's own downloads, and a path
   the card cannot show exactly as spelled (a double space, a tab, a control character, or run-download
   names that together overflow the card's Files row) are refused before the gate,
-  and a link is judged by its target; the files are resolved again after the gate decides, then read into
-  memory once, as buffers the browser gets instead of paths, under a 48 MiB cap on the call's total
-  (Playwright refuses buffers totalling 50 MiB), summed from the planned sizes before the gate and kept
+  and a symbolic link is judged by its target. Every file, including a run download, must have exactly
+  one hard link during planning and on the open file descriptor before any bytes are read. Each check
+  only sees the link count at that instant; it does not prove where the file came from or that its
+  contents stayed the same. The files are resolved again after the gate decides, then read into memory
+  once, as buffers the browser gets instead of paths, under a 48 MiB cap on the call's total (Playwright
+  refuses buffers totalling 50 MiB), summed from the planned sizes before the gate and kept
   as a running total while reading. No file I/O of an upload path runs on the event loop: resolving,
   stating, re-spelling and reading run on one dedicated single-worker thread under a named timeout (5 s
   for the checks, 30 s for the read), because a macOS privacy dialog can block the syscall; a timeout
