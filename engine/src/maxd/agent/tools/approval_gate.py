@@ -16,9 +16,9 @@ from collections.abc import Callable
 from contextvars import ContextVar
 from dataclasses import replace
 from time import perf_counter
+from typing import Protocol
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.gate_categories import (
     always_asks,
@@ -82,12 +82,14 @@ _ASKED: ContextVar[bool] = ContextVar("max_gate_asked", default=False)
 _RESOLUTION: ContextVar[ApprovalResolution | None] = ContextVar("max_gate_resolution", default=None)
 #: Why this check refused: Block, unreadable policy, ended, hard deny, owner.
 _REASON: ContextVar[GateReason | None] = ContextVar("max_gate_reason", default=None)
-
 _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
 _REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
-
 _ENDED = "This run has ended. The action was not taken."
+
+
+class RunLiveness(Protocol):
+    def is_live(self, run: RunContext) -> bool: ...
 
 
 def _redacted_presentation(
@@ -127,7 +129,7 @@ def _redacted_details(run: RunContext, details: JsonObject) -> JsonObject:
 
 
 class ApprovalGate:
-    def __init__(self, broker: ApprovalBroker, tokens: RunTokens, policy: PolicyStore) -> None:
+    def __init__(self, broker: ApprovalBroker, tokens: RunLiveness, policy: PolicyStore) -> None:
         self.broker = broker
         self.tokens = tokens
         self.policy = policy

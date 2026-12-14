@@ -17,7 +17,8 @@ from maxd.agent.prompt import (
     chat_working_prompt,
 )
 from maxd.api.chat_advance import ChatAdvances
-from maxd.api.chat_history import chat_history
+from maxd.api.chat_history import chat_history, current_chat_attachments
+from maxd.api.go_run import GoTools, PublicGoPrompt
 from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
@@ -55,6 +56,7 @@ from maxd.store import ConversationStore, Message, Run, RunStore
 from maxd.store.chat_queue import (
     accept_chat_message,
     claim_next_chat_message,
+    current_chat_text,
     finish_chat_message,
     waiting_chats,
 )
@@ -90,6 +92,8 @@ class RunLauncher:
         tabs: RunTabs | None,
         keep_awake: KeepAwake,
         secret_broker: SecretBroker | None = None,
+        *,
+        go_tools: GoTools | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -97,6 +101,7 @@ class RunLauncher:
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
+        self._go_tools = go_tools
         self._broker = broker
         self._secret_broker = secret_broker
         self._tabs = RunTabCloser(tabs)
@@ -506,7 +511,7 @@ class RunLauncher:
         Raises ``EngineClosing`` once shutdown has begun, before anything is written.
         """
         self.refuse_when_closing()
-        if self.provider is None:
+        if self.provider is None or self.settings.provider == "opencode-go":
             return None
         chat = ConversationStore(self.settings.database_path).engine_conversation(
             job.title, job.title_kind
@@ -717,9 +722,28 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(
-            system_zone, history, run.approval_mode, False, self.settings.claude_choice
-        )
+        if self.settings.provider == "opencode-go":
+            # Go gets only the current message, never the history built
+            # above (steered corrections included): a follow-up restates
+            # what it needs (task 374).
+            current = current_chat_text(self.settings.database_path, run)
+            if current is None:
+                failure = StartFailure("No current Go chat message was found.", False)
+            prompt = PublicGoPrompt(
+                current or "",
+                with_tools=self._go_tools is not None,
+                attachments=current_chat_attachments(
+                    self.settings.database_path,
+                    self.settings.attachments_dir,
+                    run.conversation_id,
+                    run.id,
+                ),
+            )
+            plan = RunPlan(prompt, self._go_tools, keep_event, self.settings.claude_choice)
+        else:
+            plan = self._chat_plan(
+                system_zone, history, run.approval_mode, False, self.settings.claude_choice
+            )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def _start_claimed_schedule(self, run: Run) -> None:
@@ -740,8 +764,28 @@ class RunLauncher:
             self._chat_plan,
             self._choice,
         )
+        plan = claim.plan
+        if self.settings.provider == "opencode-go":
+            # Go gets only the snapshotted schedule prompt and no tools
+            # (task 374); the claim's desktop/provider failure stands.
+            current = current_chat_text(self.settings.database_path, run)
+            plan = RunPlan(
+                PublicGoPrompt(
+                    current or "",
+                    with_tools=False,
+                    attachments=current_chat_attachments(
+                        self.settings.database_path,
+                        self.settings.attachments_dir,
+                        run.conversation_id,
+                        run.id,
+                    ),
+                ),
+                None,
+                keep_event,
+                claim.plan.choice,
+            )
         self._scheduled.track(run.id)
-        plan = replace(claim.plan, due=self._scheduled.take_due(run.id))
+        plan = replace(plan, due=self._scheduled.take_due(run.id))
         self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:

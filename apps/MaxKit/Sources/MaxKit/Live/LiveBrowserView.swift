@@ -242,9 +242,12 @@ public final class LiveViewModel: Identifiable {
     }
 }
 
-/// Shows the newest live browser frame, or why there is none.
+/// Shows the newest live browser frame, or why there is none. A tap on the
+/// frame, or the expand control on it, opens the full-screen viewer on the
+/// same stream.
 public struct LiveBrowserView: View {
     @Bindable private var model: LiveViewModel
+    @State private var isViewerOpen = false
 
     public init(model: LiveViewModel) {
         self.model = model
@@ -258,15 +261,27 @@ public struct LiveBrowserView: View {
                 model.browserState.display == .live
             {
                 VStack(alignment: .leading, spacing: 8) {
-                    Image(image, scale: 1, label: Text("Browser", bundle: .module))
-                        .resizable()
-                        .scaledToFit()
-                        .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
-                        .overlay {
-                            if model.canSendInput {
-                                captureOverlay(image: image)
+                    ZStack(alignment: .topTrailing) {
+                        Image(image, scale: 1, label: Text("Browser", bundle: .module))
+                            .resizable()
+                            .scaledToFit()
+                            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
+                            .overlay {
+                                if model.canSendInput {
+                                    captureOverlay(image: image)
+                                }
                             }
+                            .contentShape(Rectangle())
+                            // While the owner holds the run, a tap goes to the
+                            // page through the capture overlay, not the viewer.
+                            .onTapGesture {
+                                if !model.canSendInput { isViewerOpen = true }
+                            }
+                        if !isViewerOpen {
+                            LiveExpandButton { isViewerOpen = true }
+                                .padding(8)
                         }
+                    }
                     caption(frame: frame)
                     LiveControlControls(model: model)
                 }
@@ -289,6 +304,16 @@ public struct LiveBrowserView: View {
             LiveViewVisibility.shared.viewDisappeared()
             Task { await model.stop() }
         }
+        #if os(iOS)
+            .fullScreenCover(isPresented: $isViewerOpen) {
+                LiveBrowserViewer(model: model)
+            }
+        #else
+            .sheet(isPresented: $isViewerOpen) {
+                LiveBrowserViewer(model: model)
+                    .frame(minWidth: 900, minHeight: 560)
+            }
+        #endif
     }
 
     private var retry: MaxStateAction {

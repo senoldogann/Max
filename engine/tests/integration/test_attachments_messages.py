@@ -17,7 +17,7 @@ from maxd.settings import Settings
 from maxd.store import RunStore, connect
 from maxd.store.attachments import AttachmentStore
 from support.attachments import jpeg, pdf, png, text_file
-from support.attachments_api import RecordingProvider, client_for
+from support.attachments_api import RecordingProvider, client_for, go_provider
 from support.attachments_api import conversation as _conversation
 from support.attachments_api import upload as _upload
 from support.attachments_api import wait_finished as _wait_finished
@@ -133,9 +133,9 @@ def test_every_unclaimable_id_answers_422_and_starts_no_run(tmp_path: Path) -> N
 
 
 def test_a_provider_that_cannot_read_the_file_refuses_it_by_name(tmp_path: Path) -> None:
-    provider = RecordingProvider()
+    bodies: list[bytes] = []
     settings = Settings(data_dir=tmp_path, provider="opencode-go")
-    client = client_for(settings, provider)
+    client = client_for(settings, go_provider(bodies))
     with client:
         conversation = _conversation(client)
         photo = _upload(client, conversation, png(4, 4, metadata=False), "photo.png")
@@ -154,8 +154,12 @@ def test_a_provider_that_cannot_read_the_file_refuses_it_by_name(tmp_path: Path)
         )
         assert posted.status_code == 201
         _wait_finished(settings, str(posted.json()["run_id"]))
-        history = provider.calls[-1]
-        assert history[-1].attachments[0].data == b"# Notes\nbuy milk"
+        # The text file reaches Go fenced in front of the current message,
+        # the only turn a Go run sends (task 374).
+        [body] = bodies
+        assert b"<max_attachment" in body
+        assert b"# Notes\\nbuy milk" in body
+        assert b"summarize" in body
 
 
 def test_the_sweep_deletes_stale_uploads_and_repairs_a_broken_pair(tmp_path: Path) -> None:

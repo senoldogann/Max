@@ -12,9 +12,12 @@ import pytest
 from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
+from maxd.api.go_run import GO_CHAT_PROMPT
 from maxd.desktop.service import DesktopError
 from maxd.providers.base import ChatMessage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
+from maxd.providers.opencode_go import OpenCodeGo
+from maxd.providers.secrets import Secrets
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore, connect
@@ -253,18 +256,40 @@ def test_blocked_schedule_runs_once_after_the_provider_is_fixed(
 
         await clock.advance("2026-12-10T09:05:00Z")
         fixed = Settings(data_dir=tmp_path, provider="opencode-go")
-        fixed_app = create_app(fixed, provider)
-        async with fixed_app.router.lifespan_context(fixed_app):
-            assert await clock.slept() == 60.0
-            [run_id] = run_ids(settings)
-            await wait_done(settings, run_id)
-            run = RunStore(settings.database_path).get_run(run_id)
-            assert run is not None and run.status == "done"
-            assert run.schedule_id == schedule_id and run.provider == "opencode-go"
-            assert provider.messages == [[ChatMessage(role="user", text="Tell me")]]
-            await clock.advance("2026-12-10T09:06:00Z")
-            assert await clock.slept() == 60.0
-            assert run_ids(settings) == [run_id]
+        # Task 374: a Go run fails closed unless the provider really is
+        # OpenCode Go on a standalone public prompt, so the fixed app gets
+        # the real provider over a mock wire, not the recording double the
+        # red PR #381 suite still injected here.
+        bodies: list[dict[str, object]] = []
+
+        def intercept(request: httpx.Request) -> httpx.Response:
+            bodies.append(json.loads(request.content))
+            choice = json.dumps(
+                {"choices": [{"delta": {"content": "Done."}, "finish_reason": "stop"}]}
+            )
+            return httpx.Response(200, text=f"data: {choice}\n\ndata: [DONE]\n\n")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(intercept)) as remote:
+            go = OpenCodeGo(remote, Secrets({"MAX_OPENCODE_GO_KEY": "fake-key"}, None), "fake", ())
+            fixed_app = create_app(fixed, go)
+            async with fixed_app.router.lifespan_context(fixed_app):
+                assert await clock.slept() == 60.0
+                [run_id] = run_ids(settings)
+                await wait_done(settings, run_id)
+                run = RunStore(settings.database_path).get_run(run_id)
+                assert run is not None and run.status == "done"
+                assert run.schedule_id == schedule_id and run.provider == "opencode-go"
+                # Only the schedule prompt leaves, tool-free, under the
+                # standalone Go system prompt: no history, memory or tools.
+                assert len(bodies) == 1
+                assert bodies[0]["messages"] == [
+                    {"role": "system", "content": GO_CHAT_PROMPT},
+                    {"role": "user", "content": "Tell me"},
+                ]
+                assert "tools" not in bodies[0]
+                await clock.advance("2026-12-10T09:06:00Z")
+                assert await clock.slept() == 60.0
+                assert run_ids(settings) == [run_id]
         schedule = ScheduleStore(settings.database_path).get(schedule_id)
         assert schedule is not None and schedule.last_slot == parse_time("2026-12-10T09:00:00Z")
 
