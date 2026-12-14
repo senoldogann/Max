@@ -20,6 +20,7 @@ from playwright.async_api import Download, ElementHandle, FileChooser, FilePaylo
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
+from maxd.browser.driver.drop import PageDrops
 from maxd.browser.driver.files_logic import (
     chooser_notice,
     clip_to_viewport,
@@ -76,6 +77,7 @@ class RunFiles:
         self._max_bytes = config.max_download_bytes
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
+        self._drops = PageDrops(config.action_timeout_ms)
         self._note = note
         self._saving: dict[str, dict[asyncio.Task[None], str]] = {}
         self._started: dict[str, int] = {}
@@ -263,6 +265,12 @@ class RunFiles:
     ) -> None:
         """Give ``files`` straight to the captured file input (see inputs.py)."""
         await self._inputs.fill_file_input(handle, files, refusal)
+
+    async def drop_files(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
+        """Drop ``files`` on the captured drop zone (task 504, see drop.py)."""
+        await self._drops.give(handle, files, refusal)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""
