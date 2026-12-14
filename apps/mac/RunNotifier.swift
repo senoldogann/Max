@@ -3,6 +3,7 @@ import Foundation
 import MaxKit
 import Observation
 import os
+import UserNotifications
 
 /// Tells the owner when scheduled work ends.
 ///
