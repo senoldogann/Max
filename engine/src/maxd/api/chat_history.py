@@ -117,3 +117,24 @@ def chat_history(
             database_path, conversation_id, window.summary, window.summary_through
         )
     return window.messages
+
+
+def current_chat_attachments(
+    database_path: Path, attachments_root: Path, conversation_id: str, run_id: str
+) -> tuple[PromptAttachment, ...]:
+    """The files the message this run answers carried, with their content.
+
+    The Go run plan sends only that one message, never the history
+    :func:`chat_history` built, so it needs that message's files on their
+    own: a text file then travels fenced and an image or PDF the provider
+    cannot read errors, instead of either being silently dropped.
+    """
+    messages = ConversationStore(database_path).list_messages(conversation_id)
+    current = next(
+        (message for message in messages if message.run_id == run_id and message.role == "user"),
+        None,
+    )
+    if current is None:
+        return ()
+    records = AttachmentStore(database_path, attachments_root).by_message(conversation_id)
+    return load_attachments(attachments_root, records.get(current.id, ()))
