@@ -26,7 +26,7 @@ from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import ApprovalTargetChangedError, BrowserDriverError, RawSnapshot
 from maxd.browser.snapshot import SnapshotLine, filled_fields, parse_snapshot
 from maxd.json_types import JsonObject
-from maxd.local_network import is_local_address, is_local_url
+from maxd.local_network import served_locally
 from maxd.teardown import finish_teardown
 
 type _Send = Callable[[str, JsonObject], Awaitable[JsonObject]]
@@ -412,9 +412,7 @@ class ApprovedRead:
     local: bool
 
     def verify(self, url: str, server: str | None) -> None:
-        if not self.local and (
-            is_local_url(url) or (server is not None and is_local_address(server))
-        ):
+        if not self.local and served_locally(url, server):
             raise ApprovalTargetChangedError(MOVED_TO_LOCAL)
         if url != self.url:
             raise ApprovalTargetChangedError(TARGET_CHANGED)

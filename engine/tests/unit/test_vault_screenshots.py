@@ -43,7 +43,7 @@ class _FailingView:
     async def current_url(self) -> str:
         raise BrowserDriverError("the tab is gone")
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         raise BrowserDriverError("the tab is gone")
 
 

@@ -44,7 +44,7 @@ async def gated_read(
         previous = view.token()
         try:
             url = await view.current_url()
-            served_locally = await view.served_locally()
+            served_locally = await view.served_locally(url)
         except BrowserDriverError:
             url = None  # The lazy browser has not started yet.
             served_locally = False

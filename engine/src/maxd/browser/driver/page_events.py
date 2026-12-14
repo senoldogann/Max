@@ -59,6 +59,13 @@ def background_notice(url: str) -> str:
     )
 
 
+def too_many_tabs_notice(url: str, limit: int) -> str:
+    return (
+        f"The page opened another tab: {url}. Max closed it, because this run already "
+        f"has {limit} tabs open; close one with browser_tabs if you need that address."
+    )
+
+
 def fell_back_notice(url: str) -> str:
     return f"The tab Max was working in closed. Max is back on the previous tab: {url}."
 

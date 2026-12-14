@@ -23,6 +23,7 @@ from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
+from maxd.browser.driver.link_reach import with_link_reach
 from maxd.browser.driver.page_events import PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
@@ -254,11 +255,16 @@ class ChromeSession(RunTabs):
             self._issued_refs[run_id] = parse_snapshot_refs(snapshot.text)
             return snapshot
 
-    async def approved_snapshot(self, run_id: str, approved: ApprovedRead) -> RawSnapshot:
+    async def approved_snapshot(
+        self, run_id: str, approved: ApprovedRead, links: bool = False
+    ) -> RawSnapshot:
+        """The snapshot of the approved page; ``links`` adds where links can be reached."""
         async with self._lock:
             page = await self._page_for(run_id)
             async with guard_read(page, self._events, approved):
                 snapshot = await self._snapshot(run_id, page)
+                if links:
+                    snapshot = await with_link_reach(page, snapshot)
             self._issued_refs[run_id] = parse_snapshot_refs(snapshot.text)
             return snapshot
 

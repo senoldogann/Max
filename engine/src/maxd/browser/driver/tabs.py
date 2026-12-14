@@ -10,12 +10,20 @@ import asyncio
 from playwright.async_api import BrowserContext, Page
 
 from maxd.browser.driver.files import RunFiles
-from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
+from maxd.browser.driver.page_events import (
+    PageEvents,
+    background_notice,
+    fell_back_notice,
+    too_many_tabs_notice,
+)
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import close_pages, open_background_page
 from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
 from maxd.browser.watch import TabWatch
+
+#: The most tabs one run keeps open at once, its first tab and popups included.
+MAX_RUN_TABS = 8
 
 
 class TabBookkeeping:
@@ -57,9 +65,18 @@ class TabBookkeeping:
         self._crashed.append(page)
 
     def _on_popup(self, run_id: str, opener: Page, popup: Page) -> None:
-        """A run's tab opened another: adopt it when the run's action did it."""
+        """A run's tab opened another: adopt it when the run's action did it.
+
+        A run that already holds ``MAX_RUN_TABS`` tabs gets no more: the new
+        one is closed and the run is told (review-523-r1).
+        """
         if not self._pages.owns(run_id, opener):
             self._events.close_unowned(popup)
+            return
+        if len(self._pages.tabs(run_id)) >= MAX_RUN_TABS:
+            self._events.close_unowned(popup)
+            self._events.claim_expected(run_id)
+            self._events.note(run_id, too_many_tabs_notice(popup.url, MAX_RUN_TABS))
             return
         popup.on("crash", self._mark_crashed)
         self._watch(run_id, popup)

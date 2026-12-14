@@ -1,6 +1,6 @@
 {
   "name": "browser_links",
-  "description": "List the current page's links: ref, text and absolute URL. Hidden links are left out; scroll to one marked [off view] before clicking it.",
+  "description": "List the page's links (ref, text, absolute URL) minus aria-hidden, boxless or unreachable ones; styling may hide others. Scroll to [off view] links before clicking.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {

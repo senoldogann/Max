@@ -21,7 +21,7 @@ from maxd.browser.snapshot import fence_untrusted
 from maxd.browser.view.errors import error_line
 from maxd.browser.view.notices import withheld
 from maxd.browser.view.render import PreviousView, render_links
-from maxd.local_network import is_local_address, is_local_url
+from maxd.local_network import is_engine_url, is_local_url, served_locally
 
 _URL_CHARS = 300
 
@@ -37,8 +37,7 @@ class ViewToken:
 
 
 def _tab_is_local(tab: RunTab) -> bool:
-    served = tab.served_from
-    return is_local_url(tab.url) or (served is not None and is_local_address(served))
+    return served_locally(tab.url, tab.served_from)
 
 
 def render_tabs(tabs: Sequence[RunTab], url: str, nonce: str) -> str:
@@ -79,7 +78,9 @@ class NavigationView:
     async def _full_view(self, gate_saw_local: bool) -> str:
         raise NotImplementedError
 
-    async def _approved_snapshot(self, approved: ApprovedRead) -> tuple[RawSnapshot, ViewToken]:
+    async def _approved_snapshot(
+        self, approved: ApprovedRead, links: bool = False
+    ) -> tuple[RawSnapshot, ViewToken]:
         raise NotImplementedError
 
     def _issue_found(self, snapshot: RawSnapshot, refs: Sequence[str], token: ViewToken) -> None:
@@ -119,7 +120,7 @@ class NavigationView:
 
     async def links(self, limit: int, approved: ApprovedRead) -> str:
         """The whole page's web links; the refs shown become actable, the diff base stays."""
-        snapshot, token = await self._approved_snapshot(approved)
+        snapshot, token = await self._approved_snapshot(approved, links=True)
         notes = self._notes(snapshot.url)
         found = render_links(snapshot, limit, secrets.token_hex(8))
         self._issue_found(snapshot, found.refs, token)
@@ -137,12 +138,18 @@ class NavigationView:
         """Wait for visible text, then the settled view of wherever the tab is.
 
         A page on the owner's network the gate did not judge is withheld,
-        and then whether the text showed is not said either.
+        and then whether the text showed is not said either: the wait ends
+        as soon as the tab reaches such a page, so its length says nothing.
         """
         self._sync_refs()
         self._bump()
+        ports = self._session.engine_ports
+
+        def leaves(url: str, served: str | None) -> bool:
+            return is_engine_url(url, ports) or (not approved.local and served_locally(url, served))
+
         try:
-            found = await self._session.wait_text(self._run_id, text, timeout_s)
+            found = await self._session.wait_text(self._run_id, text, timeout_s, leaves)
             token = self.token()
             snapshot = await self._session.snapshot(self._run_id)
         except BrowserDriverError as error:

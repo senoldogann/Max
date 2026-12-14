@@ -79,9 +79,11 @@ class _Session(ChromeSession):
         return self._events
 
     def record(self, page: _Page) -> None:
+        """Give the run ``page``, served from a public address as a real page would be."""
         tab = cast(Page, page)
         self._pages.record(_ID, tab)
         self._watch(_ID, tab)
+        page.fire("response", _PublicResponse())
 
 
 def _config(path: Path) -> BrowserConfig:
@@ -277,6 +279,7 @@ class _LocalResponse:
     service_worker = None
     parent_frame = None
     resource_type = "document"
+    address = "192.168.1.1"
 
     def __init__(self) -> None:
         self.frame = self
@@ -286,7 +289,11 @@ class _LocalResponse:
         return True
 
     async def server_addr(self) -> dict[str, str]:
-        return {"ipAddress": "192.168.1.1"}
+        return {"ipAddress": self.address}
+
+
+class _PublicResponse(_LocalResponse):
+    address = "93.184.216.34"
 
 
 def test_same_url_changes_server_during_capture(tmp_path: Path) -> None:

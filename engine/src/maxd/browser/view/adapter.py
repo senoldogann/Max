@@ -43,7 +43,7 @@ from maxd.browser.view.readers import (
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
 from maxd.browser.view.uploads import UploadsView
 from maxd.browser.view.verify import page_state, render_verification, wants_check
-from maxd.local_network import is_local_address, is_local_url
+from maxd.local_network import is_local_url, served_locally
 
 #: How long an act or navigation waits for the downloads it started to finish.
 DOWNLOAD_WAIT_SECONDS = 60.0
@@ -159,10 +159,10 @@ class BrowserView(UploadsView, NavigationView):
     async def current_url(self) -> str:
         return await self._session.current_url(self._run_id)
 
-    async def served_locally(self) -> bool:
-        """Whether the current page came from a local address (a public name may hide one)."""
-        served = await self._session.served_from(self._run_id)
-        return served is not None and is_local_address(served)
+    async def served_locally(self, url: str) -> bool:
+        """Whether the current page, at ``url``, is local by its address or its server's
+        (a public name may hide a local one); an unknown web server counts as local."""
+        return served_locally(url, await self._session.served_from(self._run_id))
 
     async def plan(self, step: Step, expected: ElementRef | None) -> ActionIdentity:
         return await self._session.plan(self._run_id, step, expected)
@@ -219,16 +219,16 @@ class BrowserView(UploadsView, NavigationView):
 
     async def look(self) -> str:
         url = await self.current_url()
-        return await self.look_approved(
-            ApprovedRead(url, is_local_url(url) or await self.served_locally())
-        )
+        return await self.look_approved(ApprovedRead(url, await self.served_locally(url)))
 
-    async def _approved_snapshot(self, approved: ApprovedRead) -> tuple[RawSnapshot, ViewToken]:
+    async def _approved_snapshot(
+        self, approved: ApprovedRead, links: bool = False
+    ) -> tuple[RawSnapshot, ViewToken]:
         self._sync_refs()
         self._bump()
         token = self.token()
         try:
-            snapshot = await self._session.approved_snapshot(self._run_id, approved)
+            snapshot = await self._session.approved_snapshot(self._run_id, approved, links)
             approved.verify(snapshot.url, snapshot.served_from)
             return snapshot, token
         except ApprovalTargetChangedError:

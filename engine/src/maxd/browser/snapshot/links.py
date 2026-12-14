@@ -1,15 +1,18 @@
 """Pure: the links of a whole page, with where each one sits (task 615).
 
 ``browser_links`` lists every link of the snapshot, past the viewport and
-the view's budget, as ref, text and absolute web address. A link nobody can
-see is left out and counted: one the snapshot marks ``aria-hidden`` (or
-inside such a subtree), one without a box or drawn at most one pixel wide
-or high (the clipped "visually hidden" pattern), one placed wholly before
-the page's start (``left: -9999px``), or one inside a frame that is itself
-left out. A link that exists on the page but outside the viewport is kept
-and marked, so the model knows to scroll before it sees it. Only http and
-https targets are listed; ``javascript:``, ``mailto:`` and the like are not
-web pages to open.
+the view's budget, as ref, text and absolute web address. A link these
+rules find hidden is left out and counted: one the snapshot marks
+``aria-hidden`` (or inside such a subtree), one without a box or drawn at
+most one pixel wide or high (the clipped "visually hidden" pattern), one
+placed wholly before the page's start (``left: -9999px``) or wholly past
+where scrolling reaches, one fixed outside the viewport, or one inside a
+frame that is itself left out. Other ways a page hides a link (opacity,
+clip-path, a transparent colour, a cover) are not detected, so a listed
+link may still be invisible (review-523-r1). A link that exists on the
+page but outside the viewport is kept and marked, so the model knows to
+scroll before it sees it. Only http and https targets are listed;
+``javascript:``, ``mailto:`` and the like are not web pages to open.
 """
 
 from collections.abc import Sequence
@@ -49,10 +52,38 @@ class PageLinks:
 
 @dataclass(frozen=True, slots=True)
 class Viewport:
+    """The page's viewport and scroll; how far scrolling reaches (0: not read) and
+    the boxes of links fixed outside the viewport."""
+
     width: float
     height: float
     scroll_x: float
     scroll_y: float
+    reach_width: float = 0.0
+    reach_height: float = 0.0
+    stuck: tuple[Box, ...] = ()
+
+
+def _same_box(one: Box, other: Box) -> bool:
+    """Equal up to the rounding of the two reads."""
+    return (
+        abs(one.x - other.x) <= 1
+        and abs(one.y - other.y) <= 1
+        and abs(one.width - other.width) <= 1
+        and abs(one.height - other.height) <= 1
+    )
+
+
+def _unreachable(box: Box, page: Viewport) -> bool:
+    """Wholly before the page's start or past where scrolling reaches, or fixed off view."""
+    left, top = box.x + page.scroll_x, box.y + page.scroll_y
+    return (
+        left + box.width <= 0
+        or top + box.height <= 0
+        or (page.reach_width > 0 and left >= page.reach_width)
+        or (page.reach_height > 0 and top >= page.reach_height)
+        or any(_same_box(box, stuck) for stuck in page.stuck)
+    )
 
 
 def _own_placement(
@@ -61,9 +92,7 @@ def _own_placement(
     """Where a box sits in a ``width`` by ``height`` viewport; ``scroll`` only for the page."""
     if box is None or box.width <= 1 or box.height <= 1:
         return "hidden"
-    if scroll is not None and (
-        box.x + box.width + scroll.scroll_x <= 0 or box.y + box.height + scroll.scroll_y <= 0
-    ):
+    if scroll is not None and _unreachable(box, scroll):
         return "hidden"
     return "in_view" if intersects(box, width, height, 0.0) else "off_view"
 

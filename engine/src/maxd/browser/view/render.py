@@ -13,6 +13,7 @@ from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import (
     VIEW_BUDGET_CHARS,
     VIEWPORT_MARGIN_PX,
+    Box,
     SnapshotLine,
     ViewDiff,
     diff_views,
@@ -222,11 +223,18 @@ def render_find(snapshot: RawSnapshot, needle: str, nonce: str) -> RenderedFind:
 
 def render_links(snapshot: RawSnapshot, limit: int, nonce: str) -> RenderedFind:
     """Every web link of the whole page as ``ref  text -> URL``, marked when outside
-    the viewport; hidden links are counted, not listed (see ``snapshot.links``).
+    the viewport; links the hiding rules catch are counted, not listed (see
+    ``snapshot.links``).
     Fenced as untrusted and fitted to the view's budget; only the refs that
     survived the fit are returned as shown."""
     viewport = Viewport(
-        snapshot.viewport_width, snapshot.viewport_height, snapshot.scroll_x, snapshot.scroll_y
+        snapshot.viewport_width,
+        snapshot.viewport_height,
+        snapshot.scroll_x,
+        snapshot.scroll_y,
+        snapshot.reach_width,
+        snapshot.reach_height,
+        tuple(Box(*box) for box in snapshot.stuck_links),
     )
     found = page_links(parse_snapshot(snapshot.text), snapshot.url, viewport, limit)
     if not found.links:

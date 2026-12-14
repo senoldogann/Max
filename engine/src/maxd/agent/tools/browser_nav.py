@@ -28,7 +28,7 @@ from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView, ViewToken
-from maxd.local_network import is_engine_url, is_local_address, is_local_url
+from maxd.local_network import is_engine_url, served_locally
 
 _BAD_URL = "Only HTTP and HTTPS URLs without embedded credentials are allowed."
 
@@ -86,8 +86,9 @@ class BrowserNavigationTools:
                 (
                     browser_spec(
                         "browser_links",
-                        "List the current page's links: ref, text and absolute URL. Hidden "
-                        "links are left out; scroll to one marked [off view] before clicking it.",
+                        "List the page's links (ref, text, absolute URL) minus aria-hidden, "
+                        "boxless or unreachable ones; styling may hide others. Scroll to "
+                        "[off view] links before clicking.",
                         _Links,
                     ),
                     self.links,
@@ -281,8 +282,9 @@ class BrowserNavigationTools:
                 previous,
                 lambda view: view.close_tab(number, url),
             )
-        local = served is not None and is_local_address(served)
-        approved = ApprovedRead(url, local or is_local_url(url))
+        # A tab whose server Max never saw counts as local (review-523-r1).
+        local = served_locally(url, served)
+        approved = ApprovedRead(url, local)
         return await self._gated(
             run,
             "browser_tabs",

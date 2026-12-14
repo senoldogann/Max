@@ -14,13 +14,13 @@ from dataclasses import dataclass
 from typing import cast
 
 from playwright.async_api import Error as PlaywrightError
-from playwright.async_api import Page
+from playwright.async_api import Frame, Page
 from playwright.async_api import TimeoutError as PlaywrightTimeoutError
 
 from maxd.action_identity import TARGET_CHANGED
 from maxd.browser.driver.read import close_pages
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet
-from maxd.browser.driver.tabs import TabBookkeeping
+from maxd.browser.driver.tabs import MAX_RUN_TABS, TabBookkeeping
 from maxd.browser.driver.types import (
     ApprovalTargetChangedError,
     BrowserDriverError,
@@ -28,8 +28,8 @@ from maxd.browser.driver.types import (
 )
 from maxd.json_types import JsonObject
 
-#: The most tabs one run keeps open at once, its first tab and popups included.
-MAX_RUN_TABS = 8
+__all__ = ["MAX_RUN_TABS", "RunTab", "RunTabs", "history_target", "history_urls"]
+
 _TITLE_CHARS = 200
 
 type _Send = Callable[[str], Awaitable[JsonObject]]
@@ -70,6 +70,12 @@ def history_target(urls: tuple[str, ...], index: int, step: int) -> str | None:
     """The address ``step`` entries away from the current one, or ``None`` when there is none."""
     target = index + step
     return urls[target] if 0 <= target < len(urls) else None
+
+
+def _retrieve(future: "asyncio.Future[None]") -> None:
+    """Mark an abandoned wait's own failure as seen; the caller already answered."""
+    if not future.cancelled():
+        future.exception()
 
 
 class RunTabs(TabBookkeeping):
@@ -115,24 +121,60 @@ class RunTabs(TabBookkeeping):
             await page.set_viewport_size({"width": width, "height": height})
             self._issued_refs[run_id] = {}
 
-    async def wait_text(self, run_id: str, text: str, timeout_s: float) -> bool:
+    async def wait_text(
+        self, run_id: str, text: str, timeout_s: float, leaves: Callable[[str, str | None], bool]
+    ) -> bool:
         """Whether ``text`` showed on the run's current tab within ``timeout_s``.
 
         Visible text only, any case; the wait follows the tab across
-        navigations and holds no session lock.
+        navigations and holds no session lock. It ends at once, as not
+        shown, when the tab reaches a page ``leaves`` names (its address and
+        server), so how long it took says nothing about a page Max withholds
+        (review-523-r1).
         """
         async with self._lock:
             page = self._require_page(run_id)
+        moved = asyncio.Event()
+
+        def navigated(frame: Frame) -> None:
+            if frame is page.main_frame:
+                moved.set()
+
         found = page.get_by_text(text).filter(visible=True).first
+        waiting = asyncio.ensure_future(found.wait_for(state="attached", timeout=timeout_s * 1000))
+        page.on("framenavigated", navigated)
         try:
-            await found.wait_for(state="attached", timeout=timeout_s * 1000)
+            return await self._wait_unless_left(page, waiting, moved, leaves)
         except PlaywrightTimeoutError:
             return False
         except PlaywrightError as error:
             if page.is_closed():
                 raise BrowserDriverError("the tab closed while Max waited") from error
             raise BrowserDriverError(f"the wait failed: {error}") from error
-        return True
+        finally:
+            page.remove_listener("framenavigated", navigated)
+            waiting.cancel()
+            waiting.add_done_callback(_retrieve)
+
+    async def _wait_unless_left(
+        self,
+        page: Page,
+        waiting: "asyncio.Future[None]",
+        moved: asyncio.Event,
+        leaves: Callable[[str, str | None], bool],
+    ) -> bool:
+        while True:
+            moved.clear()
+            if leaves(page.url, await self._events.served_from(page)):
+                return False
+            if waiting.done():
+                waiting.result()
+                return True
+            watcher = asyncio.ensure_future(moved.wait())
+            try:
+                await asyncio.wait((waiting, watcher), return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                watcher.cancel()
 
     async def tabs(self, run_id: str) -> tuple[RunTab, ...]:
         """The run's open tabs, oldest first; never another run's."""

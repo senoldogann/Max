@@ -1,7 +1,10 @@
 """Unit tests: the whole page's links for ``browser_links``, hidden ones left out (task 615)."""
 
+from dataclasses import replace
+
+from maxd.browser.driver.link_reach import reach_from
 from maxd.browser.driver.types import RawSnapshot
-from maxd.browser.snapshot import parse_snapshot
+from maxd.browser.snapshot import Box, parse_snapshot
 from maxd.browser.snapshot.links import Viewport, page_links
 from maxd.browser.view.render import render_links
 
@@ -93,3 +96,48 @@ def _raw(text: str) -> RawSnapshot:
         served_from=None,
         secret_refs=frozenset(),
     )
+
+
+def test_links_no_scroll_reaches_are_hidden() -> None:
+    """review-523-r1 MEDIUM: a link past where scrolling reaches (``left: 100000px`` on a
+    page that cannot scroll sideways) and one fixed below the viewport were listed as
+    [off view], though no scroll ever shows them."""
+    lines = parse_snapshot("""- link "Far" [ref=e1] [box=100000,10,30,17]:
+  - /url: /far
+- link "Fixed" [ref=e2] [box=10,1283,40,17]:
+  - /url: /fixed
+- link "Below" [ref=e3] [box=8,2990,57,17]:
+  - /url: /below
+- link "Edge" [ref=e4] [box=1270,10,30,17]:
+  - /url: /edge""")
+    page = Viewport(1280, 800, 0, 0, 1280, 3008, (Box(10, 1283, 40, 17),))
+    found = page_links(lines, _URL, page, 10)
+    assert [(link.ref, link.in_view) for link in found.links] == [
+        ("e3", False),
+        ("e4", True),
+    ]
+    assert found.hidden == 2
+    # Without the reach read (0), only the older rules apply.
+    assert page_links(lines, _URL, _VIEWPORT, 10).hidden == 0
+
+
+def test_the_reach_facts_reach_the_rendered_list() -> None:
+    raw = replace(
+        _raw("""- link "Far" [ref=e1] [box=5000,10,30,17]:
+  - /url: /far"""),
+        reach_width=1280,
+        reach_height=800,
+    )
+    rendered = render_links(raw, 10, "n0nce")
+    assert "Far" not in rendered.text and "# 1 hidden links left out" in rendered.text
+
+
+def test_reach_facts_of_the_wrong_shape_add_nothing() -> None:
+    """review-523-r1 MEDIUM: the reach read is page script output; a bad shape keeps the
+    snapshot as read, so only the other hiding rules apply."""
+    raw = _raw('- link "A" [ref=e1] [box=8,8,59,17]:\n  - /url: /a')
+    read = reach_from({"width": 1280, "height": 900, "stuck": [[1, 2, 3, 4]]}, raw)
+    assert (read.reach_width, read.reach_height, read.stuck_links) == (1280, 900, ((1, 2, 3, 4),))
+    for bad in (None, [], {"width": "1", "height": 2, "stuck": []}, {"width": 1, "height": 2}):
+        assert reach_from(bad, raw) == raw
+    assert reach_from({"width": 1, "height": 2, "stuck": [[1, 2, True, 4]]}, raw) == raw
