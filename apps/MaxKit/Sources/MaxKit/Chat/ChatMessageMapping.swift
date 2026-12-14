@@ -23,6 +23,12 @@ public func chatMessage(from message: MessageOut) throws -> ChatMessage {
     try chatMessage(from: message, locale: .current)
 }
 
+/// A stored chat as the chat shows it: every message mapped, then every
+/// question's answer folded in from the owner message that follows it.
+public func chatMessages(from stored: [MessageOut], locale: Locale = .current) throws -> [ChatMessage] {
+    foldAnswers(in: try stored.map { try chatMessage(from: $0, locale: locale) })
+}
+
 public func chatMessage(from message: MessageOut, locale: Locale) throws -> ChatMessage {
     let role: ChatMessage.Role
     let rawRole: String?
@@ -36,14 +42,18 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
         role = .assistant
         rawRole = message.role
     }
-    // Cards are drawn only from the envelope this build knows; anything else
-    // (or a newer schema) leaves the reply as its text, which says it all.
+    // Cards and questions are drawn only from the envelope this build knows;
+    // anything else (or a newer schema) leaves the reply as its text, which
+    // says it all.
     let cards = cardLists(from: message)
+    let questions = askQuestions(from: message)
     // An unknown kind has no words of its own, so the stored text reads
     // instead of an empty line.
     let kindText = (message.textKind?.text(locale: locale)).flatMap { $0.isEmpty ? nil : $0 }
     let storedText = kindText ?? message.text
-    let text = cards.isEmpty ? storedText : textWithoutCardFallback(storedText, cardLists: cards)
+    let text = textWithoutItemFallback(
+        storedText, fallbacks: cards.map(\.fallback) + questions.map(\.fallback)
+    )
     var mapped = ChatMessage(
         id: try uuid(fromHex: message.id),
         role: role,
@@ -61,7 +71,14 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     mapped.runState = message.runState
     mapped.rawRole = rawRole
     mapped.cardLists = cards
+    mapped.questions = questions
     return mapped
+}
+
+/// The engine's id for a chat message: its 32 hex digits, no dashes. A queued
+/// message's own id is the id maxd stored it under, so the round trip holds.
+public func engineMessageID(_ id: UUID) -> String {
+    id.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
 }
 
 func uuid(fromHex hex: String) throws -> UUID {

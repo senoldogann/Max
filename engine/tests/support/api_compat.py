@@ -20,7 +20,10 @@ here): a changed meaning with the same type (``timed_out`` gaining
 chat/tidy/text-job timeouts), the live socket (``/v1/live`` is not
 in openapi.json; task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
-and omitted versus null.
+and omitted versus null. A route added is compatible for both pairs
+by the project's rule that an app reaches a new route only when
+``GET /v1/version`` lists its feature; the gate cannot read the app's
+gating.
 
 An untagged union becoming a discriminated one is visible but
 over-strict: it reports unclassified until a rule exists. Only
@@ -38,9 +41,16 @@ from support.api_compat_rules import NEW_APP, OLD_APP, Context, Difference, Dire
 
 __all__ = ["NEW_APP", "OLD_APP", "Difference", "api_version_of", "classify"]
 
-#: The one union whose new members the baseline app skips by design:
-#: run events, in the response direction only (review item 2).
-_RUN_EVENTS_WHERE = "GET /v1/runs/{run_id}/events response 200"
+#: The unions whose new members the baseline app skips by design, in the
+#: response direction only (review item 2): run events, and the typed items
+#: of a stored message (the app draws the types it knows and the reply's own
+#: ``text`` carries the rest, docs/rich-replies.md).
+_SKIPPED_MEMBER_WHERES = frozenset(
+    {
+        "GET /v1/runs/{run_id}/events response 200",
+        "GET /v1/conversations/{conversation_id}/messages response 200[].items[]",
+    }
+)
 
 
 def classify(
@@ -64,7 +74,14 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                differences += _r.both("compatible", "breaking", f"{route}: route added")
+                # An app reaches a new route only when `GET /v1/version`
+                # lists its feature in `features`, so an engine without the
+                # route never sees the call and both pairs still work. The
+                # classifier cannot read that gating, so this rule is the
+                # project's: a route added to the schema is compatible, and
+                # every such route is behind a listed feature (see
+                # docs/architecture/engine-api.md, Versions).
+                differences += _r.both("compatible", "compatible", f"{route}: route added")
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])
@@ -344,13 +361,13 @@ def _union(
         return differences
     base_keys = {_s.member_key(m, context.baseline_components) for m in base_plain}
     head_keys = {_s.member_key(m, context.head_components) for m in head_plain}
-    run_events = where == _RUN_EVENTS_WHERE and direction == "response"
+    skipped = where in _SKIPPED_MEMBER_WHERES and direction == "response"
     for key in sorted(head_keys - base_keys):
-        if run_events:
-            # The baseline app skips a run event whose type it does
-            # not know, so a new member cannot break it.
+        if skipped:
+            # The baseline app skips a run event or a message item whose
+            # type it does not know, so a new member cannot break it.
             differences += _r.both(
-                "compatible", "compatible", f"{where}: run-event member {key} added"
+                "compatible", "compatible", f"{where}: skipped-type member {key} added"
             )
         elif direction == "response":
             differences += _r.both("breaking", "compatible", f"{where}: union member {key} added")
