@@ -140,6 +140,7 @@ class VersionOut(BaseModel):
     chat_queue: bool
     push_available: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    goal_hierarchy: bool = True
 
 
 class HealthOut(BaseModel):
