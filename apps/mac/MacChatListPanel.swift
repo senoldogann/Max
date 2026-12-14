@@ -18,8 +18,10 @@ struct MacChatListPanel: View {
     let onDelete: (String) -> Void
     let onNewChat: () -> Void
     @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @FocusState private var renameFocused: Bool
 
-    /// The chat being renamed, and the title the alert's field holds.
+    /// The chat being renamed and the title in the inline editor.
     @State private var renamingID: String?
     @State private var renameDraft = ""
     /// The chat the delete confirmation is asking about.
@@ -30,46 +32,73 @@ struct MacChatListPanel: View {
             searchField
                 .padding([.horizontal, .top], 12)
                 .padding(.bottom, 8)
+            if let renamingID {
+                renameEditor(id: renamingID)
+            }
             ScrollView {
-                VStack(spacing: 2) {
-                    if let failure = list.failure {
-                        failureLine(failure)
-                    }
-                    if list.rows.isEmpty {
-                        emptyText
-                    } else {
-                        ForEach(list.rows) { chat in
-                            row(chat)
-                        }
-                    }
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    chatRows(now: context.date)
                 }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 8)
             }
             Divider()
             newChatRow
         }
         .frame(width: MaxTheme.Spacing.chatListPanelWidth, height: 440)
-        .background(MaxTheme.ColorToken.surface.color)
-        .alert(
-            "Rename chat",
-            isPresented: Binding(
-                get: { renamingID != nil },
-                set: { isPresented in if !isPresented { renamingID = nil } }
-            )
-        ) {
-            TextField("Title", text: $renameDraft)
-                .accessibilityLabel("Chat title")
-            Button("Cancel", role: .cancel) { renamingID = nil }
-            Button("Save") {
-                let id = renamingID
-                renamingID = nil
-                if let id { onRename(id, renameDraft) }
+        .background(
+            MaxTheme.ColorToken.surface.color,
+            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.panel)
+        )
+        .deleteChatConfirmation(chat: $deletingChat, onDelete: onDelete)
+    }
+
+    private func chatRows(now: Date) -> some View {
+        LazyVStack(spacing: 2) {
+            if let failure = list.failure {
+                failureLine(failure)
             }
-        } message: {
+            if list.rows.isEmpty {
+                emptyText
+            } else {
+                ForEach(list.rows) { chat in
+                    row(chat, now: now)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.bottom, 8)
+    }
+
+    private var validTitle: String? {
+        guard let title = sideChatSearchQuery(renameDraft), title.unicodeScalars.count <= 120 else {
+            return nil
+        }
+        return title
+    }
+
+    private func renameEditor(id: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                TextField("Title", text: $renameDraft)
+                    .accessibilityLabel("Chat title")
+                    .accessibilityIdentifier("chats-panel-rename-title")
+                    .focused($renameFocused)
+                    .onSubmit { saveRename(id: id) }
+                Button("Cancel", role: .cancel) { renamingID = nil }
+                    .accessibilityIdentifier("chats-panel-rename-cancel")
+                Button("Save") { saveRename(id: id) }
+                    .disabled(validTitle == nil)
+                    .accessibilityIdentifier("chats-panel-rename-save")
+            }
             MaxTheme.text("Use 1 to 120 characters.", style: .caption)
         }
-        .deleteChatConfirmation(chat: $deletingChat, onDelete: onDelete)
+        .padding([.horizontal, .bottom], 12)
+        .onAppear { renameFocused = true }
+    }
+
+    private func saveRename(id: String) {
+        guard let title = validTitle else { return }
+        renamingID = nil
+        onRename(id, title)
     }
 
     /// A rounded `surfaceMuted` field with a clear button. Typing drives the
@@ -89,6 +118,7 @@ struct MacChatListPanel: View {
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
                 .accessibilityLabel("Search chats")
+                .accessibilityIdentifier("chats-panel-search")
             if !searchText.isEmpty {
                 Button {
                     searchText = ""
@@ -147,7 +177,10 @@ struct MacChatListPanel: View {
     /// One chat: its title over a one-line preview. Selecting it opens the
     /// chat; the context menu renames or deletes it, and ⌫ on the focused
     /// row asks to delete it.
-    private func row(_ chat: DrawerSideChat) -> some View {
+    private func row(_ chat: DrawerSideChat, now: Date) -> some View {
+        let time = chat.activityAt.map {
+            relativeTimeText($0, now: now, calendar: calendar, locale: locale)
+        }
         let isSelected = chat.id == selectedChatID
         return Button {
             onOpen(chat.id)
@@ -159,9 +192,15 @@ struct MacChatListPanel: View {
                     if chat.isScheduleHome {
                         ScheduleChatBadge()
                     }
+                    Spacer(minLength: 4)
+                    if let time {
+                        MaxTheme.verbatim(time, style: .caption, color: .textSecondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
                 }
                 if let preview = chat.preview {
-                    MaxTheme.verbatim(preview, style: .caption)
+                    MaxTheme.verbatim(preview, style: .caption, color: .textSecondary)
                         .lineLimit(1)
                 }
             }
@@ -175,12 +214,14 @@ struct MacChatListPanel: View {
         .buttonStyle(.plain)
         .contextMenu {
             Button("Rename…") { beginRename(chat) }
+                .accessibilityIdentifier("chats-panel-rename")
             Button("Delete chat…", role: .destructive) { deletingChat = chat }
         }
         .onDeleteCommand {
             deletingChat = chat
         }
-        .accessibilityLabel(accessibilityLabel(chat))
+        .accessibilityLabel(accessibilityLabel(chat, time: time))
+        .accessibilityIdentifier("chats-panel-row-\(chat.id)")
         .accessibilityHint("Opens the chat")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: "Rename") {
@@ -210,12 +251,12 @@ struct MacChatListPanel: View {
         .accessibilityIdentifier("chats-panel-new-chat")
     }
 
-    /// The title and preview VoiceOver reads, naming a schedule's home
+    /// The title, preview and time VoiceOver reads, naming a schedule's home
     /// chat as scheduled work before its title.
-    private func accessibilityLabel(_ chat: DrawerSideChat) -> String {
+    private func accessibilityLabel(_ chat: DrawerSideChat, time: String?) -> String {
         let title = chat.isScheduleHome
             ? String(localized: "Scheduled work: \(chat.title)") : chat.title
-        return chat.preview.map { "\(title). \($0)" } ?? title
+        return [title, chat.preview, time].compactMap { $0 }.joined(separator: ". ")
     }
 
     private func beginRename(_ chat: DrawerSideChat) {

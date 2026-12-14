@@ -21,6 +21,7 @@
         private enum Page {
             static let onboarding = "onboarding"
             static let chat = "chat-history"
+            static let chatsPanel = "chats-panel"
             static let approvalCard = "approval-card"
             static let approvalsInspector = "approvals-inspector"
             static let liveInspector = "live-inspector"
@@ -108,6 +109,12 @@
             E2EHarness.assertExists(E2EHarness.ID.composer, in: app)
             E2EHarness.sendMessageAndAwaitReply(in: app)
             capture(Page.chat)
+
+            E2EHarness.activate(app.buttons["mac-chats-pill"].firstMatch)
+            E2EHarness.assertExists("chats-panel-search", in: app)
+            capture(Page.chatsPanel)
+            app.typeKey(.escape, modifierFlags: [])
+            XCTAssertTrue(app.textFields["chats-panel-search"].waitForNonExistence(timeout: 10))
 
             openInspector(app)
             clickInspectorSegment("inspector-segment-live", in: app)
