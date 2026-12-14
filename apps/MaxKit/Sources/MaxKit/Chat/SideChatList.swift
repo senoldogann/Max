@@ -11,6 +11,15 @@ public final class SideChatList {
     public private(set) var failure: String?
 
     private let client: MaxClient
+    /// Whether the engine lists `schedule_home_chat` (task 567), from
+    /// the last load's version check; false until one answers, so a
+    /// schedule badge never shows against an engine without home
+    /// chats.
+    private var engineHasScheduleHomeChat = false
+    /// The version check answered once; a search keystroke does not
+    /// ask again. A failed check leaves it false, so the next load
+    /// retries.
+    private var versionChecked = false
     private var query = ""
     private var openConversationID: String?
     /// The load that waits for the search pause, or the one in flight.
@@ -81,8 +90,19 @@ public final class SideChatList {
 
     private func fetch() async {
         do {
-            let conversations = try await client.conversations(query: sideChatSearchQuery(query))
-            rows = sideChatRows(from: conversations, excluding: openConversationID, locale: .current)
+            async let listed = client.conversations(query: sideChatSearchQuery(query))
+            async let info: VersionOut? = versionChecked ? nil : try? await client.serverInfo()
+            let conversations = try await listed
+            // A version check that fails leaves the last answer: the
+            // list itself loaded, so its rows still show.
+            if let info = await info {
+                engineHasScheduleHomeChat = info.supports(.scheduleHomeChat)
+                versionChecked = true
+            }
+            rows = sideChatRows(
+                from: conversations, excluding: openConversationID, locale: .current,
+                scheduleHomeChat: engineHasScheduleHomeChat
+            )
             failure = nil
         } catch {
             failure = ownerFacingErrorText(for: error)
