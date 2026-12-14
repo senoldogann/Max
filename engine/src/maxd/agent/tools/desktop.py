@@ -2,18 +2,25 @@
 
 import asyncio
 import logging
+from dataclasses import replace
 from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
 from maxd.desktop.input import Step
-from maxd.desktop.service import APP_STEPS, DesktopError, DesktopService, Target
+from maxd.desktop.service import (
+    APP_STEPS,
+    DesktopError,
+    DesktopRefusal,
+    DesktopService,
+    Target,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -78,16 +85,20 @@ class DesktopTools:
             decision = await self._gate.check(
                 run, "desktop_look", ToolTarget("", "look", app_bundle_id=bundle)
             )
-            if denied := await refusal_off_loop(decision, "Desktop access was not approved."):
-                return ToolResult(denied, True)
+            if denied := await refused_result_off_loop(
+                decision, "Desktop access was not approved."
+            ):
+                return denied
             async with self._desktop.actions:
                 if (
                     self._desktop.epoch != epoch
                     or await self._desktop.identify(request.app) != bundle
                 ):
                     return ToolResult(DESKTOP_TARGET_CHANGED, True)
-                if denied := await refusal_off_loop(decision, "Desktop access was not approved."):
-                    return ToolResult(denied, True)
+                if denied := await refused_result_off_loop(
+                    decision, "Desktop access was not approved."
+                ):
+                    return denied
                 if request.expand is not None:
                     return ToolResult(
                         await self._desktop.expand(bundle, run.run_id, request.expand), False
@@ -99,6 +110,8 @@ class DesktopTools:
                 "region ref from a skeleton view.",
                 True,
             )
+        except DesktopRefusal as error:
+            return ToolResult(str(error), True, refusal=error.refusal)
         except DesktopError as error:
             return ToolResult(str(error), True)
         except Exception as error:
@@ -160,7 +173,15 @@ class DesktopTools:
                     if moved is not None:
                         focused = moved
             except Exception as error:
-                return _failed(error, completed, await self._restore_focus(applied, focused))
+                failed = _failed(error, completed, await self._restore_focus(applied, focused))
+                if failed.refusal is None:
+                    # Stopped mid-batch: a Block or the owner taking
+                    # control after the gate answered records its event
+                    # (task 387); a run that ended records none.
+                    for decision in decisions:
+                        if (refusal := decision.dispatch_refusal()) is not None:
+                            return replace(failed, refusal=refusal)
+                return failed
             note = await self._restore_focus(applied, focused)
             try:
                 # An open step may name the app; its bundle is what was opened.
@@ -207,8 +228,12 @@ class DesktopTools:
             decisions: list[GateDecision] = []
             for approval in approvals:
                 decision = await self._gate.check(run, "desktop_act", approval)
-                if denied := await refusal_off_loop(decision, "Desktop action was not approved."):
-                    raise DesktopError(denied)
+                if denied := await refused_result_off_loop(
+                    decision, "Desktop action was not approved."
+                ):
+                    if denied.refusal is not None:
+                        raise DesktopRefusal(denied.text, denied.refusal)
+                    raise DesktopError(denied.text)
                 decisions.append(decision)
         except ValidationError as error:
             # A specific, actionable failure reaches the model as itself;
@@ -263,6 +288,11 @@ def focus_note(focused: str | None, restored: str | None) -> str | None:
 
 def _failed(error: Exception, completed: int, note: str | None) -> ToolResult:
     """The error result of desktop_act; an unexpected error is logged, not shown."""
+    if isinstance(error, DesktopRefusal):
+        suffix = f" {note}" if note else ""
+        return ToolResult(
+            f"{error} Steps completed: {completed}.{suffix}", True, refusal=error.refusal
+        )
     if isinstance(error, DesktopError):
         reason = str(error)
     else:
