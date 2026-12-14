@@ -2,7 +2,7 @@
 
 import json
 
-from maxd.providers.base import event_to_dict
+from maxd.providers.base import ToolResult, event_to_dict
 from maxd.providers.claude_cli.parse import ReplyStream
 
 
@@ -29,6 +29,8 @@ def test_a_failed_route_then_a_distinct_route_exposes_two_redacted_steps() -> No
         )
 
     def returned(tool_id: str, failed: bool) -> list[object]:
+        # ToolResult is the internal digest event (task 338); it never
+        # reaches the apps, so only the serialised events are compared.
         return [
             event_to_dict(e)
             for e in stream.parse(
@@ -48,6 +50,7 @@ def test_a_failed_route_then_a_distinct_route_exposes_two_redacted_steps() -> No
                     }
                 )
             )
+            if not isinstance(e, ToolResult)
         ]
 
     called("a", "mcp__max__web_fetch")

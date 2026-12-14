@@ -473,4 +473,17 @@ MIGRATIONS: tuple[str, ...] = (
         ON attachment_admissions(device_id, received_at);
     CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
     """,
+    # Migration 28 (task 338): history across turns. An assistant message
+    # keeps a short digest of the tool calls its run made and what they
+    # returned, so a later run still sees a fact an earlier tool found.
+    # A conversation keeps the folded summary of its older turns and the
+    # id of the last message that summary covers, once its history passes
+    # the budget (maxd.agent.history). All nullable; older rows read as
+    # no digest and no summary. Additive only. Renumbered 28 at the
+    # merge after attachments took 27 on main (#375).
+    """
+    ALTER TABLE messages ADD COLUMN tool_digest TEXT;
+    ALTER TABLE conversations ADD COLUMN history_summary TEXT;
+    ALTER TABLE conversations ADD COLUMN history_summary_through TEXT;
+    """,
 )
