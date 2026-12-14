@@ -302,6 +302,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
+    public var goalHierarchy: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -320,6 +321,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
         case features
+        case goalHierarchy = "goal_hierarchy"
     }
 }
 
@@ -332,6 +334,12 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// A schedule's runs append to its home chat: messages carry
+    /// `kind`, schedules carry `conversation_id`, and the chat list
+    /// holds the home chat once (tasks 565-567).
+    case scheduleHomeChat = "schedule_home_chat"
+    /// Optional Claude model and effort writes on the local Mac.
+    case claudeModelChoice = "claude_model_choice"
     /// The owner's data: Settings → Privacy's `GET /v1/privacy`,
     /// `GET /v1/privacy/export` and `POST /v1/privacy/erase` routes.
     case dataExport = "data_export"
@@ -346,12 +354,6 @@ extension VersionOut {
     public var engineFeatures: Set<EngineFeature>? {
         features.map { names in Set(names.compactMap(EngineFeature.init(rawValue:))) }
     }
-    /// A schedule's runs append to its home chat: messages carry
-    /// `kind`, schedules carry `conversation_id`, and the chat list
-    /// holds the home chat once (tasks 565-567).
-    case scheduleHomeChat = "schedule_home_chat"
-    /// Optional Claude model and effort writes on the local Mac.
-    case claudeModelChoice = "claude_model_choice"
 }
 
 /// The engine health check.

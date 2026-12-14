@@ -36,6 +36,7 @@ class ScheduledQueue:
         self._paused = paused
         self._running: set[str] = set()
         self._waiting: tuple[DueSlot, ...] = ()
+        self._due_by_run: dict[str, DueSlot] = {}
 
     def offer(self, due: DueSlot) -> None:
         """Start ``due`` now when there is room and nothing waits, else queue it.
@@ -48,7 +49,7 @@ class ScheduledQueue:
             return
         self._start(due)
 
-    def track(self, run_id: str) -> None:
+    def track(self, run_id: str, due: DueSlot | None = None) -> None:
         """Count an already-stored scheduled run against the cap.
 
         A run claimed from its home chat's queue after a restart was
@@ -56,9 +57,16 @@ class ScheduledQueue:
         accounting (a slot is held from store to end) whole.
         """
         self._running.add(run_id)
+        if due is not None:
+            self._due_by_run[run_id] = due
+
+    def take_due(self, run_id: str) -> DueSlot | None:
+        """Replay only with this run's original slot, never a later slot or after recovery."""
+        return self._due_by_run.pop(run_id, None)
 
     def ended(self, run_id: str) -> None:
         """Free the run's place, if it held one, and start the next waiting slot."""
+        self._due_by_run.pop(run_id, None)
         if run_id in self._running:
             self._running.discard(run_id)
             self.drain()

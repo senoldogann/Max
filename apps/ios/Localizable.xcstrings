@@ -2138,10 +2138,7 @@
           }
         }
       }
-    },
-    "What Max knows" : null,
-    "Who Max is" : null,
-    "Couldn’t load Soul and Memory" : null
+    }
   },
   "version" : "1.0"
 }
