@@ -77,6 +77,14 @@ enum IOSConnection {
         return nil
     }
 
+    /// The live client, or nil when no connection is open.
+    var client: MaxClient? {
+        if case .connected(let client, _) = self {
+            return client
+        }
+        return nil
+    }
+
     /// Whether the screens that need maxd can load: only a live client.
     var isConnected: Bool {
         if case .connected = self { return true }

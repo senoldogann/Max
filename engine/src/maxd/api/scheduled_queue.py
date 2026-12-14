@@ -11,6 +11,13 @@ logger = logging.getLogger(__name__)
 class ScheduledQueue:
     """At most ``limit`` scheduled runs in flight; the rest wait in slot order.
 
+    The launch callable reserves a started run's place itself, once
+    its row is stored and before anything can end it (``track``), and
+    the place is freed by ``ended`` when that run ends. Registering
+    the returned id here instead would resurrect the place of a run
+    whose start already failed and ended inside the launch, leaking
+    it for the life of the process.
+
     A waiting slot is not claimed: its schedule's ``last_slot`` is unchanged,
     so a restart forgets nothing and the next scheduler tick offers it again.
     A repeat offer of a waiting schedule replaces its slot in place, keeping
@@ -41,6 +48,15 @@ class ScheduledQueue:
             return
         self._start(due)
 
+    def track(self, run_id: str) -> None:
+        """Count an already-stored scheduled run against the cap.
+
+        A run claimed from its home chat's queue after a restart was
+        stored before the restart; tracking it at claim keeps the
+        accounting (a slot is held from store to end) whole.
+        """
+        self._running.add(run_id)
+
     def ended(self, run_id: str) -> None:
         """Free the run's place, if it held one, and start the next waiting slot."""
         if run_id in self._running:
@@ -59,6 +75,4 @@ class ScheduledQueue:
                 logger.exception("schedule_fire_failed", extra={"schedule_id": due.schedule.id})
 
     def _start(self, due: DueSlot) -> None:
-        run_id = self._launch(due)
-        if run_id is not None:
-            self._running.add(run_id)
+        self._launch(due)

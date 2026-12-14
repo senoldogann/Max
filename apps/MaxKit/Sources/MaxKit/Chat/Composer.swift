@@ -144,7 +144,12 @@ public struct Composer: View {
             axis: .vertical
         )
             .textFieldStyle(.plain)
-            .lineLimit(1...5)
+            // An empty field shows only its placeholder, on one line: the
+            // capsule stays one line tall, and a long offline placeholder
+            // measured at the zero width a window takes its minimum size
+            // from cannot wrap into five lines and push the composer below
+            // the window (task 570, PR #432). A draft still grows to five.
+            .lineLimit(text.isEmpty ? 1...1 : 1...5)
             .font(MaxTheme.TextStyle.body.font)
             .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
             .onSubmit { send() }

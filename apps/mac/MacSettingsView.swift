@@ -5,7 +5,7 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Reports and Setup, follow after a separator.
+/// Mac-only built sections, Claude, Reports and Setup, follow after a separator.
 /// Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
@@ -15,6 +15,7 @@ import SwiftUI
 struct MacSettingsView: View {
     let onboarding: OnboardingSession
     let agent: AgentRegistration
+    let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     /// The shared problem-report center, for the Reports pane's counts
     /// and its button into the report window.
@@ -89,6 +90,19 @@ struct MacSettingsView: View {
             }
         case .appearance:
             AppearanceSettingsScreen()
+        case .claude:
+            connected { client, token in
+                MacClaudeSettingsPane(client: client)
+                    .id(token)
+            }
+        case .about:
+            AboutScreen(
+                appVersion: readAppVersion(in: .main),
+                surface: .mac,
+                client: connection.client
+            )
+            // A reconnect builds the screen on the new client and loads again.
+            .id(connection.token)
         case .dictation:
             dictationPane
         case .reports:
@@ -161,7 +175,9 @@ struct MacSettingsView: View {
 
     private var setupPane: some View {
         Form {
-            SetupChecklist(session: onboarding, agent: agent, engineInstall: engineInstall)
+            SetupChecklist(
+                session: onboarding, agent: agent, loginItem: loginItem, engineInstall: engineInstall
+            )
             Section {
                 HStack {
                     Spacer()
@@ -179,13 +195,14 @@ struct MacSettingsView: View {
     }
 }
 
-/// One sidebar section. Devices, Permissions, Appearance and Dictation
-/// mirror the iOS Settings rows, in the catalog's order; Reports and Setup
-/// exist only on the Mac.
+/// Devices, Permissions, Appearance, Dictation and About mirror the iOS catalog.
+/// Claude, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
+    case claude
+    case about
     case dictation
     case reports
     case setup
@@ -199,14 +216,14 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     }
 
     /// The sections whose screens only the Mac has, after the mirrored ones.
-    static var macOnly: [MacSettingsPane] { [.reports, .setup] }
+    static var macOnly: [MacSettingsPane] { [.claude, .reports, .setup] }
 
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
-        case .devices, .permissions, .appearance, .dictation:
+        case .devices, .permissions, .appearance, .dictation, .about:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .reports, .setup:
+        case .claude, .reports, .setup:
             nil
         }
     }
@@ -216,11 +233,13 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.title
         }
         switch self {
+        case .claude:
+            return String(localized: "Claude")
         case .reports:
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .dictation:
+        case .devices, .permissions, .appearance, .dictation, .about:
             return rawValue.capitalized
         }
     }
@@ -230,9 +249,11 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.icon
         }
         switch self {
+        case .claude:
+            return .zap
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .dictation:
+        case .setup, .devices, .permissions, .appearance, .dictation, .about:
             return .listChecks
         }
     }
@@ -246,6 +267,22 @@ enum SettingsConnection {
     case connected(token: String, client: MaxClient)
     /// No token yet: Max has not started.
     case failed(String)
+
+    /// The token of the live connection, or nil before one is open.
+    var token: String? {
+        if case .connected(let token, _) = self {
+            return token
+        }
+        return nil
+    }
+
+    /// The live client, or nil before Max has written its token.
+    var client: MaxClient? {
+        if case .connected(_, let client) = self {
+            return client
+        }
+        return nil
+    }
 }
 
 /// Reads Max's token again. The same token keeps the current client, so

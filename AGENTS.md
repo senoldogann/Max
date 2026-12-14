@@ -88,6 +88,10 @@ From `engine/`:
 
 From `apps/`. Needs Xcode 26 (Swift 6.2, macOS 26 / iOS 26 SDK).
 
+Every app feature ships on the iPhone and the Mac in the same PR. The Mac part follows `docs/mac-design.md`
+(icon rail, floating pills, chat column, inspector, windows, keyboard), not a stretched iPhone screen. A design
+mockup shows both platforms.
+
 - Generate the project after changing `project.yml` or adding files: `xcodegen generate`
 - MaxKit tests: `cd MaxKit && swift test`
 - Build the iOS app without signing:

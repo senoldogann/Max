@@ -70,7 +70,9 @@ extension PushTests {
             "run_id": "r1",
             "conversation_id": "c7",
         ]
-        XCTAssertEqual(pushKind(userInfo: finished), .runFinished(conversationID: "c7"))
+        XCTAssertEqual(
+            pushKind(userInfo: finished), .runFinished(conversationID: "c7", runID: "r1")
+        )
         // A finished run without its chat is not one tap can open.
         XCTAssertNil(pushKind(userInfo: ["kind": "run_finished"]))
         XCTAssertEqual(pushKind(userInfo: ["kind": "run_blocked"]), .runBlocked(resetsAt: nil))

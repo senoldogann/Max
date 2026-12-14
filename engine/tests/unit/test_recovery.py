@@ -3,6 +3,7 @@
 import logging
 from pathlib import Path
 
+from maxd.providers.base import Done
 from maxd.recovery import (
     IN_FLIGHT_STATUSES,
     INTERRUPTED_MESSAGE,
@@ -11,6 +12,7 @@ from maxd.recovery import (
 )
 from maxd.store import ConversationStore, RunStore
 from maxd.store.runs import Run
+from support.run_store import finish_run
 
 
 def _run(run_id: str, status: str) -> Run:
@@ -53,7 +55,7 @@ def test_recovery_writes_one_event_per_run_and_logs_the_count(tmp_path: Path) ->
     first = runs.create_run(conversation.id)
     second = runs.create_run(conversation.id)
     finished = runs.create_run(conversation.id)
-    runs.finish_run(finished.id, "done")
+    finish_run(runs, finished.id, Done())
     records: list[logging.LogRecord] = []
 
     recovered = recover_interrupted_runs(runs, _logger_with(records))
@@ -75,7 +77,7 @@ def test_recovery_writes_one_event_per_run_and_logs_the_count(tmp_path: Path) ->
     untouched = runs.get_run(finished.id)
     assert untouched is not None
     assert untouched.status == "done"
-    assert runs.list_events(finished.id, 0) == []
+    assert [event.type for event in runs.list_events(finished.id, 0)] == ["done"]
     assert [(record.getMessage(), record.__dict__["count"]) for record in records] == [
         ("runs_interrupted", 2)
     ]
@@ -86,9 +88,9 @@ def test_recovery_of_a_clean_store_writes_nothing(tmp_path: Path) -> None:
     conversation = ConversationStore(database_path).create_conversation(None)
     runs = RunStore(database_path)
     run = runs.create_run(conversation.id)
-    runs.finish_run(run.id, "done")
+    finish_run(runs, run.id, Done())
     records: list[logging.LogRecord] = []
 
     assert recover_interrupted_runs(runs, _logger_with(records)) == 0
-    assert runs.list_events(run.id, 0) == []
+    assert [event.type for event in runs.list_events(run.id, 0)] == ["done"]
     assert [record.__dict__["count"] for record in records] == [0]

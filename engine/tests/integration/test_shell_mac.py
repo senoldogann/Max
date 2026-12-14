@@ -36,7 +36,7 @@ pytestmark = [
     pytest.mark.skipif(_missing_helper() is not None, reason=_missing_helper() or ""),
 ]
 
-_RUN = RunContext("shell-mac-test", "full_auto", None)
+_RUN = RunContext("shell-mac-test", "full_auto", None, "fixture-chat")
 
 
 def _tools(tainted: bool, gate: object) -> ShellTools:

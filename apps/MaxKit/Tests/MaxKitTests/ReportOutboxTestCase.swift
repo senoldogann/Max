@@ -5,8 +5,9 @@ import XCTest
 /// Shared setup for the outbox tests: a temporary outbox directory, a
 /// client against the stub engine, and a report to send.
 class ReportOutboxTestCase: XCTestCase {
-    /// A fixed moment in the past, so a backing-off entry never
-    /// schedules a real retry inside the test run.
+    /// A fixed moment in the past. A backing-off entry's retry is
+    /// measured from it, so it sleeps its full delay, and it ends with
+    /// the outbox the test drops.
     let now = Date(timeIntervalSince1970: 1_766_000_000)
 
     override func setUp() {
@@ -27,6 +28,23 @@ class ReportOutboxTestCase: XCTestCase {
     /// The names in an outbox directory, sorted.
     func contents(of directory: URL) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+    }
+
+    /// Lets the outbox act until the condition holds, or fails the test
+    /// once the hang guard passes. For state that moves because a held
+    /// answer was delivered on another thread: no sleeps.
+    func until(
+        _ description: String, _ condition: @Sendable () async -> Bool,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async {
+        let deadline = ContinuousClock.now.advanced(by: HeldRequests.hangGuard)
+        while !(await condition()) {
+            if ContinuousClock.now > deadline {
+                XCTFail("Never reached: \(description)", file: file, line: line)
+                return
+            }
+            await Task.yield()
+        }
     }
 
     func makeClient() -> MaxClient {
