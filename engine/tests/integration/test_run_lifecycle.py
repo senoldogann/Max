@@ -12,6 +12,7 @@ import sqlite3
 from collections.abc import AsyncIterator
 from contextlib import closing
 from pathlib import Path
+from time import monotonic
 
 import pytest
 from pytest import MonkeyPatch
@@ -27,6 +28,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.desktop.service import DesktopService
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.due import DueSlot
@@ -38,11 +40,11 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
+from support.queue_errors import BrokenHistoryReads
 from support.run_lifecycle import DUE as _DUE
 from support.run_lifecycle import NOW as _NOW
 from support.run_lifecycle import desktop_ready as _desktop_ready
 from support.run_lifecycle import limits as _limits
-from support.run_lifecycle import only_run_id as _only_run_id
 from support.run_lifecycle import terminal_events as _terminal_events
 from support.stopping_driver import StoppingDriver
 
@@ -62,7 +64,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             settings.database_path, MessageRun(chat.id, "save twice", "scripted", mode, None)
         )
         assert record is not None
-        run = RunContext(record.id, mode, None)
+        run = RunContext(record.id, mode, None, record.conversation_id)
         tokens = RunTokens()
         token = tokens.mint(run)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
@@ -74,7 +76,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             RunStore(settings.database_path).try_interrupt_run(record.id, "Stopped by the owner.")
 
         driver = StoppingDriver(stop)
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             assert not (await tools.call(run, "desktop_look", {})).is_error
@@ -147,7 +149,11 @@ def test_finish_existing_run_rolls_back_reply_and_status_on_a_crash_point(
 
 class _IdleProvider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield Done()
 
@@ -155,6 +161,11 @@ class _IdleProvider:
 def test_a_failing_history_build_marks_the_scheduled_run_error(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
+    """PR #428 review N2: two failed starts must not keep their
+    scheduled-concurrency places. Both history reads fail, both runs
+    end in error, and once reads recover a third schedule still gets
+    its run row and starts, queue resume included."""
+
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
         MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()
@@ -171,22 +182,37 @@ def test_a_failing_history_build_marks_the_scheduled_run_error(
             None,
             disabled_keep_awake(),
         )
-        schedule = ScheduleStore(settings.database_path).create(
-            ScheduleSpec(prompt="Check the inbox", kind="once", run_at=_DUE), _NOW
-        )
-
-        def broken_history(self: ConversationStore, conversation_id: str) -> list[object]:
-            raise RuntimeError("history unavailable")
-
-        monkeypatch.setattr(ConversationStore, "list_messages", broken_history)
-        with pytest.raises(RuntimeError, match="history unavailable"):
-            launcher.scheduled(DueSlot(schedule, _DUE))
-        run_id = _only_run_id(settings)
-        run = RunStore(settings.database_path).get_run(run_id)
-        assert run is not None and run.status == "error" and run.finished_at is not None
-        assert _terminal_events(settings, run_id) == [
-            {"type": "error", "code": "interrupted", "message": "maxd could not start this run"}
+        schedules = [
+            ScheduleStore(settings.database_path).create(
+                ScheduleSpec(prompt=f"Check {name}", kind="once", run_at=_DUE), _NOW
+            )
+            for name in ("one", "two", "three")
         ]
+        history = BrokenHistoryReads(monkeypatch, failures=2)
+        # Each slot is stored queued and claimed through the chat
+        # queue (task 566), so a failed claim ends the run through
+        # the queue's failed-start path instead of raising here; the
+        # slot stays consumed. The concurrency limit is two, so the
+        # third offer is where a leaked place would strand it.
+        for schedule in schedules:
+            launcher.scheduled(DueSlot(schedule, _DUE))
+        assert history.calls == 3
+        launcher.resume_queue()
+        await asyncio.gather(*launcher.tasks)
+        with connect(settings.database_path) as db:
+            run_ids = [row[0] for row in db.execute("SELECT id FROM runs ORDER BY rowid")]
+        assert len(run_ids) == 3
+        runs = [RunStore(settings.database_path).get_run(run_id) for run_id in run_ids]
+        assert [run.status if run is not None else None for run in runs] == [
+            "error",
+            "error",
+            "done",
+        ]
+        for run in runs[:2]:
+            assert run is not None and run.finished_at is not None
+            assert _terminal_events(settings, run.id) == [
+                {"type": "error", "code": "interrupted", "message": "maxd could not start this run"}
+            ]
         await launcher.close()
 
     asyncio.run(scenario())

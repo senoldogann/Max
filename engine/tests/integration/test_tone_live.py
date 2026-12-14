@@ -23,6 +23,7 @@ from maxd.agent.prompt import (
     with_current_time,
 )
 from maxd.memory import MemoryContents
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, StreamEvent
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from support.tone import (
@@ -48,7 +49,7 @@ def _events(tmp_path: Path, scenario: ToneScenario) -> list[StreamEvent]:
     )
 
     async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream(history, prompt, None)]
+        return [event async for event in provider.stream(history, prompt, None, CLI_DEFAULT)]
 
     return asyncio.run(collect())
 

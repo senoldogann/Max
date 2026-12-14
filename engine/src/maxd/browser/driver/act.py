@@ -1,5 +1,6 @@
 """Multi-step act: resolve refs, re-validate them, act, settle each step."""
 
+import asyncio
 import json
 import math
 import re
@@ -166,7 +167,9 @@ async def _run_step(
     started = time.monotonic()
     try:
         locator = await _checked_locator(page, step, issued_refs, action_timeout_ms, approved)
-        if live is not None and not live():
+        # ``live`` re-reads the gate's database; keep that read off
+        # the event loop so a locked database cannot hold it.
+        if live is not None and not await asyncio.to_thread(live):
             raise BrowserDriverError("This run has ended. The action was not taken.")
         await _execute(page, step, locator, action_timeout_ms)
     except BrowserDriverError as error:
