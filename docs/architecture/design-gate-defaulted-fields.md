@@ -270,4 +270,6 @@ nothing else was loosened.
   the one place the claim "the new app tolerates its absence" is made, and the check decodes the row
   without the key and compares it with the expected value, so a later non-optional `canResume`
   throws there and fails the entry.
-
+- **`hook_enabled`** (task 345), on every route that answers a `ScheduleOut`: the schedule list and
+  detail, create, edit and the Claude-hook switch. MaxKit's `Schedule` has no property for it, so the
+  old engine's answer without it cannot break the app; one check decodes a schedule without the key.

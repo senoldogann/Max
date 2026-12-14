@@ -86,6 +86,23 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let rows = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
                 return rows.count == 1 && rows.first?.id == "activity-1"
             }
+        case "GET /v1/schedules response 200[].hook_enabled",
+            "GET /v1/schedules/{schedule_id} response 200.hook_enabled",
+            "PATCH /v1/schedules/{schedule_id} response 200.hook_enabled",
+            "POST /v1/schedules response 201.hook_enabled",
+            "PUT /v1/schedules/{schedule_id}/claude response 200.hook_enabled":
+            // All five routes answer a ScheduleOut, which MaxKit decodes as
+            // Schedule; it has no hook_enabled property, so the app never
+            // reads it and its absence cannot break the row.
+            return {
+                let json =
+                    #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15Z","#
+                    + #""cron":"0 9 * * 1-5","enabled":true,"goal_id":null,"id":"schedule-1","#
+                    + #""kind":"cron","last_slot":null,"needs_desktop":false,"prompt":"Check","#
+                    + #""provider":"claude-subscription","run_at":null,"timezone":"UTC"}"#
+                let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
+                return row.id == "schedule-1" && row.kind == .cron && row.enabled
+            }
         default:
             return nil
         }
