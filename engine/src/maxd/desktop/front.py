@@ -55,6 +55,13 @@ def frontmost_pid(
     return None
 
 
+def owns_window(
+    windows: Sequence[Mapping[str, object]], layer_key: str, pid_key: str, pid: int
+) -> bool:
+    """Whether ``pid`` owns any on-screen layer-0 window."""
+    return any(window.get(layer_key) == 0 and window.get(pid_key) == pid for window in windows)
+
+
 class FrontmostApp:
     """Read the front app live: its pid, and what that pid runs."""
 
@@ -62,15 +69,24 @@ class FrontmostApp:
         self._windows = windows
         self._apps = apps
 
-    def front_pid(self) -> int | None:
+    def _on_screen(self) -> Sequence[Mapping[str, object]]:
         windows = self._windows.CGWindowListCopyWindowInfo(
             self._windows.kCGWindowListOptionOnScreenOnly
             | self._windows.kCGWindowListExcludeDesktopElements,
             0,
         )
-        if not windows:
-            return None
-        return frontmost_pid(windows, self._windows.kCGWindowLayer, self._windows.kCGWindowOwnerPID)
+        return windows or ()
+
+    def front_pid(self) -> int | None:
+        return frontmost_pid(
+            self._on_screen(), self._windows.kCGWindowLayer, self._windows.kCGWindowOwnerPID
+        )
+
+    def has_window(self, pid: int) -> bool:
+        """Whether ``pid`` shows an on-screen window the front check can see."""
+        return owns_window(
+            self._on_screen(), self._windows.kCGWindowLayer, self._windows.kCGWindowOwnerPID, pid
+        )
 
     def frontmost_app(self) -> AppInfo | None:
         pid = self.front_pid()

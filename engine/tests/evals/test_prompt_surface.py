@@ -2,6 +2,7 @@
 
 from pathlib import Path
 
+from maxd.agent.tools.mcp_server import CORE_TOOLS
 from maxd.agent.tools.registry import ToolSpec
 from support.evals.surface import (
     REGENERATE_COMMAND,
@@ -72,3 +73,23 @@ def test_writing_the_surface_removes_stale_files(tmp_path: Path) -> None:
     (tmp_path / "prompt-stale.txt").write_text("Old.\n", encoding="utf-8")
     write_surface(tmp_path, {"prompt-run.txt": "Prompt.\n"})
     assert [path.name for path in tmp_path.glob("*.txt")] == ["prompt-run.txt"]
+
+
+def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
+    # Task 343: the browser and memory tools, present_items and desktop_look
+    # carry anthropic/alwaysLoad; every other served tool is deferred behind
+    # the CLI's ToolSearch lookup. A new tool lands in the deferred set here
+    # on purpose, so this test makes that choice reviewed, not accidental.
+    served = {spec.name for spec in served_tools()}
+    assert served >= CORE_TOOLS
+    assert served - CORE_TOOLS == {
+        "desktop_act",
+        "goal_list",
+        "goal_create",
+        "goal_update_progress",
+        "schedule_list",
+        "schedule_create",
+        "calendar_events",
+        "reminders_list",
+        "web_fetch",
+    }
