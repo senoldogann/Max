@@ -52,6 +52,8 @@ enum E2EHarness {
         /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
         static let openMenu = "chrome-open-menu"
         static let openProfile = "chrome-context"
+        /// On the chat screen the context circle is a menu; this is its profile item.
+        static let openProfileMenuItem = "chrome-context-open-profile"
         /// iOS profile: its Approvals segment and its close button.
         static let profileApprovals = "profile-segment-approvals"
         static let closeProfile = "profile-close"
@@ -139,6 +141,9 @@ enum E2EHarness {
             "-AppleLanguages", "(tr)",
             "-AppleLocale", "tr_TR",
             "-onboardingDismissed", "YES",
+            // The first connection otherwise asks the owner's name in a sheet
+            // that covers the drawer and Settings (`OwnerNotesSession`).
+            "-ownerNotesSkipped", "YES",
         ]
         if dark {
             app.launchArguments += ["-appearance", "dark"]
@@ -237,6 +242,13 @@ enum E2EHarness {
             )
         #endif
         activate(opener)
+        #if os(iOS)
+            // On a chat the circle opens a menu (share, profile) instead of the profile.
+            let profileItem = app.buttons[ID.openProfileMenuItem].firstMatch
+            if profileItem.waitForExistence(timeout: 3) {
+                activate(profileItem)
+            }
+        #endif
         XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
         activate(segment)
         let toggle = element(ID.askFirstSwitch, in: app)
