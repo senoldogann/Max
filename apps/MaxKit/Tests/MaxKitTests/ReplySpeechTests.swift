@@ -102,6 +102,48 @@ final class ReplySpeechTests: XCTestCase {
         XCTAssertNotNil(session.lastConnectionError)
     }
 
+    /// A dictated send that cannot reach maxd waits in the queue with
+    /// its spoken language, and the reply is still read aloud in that
+    /// language when the message finally posts (task 580).
+    func testOfflineSpokenSendKeepsItsLanguageWhenItFinallyPosts() async {
+        let speaker = FakeSpeaker()
+        let session = await makeSession(speaker: speaker, events: [
+            #"{"type":"text_delta","text":"Uçuş hazır."}"#,
+            #"{"type":"done"}"#,
+        ])
+        defer { session.stopWatching() }
+        session.setDraft("uçuş bul")
+        StubEngine.failRequests = true
+        defer { StubEngine.failRequests = false }
+        await session.send(spoken: true, language: "tr-TR")
+        await finishSend(session)
+
+        XCTAssertEqual(session.posts.first?.spokenLanguage, "tr-TR")
+        XCTAssertTrue(speaker.sentences.isEmpty)
+
+        StubEngine.failRequests = false
+        await session.applyConnectionSignal(.reachable, error: nil, saveCache: true)
+        await finishSend(session)
+        for _ in 0..<1000 where speaker.sentences.isEmpty {
+            await Task.yield()
+        }
+
+        XCTAssertEqual(speaker.sentences.map(\.text), ["Uçuş hazır."])
+        XCTAssertEqual(Set(speaker.sentences.map(\.language)), ["tr-TR"])
+    }
+
+    /// The queued entry's spoken language survives the journal, so a
+    /// dictated message written offline still speaks after a relaunch.
+    func testQueuedSpokenLanguageSurvivesTheJournal() throws {
+        let post = PendingChatSend(
+            id: UUID(), conversationID: "c1", text: "uçuş bul", date: .now,
+            spokenLanguage: "tr-TR", dictated: true)
+        let decoded = try JSONDecoder().decode(
+            PendingChatSend.self, from: JSONEncoder().encode(post))
+        XCTAssertEqual(decoded.spokenLanguage, "tr-TR")
+        XCTAssertTrue(decoded.dictated)
+    }
+
     private func finishSend(_ session: ChatSession) async {
         await session.postTask?.value
         await session.replyTask?.value
