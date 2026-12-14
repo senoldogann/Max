@@ -10,6 +10,12 @@ from typing import Literal
 
 type CalendarKind = Literal["calendar", "reminders"]
 type AuthorizationState = Literal["granted", "denied", "not_asked", "restricted", "write_only"]
+#: What one access request ended in. ``unanswered`` is the prompt still
+#: waiting on the Mac when the deadline ran out; it is not a refusal.
+type AccessOutcome = Literal["granted", "refused", "unanswered"]
+#: The authorization states that cannot read and were never just asked about;
+#: the only states ``access_error`` may be asked to explain.
+type BlockedState = Literal["denied", "restricted", "write_only"]
 
 #: A range wider than this is a mistake, not a question; EventKit would
 #: happily expand a year of recurrences into thousands of rows.
@@ -200,7 +206,50 @@ def authorization_state(status: int) -> AuthorizationState:
             return "denied"
 
 
-def access_error(kind: CalendarKind, state: AuthorizationState) -> str:
+def access_outcome(answer: bool | None) -> AccessOutcome:
+    """Name a finished access request: ``None`` is no answer by the deadline."""
+    if answer is None:
+        return "unanswered"
+    return "granted" if answer else "refused"
+
+
+def outcome_error(kind: CalendarKind, outcome: AccessOutcome) -> str | None:
+    """Why ``outcome`` cannot read ``kind``, or ``None`` when it can.
+
+    An unanswered prompt names itself: the owner has not refused, so the
+    message must not send them to the Settings pane as if they had.
+    """
+    if outcome == "granted":
+        return None
+    if outcome == "unanswered":
+        label = "Calendar" if kind == "calendar" else "Reminders"
+        return (
+            f"The {label} access prompt is still waiting for an answer on the Mac. "
+            "Answer it there, then try again."
+        )
+    return access_error(kind, "denied")
+
+
+@dataclass(frozen=True, slots=True)
+class Deadline:
+    """One moment a whole adapter call must finish by, on a monotonic clock.
+
+    Created once per call and shared by the prompt wait and the fetch wait,
+    so neither stage can mint itself a fresh budget.
+    """
+
+    at: float
+
+    @classmethod
+    def after(cls, now: float, seconds: float) -> "Deadline":
+        return cls(now + seconds)
+
+    def remaining(self, now: float) -> float:
+        """Seconds left at ``now``, never negative."""
+        return max(0.0, self.at - now)
+
+
+def access_error(kind: CalendarKind, state: BlockedState) -> str:
     """What the owner must do before Max can read ``kind``; never silent."""
     label, pane = ("Calendar", "Calendars") if kind == "calendar" else ("Reminders", "Reminders")
     where = f"System Settings → Privacy & Security → {pane}, for MaxAgent"

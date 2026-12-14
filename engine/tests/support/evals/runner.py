@@ -22,19 +22,25 @@ import uvicorn
 from starlette.applications import Starlette
 from starlette.routing import Route
 
-from maxd.agent.prompt import base_system_prompt, current_time_line, with_current_time
+from maxd.agent.prompt import (
+    base_system_prompt,
+    chat_working_prompt,
+    current_time_line,
+    with_current_time,
+)
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Error,
     McpConnection,
     Provider,
-    StreamEvent,
+    ProviderEvent,
     ToolCall,
 )
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -109,11 +115,14 @@ def eval_provider(environ: dict[str, str], cwd: Path, mode: PromptMode) -> Provi
 
 
 def append_command(
-    executable: Path, prompt_file: Path, mcp_url: str | None, built_in_tools: Sequence[str]
+    executable: Path,
+    prompt_file: Path,
+    mcp_url: str | None,
+    built_in_tools: Sequence[str],
 ) -> list[str]:
     """The product's CLI invocation with Max's prompt appended to Claude Code's
     own system prompt instead of replacing it; everything else is identical."""
-    command = build_command(executable, prompt_file, mcp_url, built_in_tools)
+    command = build_command(executable, prompt_file, mcp_url, built_in_tools, CLI_DEFAULT, False)
     return [
         "--append-system-prompt-file" if part == "--system-prompt-file" else part
         for part in command
@@ -130,8 +139,12 @@ class AppendPromptProvider:
         self._cwd = cwd
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
-    ) -> AsyncIterator[StreamEvent]:
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
+    ) -> AsyncIterator[ProviderEvent]:
         handle, name = tempfile.mkstemp(dir=self._cwd, prefix="eval-prompt-", suffix=".md")
         prompt_file = Path(name)
         try:
@@ -179,7 +192,7 @@ def _append_child_env(mcp: McpConnection | None) -> dict[str, str]:
 
 async def _append_events(
     process: asyncio.subprocess.Process, prompt: str
-) -> AsyncGenerator[StreamEvent]:
+) -> AsyncGenerator[ProviderEvent]:
     stdin, stdout = process.stdin, process.stdout
     if stdin is None or stdout is None:
         raise RuntimeError("claude subprocess was started without pipes")
@@ -220,10 +233,10 @@ async def _served(listener: socket.socket, mcp: LocalMcp) -> AsyncGenerator[None
         await task
 
 
-async def _first_call(events: AsyncIterator[StreamEvent]) -> tuple[ToolCall, ...]:
+async def _first_call(events: AsyncIterator[ProviderEvent]) -> tuple[ToolCall, ...]:
     """The stream's first tool call, read until it arrives or the run ends."""
-    cleanup: AbstractAsyncContextManager[AsyncIterator[StreamEvent]] = (
-        aclosing(cast(AsyncGenerator[StreamEvent], events))
+    cleanup: AbstractAsyncContextManager[AsyncIterator[ProviderEvent]] = (
+        aclosing(cast(AsyncGenerator[ProviderEvent], events))
         if isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )
@@ -247,14 +260,18 @@ async def run_case(provider: Provider, case: ToolCase, scratch: Path) -> tuple[T
         HANDOFF_KEEP_SECONDS,
     )
     mcp = LocalMcp(browser, inert_registry(served_tools()), RunTokens())
-    system = fixed_system_prompt(base_system_prompt("claude-subscription"))
+    system = fixed_system_prompt(
+        chat_working_prompt(base_system_prompt("claude-subscription"), case.approval_mode)
+    )
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         url = f"http://127.0.0.1:{listener.getsockname()[1]}{MCP_PATH}"
-        token = mcp.tokens.mint(RunContext(f"eval-{case.id}", "full_auto", None))
+        token = mcp.tokens.mint(
+            RunContext(f"eval-{case.id}", case.approval_mode, None, "fixture-chat")
+        )
         connection = McpConnection(url, token, web_search=True)
         async with _served(listener, mcp), asyncio.timeout(CASE_TIMEOUT_SECONDS):
-            events = provider.stream(case_history(case), system, connection)
+            events = provider.stream(case_history(case), system, connection, CLI_DEFAULT)
             return await _first_call(events)
 
 

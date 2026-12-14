@@ -55,6 +55,7 @@ extension IOSRootView {
         // loses the connection before the task runs still takes it back.
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
+        await startOwnerNotes(client: client)
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }
@@ -86,11 +87,19 @@ extension IOSRootView {
     /// a second reconnect or being dropped.
     func reconnect(trigger: ReconnectTrigger) async {
         guard reconnectGate.request(trigger) else { return }
+        await runReconnects(from: trigger)
+    }
+
+    /// Runs the attempt the gate has just let through and every trigger
+    /// queued behind it. When the last one ends, however it ended, a tap
+    /// on the update notice waiting for it gets its turn.
+    func runReconnects(from trigger: ReconnectTrigger) async {
         var next: ReconnectTrigger? = trigger
         while let current = next {
             let endedUnavailable = await performReconnect(trigger: current)
             next = reconnectGate.finish(endedUnavailable: endedUnavailable)
         }
+        openApprovalsIfTapWaits()
     }
 
     /// One reconnect attempt: a fresh client from the token maxd last

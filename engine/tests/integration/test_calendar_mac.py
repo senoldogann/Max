@@ -45,7 +45,7 @@ pytestmark = [
 
 def test_reads_todays_events_and_open_reminders() -> None:
     tools = CalendarTools.on_this_mac(FullAutoGate()).registry()
-    run = RunContext("calendar-mac-test", "full_auto", None)
+    run = RunContext("calendar-mac-test", "full_auto", None, "fixture-chat")
     today = datetime.now().astimezone().date()
     events = asyncio.run(
         tools.call(
@@ -83,7 +83,7 @@ def test_creates_an_event_and_a_reminder_then_removes_them() -> None:
     eventkit = EventKitCalendar()
     writer = _RecordingWriter(eventkit)
     tools = CalendarTools(FullAutoGate(), eventkit, writer).registry()
-    run = RunContext("calendar-mac-write-test", "full_auto", None)
+    run = RunContext("calendar-mac-write-test", "full_auto", None, "fixture-chat")
     marker = f"Max integration test {token_hex(4)}"
     start = (datetime.now().astimezone() + timedelta(days=2)).replace(
         hour=15, minute=0, second=0, microsecond=0

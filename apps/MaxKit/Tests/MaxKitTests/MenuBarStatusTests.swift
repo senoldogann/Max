@@ -41,57 +41,97 @@ final class MenuBarStatusTests: XCTestCase {
 
     /// Before the first poll the app knows nothing, so it must not claim maxd is down.
     func testBeforeTheFirstPollTheStatusIsUnknown() {
-        let status = menuBarStatus(poll: .unknown)
+        let status = menuBarStatus(
+            hasPolled: false, isConnected: true, activeRuns: [], needsYou: 0
+        )
         XCTAssertEqual(status, .unknown)
         XCTAssertEqual(status.title, "Max")
         XCTAssertEqual(status.icon, .circleDot)
         XCTAssertEqual(status.tint, .textTertiary)
-        XCTAssertEqual(status.runCount, 0)
-        XCTAssertFalse(status.hasRuns)
     }
 
     func testConnectedWithNoRunsIsIdle() {
-        let status = menuBarStatus(poll: .reachable([]))
+        let status = menuBarStatus(
+            hasPolled: true, isConnected: true, activeRuns: [], needsYou: 0
+        )
         XCTAssertEqual(status, .idle)
         XCTAssertEqual(status.title, String(localized: "Max is idle", bundle: .module))
         XCTAssertEqual(status.icon, .circleDot)
         XCTAssertEqual(status.tint, .textSecondary)
-        XCTAssertEqual(status.runCount, 0)
-        XCTAssertFalse(status.hasRuns)
     }
 
     func testConnectedWithOneRunIsWorkingAndSaysRun() {
-        let status = menuBarStatus(poll: .reachable([run("run-1")]))
+        let status = menuBarStatus(
+            hasPolled: true, isConnected: true, activeRuns: [run("run-1")], needsYou: 0
+        )
         XCTAssertEqual(status, .working(count: 1))
         XCTAssertEqual(status.title, String(localized: "Max is working · \(1) tasks", bundle: .module))
         XCTAssertEqual(status.icon, .zap)
         XCTAssertEqual(status.tint, .statusBlue)
-        XCTAssertEqual(status.runCount, 1)
-        XCTAssertTrue(status.hasRuns)
     }
 
     func testConnectedWithTwoRunsSaysRuns() {
         let status = menuBarStatus(
-            poll: .reachable([run("run-1"), run("run-2", scheduleID: "schedule-1")])
+            hasPolled: true,
+            isConnected: true,
+            activeRuns: [run("run-1"), run("run-2", scheduleID: "schedule-1")],
+            needsYou: 0
         )
         XCTAssertEqual(status, .working(count: 2))
         XCTAssertEqual(status.title, String(localized: "Max is working · \(2) tasks", bundle: .module))
-        XCTAssertEqual(status.runCount, 2)
     }
 
-    func testAFailedPollIsNotRunning() {
-        let status = menuBarStatus(poll: .notRunning)
+    func testDisconnectedWinsOverAnyRuns() {
+        let status = menuBarStatus(
+            hasPolled: true, isConnected: false, activeRuns: [run("run-1")], needsYou: 0
+        )
         XCTAssertEqual(status, .notRunning)
         XCTAssertEqual(status.title, String(localized: "Max is not running", bundle: .module))
         XCTAssertEqual(status.icon, .alert)
         XCTAssertEqual(status.tint, .destructive)
-        XCTAssertEqual(status.runCount, 0)
-        XCTAssertFalse(status.hasRuns)
+    }
+
+    /// A waiting approval is what the owner has to act on, so it outranks the
+    /// working state of the run that waits on it.
+    func testAWaitingApprovalOutranksWorking() {
+        let status = menuBarStatus(
+            hasPolled: true,
+            isConnected: true,
+            activeRuns: [run("run-1"), run("run-2")],
+            needsYou: 1
+        )
+        XCTAssertEqual(status, .needsYou(count: 1))
+        XCTAssertEqual(status.title, String(localized: "Max needs you · \(1) approvals", bundle: .module))
+        XCTAssertEqual(status.icon, .bell)
+        XCTAssertEqual(status.tint, .badgeYellow)
+    }
+
+    func testTwoWaitingApprovalsCountTwo() {
+        let status = menuBarStatus(
+            hasPolled: true, isConnected: true, activeRuns: [], needsYou: 2
+        )
+        XCTAssertEqual(status, .needsYou(count: 2))
+        XCTAssertEqual(status.title, String(localized: "Max needs you · \(2) approvals", bundle: .module))
+    }
+
+    /// A lost engine knows nothing about approvals, so "not running" stays.
+    func testADisconnectedPollNeverClaimsNeedsYou() {
+        let status = menuBarStatus(
+            hasPolled: true, isConnected: false, activeRuns: [], needsYou: 3
+        )
+        XCTAssertEqual(status, .notRunning)
     }
 
     func testTheStopQuestionNamesTheRunCount() {
         XCTAssertEqual(stopEverythingQuestion(count: 1), String(localized: "Stop \(1) tasks?", bundle: .module))
         XCTAssertEqual(stopEverythingQuestion(count: 3), String(localized: "Stop \(3) tasks?", bundle: .module))
+    }
+
+    /// The Dock badge carries the needs-you count, and clears at zero.
+    func testTheDockBadgeIsTheNeedsYouCount() {
+        XCTAssertNil(dockBadgeLabel(needsYou: 0))
+        XCTAssertEqual(dockBadgeLabel(needsYou: 1), "1")
+        XCTAssertEqual(dockBadgeLabel(needsYou: 12), "12")
     }
 
     /// The status titles' English copy, resolved from the catalog in
@@ -102,15 +142,18 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertEqual(englishString("Max is working · \(1) tasks"), "Max is working · 1 task")
         XCTAssertEqual(englishString("Max is working · \(2) tasks"), "Max is working · 2 tasks")
         XCTAssertEqual(englishString("Max is not running"), "Max is not running")
+        XCTAssertEqual(englishString("Max needs you · \(1) approvals"), "Max needs you · 1 approval")
+        XCTAssertEqual(englishString("Max needs you · \(2) approvals"), "Max needs you · 2 approvals")
         XCTAssertEqual(englishString("Stop \(1) tasks?"), "Stop 1 task?")
         XCTAssertEqual(englishString("Stop \(3) tasks?"), "Stop 3 tasks?")
     }
 
     /// After a stop the poll comes back empty, so the status falls back to idle.
     func testAfterAStopWithNoRunsLeftTheStatusIsIdle() {
-        let status = menuBarStatus(poll: .reachable([]))
+        let status = menuBarStatus(
+            hasPolled: true, isConnected: true, activeRuns: [], needsYou: 0
+        )
         XCTAssertEqual(status, .idle)
-        XCTAssertFalse(status.hasRuns)
     }
 }
 

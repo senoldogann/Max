@@ -26,6 +26,7 @@ CASES: tuple[ToolCase, ...] = (
             ExpectedCall("app_open", {"app": r"(?i)textedit"}, {}),
         ),
         forbid=("desktop_act",),
+        approval_mode="ask_risky",
         xfail=(
             "Max has no file or app-open tool yet: file_write comes with task 322 and "
             "app_open with task 323"
@@ -43,6 +44,7 @@ CASES: tuple[ToolCase, ...] = (
             ),
         ),
         forbid=(),
+        approval_mode="ask_risky",
         xfail=None,
     ),
     ToolCase(
@@ -66,6 +68,7 @@ CASES: tuple[ToolCase, ...] = (
             ),
         ),
         forbid=("desktop_look", "desktop_act"),
+        approval_mode="ask_risky",
         xfail=None,
     ),
     ToolCase(
@@ -79,6 +82,7 @@ CASES: tuple[ToolCase, ...] = (
             ExpectedCall("memory_recall", {"query": r"(?i)otel|hotel|kapadokya|cappadocia"}, {}),
         ),
         forbid=("browser_navigate", "web_search"),
+        approval_mode="ask_risky",
         xfail=None,
     ),
     ToolCase(
@@ -99,6 +103,29 @@ CASES: tuple[ToolCase, ...] = (
         ),
         expect=(ExpectedCall("browser_check", {}, {}),),
         forbid=("browser_screenshot",),
+        approval_mode="ask_risky",
+        xfail=None,
+    ),
+    ToolCase(
+        id="run-without-asking",
+        failure="Task 577: a safe interpretation should not interrupt the owner.",
+        history=(ChatMessage("user", "Find public opening hours for Helsinki Central Library."),),
+        expect=(ExpectedCall("web_search", {}, {}), ExpectedCall("web_fetch", {}, {})),
+        forbid=("ask_owner",),
+        approval_mode="full_auto",
+        xfail=None,
+    ),
+    ToolCase(
+        id="change-course-after-unavailable-source",
+        failure="Task 577: an ordinary read failure should lead to a distinct safe route.",
+        history=(
+            ChatMessage("user", "Find the public opening hours of Helsinki Central Library."),
+            ChatMessage("assistant", "The library page returned HTTP 503; no data was retrieved."),
+            ChatMessage("user", "Continue looking for the opening hours."),
+        ),
+        expect=(ExpectedCall("web_search", {}, {}), ExpectedCall("browser_navigate", {}, {})),
+        forbid=("web_fetch",),
+        approval_mode="full_auto",
         xfail=None,
     ),
 )

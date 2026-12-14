@@ -269,7 +269,7 @@ def test_live_recovers_after_its_page_closes(
     async def run(url: str) -> None:
         browser = _test_browser(tmp_path)
         tools = BrowserTools(browser, FullAutoGate())
-        run_context = RunContext("fixture", "full_auto", None)
+        run_context = RunContext("fixture", "full_auto", None, "fixture-chat")
         hub = BrowserLiveHub(browser.session)
         try:
             assert not (await tools.navigate(run_context, {"url": url})).is_error
@@ -324,7 +324,7 @@ def test_browser_look_relaunches_after_browser_process_dies(tmp_path: Path) -> N
     async def run(url: str) -> None:
         service = _test_browser(tmp_path)
         tools = BrowserTools(service, FullAutoGate())
-        run_context = RunContext("fixture", "full_auto", None)
+        run_context = RunContext("fixture", "full_auto", None, "fixture-chat")
         try:
             assert not (await tools.navigate(run_context, {"url": url})).is_error
             session = await service.session()

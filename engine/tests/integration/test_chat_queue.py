@@ -11,6 +11,7 @@ from pytest import MonkeyPatch
 
 from maxd.api import create_app
 from maxd.api.auth import API_VERSION
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, Message, RunStore, connect
@@ -26,7 +27,11 @@ class HeldReply:
         self.histories: list[list[str]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.histories.append([owner_text(item) for item in messages])
         if owner_text(messages[-1]) == "first":

@@ -8,7 +8,7 @@ decision the way the apps do.
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, ValuesView
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import NamedTuple, cast
@@ -30,6 +30,7 @@ from maxd.api.auth import API_VERSION
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -62,7 +63,11 @@ class FakeProvider:
         return ToolResult("sent in fixture", False)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)
@@ -81,7 +86,7 @@ class ApprovalFixture(NamedTuple):
     client: httpx.AsyncClient
     fake: FakeProvider
     store: ApprovalStore
-    run_tasks: set[asyncio.Task[None]]
+    run_tasks: ValuesView[asyncio.Task[None]]
     app: FastAPI
 
 
@@ -108,7 +113,11 @@ async def approval_fixture(tmp_path: Path, timeout: float) -> AsyncGenerator[App
         device_client(app, token) as client,
     ):
         yield ApprovalFixture(
-            client, fake, store, cast("set[asyncio.Task[None]]", app.state.run_tasks), app
+            client,
+            fake,
+            store,
+            cast("ValuesView[asyncio.Task[None]]", app.state.run_tasks),
+            app,
         )
 
 

@@ -17,6 +17,10 @@ public struct ActivityScreen: View {
 
     @Bindable private var session: ActivitySession
     private let title: Title
+    /// False when a host scrolls for it (the Mac inspector's Activity
+    /// segment, under its schedules summary): the timeline then draws
+    /// in the host's scroll view instead of nesting its own.
+    private let scrolls: Bool
     private let onOpenApproval: (String) -> Void
     private let onOpenConversation: (String) -> Void
 
@@ -28,6 +32,7 @@ public struct ActivityScreen: View {
     ) {
         self.session = session
         self.title = .shown
+        self.scrolls = true
         self.onOpenApproval = onOpenApproval
         self.onOpenConversation = onOpenConversation
     }
@@ -36,32 +41,39 @@ public struct ActivityScreen: View {
     /// segment; it starts right under the host's own bar.
     public init(
         embeddedSession session: ActivitySession,
+        scrolls: Bool = true,
         onOpenApproval: @escaping (String) -> Void,
         onOpenConversation: @escaping (String) -> Void
     ) {
         self.session = session
         self.title = .embedded
+        self.scrolls = scrolls
         self.onOpenApproval = onOpenApproval
         self.onOpenConversation = onOpenConversation
     }
 
     public var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if title == .shown {
-                    MaxTheme.text(localized("Activity"), style: .screenTitle)
-                        .accessibilityAddTraits(.isHeader)
-                        .padding(.bottom, MaxTheme.Spacing.sectionGap)
-                }
-                content
+        Group {
+            if scrolls {
+                scrollingBody
+            } else {
+                stack
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-            .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
-            .padding(.bottom, MaxTheme.Spacing.screenMargin)
-            .readableColumn()
         }
         .background(MaxTheme.ColorToken.background.color)
+        // Reloads on every appearance, not only the first: a row left from an
+        // earlier visit could still say a run waits, and open an approval the
+        // owner already answered. Keyed on the session too, so the fresh
+        // session a reconnect builds loads once (task 304).
+        .task(id: ObjectIdentifier(session)) {
+            await session.load()
+        }
+    }
+
+    private var scrollingBody: some View {
+        ScrollView {
+            stack
+        }
         .scrollEdgeEffectStyle(.soft, for: .top)
         // Pull to refresh. A failure keeps the rows it had and the error line
         // on screen, so the owner can pull again.
@@ -85,13 +97,22 @@ public struct ActivityScreen: View {
                 .accessibilityIdentifier("activity-refresh")
             }
         #endif
-        // Reloads on every appearance, not only the first: a row left from an
-        // earlier visit could still say a run waits, and open an approval the
-        // owner already answered. Keyed on the session too, so the fresh
-        // session a reconnect builds loads once (task 304).
-        .task(id: ObjectIdentifier(session)) {
-            await session.load()
+    }
+
+    private var stack: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if title == .shown {
+                MaxTheme.text(localized("Activity"), style: .screenTitle)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, MaxTheme.Spacing.sectionGap)
+            }
+            content
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
+        .padding(.bottom, scrolls ? MaxTheme.Spacing.screenMargin : 0)
+        .readableColumn()
     }
 
     @ViewBuilder

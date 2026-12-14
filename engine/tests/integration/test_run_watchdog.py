@@ -19,6 +19,7 @@ from maxd.api.run_limits import RunLimits, timed_out_message
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -51,7 +52,11 @@ class _SlowProvider:
         self.started = asyncio.Event()
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.token = mcp.token if mcp is not None else None
         yield TextDelta("working")
@@ -140,7 +145,7 @@ def test_a_chat_run_keeps_its_own_limit_not_the_scheduled_one(tmp_path: Path) ->
         provider = _SlowProvider(tokens, 0.3)
         launcher = _launcher(settings, provider, tokens, _limits(60, 0.05))
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = launcher.interactive(chat.id, "hi", None)
+        run_id = launcher.interactive(chat.id, "hi", None, ())
         assert run_id is not None
         finished = await _wait_finished(settings, run_id)
         assert finished.status == "done"
@@ -180,7 +185,11 @@ class _AskingProvider:
         self.tokens = tokens
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)

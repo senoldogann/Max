@@ -23,7 +23,8 @@ from maxd.agent.prompt import (
     with_current_time,
 )
 from maxd.memory import MemoryContents
-from maxd.providers.base import ChatMessage, StreamEvent
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import ChatMessage, ProviderEvent
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from support.tone import (
     SCENARIOS,
@@ -37,7 +38,7 @@ from support.tone import (
 _CLAUDE = shutil.which("claude")
 
 
-def _events(tmp_path: Path, scenario: ToneScenario) -> list[StreamEvent]:
+def _events(tmp_path: Path, scenario: ToneScenario) -> list[ProviderEvent]:
     assert _CLAUDE is not None
     provider = ClaudeSubscriptionProvider(executable=Path(_CLAUDE), cwd=tmp_path)
     contents = MemoryContents("", "", "00000000000000aa", "00000000000000bb")
@@ -47,8 +48,8 @@ def _events(tmp_path: Path, scenario: ToneScenario) -> list[StreamEvent]:
         [ChatMessage("user", scenario.prompt)], f"[Current time: {scenario.current_time}]"
     )
 
-    async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream(history, prompt, None)]
+    async def collect() -> list[ProviderEvent]:
+        return [event async for event in provider.stream(history, prompt, None, CLI_DEFAULT)]
 
     return asyncio.run(collect())
 

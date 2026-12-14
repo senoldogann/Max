@@ -22,6 +22,7 @@ from fastapi import FastAPI
 from maxd.api import create_app
 from maxd.api.auth import API_VERSION
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -41,7 +42,11 @@ class SlowProvider:
     """Streams one text delta, then stalls until the run is cancelled."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert messages[-1].role == "user"
         yield TextDelta(text="Hello")
@@ -53,7 +58,11 @@ class FastProvider:
     """Streams two text deltas, usage, then done."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert messages[-1].role == "user"
         yield TextDelta(text="Hello")

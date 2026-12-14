@@ -16,7 +16,7 @@ from maxd.engine_closing import EngineClosing
 from maxd.engine_message_copy import IDEAS_PROMPT, IDEAS_READY
 from maxd.ideas.models import parse_ideas
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, has_morning_summary, morning_summary_idea
-from maxd.ideas.store import IdeaStore
+from maxd.ideas.store import MAX_OPEN_IDEAS, IdeaStore
 from maxd.memory import MemoryFiles, default_memory_text
 from maxd.schedules.models import GoalOut
 from maxd.schedules.scheduler import Clock
@@ -38,6 +38,17 @@ and include cron, as a five-field numeric expression, in the owner's local time
 zone named in <context>. Do not output any other fields. Do not execute anything."""
 #: The daily ideas run starts at this hour in the owner's local zone.
 _DAILY_HOUR = 9
+
+
+def daily_due(local: datetime, last_attempt: date | None, open_count: int) -> bool:
+    """Whether today's automatic idea run is due, from the stored allowance
+    and the clock alone: at or after the daily hour, no attempt recorded
+    for today or later, and room in the open list for a new batch."""
+    return (
+        local.hour >= _DAILY_HOUR
+        and (last_attempt is None or last_attempt < local.date())
+        and open_count < MAX_OPEN_IDEAS
+    )
 
 
 def _input(goals: list[GoalOut], memory: str) -> str:
@@ -65,8 +76,6 @@ class IdeaGeneration:
     zone: Callable[[], str]
     locale: Callable[[], str]
     current_run: str | None = None
-    #: The last local day the daily slot was taken.
-    checked_day: date | None = None
     #: The last local day the built-in morning summary starter was considered.
     routine_day: date | None = None
     #: The last UTC day a failed daily check was logged; the scheduler
@@ -130,10 +139,14 @@ class IdeaGeneration:
         zone = self.zone()
         local = now.astimezone(ZoneInfo(zone))
         day = local.date()
-        if not manual and (
-            local.hour < _DAILY_HOUR or (self.checked_day is not None and day <= self.checked_day)
-        ):
-            return None
+        if not manual:
+            # The allowance lives only in the ideas file; read it off the
+            # loop each tick. Nothing is taken here: a job that cannot be
+            # built, or a reserve that refuses, leaves the day free for the
+            # next tick, and reserve alone records the attempt.
+            allowance = await asyncio.to_thread(self.store.allowance)
+            if not daily_due(local, allowance.last_attempt, allowance.open_count):
+                return None
         active = self._active_run()
         if active is not None:
             return active
@@ -141,17 +154,11 @@ class IdeaGeneration:
             return None
         # A restarting engine starts no job: refuse before the day is taken.
         self.launcher.refuse_when_closing()
-        # Take today's one attempt before building the job. A failure inside
-        # _job then costs one try per day, not one per scheduler tick; a
-        # manual refresh is never gated.
-        previous_day = self.checked_day
-        if not manual:
-            self.checked_day = max(self.checked_day or day, day)
         job = self._job(manual, now, zone)
         if job is None:
-            # Nothing to suggest yet is not a failure: give the day back, so
-            # an owner who writes memory later still gets today's ideas.
-            self.checked_day = previous_day
+            # Nothing to suggest yet is not a failure, and no attempt was
+            # recorded: an owner who writes memory later still gets today's
+            # ideas on the next tick.
             return None
         # The slot write fsyncs; keep it off the event loop, under the store lock.
         reservation = await asyncio.to_thread(self.store.reserve, day, manual)
@@ -203,7 +210,8 @@ class IdeaGeneration:
         existing scheduler heartbeat. The starter goes first and on its own, so
         neither one's failure holds the other back. It runs as its own task:
         awaiting its write first would let the owner's goals or memory change
-        under the daily decision, which ``start`` takes before it suspends."""
+        under the daily decision, which ``start`` takes without suspending once
+        it has read the allowance."""
         routine = asyncio.create_task(self._daily_routine(now))
         try:
             await self.start(now, False)

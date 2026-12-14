@@ -11,31 +11,37 @@ reports what EventKit holds rather than what it was asked for.
 """
 
 import sys
-import threading
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from importlib import import_module
+from threading import Event
+from time import monotonic
 from typing import Protocol, cast
 
 from maxd.calendar.logic import (
+    AccessOutcome,
     AuthorizationState,
     CalendarEvent,
     CalendarKind,
     CreatedEvent,
     CreatedReminder,
+    Deadline,
     EventPlan,
     Reminder,
     ReminderPlan,
     access_error,
+    access_outcome,
     authorization_state,
+    outcome_error,
 )
 
 #: EKEntityType raw values.
 _ENTITY = {"calendar": 0, "reminders": 1}
 #: What each entity type is called in a message the model can act on.
 _NOUN = {"calendar": "calendar", "reminders": "reminder list"}
-#: How long a permission prompt or a reminder fetch may block its thread.
-#: The tool layer gives up sooner; this only bounds the thread's life.
+#: How long one adapter call may block its thread, prompt and fetch
+#: together under one deadline. The tool layer gives up sooner; this only
+#: bounds the thread's life.
 _WAIT_SECONDS = 85.0
 
 
@@ -196,10 +202,22 @@ def authorization(kind: CalendarKind) -> AuthorizationState:
 
 
 class EventKitCalendar:
-    """Reads the owner's Calendar and Reminders, and adds to them, through EventKit."""
+    """Reads the owner's Calendar and Reminders, and adds to them, through EventKit.
+
+    ``clock`` is the monotonic clock the one per-call deadline runs on;
+    tests pass their own and move it by hand.
+    """
+
+    def __init__(self, clock: Callable[[], float] = monotonic) -> None:
+        self._clock = clock
 
     def events(self, start: datetime, end: datetime) -> tuple[CalendarEvent, ...]:
-        store = self._granted_store("calendar")
+        deadline = Deadline.after(self._clock(), _WAIT_SECONDS)
+        store = self._granted_store("calendar", deadline)
+        if deadline.remaining(self._clock()) <= 0:
+            # The fetch itself is synchronous and cannot be interrupted, so
+            # the deadline can only refuse to start it late.
+            raise CalendarUnavailable("Reading the calendar timed out. Try again.")
         predicate = store.predicateForEventsWithStartDate_endDate_calendars_(
             _nsdate(start),
             _nsdate(end),
@@ -208,11 +226,12 @@ class EventKitCalendar:
         return tuple(_event(item) for item in store.eventsMatchingPredicate_(predicate))
 
     def reminders(self) -> tuple[Reminder, ...]:
-        store = self._granted_store("reminders")
+        deadline = Deadline.after(self._clock(), _WAIT_SECONDS)
+        store = self._granted_store("reminders", deadline)
         predicate = store.predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(
             None, None, None
         )
-        done = threading.Event()
+        done = Event()
         fetched: list[Sequence[_ReminderItem] | None] = []
 
         def completion(items: Sequence[_ReminderItem] | None) -> None:
@@ -220,13 +239,15 @@ class EventKitCalendar:
             done.set()
 
         store.fetchRemindersMatchingPredicate_completion_(predicate, completion)
-        if not done.wait(_WAIT_SECONDS) or not fetched or fetched[0] is None:
+        if not done.wait(deadline.remaining(self._clock())):
+            raise CalendarUnavailable("Reading reminders timed out. Try again.")
+        if not fetched or fetched[0] is None:
             raise CalendarUnavailable("Reminders could not be read from EventKit.")
         return tuple(_reminder(item) for item in fetched[0])
 
     def create_event(self, plan: EventPlan) -> CreatedEvent:
         """Add one event, then report what EventKit saved."""
-        store = self._granted_store("calendar")
+        store = self._granted_store("calendar", Deadline.after(self._clock(), _WAIT_SECONDS))
         module = _eventkit()
         event = module.EKEvent.eventWithEventStore_(store)
         event.setTitle_(plan.title)
@@ -241,7 +262,7 @@ class EventKitCalendar:
 
     def create_reminder(self, plan: ReminderPlan) -> CreatedReminder:
         """Add one reminder, with its due date when one was given."""
-        store = self._granted_store("reminders")
+        store = self._granted_store("reminders", Deadline.after(self._clock(), _WAIT_SECONDS))
         module = _eventkit()
         reminder = module.EKReminder.reminderWithEventStore_(store)
         reminder.setTitle_(plan.title)
@@ -258,7 +279,7 @@ class EventKitCalendar:
         a card of its own, and a way to pick the right event among recurring
         ones, none of which belongs in a test's cleanup path.
         """
-        store = self._granted_store(kind)
+        store = self._granted_store(kind, Deadline.after(self._clock(), _WAIT_SECONDS))
         module = _eventkit()
         item = store.calendarItemWithIdentifier_(identifier)
         if item is None:
@@ -269,24 +290,27 @@ class EventKitCalendar:
             removed, _ = store.removeReminder_commit_error_(item, True, None)
         return bool(removed)
 
-    def _granted_store(self, kind: CalendarKind) -> _Store:
+    def _granted_store(self, kind: CalendarKind, deadline: Deadline) -> _Store:
         """A store with access, asking once when never asked.
 
-        Denied, restricted and write-only access raise the typed error that
-        names the Settings pane; nothing falls back to an empty list or to a
-        write nobody sees.
+        The request names its own outcome, so the authorization is read
+        once, before asking; a prompt left unanswered is reported as
+        waiting, never as denied. Denied, restricted and write-only access
+        raise the typed error that names the Settings pane; nothing falls
+        back to an empty list or to a write nobody sees.
         """
         state = authorization(kind)
         store = _eventkit().EKEventStore.alloc().init()
         if state == "not_asked":
-            state = "granted" if self._request(store, kind) else authorization(kind)
-        if state != "granted":
+            if error := outcome_error(kind, self._request(store, kind, deadline)):
+                raise CalendarAccessError(error)
+        elif state != "granted":
             raise CalendarAccessError(access_error(kind, state))
         return store
 
-    def _request(self, store: _Store, kind: CalendarKind) -> bool:
-        """Show the system prompt and wait for the owner's answer."""
-        done = threading.Event()
+    def _request(self, store: _Store, kind: CalendarKind, deadline: Deadline) -> AccessOutcome:
+        """Show the system prompt and wait, within ``deadline``, for the answer."""
+        done = Event()
         answer: list[bool] = []
 
         def completion(granted: bool, _error: object | None) -> None:
@@ -297,7 +321,9 @@ class EventKitCalendar:
             store.requestFullAccessToEventsWithCompletion_(completion)
         else:
             store.requestFullAccessToRemindersWithCompletion_(completion)
-        return done.wait(_WAIT_SECONDS) and bool(answer and answer[0])
+        if not done.wait(deadline.remaining(self._clock())):
+            return access_outcome(None)
+        return access_outcome(answer[0] if answer else None)
 
 
 def _moment(date: _Date) -> datetime:

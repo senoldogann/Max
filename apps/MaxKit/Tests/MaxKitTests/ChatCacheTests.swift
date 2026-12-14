@@ -59,6 +59,46 @@ final class ChatCacheTests: XCTestCase {
         XCTAssertEqual(try decodeChatCache(encodeChatCache(cache)), cache)
     }
 
+    /// Found while merging Skills #419 with scheduled event lines from #466:
+    /// the cache discarded the kind, making an offline event look owner-authored.
+    func testScheduledEventKindSurvivesSavingAndReopeningOffline() throws {
+        let restored = try roundTripMessage(kind: .scheduledEvent)
+        XCTAssertEqual(restored.stored.kind, .scheduledEvent)
+        XCTAssertTrue(restored.mapped.isScheduledEvent)
+    }
+
+    /// The #419 merge review also checked old entries and kinds from newer engines.
+    func testUnknownAndMissingKindsKeepTheirMeaningInTheCache() throws {
+        let kinds: [MessageKind?] = [.unknown("future_event"), nil]
+        for kind in kinds {
+            let restored = try roundTripMessage(kind: kind)
+            XCTAssertEqual(restored.stored.kind, kind)
+            XCTAssertFalse(restored.mapped.isScheduledEvent)
+        }
+    }
+
+    private func roundTripMessage(kind: MessageKind?) throws -> (
+        stored: MessageOut, mapped: ChatMessage
+    ) {
+        var cache = sampleCache()
+        var received = cache.messages[0]
+        received.kind = kind
+        let liveMessage = try chatMessage(from: received)
+        cache.messages = [messageOut(from: liveMessage, conversationID: cache.conversationID)]
+
+        let restored = try decodeChatCache(encodeChatCache(cache))
+        let stored = try XCTUnwrap(restored.messages.first)
+        let opening = resolveChatStart(
+            connection: .unreachable(error: "Connection refused", reason: .noAnswer),
+            cache: .cache(restored)
+        )
+        guard case .readOnly(let messages, _, _, _) = opening else {
+            XCTFail("Expected cached history to open read-only.")
+            return (stored, try chatMessage(from: stored))
+        }
+        return (stored, try XCTUnwrap(messages.first))
+    }
+
     func testVersionMismatchThrowsBeforeDecoding() throws {
         // The messages are not messages at all: a stale cache must fail on the
         // version alone, never decode partially.
@@ -109,14 +149,22 @@ final class ChatCacheTests: XCTestCase {
     func testUnreachableWithCacheShowsHistoryReadOnly() throws {
         let messages = try sampleMessages()
         XCTAssertEqual(
-            resolveChatStart(connection: .unreachable("Connection refused"), cache: .cache(sampleCache())),
-            .readOnly(messages: messages, savedAt: savedAt, error: "Connection refused")
+            resolveChatStart(
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
+                cache: .cache(sampleCache())
+            ),
+            .readOnly(
+                messages: messages, savedAt: savedAt, error: "Connection refused", reason: .noAnswer
+            )
         )
     }
 
     func testUnreachableWithoutCacheKeepsTheError() {
         XCTAssertEqual(
-            resolveChatStart(connection: .unreachable("Connection refused"), cache: .none),
+            resolveChatStart(
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
+                cache: .none
+            ),
             .failed(error: "Connection refused")
         )
     }
@@ -124,7 +172,7 @@ final class ChatCacheTests: XCTestCase {
     func testUnreadableCacheShowsTheCacheError() {
         XCTAssertEqual(
             resolveChatStart(
-                connection: .unreachable("Connection refused"),
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
                 cache: .failed("Chat cache version 2 is not supported.")
             ),
             .failed(error: "Chat cache version 2 is not supported.")
@@ -135,7 +183,10 @@ final class ChatCacheTests: XCTestCase {
         var cache = sampleCache()
         cache.messages[0].id = "not-a-message-id"
         XCTAssertEqual(
-            resolveChatStart(connection: .unreachable("Connection refused"), cache: .cache(cache)),
+            resolveChatStart(
+                connection: .unreachable(error: "Connection refused", reason: .noAnswer),
+                cache: .cache(cache)
+            ),
             .failed(error: String(localized: "Invalid message id: \("not-a-message-id").", bundle: .module))
         )
     }

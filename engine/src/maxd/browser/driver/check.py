@@ -337,7 +337,7 @@ async def pass_human_check(
             return make_outcome(
                 "unfinished", press.check, seconds, tuple(did), note, attempts=attempts
             )
-        if live is not None and not live():
+        if live is not None and not await asyncio.to_thread(live):
             raise CheckRefusedError("This run has ended. The action was not taken.")
         if press.check.role == "hold":
             outcome, front = await _hold_attempt(

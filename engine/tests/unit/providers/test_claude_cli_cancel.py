@@ -13,7 +13,8 @@ from pathlib import Path
 import pytest
 
 from maxd.agent.prompt import base_system_prompt
-from maxd.providers.base import ChatMessage, StreamEvent
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import ChatMessage, ProviderEvent
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 
 _FAKE_CLAUDE = '''#!/usr/bin/env python3
@@ -33,11 +34,14 @@ time.sleep(60)
 '''
 
 
-async def _collect(provider: ClaudeSubscriptionProvider) -> list[StreamEvent]:
+async def _collect(provider: ClaudeSubscriptionProvider) -> list[ProviderEvent]:
     return [
         event
         async for event in provider.stream(
-            [ChatMessage(role="user", text="hi")], base_system_prompt("claude-subscription"), None
+            [ChatMessage(role="user", text="hi")],
+            base_system_prompt("claude-subscription"),
+            None,
+            CLI_DEFAULT,
         )
     ]
 

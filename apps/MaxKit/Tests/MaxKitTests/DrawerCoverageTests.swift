@@ -1,0 +1,48 @@
+import XCTest
+@testable import MaxKit
+
+/// What an open drawer keeps out of VoiceOver's reach (task 301).
+final class DrawerCoverageTests: XCTestCase {
+
+    func testAnOpenDrawerCoversTheTopChromeAndTheComposer() {
+        XCTAssertEqual(
+            Set(DrawerCoveredControl.allCases.map(\.rawValue)),
+            Set(["topChrome", "composer"])
+        )
+        for control in DrawerCoveredControl.allCases {
+            XCTAssertTrue(control.isCovered(drawerOpen: true), "\(control) stayed reachable")
+        }
+    }
+
+    func testAClosedDrawerCoversNothing() {
+        for control in DrawerCoveredControl.allCases {
+            XCTAssertFalse(control.isCovered(drawerOpen: false), "\(control) hid with no drawer")
+        }
+    }
+
+    func testTheComposerKeepsTheKeyboardOnlyWhileTheDrawerIsClosed() {
+        XCTAssertTrue(DrawerCoveredControl.keepsComposerFocus(drawerOpen: false))
+        XCTAssertFalse(DrawerCoveredControl.keepsComposerFocus(drawerOpen: true))
+    }
+
+    /// The open drawer's layer carries the modal trait as a container-level guard beside the live
+    /// screen's own hidden flag; only that layer's children are reachable while the drawer is open.
+    func testTheDrawerLayerIsModalOnlyWhileTheDrawerIsOpen() {
+        XCTAssertEqual(DrawerLayout.drawerLayerTraits(isDrawerOpen: true), .isModal)
+        XCTAssertEqual(DrawerLayout.drawerLayerTraits(isDrawerOpen: false), [])
+    }
+
+    /// The closed drawer's layer still spans the screen; left in the accessibility tree it covered
+    /// every control of the live screen for a hit test.
+    func testTheDrawerLayerLeavesTheAccessibilityTreeWhileTheDrawerIsClosed() {
+        XCTAssertTrue(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: false))
+        XCTAssertFalse(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: true))
+    }
+
+    /// The scrim's close element covers the strip beside the drawer, never the whole screen.
+    func testTheCloseTargetCoversOnlyTheStripBesideTheDrawer() {
+        XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: 400), 64, accuracy: 0.01)
+        XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: 0), 0)
+        XCTAssertEqual(DrawerLayout.visibleStripWidth(containerWidth: -50), 0)
+    }
+}

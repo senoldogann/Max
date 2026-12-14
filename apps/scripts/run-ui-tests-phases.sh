@@ -111,7 +111,8 @@ mac_approvals_act() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder \
+    -only-testing:MaxMacUITests/MaxMacMenuBarUITests
 }
 
 mac_approvals_expire() {
@@ -128,6 +129,17 @@ mac_ideas() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacIdeasUITests
   unset TEST_RUNNER_MAX_E2E_IDEAS
+}
+
+# The bubbles phase: a fresh long-reply-fixture maxd, because the
+# fixture's one scripted turn is a three-paragraph reply and the test
+# counts its part bubbles (task 575).
+mac_bubbles() {
+  TEST_RUNNER_MAX_E2E_BUBBLES=1
+  export TEST_RUNNER_MAX_E2E_BUBBLES
+  ui_test MaxMac 'platform=macOS' \
+    -only-testing:MaxMacUITests/MaxMacBubblesUITests
+  unset TEST_RUNNER_MAX_E2E_BUBBLES
 }
 
 # The permissions phase: the policy is engine state, so the
@@ -150,8 +162,8 @@ mac_pairing() {
 
 # The offline phase: prime the cached history
 # against the live maxd, kill maxd here -- the Mac test runner may not be
-# allowed to signal another process -- then relaunch onto the read-only
-# cache.
+# allowed to signal another process -- then relaunch onto the cache,
+# where the existing chat's composer stays writable.
 mac_offline() {
   TEST_RUNNER_MAX_E2E_OFFLINE_PRIME=1
   export TEST_RUNNER_MAX_E2E_OFFLINE_PRIME
@@ -164,7 +176,7 @@ mac_offline() {
   TEST_RUNNER_MAX_E2E_OFFLINE=1
   export TEST_RUNNER_MAX_E2E_OFFLINE
   ui_test MaxMac 'platform=macOS' \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryIsReadOnly
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryStaysWritable
   unset TEST_RUNNER_MAX_E2E_OFFLINE
 }
 
@@ -193,11 +205,12 @@ start_live_maxd() {
 }
 
 # The recover phases: one test per platform, one xcodebuild
-# invocation each, on the chat fixture. The test sends one turn, types an
-# unsent draft, signals the kill, waits for the not-reachable line, signals
-# again, and the script restarts maxd on the same data directory and port;
-# the test then asserts within 10 s that the line is gone, the composer is
-# enabled, the draft is kept, and sending it round-trips. The iOS test
+# invocation each, on the chat fixture. The test sends one turn, types a
+# draft, signals the kill, waits for the not-reachable line, sends the
+# draft offline and sees it waiting to go out, signals again, and the
+# script restarts maxd on the same data directory and port; the test then
+# asserts within 10 s that the line is gone and the queued message went
+# out. The iOS test
 # runner is a host process, so its POST reaches the same listener.
 mac_recover() {
   TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER=1
@@ -275,6 +288,15 @@ ios_ideas() {
   unset TEST_RUNNER_MAX_E2E_IDEAS
 }
 
+# The bubbles phase on the Simulator, on its own fresh maxd.
+ios_bubbles() {
+  TEST_RUNNER_MAX_E2E_BUBBLES=1
+  export TEST_RUNNER_MAX_E2E_BUBBLES
+  ui_test MaxIOS "$ios_destination" \
+    -only-testing:MaxIOSUITests/MaxIOSBubblesUITests
+  unset TEST_RUNNER_MAX_E2E_BUBBLES
+}
+
 # The permissions phase on the Simulator, on its own fresh maxd.
 ios_permissions() {
   TEST_RUNNER_MAX_E2E_PERMISSIONS=1
@@ -286,7 +308,7 @@ ios_permissions() {
 
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
-MAC_PHASE_COUNT=11
+MAC_PHASE_COUNT=12
 run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
@@ -296,6 +318,8 @@ run_mac_phases() {
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 30 mac_approvals_expire
   run_recorded_phase "$phase_results" "$blocker" mac-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" mac_ideas
+  run_recorded_phase "$phase_results" "$blocker" mac-bubbles \
+    run_phase "$apps_dir/uitests/fixtures/long-reply.json" mac_bubbles
   run_recorded_phase "$phase_results" "$blocker" mac-permissions run_phase "$chat" mac_permissions
   run_recorded_phase "$phase_results" "$blocker" mac-pairing run_pairing mac_pairing
   run_recorded_phase "$phase_results" "$blocker" mac-offline run_phase "$chat" mac_offline
@@ -307,7 +331,7 @@ run_mac_phases() {
 # The iOS phases, in order. They need the iOS build and the booted
 # simulator. The boot is waited for here, not in a phase's subshell: only
 # the shell that started it can wait for it.
-IOS_PHASE_COUNT=8
+IOS_PHASE_COUNT=9
 run_ios_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" ios-build build_ios
@@ -325,6 +349,8 @@ run_ios_phases() {
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-expire run_approvals 30 ios_approvals_expire
   run_recorded_phase "$phase_results" "$blocker" ios-ideas \
     run_phase "$apps_dir/uitests/fixtures/ideas.json" ios_ideas
+  run_recorded_phase "$phase_results" "$blocker" ios-bubbles \
+    run_phase "$apps_dir/uitests/fixtures/long-reply.json" ios_bubbles
   run_recorded_phase "$phase_results" "$blocker" ios-permissions run_phase "$chat" ios_permissions
   run_recorded_phase "$phase_results" "$blocker" ios-recover run_phase "$chat" ios_recover
 }

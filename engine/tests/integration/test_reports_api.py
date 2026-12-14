@@ -318,3 +318,30 @@ def test_http_event_keeps_request_id_for_log_correlation(tmp_path: Path) -> None
     stored = ReportStore(settings.database_path, settings.data_dir / "reports").show(key)
     assert stored is not None
     assert stored.as_json()["events"] == [event]
+
+
+@pytest.mark.parametrize(
+    ("platform", "screen"),
+    [
+        ("ios", "profile.approvals"),
+        ("ios", "profile.live"),
+        ("ios", "profile.schedules"),
+        ("ios", "profile.identity"),
+        ("macos", "inspector.approvals"),
+    ],
+)
+def test_report_preserves_the_visible_panel_name(
+    tmp_path: Path, platform: str, screen: str
+) -> None:
+    """Task 595: the report must round-trip the open segment, not a generic profile."""
+    app, settings, local, paired = service(tmp_path)
+    body = report() | {"platform": platform, "screen": screen}
+    key = UUID(str(body["id"]))
+    with cast(httpx.Client, TestClient(app)) as client:
+        response = client.put(
+            f"/v1/reports/{key}", headers=paired if platform == "ios" else local, json=body
+        )
+    assert response.status_code == 201
+    stored = ReportStore(settings.database_path, settings.data_dir / "reports").show(key)
+    assert stored is not None
+    assert stored.as_json()["screen"] == screen

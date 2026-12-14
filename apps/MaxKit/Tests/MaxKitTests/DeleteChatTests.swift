@@ -16,7 +16,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, .deleted)
         XCTAssertNil(list.failure)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer"])
         XCTAssertTrue(DeleteEngine.requests.contains("DELETE /v1/conversations/c-old"))
@@ -30,7 +30,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, .deleted)
         XCTAssertNil(list.failure)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer"])
     }
@@ -42,7 +42,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertFalse(deleted)
+        XCTAssertEqual(deleted, .kept)
         XCTAssertEqual(list.failure, workingChatDeleteRefusal())
         XCTAssertNotEqual(list.failure, #"{"detail":"busy"}"#)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
@@ -58,7 +58,9 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertFalse(deleted)
+        // No answer came: maxd may have deleted the chat after all, so the
+        // root keeps its own-delete mark (task 379, item 3).
+        XCTAssertEqual(deleted, .unknown)
         XCTAssertEqual(list.failure, ownerFacingText(for: .deviceOffline))
         XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
     }
@@ -87,7 +89,8 @@ final class DeleteChatTests: XCTestCase {
         let store = try makeCacheStore()
         try store.save(cache(conversationID: "c-old", scope: client.pendingChatScope()))
         let session = ChatSession(
-            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-old")
@@ -107,7 +110,8 @@ final class DeleteChatTests: XCTestCase {
         let store = try makeCacheStore()
         try store.save(cache(conversationID: "c-old", scope: client.pendingChatScope()))
         let session = ChatSession(
-            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-old")
@@ -125,7 +129,8 @@ final class DeleteChatTests: XCTestCase {
         DeleteEngine.reset(deleteStatus: 204)
         let store = try makeCacheStore()
         let session = ChatSession(
-            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-newer")

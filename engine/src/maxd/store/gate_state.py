@@ -1,0 +1,65 @@
+"""The approval gate's per-step read: policy and run state in one statement.
+
+The gate re-reads both before every step of a multi-step act, so the
+read is one connection and one SELECT: the run's state and the policy
+row come from the same snapshot, and a locked database costs one busy
+timeout, not one per table. Callers on the event loop run this in a
+thread; a locked database must never hold the loop (task 397).
+"""
+
+import sqlite3
+from contextlib import closing
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+from maxd.store.db import connect, initialize_database
+from maxd.store.policy import CATEGORIES, Policy, PolicyCorruptError, policy_from_row
+
+# Column names are fixed here, never built from request input. The LEFT
+# JOIN keeps one row when the policy row is missing, so the run state
+# still reads and the policy reports corrupt.
+_SELECT = (
+    "SELECT EXISTS(SELECT 1 FROM runs WHERE id = ? AND status = 'running'),"
+    " p.revision, "
+    + ", ".join(f'p."{category}"' for category in CATEGORIES)
+    + " FROM (SELECT 1) AS one LEFT JOIN permission_policy AS p ON p.id = 1"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class GateState:
+    """One snapshot for a gate decision.
+
+    ``policy`` is ``None`` when the policy row is unreadable; the gate
+    fails closed on it, exactly as it did on ``PolicyCorruptError``.
+    """
+
+    policy: Policy | None
+    running: bool
+
+
+def read_gate_state(database_path: Path, run_id: str) -> GateState:
+    """Read the policy and whether ``run_id`` is running, on one connection.
+
+    A database that cannot be read at all (locked past the busy
+    timeout, corrupt) fails closed both ways: no policy, not running.
+    The gate then refuses with its usual texts instead of raising out
+    of a step that was about to act.
+    """
+    initialize_database(database_path)
+    try:
+        with closing(connect(database_path)) as connection:
+            row = cast(
+                "tuple[object, ...] | None",
+                connection.execute(_SELECT, (run_id,)).fetchone(),
+            )
+    except sqlite3.Error:
+        return GateState(None, False)
+    if row is None:  # The LEFT JOIN always yields one row; fail closed anyway.
+        return GateState(None, False)
+    try:
+        policy: Policy | None = policy_from_row(row[1:])
+    except PolicyCorruptError:
+        policy = None
+    return GateState(policy, bool(row[0]))

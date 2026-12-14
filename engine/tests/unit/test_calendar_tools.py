@@ -28,7 +28,7 @@ from maxd.calendar.logic import (
 )
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None)
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
 _ZONE = ZoneInfo("Europe/Istanbul")
 
 

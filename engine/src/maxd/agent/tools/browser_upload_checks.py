@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import ElementHandle, FileChooser
 
 from maxd.agent.tools.browser_read import changed
-from maxd.agent.tools.gate import GateDecision
+from maxd.agent.tools.gate import GateDecision, refusal_off_loop
 from maxd.agent.tools.registry import ToolResult
 from maxd.approvals.summary import site_origin
 from maxd.browser.driver import (
@@ -24,15 +24,16 @@ from maxd.browser.driver import (
     StaleRefError,
     TargetNotActionableError,
 )
-from maxd.browser.driver.inputs import InputFrame
+from maxd.browser.driver.inputs import FileInputCheck, InputFrame
 from maxd.browser.service import BrowserService
-from maxd.browser.view import BrowserView
+from maxd.browser.view import BrowserView, ViewToken
 
 NO_CHOOSER = (
     "No file chooser is open. Click the page's upload control with browser_act first; "
     "the result says when the page opened a file chooser."
 )
 NOT_ISSUED = "Look again and use an element from the latest browser view."
+NO_DROP_TARGET = "To drop files, give the drop zone's ref from the latest browser view."
 _NO_SITE = (
     "The frame holding the file input has no site of its own (it is an "
     "about:blank, about:srcdoc, data: or blob: frame), so Max cannot "
@@ -45,7 +46,7 @@ _FRAME_SCHEMES = frozenset({"http", "https", "file"})
 
 @dataclass(frozen=True, slots=True)
 class UploadStart:
-    """What the upload saw before the gate: epoch, chooser, top page and input frame.
+    """What the upload saw before the gate: token, chooser, top page and input frame.
 
     ``top_url`` is the top page the decision is tied to (the issued page
     for a ref, the chooser's page for a chooser) and ``frame`` is the
@@ -53,7 +54,7 @@ class UploadStart:
     again after the decision, under the same lock hold as the upload.
     """
 
-    epoch: int
+    token: ViewToken
     chooser: FileChooser | None
     downloads: Path
     top_url: str
@@ -69,6 +70,17 @@ class UploadStart:
     #: itself runs at capture on both paths, so a folder input is
     #: refused before the card too (round 9).
     multiple: bool
+    #: Whether the files go on this element as a drop (task 504): a page
+    #: with a drop zone and no file input. Then the element is not checked
+    #: as a file input, it takes any number of files, and the driver
+    #: dispatches ``dragenter``, ``dragover`` and ``drop`` on it.
+    drop: bool = False
+    #: The chooser's input was already out of the page at capture:
+    #: the page opened the chooser from it (often never attached),
+    #: so it takes the files and the record reading out of the
+    #: page is not a replaced input (task 503). Always ``False``
+    #: on the ref path, where a detached input is refused.
+    detached: bool = False
 
 
 def single_file_refusal(count: int) -> str:
@@ -87,7 +99,7 @@ def single_file_refusal(count: int) -> str:
 
 async def _checked_multiple(
     view: BrowserView, handle: ElementHandle, ref: str | None
-) -> bool | ToolResult:
+) -> FileInputCheck | ToolResult:
     """The captured input's ``multiple``, or why the upload cannot start.
 
     The file-input check runs at capture on both paths (rounds 8
@@ -109,14 +121,23 @@ async def _checked_multiple(
 
 
 async def capture(
-    browser: BrowserService, view: BrowserView, run_id: str, ref: str | None
+    browser: BrowserService, view: BrowserView, run_id: str, ref: str | None, *, drop: bool = False
 ) -> UploadStart | ToolResult:
-    """The upload's starting point, read in one lock hold, or why it cannot start."""
+    """The upload's starting point, read in one lock hold, or why it cannot start.
+
+    A drop (task 504) takes the element's ref and nothing else: there is no
+    chooser, the element is not checked as a file input, and it takes any
+    number of files. The frame, the origin and the handle are read the same
+    way, so the card's site and the post-decision identity checks stay the
+    ones a file input gets.
+    """
     async with browser.actions(run_id):
-        epoch = view.epoch
+        token = view.token()
         chooser = view.chooser()
         downloads = view.downloads_dir()
         element = None if ref is None else view.issued_ref(ref)
+        if drop and ref is None:
+            return ToolResult(NO_DROP_TARGET, True)
         if ref is not None:
             if element is None:
                 return ToolResult(NOT_ISSUED, True)
@@ -131,11 +152,16 @@ async def capture(
                 return ToolResult(f"The browser could not read this page: {error}.", True)
             if frame.handle is None:
                 raise RuntimeError("input_frame returned no handle for a ref upload")
-            checked = await _checked_multiple(view, frame.handle, ref)
-            if isinstance(checked, ToolResult):
-                await view.dispose_handle(frame.handle)
-                return checked
-            multiple = checked
+            if drop:
+                multiple = True
+                detached = False
+            else:
+                checked = await _checked_multiple(view, frame.handle, ref)
+                if isinstance(checked, ToolResult):
+                    await view.dispose_handle(frame.handle)
+                    return checked
+                multiple = checked.multiple
+                detached = checked.detached
         elif chooser is not None:
             top_url = chooser.page.url
             # Playwright's own read for the count; the check below
@@ -145,6 +171,7 @@ async def capture(
             checked = await _checked_multiple(view, chooser.element, None)
             if isinstance(checked, ToolResult):
                 return checked
+            detached = checked.detached
             try:
                 frame = await view.chooser_frame(chooser)
             except BrowserClosedError as error:
@@ -165,7 +192,9 @@ async def capture(
         if frame.handle is not None:
             await view.dispose_handle(frame.handle)
         return ToolResult(_NO_SITE, True)
-    return UploadStart(epoch, chooser, downloads, top_url, element, ref, frame, origin, multiple)
+    return UploadStart(
+        token, chooser, downloads, top_url, element, ref, frame, origin, multiple, drop, detached
+    )
 
 
 async def recheck(
@@ -187,7 +216,9 @@ async def recheck(
     here too (round 9). The live refusal is read last, after every
     await; ``fill_file_input`` says what can still happen after it.
     """
-    if view.epoch != start.epoch or (start.element is None and view.chooser() is not start.chooser):
+    if view.changed_since(start.token) or (
+        start.element is None and view.chooser() is not start.chooser
+    ):
         return changed()
     try:
         current = await view.current_url()
@@ -213,17 +244,30 @@ async def recheck(
     handle = start.frame.handle
     if handle is None and start.chooser is not None:
         handle = start.chooser.element
-    if handle is not None:
+    # A drop target is not a file input (task 504): its own live check runs
+    # in the driver, right before the events, under this same lock.
+    if handle is not None and not start.drop:
         try:
-            multiple = await view.check_file_input(handle, start.ref)
+            checked = await view.check_file_input(handle, start.ref)
         except BrowserClosedError as error:
+            return ToolResult(str(error), True)
+        except TargetNotActionableError as error:
             return ToolResult(str(error), True)
         except ApprovalTargetChangedError:
             return changed()
         except BrowserDriverError as error:
             return ToolResult(f"The browser could not give the page the files: {error}.", True)
-        if count > 1 and not multiple:
+        if checked.detached and not start.detached:
+            # In the page when the card was shown, out of it now:
+            # not the never-attached chooser input (task 503).
+            return ToolResult(
+                "The file input is no longer in the page; look again and call "
+                "browser_upload again with the input the page shows now, or click "
+                "its upload control and answer the chooser it opens.",
+                True,
+            )
+        if count > 1 and not checked.multiple:
             return ToolResult(single_file_refusal(count), True)
-    if denied := decision.refusal("Max did not allow this upload."):
+    if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
         return ToolResult(denied, True)
     return None

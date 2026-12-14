@@ -5,28 +5,6 @@ import UIKit
 import UserNotifications
 import os
 
-/// Where tapping a push takes the owner.
-enum PushDestination: Equatable {
-    /// The profile sheet on its Approvals segment.
-    case approvals
-    /// The chat a finished scheduled run wrote to.
-    case conversation(String)
-    /// The profile sheet on its Activity segment.
-    case activity
-    /// The profile sheet on its Schedules segment.
-    case schedules
-}
-
-/// The screen a tap on a push's body opens, as a pure function of its kind.
-func pushTapDestination(_ kind: PushKind) -> PushDestination {
-    switch kind {
-    case .approval: return .approvals
-    case .runFinished(let conversationID): return .conversation(conversationID)
-    case .runBlocked, .runFailed: return .activity
-    case .scheduleDisabled: return .schedules
-    }
-}
-
 /// Push registration and notification answers for the iOS app.
 ///
 /// Owned by the app delegate, so the categories and the notification
@@ -51,6 +29,15 @@ final class PushRegistrar: NSObject {
     /// arrived before the root view could hear the bump.
     private(set) var navigationCount = 0
 
+    /// The conversation on screen right now, kept current by the root
+    /// view: a finished-run push about it refreshes the chat instead
+    /// of bannering over it (task 229). Nil when no chat is showing.
+    var visibleConversationID: String?
+    /// Refreshes the open chat, set by the root view with the session
+    /// it runs; called for a push `pushPresentation` answers
+    /// `.refreshOpenChat` for.
+    var onRefreshOpenChat: (() -> Void)?
+
     private var pendingDestination: PushDestination?
     /// The live connection's client, set by `start`. Internal, not
     /// private: the response handling in its own file decides through it.
@@ -58,6 +45,14 @@ final class PushRegistrar: NSObject {
     private var isPaired = false
     /// The newest token iOS gave us that maxd has not accepted yet.
     private var pendingHexToken: String?
+    /// Notification answers that could not be sent yet, kept across the
+    /// process and sent on the next usable connection. Internal, not
+    /// private: the response handling in its own file queues into it.
+    let decisionQueue: ApprovalDecisionQueue
+    /// Guards the queued-decision flush against a second one starting
+    /// while the first is awaiting maxd, which would send an answer
+    /// twice. Internal for the flush in the responses file.
+    var isFlushingQueuedDecisions = false
 
     private let defaults: UserDefaults
     let logger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
@@ -82,6 +77,7 @@ final class PushRegistrar: NSObject {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        decisionQueue = ApprovalDecisionQueue(defaults: defaults)
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -156,6 +152,9 @@ final class PushRegistrar: NSObject {
             showsPushUnavailable = false
             return
         }
+        // Answers tapped while no connection could take them go out
+        // first, before anything else this connection does.
+        await flushQueuedDecisions(client: client)
         await sendPendingToken()
         // The token still goes up when pushes are off: if the Mac gains
         // APNs later, the stored token makes pushes work without asking.
@@ -172,10 +171,18 @@ final class PushRegistrar: NSObject {
     }
 
     /// This iPhone unpaired itself: no more registration, no decisions
-    /// through the revoked token.
+    /// through the revoked token, and no queued answer goes out through
+    /// a later pairing.
+    /// Pairing finished: answers an earlier pairing queued must not go
+    /// out through the new one, so the queue starts empty.
+    func clearQueuedDecisions() {
+        decisionQueue.clear()
+    }
+
     func stop() {
         client = nil
         isPaired = false
+        decisionQueue.clear()
         showsExplanation = false
         showsPushUnavailable = false
         pendingHexToken = nil
@@ -228,6 +235,11 @@ final class PushRegistrar: NSObject {
             "push registration failed: \(error.localizedDescription)"
         )
     }
+
+    /// The destination a tapped push asked for, still waiting to be
+    /// consumed: the hooks peek so a tap that must wait for the first
+    /// connect stays queued instead of being taken and dropped.
+    var waitingDestination: PushDestination? { pendingDestination }
 
     /// The destination a tapped push asked for, once.
     func consumeDestination() -> PushDestination? {

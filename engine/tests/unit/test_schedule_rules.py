@@ -67,9 +67,10 @@ def test_an_idea_cannot_propose_a_too_frequent_cron() -> None:
 @pytest.mark.parametrize(
     ("code", "counts"),
     [
-        ("transient", True),
+        ("transient", False),
         ("unavailable", True),
-        ("auth", True),
+        ("auth", False),
+        ("entitlement", False),
         ("malformed", True),
         ("timed_out", True),
         ("quota", False),

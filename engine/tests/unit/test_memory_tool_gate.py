@@ -15,7 +15,7 @@ from maxd.memory.diff import LineChange
 from maxd.memory.files import MemoryChangedError
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 class DenyGate:
@@ -140,7 +140,7 @@ def test_every_write_backs_up_the_file_it_replaces_with_rotation(tmp_path: Path)
         files = _files(tmp_path)
         registry = _registry(files, tmp_path)
         for i in range(BACKUP_LIMIT + 2):
-            run = RunContext(f"run-{i}", "full_auto", None)
+            run = RunContext(f"run-{i}", "full_auto", None, "fixture-chat")
             result = await registry.call(run, "memory_write", _write(files, "soul", f"soul {i}"))
             assert not result.is_error
         memory = await registry.call(_RUN, "memory_write", _write(files, "memory", "fact"))
@@ -221,10 +221,10 @@ def test_a_soul_change_is_reported_with_its_run_and_nothing_else_is(tmp_path: Pa
     async def scenario() -> None:
         files = _files(tmp_path)
         tools = MemoryTools(files, FullAutoGate(), tmp_path / "backups")
-        changed: list[str] = []
-        tools.on_soul_change(changed.append)
+        changed: list[tuple[str, str]] = []
+        tools.on_soul_change(lambda run_id, chat_id: changed.append((run_id, chat_id)))
         registry = tools.registry()
-        other = RunContext("other", "full_auto", None)
+        other = RunContext("other", "full_auto", None, "fixture-chat")
 
         stale = _write(files, "soul", "stale")
         assert not (await registry.call(_RUN, "memory_write", _write(files, "soul", "A"))).is_error
@@ -235,7 +235,7 @@ def test_a_soul_change_is_reported_with_its_run_and_nothing_else_is(tmp_path: Pa
         assert not (await registry.call(_RUN, "memory_append", {"text": "Likes tea."})).is_error
         assert not (await registry.call(other, "memory_write", _write(files, "soul", "B"))).is_error
 
-        assert changed == ["fixture", "other"]
+        assert changed == [("fixture", _RUN.conversation_id), ("other", "fixture-chat")]
 
     asyncio.run(scenario())
 
@@ -333,7 +333,7 @@ def test_a_copy_equal_to_the_newest_backup_is_skipped(tmp_path: Path) -> None:
         registry = _registry(files, tmp_path)
         await _ok(
             registry,
-            RunContext("first", "full_auto", None),
+            RunContext("first", "full_auto", None, "fixture-chat"),
             "memory_write",
             _write(files, "memory", "A"),
         )
@@ -342,7 +342,7 @@ def test_a_copy_equal_to_the_newest_backup_is_skipped(tmp_path: Path) -> None:
         _ = files.write_if_current("memory", template, files.snapshot("memory").sha256)
         await _ok(
             registry,
-            RunContext("second", "full_auto", None),
+            RunContext("second", "full_auto", None, "fixture-chat"),
             "memory_write",
             _write(files, "memory", "B"),
         )

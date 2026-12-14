@@ -17,7 +17,7 @@ extension ChatSession {
         guard engineHasMessageEdit == true, !isReadOnly, !isLoading, !transcript.isRunning else {
             return false
         }
-        return message.runID != nil && !message.needsSendReview
+        return message.runID != nil && !message.needsSendReview && !message.isScheduledEvent
     }
 
     /// Puts one of the owner's messages in the composer, to be sent as an edit.

@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from maxd.api import create_app
 from maxd.api.auth import API_VERSION
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, ToolCall
 from maxd.recovery import recover_interrupted_runs
 from maxd.settings import Settings
@@ -29,7 +30,11 @@ class FakeProvider:
     """Tool call then done for "browse"; an error for anything else."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         if owner_text(messages[-1]) == "browse the news":
             yield ToolCall(id="call-1", name="browser_navigate")

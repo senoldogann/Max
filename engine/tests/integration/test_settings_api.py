@@ -25,6 +25,8 @@ FULL: dict[str, object] = {
     "version": 1,
     "provider": "opencode-go",
     "opencode_go_model": "glm-file",
+    "claude_model": "haiku",
+    "claude_effort": "low",
     "public_url": "https://max.example.test:8443",
     "tailnet_port": 9000,
     "apns_key_id": "KEY1234567",
@@ -123,6 +125,8 @@ def test_get_reports_values_and_masks_the_apns_ids(tmp_path: Path) -> None:
             assert body["values"] == {
                 "provider": "opencode-go",
                 "opencode_go_model": "glm-file",
+                "claude_model": "haiku",
+                "claude_effort": "low",
                 "public_url": "https://max.example.test:8443",
                 "tailnet_port": 9000,
                 "apns_key_id": "***4567",
@@ -193,6 +197,8 @@ def test_invalid_values_change_nothing(tmp_path: Path) -> None:
         {"provider": "scripted"},
         {"apns_key_id": "***4567"},
         {"tailnet_port": 443},
+        {"claude_effort": "max"},
+        {"claude_model": "opus; rm -rf /"},
         {"host": "0.0.0.0"},
         {"version": 2},
     )
@@ -282,3 +288,52 @@ def test_message_after_settings_restart_is_refused(tmp_path: Path) -> None:
     asyncio.run(check())
     assert RunStore(settings.database_path).list_runs(conversation.id) == []
     assert ConversationStore(settings.database_path).list_messages(conversation.id) == []
+
+
+def test_put_saves_the_claude_model_and_effort(tmp_path: Path) -> None:
+    app, auth = _app(tmp_path)
+    calls = _restarts(app)
+    path = tmp_path / FILE
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            saved = await mac.put(
+                "/v1/settings/claude",
+                headers=auth,
+                json={"claude_model": "haiku", "claude_effort": "high"},
+            )
+            assert saved.status_code == 200
+            # A JSON null puts both back to the CLI's own choice.
+            cleared = await mac.put(
+                "/v1/settings/claude",
+                headers=auth,
+                json={"claude_model": None, "claude_effort": None},
+            )
+            assert cleared.status_code == 200
+
+    asyncio.run(check())
+    assert calls == [True, True]
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "claude_model": "",
+        "claude_effort": "default",
+    }
+
+
+def test_previous_settings_route_keeps_its_request_shape(tmp_path: Path) -> None:
+    """API 3's existing route never accepts the feature-specific keys."""
+    app, auth = _app(tmp_path)
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            old = await mac.put("/v1/settings", headers=auth, json={"claude_model": "haiku"})
+            assert old.status_code == 422
+            for body in ({"claude_effort": "max"}, {"claude_model": "not a model"}):
+                refused = await mac.put("/v1/settings/claude", headers=auth, json=body)
+                assert refused.status_code == 422
+            version = await mac.get("/v1/version", headers=auth)
+            assert version.json()["api_version"] == 3
+            assert "claude_model_choice" in version.json()["features"]
+
+    asyncio.run(check())
+    assert not (tmp_path / FILE).exists()
