@@ -18,6 +18,7 @@ struct ReplyTimingFixture: Decodable {
 
 struct ReplyTimingMetrics: Encodable {
     let schema = 1
+    let sampleMethod = "app-snapshot"
     let platform: String
     let destination: String
     let scenario: String
@@ -51,6 +52,8 @@ struct ReplyTimingMetrics: Encodable {
     var finalPartSeenAfterJumpMS: Int?
     var finalPartCountAfterJump: Int?
     var maxSampleGapMS = 0
+    var unavailableSampleTicks = 0
+    var emptyPartSampleTicks = 0
     var finishReason = "not sampled"
 
     func attach() throws {

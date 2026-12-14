@@ -9,7 +9,7 @@ import UIKit
 /// Separate, opt-in measurement: the production app supplies no new instrumentation.
 @MainActor
 enum ReplyTimingFlow {
-    private static let partID = "chat-message-part"
+    static let partID = "chat-message-part"
     static let fixtureHost = "fixture.invalid"
     static let jumpID = "chat-jump-to-end"
 
@@ -45,6 +45,7 @@ enum ReplyTimingFlow {
             XCTAssertTrue(composer.waitForExistence(timeout: 20), "composer missing")
             E2EHarness.activate(composer)
             composer.typeText(E2EHarness.outgoingText)
+            let composerCenterX = composer.frame.midX
             let transcript = try transcript(in: app, composer: composer)
             if sample.mode == "above" {
                 try scrollUp(in: app, transcript: transcript)
@@ -65,8 +66,9 @@ enum ReplyTimingFlow {
             )
             do {
                 try await measure(
-                    fixture: fixture, sample: sample, app: app, transcript: transcript,
-                    anchor: anchor, send: send, engine: engine, metrics: &metrics
+                    fixture: fixture, sample: sample, app: app,
+                    composerCenterX: composerCenterX, anchor: anchor, send: send,
+                    engine: engine, metrics: &metrics
                 )
             } catch {
                 metrics.finishReason = String(describing: error)
@@ -131,7 +133,7 @@ enum ReplyTimingFlow {
         in app: XCUIApplication, transcript: XCUIElement
     ) throws -> (key: String, top: CGFloat) {
         let viewport = transcript.frame
-        let candidates = partQuery(app).allElementsBoundByIndex
+        let candidates = try TranscriptSnapshot(app: app, composerCenterX: viewport.midX).parts
             .filter { $0.label.contains("CADENCE-") && isVisible($0.frame, in: viewport) }
         guard let row = candidates.min(by: {
             abs($0.frame.midY - viewport.midY) < abs($1.frame.midY - viewport.midY)

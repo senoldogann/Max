@@ -16,9 +16,48 @@ extension ReplyTimingFlow {
         }
     }
 
+    @MainActor
+    struct TranscriptSnapshot {
+        struct Part {
+            let label: String
+            let frame: CGRect
+        }
+
+        private(set) var parts: [Part] = []
+        private(set) var viewport: CGRect?
+        private(set) var statusFrames: [CGRect] = []
+        private(set) var approvalFrame: CGRect?
+
+        init(app: XCUIApplication, composerCenterX: CGFloat) throws {
+            // Task 600: indexed element handles outlive their query. The Mac
+            // approval case lost index 8 while reading its label, before Allow.
+            // Read attributes from one immutable tree, not a series of queries.
+            var pending = [try app.snapshot()]
+            while let element = pending.popLast() {
+                let frame = element.frame
+                if element.elementType == .scrollView, frame.width > 100,
+                    frame.minX <= composerCenterX, frame.maxX >= composerCenterX,
+                    frame.height > (viewport?.height ?? 0)
+                {
+                    viewport = frame
+                }
+                if element.identifier == ReplyTimingFlow.partID {
+                    parts.append(Part(label: element.label, frame: frame))
+                }
+                if element.identifier == E2EHarness.ID.approvalCardTitle, approvalFrame == nil {
+                    approvalFrame = frame
+                }
+                if element.label.contains(ReplyTimingFlow.fixtureHost) {
+                    statusFrames.append(frame)
+                }
+                pending.append(contentsOf: element.children.reversed())
+            }
+        }
+    }
+
     static func measure(
         fixture: ReplyTimingFixture, sample: ReplyTimingFixture.Sample, app: XCUIApplication,
-        transcript: XCUIElement, anchor: (key: String, top: CGFloat)?, send: XCUIElement,
+        composerCenterX: CGFloat, anchor: (key: String, top: CGFloat)?, send: XCUIElement,
         engine: ReplyTimingEngine, metrics: inout ReplyTimingMetrics
     ) async throws {
         var obs = Observations()
@@ -28,14 +67,20 @@ extension ReplyTimingFlow {
             let time = obs.elapsed()
             metrics.maxSampleGapMS = max(metrics.maxSampleGapMS, time - obs.lastSampleMS)
             obs.lastSampleMS = time
-            snapshot(
-                fixture: fixture, app: app, viewport: transcript.frame, anchor: anchor,
-                obs: &obs, metrics: &metrics
-            )
-            if fixture.scenario == "approval" {
-                approveIfNeeded(
-                    sample: sample, app: app, viewport: transcript.frame, obs: &obs, metrics: &metrics
+            if let view = try? TranscriptSnapshot(app: app, composerCenterX: composerCenterX),
+                let viewport = view.viewport
+            {
+                observe(
+                    view, fixture: fixture, viewport: viewport, anchor: anchor, obs: &obs, metrics: &metrics
                 )
+                if fixture.scenario == "approval" {
+                    approveIfNeeded(
+                        sample: sample, app: app, approvalFrame: view.approvalFrame,
+                        viewport: viewport, obs: &obs, metrics: &metrics
+                    )
+                }
+            } else {
+                metrics.unavailableSampleTicks += 1
             }
             if metrics.engineCompletionObservedMS == nil, time >= obs.nextEnginePollMS {
                 if try await engine.completed(chatID: sample.chatID, replyKey: fixture.replyKey) {
@@ -52,18 +97,19 @@ extension ReplyTimingFlow {
         guard metrics.engineCompletionObservedMS != nil else { throw Failure.noCompletedReplyInFixture }
         if sample.mode == "above" || metrics.lastCompletedPartInViewportMS == nil {
             try await probeUnseenReply(
-                key: fixture.replyKey, app: app, transcript: transcript, obs: obs, metrics: &metrics
+                key: fixture.replyKey, app: app, composerCenterX: composerCenterX, obs: obs, metrics: &metrics
             )
         }
         metrics.finishReason = "observed"
     }
 
-    private static func snapshot(
-        fixture: ReplyTimingFixture, app: XCUIApplication, viewport: CGRect,
+    private static func observe(
+        _ view: TranscriptSnapshot, fixture: ReplyTimingFixture, viewport: CGRect,
         anchor: (key: String, top: CGFloat)?, obs: inout Observations, metrics: inout ReplyTimingMetrics
     ) {
-        let allParts = partQuery(app).allElementsBoundByIndex
-        if let anchor, obs.observingAnchor {
+        let allParts = view.parts
+        if allParts.isEmpty { metrics.emptyPartSampleTicks += 1 }
+        if let anchor, obs.observingAnchor, !allParts.isEmpty {
             if let row = allParts.first(where: { $0.label.contains(anchor.key) }),
                 isVisible(row.frame, in: viewport)
             {
@@ -95,9 +141,7 @@ extension ReplyTimingFlow {
         if fixture.scenario == "browser" {
             // The product has no AX identifier for the browsing narration.
             // Match only the synthetic host, never its localized status words.
-            let status = app.descendants(matching: .any).matching(labelContains(fixtureHost))
-                .allElementsBoundByIndex
-                .filter { isVisible($0.frame, in: viewport) }
+            let status = view.statusFrames.filter { isVisible($0, in: viewport) }
             if !status.isEmpty, metrics.firstStatusInViewportMS == nil {
                 metrics.firstStatusInViewportMS = obs.elapsed()
             }
@@ -106,7 +150,9 @@ extension ReplyTimingFlow {
         }
     }
 
-    private static func replyParts(_ elements: [XCUIElement], key: String) -> [XCUIElement] {
+    private static func replyParts(
+        _ elements: [TranscriptSnapshot.Part], key: String
+    ) -> [TranscriptSnapshot.Part] {
         // The first part speaks the whole fixture reply; the following parts
         // share its identifier and have no label. Include at most three.
         guard let start = elements.firstIndex(where: { $0.label.contains(key) }) else { return [] }
@@ -115,18 +161,17 @@ extension ReplyTimingFlow {
     }
 
     private static func approveIfNeeded(
-        sample: ReplyTimingFixture.Sample, app: XCUIApplication, viewport: CGRect,
+        sample: ReplyTimingFixture.Sample, app: XCUIApplication, approvalFrame: CGRect?, viewport: CGRect,
         obs: inout Observations, metrics: inout ReplyTimingMetrics
     ) {
         guard metrics.approvalClickMS == nil else { return }
-        let approval = E2EHarness.element(E2EHarness.ID.approvalCardTitle, in: app)
-        if approval.exists {
+        if let approvalFrame {
             if !obs.sawApprovalAX {
                 metrics.approvalInsertionsObserved += 1
                 metrics.approvalFirstAXMS = obs.elapsed()
                 obs.sawApprovalAX = true
             }
-            if isVisible(approval.frame, in: viewport), metrics.approvalFirstInViewportMS == nil {
+            if isVisible(approvalFrame, in: viewport), metrics.approvalFirstInViewportMS == nil {
                 metrics.approvalFirstInViewportMS = obs.elapsed()
             }
         }
@@ -134,7 +179,9 @@ extension ReplyTimingFlow {
             deliberateJump(in: app, obs: &obs, metrics: &metrics)
         }
         let allow = app.buttons[E2EHarness.ID.approvalCardAllow].firstMatch
-        guard allow.exists, isVisible(allow.frame, in: viewport) else { return }
+        guard allow.exists, allow.isHittable, allow.isEnabled,
+            isVisible(allow.frame, in: viewport)
+        else { return }
         obs.observingAnchor = false
         metrics.approvalClickMS = obs.elapsed()
         E2EHarness.activate(allow)
@@ -151,18 +198,22 @@ extension ReplyTimingFlow {
     }
 
     private static func probeUnseenReply(
-        key: String, app: XCUIApplication, transcript: XCUIElement,
+        key: String, app: XCUIApplication, composerCenterX: CGFloat,
         obs: Observations, metrics: inout ReplyTimingMetrics
     ) async throws {
         var probe = obs
         deliberateJump(in: app, obs: &probe, metrics: &metrics)
         let until = probe.elapsed() + 10_000
         while probe.elapsed() < until {
-            let parts = replyParts(partQuery(app).allElementsBoundByIndex, key: key)
-            if let last = parts.last, isVisible(last.frame, in: transcript.frame) {
-                metrics.finalPartCountAfterJump = parts.count
-                metrics.finalPartSeenAfterJumpMS = probe.elapsed()
-                return
+            if let view = try? TranscriptSnapshot(app: app, composerCenterX: composerCenterX),
+                let viewport = view.viewport
+            {
+                let parts = replyParts(view.parts, key: key)
+                if let last = parts.last, isVisible(last.frame, in: viewport) {
+                    metrics.finalPartCountAfterJump = parts.count
+                    metrics.finalPartSeenAfterJumpMS = probe.elapsed()
+                    return
+                }
             }
             try await Task.sleep(for: .milliseconds(100))
         }

@@ -537,7 +537,11 @@ engine poll measures when the reply is observable in the test store; XCTest
 appearance measures accessibility-tree materialization, not a CoreAnimation
 frame. Viewport visibility is separate. Unobserved timestamps are absent, not
 zero. Report the maximum interval between UI samples because the runner can
-coalesce fast changes. The fixtures have no separate textual acknowledgment;
+coalesce fast changes. Each tick reads one accessibility snapshot so a live
+message or approval insertion cannot invalidate an indexed element between
+its label and frame reads. Report unavailable snapshot/viewport ticks and
+empty transcript ticks separately; neither proves a reading anchor moved.
+Compare baselines only when their sampling method matches. The fixtures have no separate textual acknowledgment;
 report it as absent, and count the browser status and approval separately.
 Anchor shift is the older fixture row's change in screen points; disappearance
 is a separate result, not a zero shift. A deliberate jump to finish an approval
