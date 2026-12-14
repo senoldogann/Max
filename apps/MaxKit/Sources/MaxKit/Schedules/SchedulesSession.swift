@@ -42,6 +42,10 @@ public final class SchedulesSession {
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
     @ObservationIgnored private var loadedAt: Date?
+    /// Counts this session's list and hold changes. A load carries
+    /// the count from when it began; an answer older than a change
+    /// made in flight is dropped, not applied (task 434).
+    @ObservationIgnored private var changeGeneration = 0
 
     private let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -53,24 +57,43 @@ public final class SchedulesSession {
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
     }
 
-    /// Loads the schedules. A second load while one is running is ignored.
+    /// Loads the schedules. A second load while one is running is
+    /// ignored. An answer older than a change made in flight (a
+    /// schedule created, paused, edited or deleted, or the hold
+    /// switched) is dropped; a cancelled load shows no failure.
     public func load() async {
         guard !isLoading else { return }
         isLoading = true
         failure = nil
+        let generation = changeGeneration
         do {
             async let listed = client.listSchedules()
             async let info: VersionOut? = versionChecked ? nil : try? await client.serverInfo()
-            schedules = try await listed
-            if let info = await info {
-                engineHasScheduleHomeChat = info.supports(.scheduleHomeChat)
-                engineHasSchedulerHold = info.supports(.schedulerHold)
+            let fetched = try await listed
+            let version = await info
+            guard generation == changeGeneration else {
+                isLoading = false
+                return
+            }
+            schedules = fetched
+            if let version {
+                engineHasScheduleHomeChat = version.supports(.scheduleHomeChat)
+                engineHasSchedulerHold = version.supports(.schedulerHold)
                 versionChecked = true
             }
             loadedAt = .now
+        } catch is CancellationError {
+            isLoading = false
+            return
+        } catch let error as URLError where error.code == .cancelled {
+            isLoading = false
+            return
         } catch {
-            failure = scheduleErrorMessage(for: error)
+            if generation == changeGeneration {
+                failure = scheduleErrorMessage(for: error)
+            }
         }
+        guard generation == changeGeneration else { isLoading = false; return }
         // The hold rides along behind its version feature: an engine that
         // lists no `scheduler_hold` has no route to call, so the app sends
         // nothing and the switch stays hidden. A read that fails leaves
@@ -79,10 +102,17 @@ public final class SchedulesSession {
         holdFailure = nil
         if engineHasSchedulerHold {
             do {
-                holdPaused = try await client.schedulerHold().paused
+                let paused = try await client.schedulerHold().paused
+                if generation == changeGeneration {
+                    holdPaused = paused
+                }
+            } catch is CancellationError {
+            } catch let error as URLError where error.code == .cancelled {
             } catch {
-                holdPaused = nil
-                holdFailure = scheduleErrorMessage(for: error)
+                if generation == changeGeneration {
+                    holdPaused = nil
+                    holdFailure = scheduleErrorMessage(for: error)
+                }
             }
         } else {
             holdPaused = nil
@@ -99,7 +129,9 @@ public final class SchedulesSession {
         isHoldChanging = true
         holdFailure = nil
         do {
-            holdPaused = try await client.setSchedulerHold(paused: paused).paused
+            let stored = try await client.setSchedulerHold(paused: paused).paused
+            changeGeneration += 1
+            holdPaused = stored
         } catch {
             holdFailure = scheduleErrorMessage(for: error)
         }
@@ -147,6 +179,7 @@ public final class SchedulesSession {
             } else {
                 created = try await client.createSchedule(spec, proof: nil)
             }
+            changeGeneration += 1
             schedules.insert(created, at: 0)
             return true
         } catch {
@@ -293,6 +326,7 @@ public final class SchedulesSession {
         failure = nil
         do {
             try await client.deleteSchedule(id: schedule.id)
+            changeGeneration += 1
             schedules.removeAll { $0.id == schedule.id }
             return true
         } catch {
@@ -302,6 +336,7 @@ public final class SchedulesSession {
     }
 
     private func replace(_ updated: Schedule) {
+        changeGeneration += 1
         guard let index = schedules.firstIndex(where: { $0.id == updated.id }) else { return }
         schedules[index] = updated
     }
