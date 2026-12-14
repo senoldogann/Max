@@ -69,7 +69,9 @@ class _Driver:
         self.applied.append("restore_focus")
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Send", ()),
             lambda: self.applied.append("click"),

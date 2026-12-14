@@ -90,7 +90,7 @@ def test_daily_runs_at_nine_in_the_owner_zone(tmp_path: Path) -> None:
         key = await generation.start(nine_in_istanbul, False)
         assert key is not None
         await asyncio.gather(*generation.launcher.tasks)
-        assert generation.checked_day == datetime(2026, 12, 10).date()
+        assert generation.store.allowance().last_attempt == datetime(2026, 12, 10).date()
         # 23:30 UTC is already 11 December, 02:30, in Istanbul: before nine.
         assert await generation.start(datetime(2026, 12, 10, 23, 30, tzinfo=UTC), False) is None
         assert await generation.start(datetime(2026, 12, 11, 6, tzinfo=UTC), False) is not None
@@ -131,7 +131,7 @@ def test_daily_uses_one_persisted_slot(tmp_path: Path) -> None:
     asyncio.run(check())
 
 
-def test_a_failed_daily_attempt_is_not_retried_every_tick(
+def test_a_failed_daily_attempt_is_logged_once_a_day(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     settings = Settings(data_dir=tmp_path)
@@ -161,7 +161,8 @@ def test_a_failed_daily_attempt_is_not_retried_every_tick(
 def test_the_daily_check_and_the_ideas_job_write_off_the_event_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Reserve, offer and add fsync the idea file; none may run on the loop."""
+    """Reserve, offer and add fsync the idea file and the allowance reads it;
+    none may run on the loop."""
     seen: list[tuple[str, bool]] = []
 
     def spy(name: str, original: Callable[..., object]) -> Callable[..., object]:
@@ -176,7 +177,7 @@ def test_the_daily_check_and_the_ideas_job_write_off_the_event_loop(
 
         return call
 
-    for name in ("reserve", "offer", "add"):
+    for name in ("allowance", "reserve", "offer", "add"):
         original = cast(Callable[..., object], getattr(IdeaStore, name))
         monkeypatch.setattr(IdeaStore, name, spy(name, original))
     settings = Settings(data_dir=tmp_path)
@@ -188,5 +189,5 @@ def test_the_daily_check_and_the_ideas_job_write_off_the_event_loop(
         await asyncio.gather(*generation.launcher.tasks)
 
     asyncio.run(check())
-    assert {name for name, _ in seen} == {"reserve", "offer", "add"}
+    assert {name for name, _ in seen} == {"allowance", "reserve", "offer", "add"}
     assert [entry for entry in seen if entry[1]] == []

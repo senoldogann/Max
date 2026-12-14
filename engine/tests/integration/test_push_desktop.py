@@ -26,6 +26,7 @@ from maxd.model_choice import ModelChoice
 from maxd.notify.notifier import PushNotifier, drain
 from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.schedules.scheduler import SystemClock
@@ -125,7 +126,7 @@ def _build(
     devices.set_push_token(device_id, _DEVICE, "sandbox")
     schedules = ScheduleStore(settings.database_path)
     sender = _RecordingSender(delivery)
-    notifier = PushNotifier(sender, devices, schedules, _APPROVAL_SECONDS)
+    notifier = PushNotifier(sender, devices, schedules, _APPROVAL_SECONDS, RunWatchers())
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
     broker.notify = notifier
     launcher = RunLauncher(
@@ -155,7 +156,7 @@ def _last_run_id(settings: Settings) -> str:
 
 async def _settle(fixture: _Fixture) -> None:
     """Wait for the run tasks, which push after the run is stored, then their pushes."""
-    await drain(fixture.launcher.tasks)
+    await drain(set(fixture.launcher.tasks))
     await fixture.notifier.wait_idle()
 
 

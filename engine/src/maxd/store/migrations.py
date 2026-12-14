@@ -350,7 +350,14 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
-    # Migration 21 (task 341): the Claude model and effort one schedule may
+    # Migration 21 (task 340): owner steering. A queued owner message a
+    # running chat run took in at a tool boundary ends done without its
+    # own reply; steered_into names the run that received it. Nullable,
+    # so every other run keeps NULL. Additive only.
+    """
+    ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
+    """,
+    # Migration 22 (task 341): the Claude model and effort one schedule may
     # pin for its runs. NULL follows the settings; an empty model and
     # 'default' ask the CLI for its own choice. Additive only.
     """

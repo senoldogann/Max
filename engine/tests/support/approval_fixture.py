@@ -8,7 +8,7 @@ decision the way the apps do.
 
 import asyncio
 import sqlite3
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, ValuesView
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import NamedTuple, cast
@@ -85,7 +85,7 @@ class ApprovalFixture(NamedTuple):
     client: httpx.AsyncClient
     fake: FakeProvider
     store: ApprovalStore
-    run_tasks: set[asyncio.Task[None]]
+    run_tasks: ValuesView[asyncio.Task[None]]
     app: FastAPI
 
 
@@ -112,7 +112,11 @@ async def approval_fixture(tmp_path: Path, timeout: float) -> AsyncGenerator[App
         device_client(app, token) as client,
     ):
         yield ApprovalFixture(
-            client, fake, store, cast("set[asyncio.Task[None]]", app.state.run_tasks), app
+            client,
+            fake,
+            store,
+            cast("ValuesView[asyncio.Task[None]]", app.state.run_tasks),
+            app,
         )
 
 
