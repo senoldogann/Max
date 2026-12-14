@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from threading import Lock
+from urllib.parse import urlsplit
 
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
@@ -94,15 +95,28 @@ class RunActivity:
         with self._lock:
             return _normalized_host(host) in self._filled_hosts
 
-    def screenshot_refusal(self, host: str) -> str | None:
-        """Why a screenshot on ``host`` is refused, or ``None`` (task 359).
+    def screenshot_refusal(self, url: str) -> str | None:
+        """Why a screenshot of the page at ``url`` is refused, or ``None`` (task 359).
 
         Decided by t3: masking cannot prove the page does not show the
         filled value somewhere the mask does not cover, so no
         screenshot on a filled host for the rest of the run. Other
-        hosts are unaffected; the owner can take control and look.
+        hosts are unaffected; the owner can take control and look. The
+        host is the URL's own hostname, the form the fill recorded
+        (review-516-r2); when it cannot be read after a fill, the
+        screenshot is refused.
         """
-        if not self.filled_on_host(host):
+        host = _url_host(url)
+        with self._lock:
+            filled = bool(self._filled_hosts)
+        if host is None and filled:
+            return (
+                "Max did not allow this screenshot: a saved password was filled "
+                "in this run and Max could not tell this page's host, so the "
+                "page may show the filled value. The owner can take control and "
+                "look at the page directly."
+            )
+        if host is None or not self.filled_on_host(host):
             return None
         return (
             "Max did not allow this screenshot: a saved password was filled on "
@@ -149,3 +163,12 @@ class RunContext:
 def _normalized_host(host: str) -> str:
     """A host as fills and screenshots compare it: lowercase, no trailing dot."""
     return host.strip().lower().rstrip(".")
+
+
+def _url_host(url: str) -> str | None:
+    """``url``'s hostname as the fill records it, or ``None`` when there is none."""
+    try:
+        host = urlsplit(url).hostname
+    except ValueError:
+        return None
+    return _normalized_host(host or "") or None

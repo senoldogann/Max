@@ -163,3 +163,20 @@ def test_node_options_inspect_refuses_to_start(monkeypatch: pytest.MonkeyPatch) 
         assert not debug_enables_password_logging(), value
     monkeypatch.delenv("NODE_OPTIONS", raising=False)
     assert not debug_enables_password_logging()
+
+
+def test_node_options_inspect_with_mid_token_quotes_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """review-516-r2: the guard stripped quotes only at the token ends,
+    while Node removes every '"' in NODE_OPTIONS and reads \\x as x
+    inside quotes; '--ins"pect"' and '"--insp\\ect=9229"' reached the
+    driver as --inspect and maxd still started."""
+    monkeypatch.delenv("DEBUG", raising=False)
+    monkeypatch.delenv("PWDEBUG", raising=False)
+    monkeypatch.delenv("DEBUGP", raising=False)
+    for value in ('--ins"pect"', '"--insp\\ect=9229"', '--max-old-space-size=1 "--inspect-b"rk'):
+        monkeypatch.setenv("NODE_OPTIONS", value)
+        assert debug_enables_password_logging(), value
+    monkeypatch.setenv("NODE_OPTIONS", '--require="./in spect.js"')
+    assert not debug_enables_password_logging()

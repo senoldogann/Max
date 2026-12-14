@@ -286,3 +286,57 @@ def test_browser_check_crop_is_dropped_on_the_filled_host(tmp_path: Path) -> Non
         assert len(other.images) == 1
 
     asyncio.run(run())
+
+
+# A 64-character label: Chrome's URL parser accepts it, Python's IDNA
+# codec rejects it, so a lookup through the codec found no host.
+_LONG_HOST = f"{'a' * 64}.shop.example"
+
+
+async def _fill_on(tmp_path: Path, url: str, host: str) -> tuple[RunContext, _FillBrowser]:
+    """A run that filled a saved password on ``host`` at ``url``."""
+    database_path = tmp_path / "vault.db"
+    initialize_database(database_path)
+    store = VaultStore(database_path, FakeVaultHelper(protocol_version=1))
+    entry = await store.create(
+        kind="password",
+        label="Shop login",
+        blob='{"password": "s3cret-value-123"}',
+        host=host,
+        username_hint="ada",
+        card_brand=None,
+        card_last4=None,
+        source="owner",
+        now="2026-12-12T04:30:00+00:00",
+    )
+    runs = RunStore(database_path)
+    run_id = runs.create_run(ConversationStore(database_path).create_conversation(None).id).id
+    browser = _FillBrowser(_FillView(url))
+    vault = VaultTools(store, cast(BrowserService, browser), runs, FullAutoGate())
+    run_context = RunContext(run_id, "full_auto", None, "fixture-chat")
+    filled = await vault.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
+    assert not filled.is_error, filled.text
+    return run_context, browser
+
+
+def test_a_host_the_idna_codec_rejects_still_refuses_screenshots(tmp_path: Path) -> None:
+    """review-516-r2: the screenshot and browser_check host went through
+    the IDNA codec, which returns no host for a label over 63
+    characters, while the fill recorded the URL's own hostname; the
+    hosts never matched and the unmasked crop was returned."""
+
+    async def run() -> None:
+        url = f"https://{_LONG_HOST}/login"
+        run_context, browser = await _fill_on(tmp_path, url, _LONG_HOST)
+        service = cast(BrowserService, browser)
+        files = BrowserFileTools(
+            service, FullAutoGate(), UploadFiles.on_this_mac(tmp_path, tmp_path / "data")
+        )
+        shot = await files.screenshot(run_context, {})
+        assert shot.is_error
+        assert shot.images == ()
+        checked = await BrowserTools(service, FullAutoGate()).check(run_context, {"timeout_s": 5})
+        assert checked.images == ()
+        assert "may show the filled value" in checked.text
+
+    asyncio.run(run())
