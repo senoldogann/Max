@@ -107,3 +107,59 @@ extension PushTests {
         XCTAssertNil(pushKind(userInfo: ["aps": ["category": "OTHER"]]))
     }
 }
+
+extension PushTests {
+
+    // MARK: - Presentation (task 229)
+
+    func testAFinishedRunAboutTheOpenChatRefreshesInsteadOfBannering() {
+        XCTAssertEqual(
+            pushPresentation(
+                kind: .runFinished(conversationID: "c7", runID: "r1"),
+                openConversationID: "c7"
+            ),
+            .refreshOpenChat
+        )
+    }
+
+    func testAFinishedRunAboutAnotherChatBanners() {
+        XCTAssertEqual(
+            pushPresentation(
+                kind: .runFinished(conversationID: "c7", runID: "r1"),
+                openConversationID: "c8"
+            ),
+            .banner
+        )
+        XCTAssertEqual(
+            pushPresentation(
+                kind: .runFinished(conversationID: "c7", runID: nil),
+                openConversationID: nil
+            ),
+            .banner
+        )
+    }
+
+    func testAnApprovalAlwaysBanners() {
+        XCTAssertEqual(
+            pushPresentation(
+                kind: .approval(id: "appr_1", summary: nil),
+                openConversationID: "c7"
+            ),
+            .banner
+        )
+    }
+
+    func testEverythingElseBanners() {
+        for kind: PushKind? in [
+            .secretRequest(conversationID: "c7"),
+            .runBlocked(resetsAt: nil),
+            .runFailed,
+            .scheduleDisabled,
+            nil,
+        ] {
+            XCTAssertEqual(
+                pushPresentation(kind: kind, openConversationID: "c7"), .banner
+            )
+        }
+    }
+}
