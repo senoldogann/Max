@@ -320,6 +320,10 @@ def _item(
     title_kind, title, detail, state, actions = _outcome(
         kind, prompt, run.schedule_id is not None, error_message, events
     )
+    if run.activity_title and title_kind == "prompt":
+        # The title stored when the run ended names the run; the
+        # prompt excerpt is only the fallback for older runs.
+        title = run.activity_title
     return ActivityItem(
         id=run.id,
         conversation_id=run.conversation_id,
@@ -338,6 +342,8 @@ def _item(
         actions=actions,
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
+        outcome=run.activity_outcome,
+        narrative=run.activity_narrative,
     )
 
 

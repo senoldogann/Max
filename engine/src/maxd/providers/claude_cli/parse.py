@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import cast
 
 from maxd.providers.base import (
+    SUBAGENT_TOOLS,
     ChatMessage,
     Done,
     Error,
@@ -57,6 +58,7 @@ WEB_SEARCH_TOOL = "WebSearch"
 #: it explicitly. It is an internal lookup, never an owner-facing step: the
 #: parser drops its calls instead of emitting them as run events.
 TOOL_SEARCH_TOOL = "ToolSearch"
+
 
 #: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
 #: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
@@ -213,6 +215,8 @@ def _tool_call(block: JsonObject) -> ToolCall | None:
     name = _tool_name(raw_name) if isinstance(raw_name, str) else ""
     arguments = _object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
+        if name in SUBAGENT_TOOLS:
+            return ToolCall(call_id, name)
         return ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
     return None
 
@@ -358,6 +362,8 @@ class ReplyStream:
         #: The current message's text blocks from its ``assistant`` lines, joined in order.
         self._assistant_id: str | None = None
         self._assistant_text = ""
+        #: Sub-agents by their Task call id, numbered by start order.
+        self._subagents: dict[str, int] = {}
 
     def parse(self, raw: str) -> list[StreamEvent]:
         line = _decode_line(raw)
@@ -410,7 +416,14 @@ class ReplyStream:
         self._has_text = True
         return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
 
+    def _number_subagent(self, call: ToolCall) -> ToolCall:
+        """Register a sub-agent start; its later calls carry its number."""
+        if call.name in SUBAGENT_TOOLS and call.agent == 0:
+            self._subagents.setdefault(call.id, len(self._subagents) + 1)
+        return call
+
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        call = self._number_subagent(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
         self._tool_call_since_text = True
@@ -423,8 +436,19 @@ class ReplyStream:
         return call
 
     def _assistant_events(self, line: JsonObject) -> list[StreamEvent]:
-        if line.get("parent_tool_use_id") is not None:
-            return []
+        parent = line.get("parent_tool_use_id")
+        if parent is not None:
+            # A sub-agent's own line: its tool calls are steps of that
+            # agent (task 539); its text never joins the reply. A parent
+            # no Task call started is a nested tool, still dropped.
+            agent = self._subagents.get(parent) if isinstance(parent, str) else None
+            if agent is None:
+                return []
+            return [
+                ToolCall(call.id, call.name, None, agent=agent, depth=1)
+                for call in _tool_calls({**line, "parent_tool_use_id": None})
+                if isinstance(call, ToolCall)
+            ]
         message = _object(line.get("message"))
         content = message.get("content") if message is not None else None
         if not isinstance(content, list):

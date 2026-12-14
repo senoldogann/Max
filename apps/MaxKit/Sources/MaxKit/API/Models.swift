@@ -326,6 +326,8 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
+    case activityRunSteps = "activity_run_steps"
 }
 
 /// The engine health check.

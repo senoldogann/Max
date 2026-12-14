@@ -233,7 +233,7 @@ def approval_step(
     )
 
 
-def web_search_step(call_id: str, started_at: str) -> ToolStepEvent:
+def web_search_step(call_id: str, started_at: str, agent: int = 0, depth: int = 0) -> ToolStepEvent:
     """The step for the CLI's own search, built from the stream's tool call.
 
     The search never reaches the MCP server, so its outcome is
@@ -243,6 +243,26 @@ def web_search_step(call_id: str, started_at: str) -> ToolStepEvent:
         call_id=call_id,
         kind="web_search",
         tool="web_search",
+        target=None,
+        outcome="unknown",
+        reason=None,
+        started_at=started_at,
+        duration_ms=None,
+        agent=agent,
+        depth=depth,
+    )
+
+
+def subagent_start_step(call_id: str, tool: str, started_at: str) -> ToolStepEvent:
+    """The step for a sub-agent the CLI started (task 539).
+
+    The Task input is a prompt and never enters the step; the outcome
+    is ``unknown`` because the stream names no result for the start.
+    """
+    return ToolStepEvent(
+        call_id=call_id,
+        kind="subagent_start",
+        tool=tool,
         target=None,
         outcome="unknown",
         reason=None,
@@ -340,3 +360,12 @@ def tool_step_from_dict(data: JsonObject) -> ToolStepEvent:
         depth=_require_int(data, "depth"),
         counts=_counts_from_dict(data.get("counts")),
     )
+
+
+def group_steps(steps: list[ToolStepEvent]) -> list[tuple[int, list[ToolStepEvent]]]:
+    """Steps grouped by agent: main (0) first, then sub-agents in
+    start order, each group in recorded order (task 539)."""
+    groups: dict[int, list[ToolStepEvent]] = {}
+    for step in steps:
+        groups.setdefault(step.agent, []).append(step)
+    return [(agent, groups[agent]) for agent in sorted(groups)]

@@ -20,6 +20,7 @@ ActivityActionKind = Literal[
     "updated_goals",
     "read_memory",
     "updated_memory",
+    "started_subagent",
     "replied",
 ]
 
@@ -50,6 +51,9 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "reminders_list": "used_mac",
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
+    # A sub-agent start (task 539); its own calls name their kinds too.
+    "Task": "started_subagent",
+    "Agent": "started_subagent",
     "present_items": "replied",
     "ask_owner": "replied",
 }

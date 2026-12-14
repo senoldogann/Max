@@ -27,6 +27,7 @@ from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.providers.base import (
+    SUBAGENT_TOOLS,
     ChatMessage,
     Done,
     Error,
@@ -47,7 +48,8 @@ from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
-from maxd.tool_steps import ToolStepEvent, utc_now_iso, web_search_step
+from maxd.tool_step_targets import stream_step
+from maxd.tool_steps import ToolStepEvent, subagent_start_step, utc_now_iso, web_search_step
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -227,7 +229,21 @@ async def _stream_run(
                     # The CLI's own search never reaches the MCP server, so
                     # its step is built here from the stream's tool call:
                     # outcome unknown, no duration, never the query.
-                    await persist_event(store, run.run_id, web_search_step(kept.id, utc_now_iso()))
+                    await persist_event(
+                        store,
+                        run.run_id,
+                        web_search_step(kept.id, utc_now_iso(), kept.agent, kept.depth),
+                    )
+                elif isinstance(kept, ToolCall) and kept.name in SUBAGENT_TOOLS:
+                    await persist_event(
+                        store,
+                        run.run_id,
+                        subagent_start_step(kept.id, kept.name, utc_now_iso()),
+                    )
+                elif isinstance(kept, ToolCall) and kept.agent > 0:
+                    step = stream_step(kept.id, kept.name, kept.agent, kept.depth, utc_now_iso())
+                    if step is not None:
+                        await persist_event(store, run.run_id, step)
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"

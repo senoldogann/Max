@@ -17,11 +17,13 @@ from maxd.diagnostics.current import write_run_end
 from maxd.json_types import JsonObject
 from maxd.providers.base import Done, Error, event_from_dict, event_to_dict
 from maxd.providers.base import RunEvent as EventPayload
+from maxd.run_summary import write_run_summary
 from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.run_wake import notify_run_changed
+from maxd.tool_steps import ToolStepEvent
 
 
 def _utc_now() -> str:
@@ -40,6 +42,11 @@ class Run:
     approval_mode: ApprovalMode = "full_auto"
     provider: str | None = None
     schedule_id: str | None = None
+    #: Written when the run ends (task 539); ``None`` while it runs and
+    #: for runs that ended before migration 21.
+    activity_title: str | None = None
+    activity_outcome: str | None = None
+    activity_narrative: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +331,7 @@ class RunStore:
                 ).fetchone(),
             )
             expire_run_approvals(connection, run_id, now)
+            write_run_summary(connection, run_id, "", event.message)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
@@ -385,6 +393,9 @@ class RunStore:
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run.id, data["type"], json.dumps(data), now),
             )
+            write_run_summary(
+                connection, run.id, reply, event.message if isinstance(event, Error) else None
+            )
         # The natural end of a chat, scheduled or private run: the same single
         # place a stopped run ends, so a run has exactly one of these lines.
         # Before the notify, as in try_end_run.
@@ -402,6 +413,32 @@ class RunStore:
                 (status, _utc_now(), run_id),
             )
         notify_run_changed(self.database_path, run_id)
+
+    def list_tool_steps(self, run_id: str) -> list[ToolStepEvent] | None:
+        """A run's recorded steps in order, or ``None`` for no such run.
+
+        Only ``tool_step`` events: the account the run sheet shows,
+        never raw arguments or page text (task 539).
+        """
+        self.initialize()
+        with closing(connect(self.database_path)) as connection:
+            exists = connection.execute("SELECT 1 FROM runs WHERE id = ?", (run_id,)).fetchone()
+            if exists is None:
+                return None
+            rows = cast(
+                "list[tuple[str]]",
+                connection.execute(
+                    "SELECT data FROM run_events WHERE run_id = ? AND type = 'tool_step'"
+                    " ORDER BY id ASC LIMIT 500",
+                    (run_id,),
+                ).fetchall(),
+            )
+        steps: list[ToolStepEvent] = []
+        for (data_json,) in rows:
+            event = event_from_dict(cast(JsonObject, json.loads(data_json)))
+            if isinstance(event, ToolStepEvent):
+                steps.append(event)
+        return steps
 
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""

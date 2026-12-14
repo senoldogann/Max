@@ -68,6 +68,34 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
 }
 
 
+def stream_step(
+    call_id: str, tool: str, agent: int, depth: int, started_at: str
+) -> ToolStepEvent | None:
+    """The step for a sub-agent's call, built from the stream (task 539).
+
+    A sub-agent's call reaches the MCP server without naming its
+    agent, so the stream is the only place the grouping is known; the
+    arguments were dropped by the parser, so no target is named and
+    the outcome is ``unknown``. A tool the table does not know, or
+    one that records no step, gives ``None``.
+    """
+    kind = TOOL_STEP_TOOLS.get(tool)
+    if kind is None:
+        return None
+    return ToolStepEvent(
+        call_id=call_id,
+        kind=kind,
+        tool=tool,
+        target=None,
+        outcome="unknown",
+        reason=None,
+        started_at=started_at,
+        duration_ms=None,
+        agent=agent,
+        depth=depth,
+    )
+
+
 def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None:
     """The kind of one call, or ``None`` when it records no step.
 

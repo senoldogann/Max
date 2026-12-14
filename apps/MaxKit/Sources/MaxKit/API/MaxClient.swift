@@ -374,6 +374,13 @@ public actor MaxClient {
         )
     }
 
+    /// One run's recorded steps, grouped by agent (task 539). Behind
+    /// the `activity_run_steps` feature: call only when the engine
+    /// lists it.
+    public func listRunSteps(runID: String) async throws -> RunSteps {
+        try await perform(.get, path: "v1/runs/\(runID)/steps")
+    }
+
     // MARK: - Feed and ideas
 
     /// The finished scheduled runs, newest first. The engine caps `limit`

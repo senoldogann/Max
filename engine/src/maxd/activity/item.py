@@ -86,3 +86,7 @@ class ActivityItem:
     actions: tuple[ActivityActionKind, ...]
     conversation_title: str | None
     is_main_chat: bool
+    #: The stored one-line outcome and narrative (task 539); ``None``
+    #: for a run still in flight or ended before they were recorded.
+    outcome: str | None = None
+    narrative: str | None = None

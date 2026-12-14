@@ -82,6 +82,11 @@ class TextDelta:
     starts_turn: bool = False
 
 
+#: The Claude CLI tools that start a sub-agent (task 539). Their input
+#: is a prompt, so it never rides in a run event or a step.
+SUBAGENT_TOOLS = frozenset({"Task", "Agent"})
+
+
 @dataclass(frozen=True, slots=True)
 class ToolCall:
     """A request from the model to call a tool.
@@ -92,6 +97,10 @@ class ToolCall:
     id: str
     name: str
     arguments_json: str | None = None
+    #: Which agent made the call: 0 is the main agent, 1.. are the
+    #: sub-agents it started, numbered by start order (task 539).
+    agent: int = 0
+    depth: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -178,10 +187,15 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             if starts_turn:
                 delta["starts_turn"] = True
             return delta
-        case ToolCall(id=call_id, name=name, arguments_json=arguments_json):
+        case ToolCall(
+            id=call_id, name=name, arguments_json=arguments_json, agent=agent, depth=depth
+        ):
             data: JsonObject = {"type": "tool_call", "id": call_id, "name": name}
             if arguments_json is not None:
                 data["arguments_json"] = arguments_json
+            if agent:
+                data["agent"] = agent
+                data["depth"] = depth
             return data
         case Usage(input_tokens=input_tokens, output_tokens=output_tokens):
             return {
@@ -315,10 +329,14 @@ def event_from_dict(data: JsonObject) -> RunEvent:
             arguments = data.get("arguments_json")
             if arguments is not None and not isinstance(arguments, str):
                 raise ValueError("event field 'arguments_json' must be a string")
+            agent = data.get("agent")
+            depth = data.get("depth")
             return ToolCall(
                 id=_require_string(data, "id"),
                 name=_require_string(data, "name"),
                 arguments_json=arguments,
+                agent=agent if isinstance(agent, int) and not isinstance(agent, bool) else 0,
+                depth=depth if isinstance(depth, int) and not isinstance(depth, bool) else 0,
             )
         case "usage":
             return Usage(

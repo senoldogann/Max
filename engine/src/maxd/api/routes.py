@@ -53,7 +53,7 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
 #: is listed, so adding such a route needs no API version bump.
-VERSION_FEATURES: tuple[str, ...] = ("message_edit",)
+VERSION_FEATURES: tuple[str, ...] = ("message_edit", "activity_run_steps")
 
 
 class MessageText(BaseModel):
@@ -270,7 +270,9 @@ def register_routes(
         settings.provider,
         system_zone,
     )
-    register_activity(protected, ActivityStore(settings.database_path))
+    register_activity(
+        protected, ActivityStore(settings.database_path), RunStore(settings.database_path)
+    )
     register_feed(protected, settings.database_path)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files)

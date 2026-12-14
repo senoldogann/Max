@@ -24,6 +24,12 @@ public final class ActivitySession {
         self.limit = limit
     }
 
+    /// One run's steps, grouped by agent; nil until loaded or when the
+    /// engine has no steps route (the sheet then shows no steps).
+    public func loadSteps(runID: String) async -> RunSteps? {
+        try? await client.listRunSteps(runID: runID)
+    }
+
     /// Fetches the newest rows. A failure keeps the rows already shown and sets `errorText`.
     public func load() async {
         guard !isLoading else { return }
