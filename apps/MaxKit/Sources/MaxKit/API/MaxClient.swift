@@ -174,6 +174,27 @@ public actor MaxClient {
         try await perform(.get, path: "v1/permissions")
     }
 
+    // MARK: - Settings
+
+    /// The engine settings the Mac's Claude section edits. The route exists on
+    /// the Mac listener only, so the phone never calls it.
+    public func engineSettings() async throws -> EngineSettings {
+        let out: EngineSettingsOut = try await perform(.get, path: "v1/settings")
+        return out.settings
+    }
+
+    /// Saves the Claude model and effort; the engine restarts to apply them.
+    /// maxd answers 422 for a model or effort its schema refuses.
+    public func saveEngineSettings(_ settings: EngineSettings) async throws {
+        try await performVoid(
+            .put,
+            path: "v1/settings/claude",
+            body: EngineSettingsBody(
+                claudeModel: settings.claudeModel, claudeEffort: settings.claudeEffort.rawValue
+            )
+        )
+    }
+
     public func createConversation(title: String?) async throws -> ConversationOut {
         try await perform(
             .post, path: "v1/conversations", body: CreateConversationRequest(title: title)

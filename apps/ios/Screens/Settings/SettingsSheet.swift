@@ -6,7 +6,7 @@ import MaxKit
 ///
 /// The sheet is `groupedBackground` and the cards `groupedSurface`, so the cards stand
 /// out in light and dark. See `docs/design.md`, "Settings".
-/// Devices, Permissions, Appearance and Dictation push their screens (Devices and Permissions
+/// Devices, Permissions, Appearance, Dictation and About push their screens (Devices and Permissions
 /// on the connection). Rows for screens that are not built are not listed at all.
 ///
 /// Every page, the root and each pushed page, hides the system navigation bar and pins the
@@ -72,6 +72,8 @@ struct SettingsSheet: View {
                 switch item.id {
                 case "Appearance":
                     AppearanceSettingsView()
+                case "About":
+                    AboutSettingsView(connection: connection)
                 case "Permissions":
                     PermissionsSettingsView(
                         connection: connection, unavailableButton: unavailableButton

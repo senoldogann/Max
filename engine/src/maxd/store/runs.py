@@ -22,6 +22,7 @@ from maxd.store.approvals import expire_run_approvals
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
 from maxd.store.run_wake import notify_run_changed
+from maxd.store.secret_requests import expire_run_secret_requests
 
 
 def _utc_now() -> str:
@@ -40,6 +41,9 @@ class Run:
     approval_mode: ApprovalMode = "full_auto"
     provider: str | None = None
     schedule_id: str | None = None
+    #: The running chat run that took this run's owner message in at a
+    #: tool boundary (task 340); ``None`` for every run that ran itself.
+    steered_into: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +57,9 @@ class RunEvent:
     created_at: str
 
 
-type RunRow = tuple[str, str, str, str, str | None, ApprovalMode, str | None, str | None]
+type RunRow = tuple[
+    str, str, str, str, str | None, ApprovalMode, str | None, str | None, str | None
+]
 
 
 def run_from_row(row: RunRow) -> Run:
@@ -66,6 +72,7 @@ def run_from_row(row: RunRow) -> Run:
         approval_mode,
         provider,
         schedule_id,
+        steered_into,
     ) = row
     return Run(
         id=run_id,
@@ -76,6 +83,7 @@ def run_from_row(row: RunRow) -> Run:
         approval_mode=approval_mode,
         provider=provider,
         schedule_id=schedule_id,
+        steered_into=steered_into,
     )
 
 
@@ -126,7 +134,7 @@ class RunStore:
                 "RunRow | None",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " , approval_mode, provider, schedule_id FROM runs WHERE id = ?",
+                    " , approval_mode, provider, schedule_id, steered_into FROM runs WHERE id = ?",
                     (run_id,),
                 ).fetchone(),
             )
@@ -140,7 +148,7 @@ class RunStore:
                 "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " , approval_mode, provider, schedule_id"
+                    " , approval_mode, provider, schedule_id, steered_into"
                     " FROM runs WHERE conversation_id = ? ORDER BY created_at ASC, id ASC",
                     (conversation_id,),
                 ).fetchall(),
@@ -277,7 +285,7 @@ class RunStore:
                 "list[RunRow]",
                 connection.execute(
                     "SELECT id, conversation_id, status, created_at, finished_at"
-                    " , approval_mode, provider, schedule_id"
+                    " , approval_mode, provider, schedule_id, steered_into"
                     " FROM runs WHERE status IN ('queued', 'running') ORDER BY created_at ASC",
                 ).fetchall(),
             )
@@ -305,13 +313,27 @@ class RunStore:
         place a stopped or timed-out run ends; a later approvals hook
         belongs here.
         """
+        return self._try_end_run(run_id, event, queued_only=False)
+
+    def try_end_queued_run(self, run_id: str, event: Error) -> bool:
+        """End a run only while it is still ``queued``.
+
+        Returns ``False`` when the run has started or is already
+        terminal, writing nothing: a started run ends through its stop
+        path, which also ends its task and broker state, so ending a
+        held waiting message must never reach a ``running`` row.
+        """
+        return self._try_end_run(run_id, event, queued_only=True)
+
+    def _try_end_run(self, run_id: str, event: Error, *, queued_only: bool) -> bool:
         self.initialize()
         data = event_to_dict(event)
         now = _utc_now()
+        statuses = "('queued')" if queued_only else "('queued', 'running')"
         with closing(connect(self.database_path)) as connection, connection:
             cursor = connection.execute(
                 "UPDATE runs SET status = ?, finished_at = ?"
-                " WHERE id = ? AND status IN ('queued', 'running')",
+                f" WHERE id = ? AND status IN {statuses}",
                 ("error", now, run_id),
             )
             if cursor.rowcount == 0:
@@ -324,6 +346,7 @@ class RunStore:
                 ).fetchone(),
             )
             expire_run_approvals(connection, run_id, now)
+            expire_run_secret_requests(connection, run_id, now)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run_id, data["type"], json.dumps(data), now),
@@ -391,17 +414,6 @@ class RunStore:
         write_run_end(run.id, event, run.created_at, now)
         notify_run_changed(self.database_path, run.id)
         return True
-
-    def finish_run(self, run_id: str, status: str) -> None:
-        """Mark an in-flight run ``done`` or ``error`` with its finish time."""
-        self.initialize()
-        with closing(connect(self.database_path)) as connection, connection:
-            connection.execute(
-                "UPDATE runs SET status = ?, finished_at = ?"
-                " WHERE id = ? AND status IN ('queued', 'running')",
-                (status, _utc_now(), run_id),
-            )
-        notify_run_changed(self.database_path, run_id)
 
     def read_event(self, event_id: int) -> EventPayload | None:
         """Read one persisted event back as a typed event, if it exists."""
