@@ -364,7 +364,7 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
                 {
                     await self.decide(id: approvalID, allow: true)
                 } else {
-                    self.openApprovals()
+                    self.openApprovals(approvalID: approvalID)
                 }
             case Self.denyActionID:
                 if let approvalID { await self.decide(id: approvalID, allow: false) }
