@@ -49,7 +49,9 @@ extension MacRootView {
         MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
-    /// The live chat with its inspector and the one toolbar toggle for it.
+    /// The live chat with its inspector. The panel's one toggle sits on the
+    /// window toolbar (`MacRootView`), so it stays at the trailing edge in
+    /// both states.
     private func liveChat(
         session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
     ) -> some View {
@@ -68,11 +70,6 @@ extension MacRootView {
                     break
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    inspectorToggle
-                }
-            }
             .inspector(isPresented: $showInspector) {
                 MacInspector(
                     panel: $inspectorPanel,
@@ -86,23 +83,6 @@ extension MacRootView {
                 )
                 .inspectorColumnWidth(min: 300, ideal: 360)
             }
-    }
-
-    /// Shows or hides the inspector; the badge counts approvals waiting.
-    private var inspectorToggle: some View {
-        Button {
-            toggleInspector()
-        } label: {
-            Label {
-                Text(showInspector ? "Hide panel" : "Show panel")
-            } icon: {
-                MaxIcon.panelRight.image
-            }
-        }
-        .keyboardShortcut("i", modifiers: [.command, .option])
-        .help(showInspector ? "Hide panel" : "Show panel")
-        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
-        .badge(approvalNotifier.pendingCount)
     }
 
     /// The chat on its cached history. Its own line under the composer

@@ -65,6 +65,51 @@ struct MacDestinationRow: View {
     }
 }
 
+/// Settings, pinned at the foot of the sidebar: the destinations and the
+/// chats scroll above it, and the footer stays.
+///
+/// It is a `SettingsLink`, so it opens the app's one `Settings` scene window —
+/// the same window the app menu's Settings item opens — instead of adding a
+/// second settings entry point with behaviour of its own.
+struct MacSidebarSettingsRow: View {
+    var body: some View {
+        SettingsLink {
+            HStack(spacing: MacSidebarMetrics.iconGap) {
+                MaxIcon.settings.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: MacSidebarMetrics.iconSize, height: MacSidebarMetrics.iconSize)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .accessibilityHidden(true)
+                MaxTheme.verbatim(title, style: .body)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, MacSidebarMetrics.rowPadding)
+            // The destinations set the Mac row size; this one keeps the design
+            // language's 44 pt target as well, with the whole row as its hit
+            // area, so the foot of the sidebar is as easy to click as the rows
+            // above it.
+            .frame(
+                maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget,
+                alignment: .leading
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityIdentifier("sidebar-settings")
+        .padding(.bottom, 6)
+    }
+
+    /// The one word the row says, in the owner's language.
+    private var title: String {
+        String(localized: "Settings")
+    }
+}
+
 /// The top of the sidebar: Max's avatar with the name pill over its bottom
 /// edge, its dot in the avatar state's accent, and the run's status line in
 /// its own capsule under it — the iPhone header, at sidebar size.
