@@ -28,7 +28,7 @@ public final class CardImageLoader {
     static let failureMemory: TimeInterval = 60
     /// The thumbnail's longest side in pixels: the tile is at most
     /// 72 pt, so this covers every display scale with room to spare.
-    static let maxPixelSize = 512
+    nonisolated static let maxPixelSize = 512
 
     init(client: MaxClient) {
         self.client = client
