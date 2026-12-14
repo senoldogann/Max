@@ -43,6 +43,7 @@ from maxd.providers.base import Provider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.recovery import recover_interrupted_runs
 from maxd.run_watchers import RunWatchers
+from maxd.schedules.hook_secrets import HookSecretStore, KeychainHookSecrets
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
@@ -82,6 +83,14 @@ def create_app_with_browser(
     return _create_app(settings, provider, browser, None, None, None)
 
 
+def create_app_with_hook_secrets(
+    settings: Settings, provider: Provider | None, hook_secrets: HookSecretStore
+) -> FastAPI:
+    """Create the engine API on a given hook secret store (tests inject a fake)."""
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
+    return _create_app(settings, provider, browser, None, None, None, hook_secrets=hook_secrets)
+
+
 def create_app_with_mcp(settings: Settings, provider: Provider, mcp: LocalMcp) -> FastAPI:
     """Create the engine API and its process-local tools endpoint."""
     return _create_app(settings, provider, mcp.browser, mcp, None, None)
@@ -99,7 +108,9 @@ def create_app_with_approvals(
     ``secret_broker`` shares the secret-card broker between the tool
     and the device routes the same way.
     """
-    return _create_app(settings, provider, mcp.browser, mcp, broker, None, secret_broker)
+    return _create_app(
+        settings, provider, mcp.browser, mcp, broker, None, secret_broker=secret_broker
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,6 +242,7 @@ def _build_parts(
     memory: MemoryMaintenance | None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    hook_secrets: HookSecretStore | None = None,
 ) -> EngineParts:
     live_hub = BrowserLiveHub(browser.session)
     desktop = desktop_hub()
@@ -277,6 +289,7 @@ def _build_parts(
         conversation_store,
         run_store,
         schedules,
+        hook_secrets or KeychainHookSecrets.system(),
         schedules_changed,
         clock,
         pairing,
@@ -361,6 +374,7 @@ def _create_app(
     memory: MemoryMaintenance | None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    hook_secrets: HookSecretStore | None = None,
     *,
     skills_test_harness: bool = False,
 ) -> FastAPI:
@@ -369,7 +383,7 @@ def _create_app(
     ):
         raise ValueError("Skills require an explicit supported test harness.")
     parts = _build_parts(
-        settings, provider, browser, mcp, broker, memory, secret_broker, shell_tools
+        settings, provider, browser, mcp, broker, memory, secret_broker, shell_tools, hook_secrets
     )
     if skills_test_harness:
         SkillStore(settings.database_path).expire()
