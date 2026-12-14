@@ -106,13 +106,13 @@ final class ScheduleHomeChatTests: XCTestCase {
             scheduledEventText(
                 message, calendar: utcCalendar, locale: Locale(identifier: "tr"), now: now
             ),
-            "Sabah özeti · 08:30"
+            "Sabah özeti · 8:30"
         )
         XCTAssertEqual(
             scheduledEventText(
                 message, calendar: utcCalendar, locale: Locale(identifier: "en_GB"), now: now
             ),
-            "Sabah özeti · 08:30"
+            "Sabah özeti · 8:30"
         )
     }
 
@@ -125,7 +125,7 @@ final class ScheduleHomeChatTests: XCTestCase {
             scheduledEventText(
                 message, calendar: utcCalendar, locale: Locale(identifier: "en_GB"), now: now
             ),
-            "Morning summary · Yesterday 08:30"
+            "Morning summary · Yesterday 8:30"
         )
     }
 

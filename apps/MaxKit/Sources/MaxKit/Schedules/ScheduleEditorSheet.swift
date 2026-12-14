@@ -14,16 +14,20 @@ struct ScheduleEditorSheet: View {
     let schedule: Schedule?
     /// Opens the schedule's home chat (task 567); nil where the host
     /// has no chat to open.
-    var onOpenChat: ((String) -> Void)? = nil
+    let onOpenChat: ((String) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ScheduleDraft
     @State private var saving = false
     @FocusState private var promptFocused: Bool
 
-    init(session: SchedulesSession, schedule: Schedule?) {
+    init(
+        session: SchedulesSession, schedule: Schedule?,
+        onOpenChat: ((String) -> Void)?
+    ) {
         self.session = session
         self.schedule = schedule
+        self.onOpenChat = onOpenChat
         let start: ScheduleDraft
         if let schedule {
             start = .editing(schedule, now: .now, calendar: .current)
