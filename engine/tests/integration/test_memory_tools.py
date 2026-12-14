@@ -144,7 +144,7 @@ def test_a_policy_read_failure_after_an_append_still_reports_success(tmp_path: P
         tools = MemoryTools(files, FullAutoGate(), tmp_path / "backups")
         tools.on_memory_change(consolidation.changed)
         appended = await tools.registry().call(
-            RunContext("fixture", "full_auto", None, "fixture-chat"),
+            RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False)),
             "memory_append",
             {"text": "The owner likes tea."},
         )

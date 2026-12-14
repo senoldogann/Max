@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from typing import cast
 
 from maxd.action_identity import TARGET_CHANGED, ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import ActResult, ChromeSession, ElementRef, RawSnapshot, Step, StepResult
 from maxd.browser.driver.read import ApprovedRead
@@ -183,7 +183,7 @@ def test_a_page_change_during_plan_is_reported_as_changed() -> None:
         session.bump_in_plan = True
         tools = BrowserTools(cast(BrowserService, _Service(view)), FullAutoGate())
         result = await tools.act(
-            RunContext("run-a", "full_auto", None, "chat-a"),
+            RunContext("run-a", "full_auto", None, "chat-a", ConversationTaint(False)),
             {"steps": [{"action": "click", "ref": "e2"}]},
         )
         assert result.is_error
