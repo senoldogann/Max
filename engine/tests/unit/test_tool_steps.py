@@ -59,6 +59,7 @@ EXPECTED_TOOLS = {
     "memory_write",
     "memory_append",
     "present_items",
+    "present_page",
     "ask_owner",
     "calendar_events",
     "reminders_list",
@@ -148,6 +149,7 @@ def test_every_registered_tool_is_classified() -> None:
         ("schedule_create", "schedule_write"),
         # Cards and a question are part of the answer, so no step.
         ("present_items", None),
+        ("present_page", None),
         ("ask_owner", None),
         ("request_secret", None),
     ],
