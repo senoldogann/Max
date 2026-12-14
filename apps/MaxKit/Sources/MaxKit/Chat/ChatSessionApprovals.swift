@@ -17,6 +17,14 @@ func approvalDecisionErrorText(for error: Error) -> String {
 /// Approval decisions and the approval mode on `ChatSession`.
 extension ChatSession {
 
+    /// The owner tapped a status line naming the approval waiting in
+    /// this chat: the screen scrolls its card into view. A no-op while
+    /// no card waits here, so a stale tap never scrolls anywhere.
+    public func requestScrollToPendingApproval() {
+        guard transcript.firstPendingApprovalID != nil else { return }
+        approvalScrollRequestCount += 1
+    }
+
     /// Sends the owner's decision for one pending approval. The card shows
     /// the final state on success, and says so in the owner's language when
     /// the approval is no longer pending.

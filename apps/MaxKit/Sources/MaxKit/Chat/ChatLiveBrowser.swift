@@ -102,17 +102,41 @@ public struct ChatStatusLine: Equatable, Sendable {
 /// say that.
 public func chatStatusLine(for transcript: ChatTranscript, locale: Locale) -> ChatStatusLine? {
     if transcript.hasPendingApproval {
-        return ChatStatusLine(
-            text: String(
-                localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
-            ),
-            needsApproval: true
-        )
+        return approvalNeededStatusLine(locale: locale)
     }
     guard transcript.isRunning, let tool = transcript.activeToolName,
         let text = liveToolText(forTool: tool, host: transcript.browserHost, locale: locale)
     else { return nil }
     return ChatStatusLine(text: text, needsApproval: false)
+}
+
+/// The waiting-on-the-owner line on its own, for a status surface that
+/// also carries approvals asked in other chats: the words stay the one
+/// wording wherever the line shows.
+public func approvalNeededStatusLine(locale: Locale) -> ChatStatusLine {
+    ChatStatusLine(
+        text: String(
+            localized: LocalizedStringResource("Approval needed", locale: locale, bundle: .module)
+        ),
+        needsApproval: true
+    )
+}
+
+/// What tapping an "Approval needed" status line does. The card in the
+/// open chat is the one place that approval is decided, so the tap
+/// scrolls to it; only an approval asked in another chat opens the
+/// approvals list, which is where that card lives.
+public enum ApprovalStatusTap: Equatable, Sendable {
+    case scrollToCard
+    case openApprovals
+    case none
+}
+
+/// The tap for a status line over the open chat, given whether a card
+/// waits in it and how many approvals wait anywhere, this chat included.
+public func approvalStatusTap(hasPendingInOpenChat: Bool, pendingApprovals: Int) -> ApprovalStatusTap {
+    if hasPendingInOpenChat { return .scrollToCard }
+    return pendingApprovals > 0 ? .openApprovals : .none
 }
 
 /// The running tool in words, in the present tense. A web search (the

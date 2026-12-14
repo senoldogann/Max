@@ -42,6 +42,7 @@ struct MacRootView: View {
                 session: connection.session,
                 connectionState: railConnectionState,
                 pendingApprovals: approvalNotifier.pendingCount,
+                showsAvatarStatus: selection != .chat,
                 isInspectorShown: showInspector,
                 canStartNewChat: sideChatList != nil,
                 onSelect: { selection = $0 },
@@ -94,8 +95,11 @@ struct MacRootView: View {
     }
 
     /// The column beside the rail, with the floating pills over the chat:
-    /// "Chats" top-left, the status pill top-right. Other destinations
-    /// carry their own titles until the page frame lands (step 5).
+    /// "Chats" top-left, the status pill top-right while the inspector
+    /// is closed; its header shows the status while it is open, so the
+    /// pill stands down (decision 3317). Other destinations carry their
+    /// own titles until the page frame lands (step 5), and the rail
+    /// avatar's dot and badge carry the state there.
     private var column: some View {
         detail
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -108,12 +112,14 @@ struct MacRootView: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if selection == .chat {
+                if selection == .chat, !showInspector {
                     MacStatusPill(
                         session: connection.session,
                         connectionState: railConnectionState,
+                        pendingApprovals: approvalNotifier.pendingCount,
                         isInspectorShown: showInspector,
                         onOpenInspector: toggleInspector,
+                        onOpenApprovals: { openApprovalsPanel(approvalID: nil) },
                         onReconnect: retry
                     )
                     .padding(.trailing, 16)

@@ -16,8 +16,8 @@ enum MacConnectionState {
     }
 }
 
-/// The icon rail of `docs/mac-design.md`: the avatar with its status dot
-/// and approvals badge, the destinations vertically centered with Search
+/// The icon rail of `docs/mac-design.md`: the avatar, the destinations
+/// vertically centered with Search
 /// and New chat, and Settings and the menu at the foot. It replaces the
 /// sidebar; the destinations switch the column beside it.
 ///
@@ -29,6 +29,12 @@ struct MacRail: View {
     let session: ChatSession?
     let connectionState: MacConnectionState
     let pendingApprovals: Int
+    /// Whether the avatar carries the connection dot and approvals
+    /// badge: only on the pages where the status pill is not visible,
+    /// so the state shows in one place at a time (decision 3317). In
+    /// chat the pill carries it, and the inspector header while the
+    /// inspector is open.
+    let showsAvatarStatus: Bool
     let isInspectorShown: Bool
     let canStartNewChat: Bool
     let onSelect: (Destination) -> Void
@@ -47,6 +53,7 @@ struct MacRail: View {
                 session: session,
                 connectionState: connectionState,
                 pendingApprovals: pendingApprovals,
+                showsStatus: showsAvatarStatus,
                 isInspectorShown: isInspectorShown,
                 action: onAvatar
             )
@@ -169,13 +176,15 @@ private struct MacRailAvatar: View {
     let session: ChatSession?
     let connectionState: MacConnectionState
     let pendingApprovals: Int
+    let showsStatus: Bool
     let isInspectorShown: Bool
     let action: () -> Void
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
 
-    /// The avatar, capped at the rail size, with the connection dot on its
-    /// lower-right edge and the approvals badge above it. Clicking it
-    /// toggles the inspector, as the old toolbar toggle did.
+    /// The avatar, capped at the rail size, with the connection dot on
+    /// its lower-right edge and the approvals badge above it while
+    /// `showsStatus` holds. Clicking it toggles the inspector, as the
+    /// old toolbar toggle did.
     var body: some View {
         Button(action: action) {
             AvatarView(
@@ -185,16 +194,18 @@ private struct MacRailAvatar: View {
                 onReactionFinished: { state in session?.reactionFinished(state) }
             )
             .overlay(alignment: .bottomTrailing) {
-                Circle()
-                    .fill(connectionState.dotToken.color)
-                    .frame(width: 12, height: 12)
-                    .overlay {
-                        Circle().strokeBorder(MaxTheme.ColorToken.background.color, lineWidth: 2)
-                    }
-                    .accessibilityHidden(true)
+                if showsStatus {
+                    Circle()
+                        .fill(connectionState.dotToken.color)
+                        .frame(width: 12, height: 12)
+                        .overlay {
+                            Circle().strokeBorder(MaxTheme.ColorToken.background.color, lineWidth: 2)
+                        }
+                        .accessibilityHidden(true)
+                }
             }
             .overlay(alignment: .topTrailing) {
-                if pendingApprovals > 0 {
+                if showsStatus, pendingApprovals > 0 {
                     MaxTheme.verbatim("\(pendingApprovals)", style: .caption, color: .onBadge)
                         .padding(.horizontal, 5)
                         .frame(minWidth: 18, minHeight: 18)
@@ -213,7 +224,7 @@ private struct MacRailAvatar: View {
     }
 
     private var avatarLabel: String {
-        pendingApprovals > 0
+        showsStatus && pendingApprovals > 0
             ? String(localized: "Max, \(pendingApprovals) approvals waiting")
             : "Max"
     }

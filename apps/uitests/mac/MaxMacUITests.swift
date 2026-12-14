@@ -50,6 +50,23 @@ final class MaxMacUITests: XCTestCase {
             "status pill did not appear over the chat"
         )
 
+        // One place per thing (decision 3317): opening the inspector
+        // stands the status pill down, closing it brings the pill back.
+        let inspectorShow = app.buttons["inspector-show"].firstMatch
+        XCTAssertTrue(inspectorShow.waitForExistence(timeout: 10), "rail avatar did not appear")
+        E2EHarness.activate(inspectorShow)
+        XCTAssertTrue(
+            app.buttons["mac-status-pill"].waitForNonExistence(timeout: 10),
+            "status pill stayed over the chat with the inspector open"
+        )
+        let inspectorHide = app.buttons["inspector-hide"].firstMatch
+        XCTAssertTrue(inspectorHide.waitForExistence(timeout: 10), "inspector did not open")
+        E2EHarness.activate(inspectorHide)
+        XCTAssertTrue(
+            app.buttons["mac-status-pill"].waitForExistence(timeout: 10),
+            "status pill did not return when the inspector closed"
+        )
+
         for destination in ["feed", "ideas", "goals", "activity", "schedules", "chat"] {
             E2EHarness.openRailDestination(destination, in: app)
             assertRailSelected(destination, in: app)

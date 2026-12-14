@@ -119,6 +119,12 @@ public struct ChatTranscript: Equatable, Sendable {
         approvals.contains { $0.status == .pending }
     }
 
+    /// The oldest approval still waiting in this chat, the card a status
+    /// line tap scrolls to; nil when none waits here.
+    public var firstPendingApprovalID: String? {
+        approvals.first { $0.status == .pending }?.id
+    }
+
     /// A transcript with these messages and no run.
     public static func idle(messages: [ChatMessage]) -> ChatTranscript {
         ChatTranscript(

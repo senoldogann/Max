@@ -233,6 +233,18 @@ public struct ChatScreen: View {
             .onChange(of: chatScrollTail(session.transcript)) { old, new in
                 followTail(from: old, to: new, proxy: proxy)
             }
+            // A status line outside the transcript named the waiting
+            // approval: bring its card to the middle of the column.
+            .onChange(of: session.approvalScrollRequestCount) { _, _ in
+                guard let approvalID = session.transcript.firstPendingApprovalID else { return }
+                if reduceMotion {
+                    proxy.scrollTo(ChatTimelineRow.ID.approval(approvalID), anchor: .center)
+                } else {
+                    withAnimation {
+                        proxy.scrollTo(ChatTimelineRow.ID.approval(approvalID), anchor: .center)
+                    }
+                }
+            }
         }
     }
 

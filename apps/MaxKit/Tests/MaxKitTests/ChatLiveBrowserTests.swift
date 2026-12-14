@@ -172,6 +172,34 @@ final class ChatLiveBrowserTests: XCTestCase {
         )
     }
 
+    /// Decision 3317 (one place per thing): a status line naming a
+    /// waiting approval scrolls to the card when it waits in the open
+    /// chat, and opens the approvals list only for another chat's card.
+    func testApprovalStatusTapScrollsToTheOpenChatsCard() {
+        XCTAssertEqual(
+            approvalStatusTap(hasPendingInOpenChat: true, pendingApprovals: 1), .scrollToCard)
+        XCTAssertEqual(
+            approvalStatusTap(hasPendingInOpenChat: true, pendingApprovals: 3), .scrollToCard)
+        XCTAssertEqual(
+            approvalStatusTap(hasPendingInOpenChat: false, pendingApprovals: 2), .openApprovals)
+        XCTAssertEqual(
+            approvalStatusTap(hasPendingInOpenChat: false, pendingApprovals: 0), .none)
+    }
+
+    /// The scroll aims at the oldest card still waiting in this chat;
+    /// decided cards and other chats never count.
+    func testFirstPendingApprovalIDNamesTheOldestWaitingCard() {
+        var transcript = browsingRun()
+        XCTAssertNil(transcript.firstPendingApprovalID)
+        transcript = applying(
+            .approvalRequested(ApprovalRequestedEvent(id: "a1", category: .send, categories: [.send], summary: "Send the reply")),
+            at: now, to: transcript)
+        transcript = applying(
+            .approvalRequested(ApprovalRequestedEvent(id: "a2", category: .send, categories: [.send], summary: "Send another")),
+            at: now, to: transcript)
+        XCTAssertEqual(transcript.firstPendingApprovalID, "a1")
+    }
+
     /// A run cut off by a lost connection stops running but keeps its last
     /// tool; the line must not keep saying Max is browsing while offline.
     func testStatusLineIsEmptyOnceTheRunStops() {

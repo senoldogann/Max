@@ -42,17 +42,26 @@ struct MacChatsPill: View {
 }
 
 /// The status pill at the chat column's top-right: the connection state,
-/// or the run's status line while one works. Clicking it opens the
-/// inspector; while disconnected its menu offers Reconnect, which is
-/// where the old toolbar's Reconnect lives now.
+/// or the run's status line while one works. It is the one place the
+/// state shows in chat (decision 3317): the rail avatar's dot and badge
+/// stand down here, and the pill itself stands down while the inspector
+/// is open, whose header shows the status then. Clicking it opens the
+/// inspector, except on "Approval needed": a card waiting in this chat
+/// scrolls into view, and only an approval from another chat opens the
+/// inspector's Approvals segment. While disconnected its menu offers
+/// Reconnect, which is where the old toolbar's Reconnect lives now.
 ///
 /// It reads the transcript in its own body, so a run moving on redraws
 /// only this pill, never the root or the column.
 struct MacStatusPill: View {
     let session: ChatSession?
     let connectionState: MacConnectionState
+    /// Approvals waiting anywhere, this chat included.
+    let pendingApprovals: Int
     let isInspectorShown: Bool
     let onOpenInspector: () -> Void
+    /// Opens the inspector on its Approvals segment.
+    let onOpenApprovals: () -> Void
     let onReconnect: () -> Void
 
     var body: some View {
@@ -79,7 +88,11 @@ struct MacStatusPill: View {
             .macFloatingPill()
             .contentShape(Capsule())
         } primaryAction: {
-            onOpenInspector()
+            switch approvalTap {
+            case .scrollToCard: session?.requestScrollToPendingApproval()
+            case .openApprovals: onOpenApprovals()
+            case .none: onOpenInspector()
+            }
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -88,10 +101,25 @@ struct MacStatusPill: View {
         .accessibilityIdentifier("mac-status-pill")
     }
 
+    /// What a click does about a waiting approval; `.none` while
+    /// disconnected, when the pill carries the connection state and a
+    /// click opens the inspector as before.
+    private var approvalTap: ApprovalStatusTap {
+        guard connectionState == .connected else { return .none }
+        return MaxKit.approvalStatusTap(
+            hasPendingInOpenChat: session?.transcript.hasPendingApproval == true,
+            pendingApprovals: pendingApprovals
+        )
+    }
+
     /// The run's status line while one works; otherwise the connection
-    /// state in words.
+    /// state in words. An approval waiting in another chat still reads
+    /// "Approval needed" here: in chat this pill is its one place.
     private var statusLine: ChatStatusLine? {
         guard connectionState == .connected, let session else { return nil }
+        if approvalTap != .none {
+            return approvalNeededStatusLine(locale: .current)
+        }
         return chatStatusLine(for: session.transcript, locale: .current)
     }
 

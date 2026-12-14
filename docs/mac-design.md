@@ -54,10 +54,12 @@ The rail is 84 pt wide, separated from the content by a hairline (`separator`). 
 bottom:
 
 - **Avatar.** Max's round avatar (the appearance setting's size is capped at 48 pt in the rail),
-  centered. Clicking it opens the inspector on its header segment (below). A status dot on its
-  lower-right edge carries connection state: `statusGreen` connected, `badgeYellow`
-  reconnecting, `destructive` not running. This replaces the sidebar avatar and is where
-  connection state lives when the chat header is not on screen.
+  centered. Clicking it opens the inspector on its header segment (below). One place per thing
+  (the owner's decision, task 262): on the pages where the status pill is not visible (Feed,
+  Ideas, Goals, Activity, Schedules) a status dot on its lower-right edge carries connection
+  state: `statusGreen` connected, `badgeYellow` reconnecting, `destructive` not running. In
+  chat the status pill carries the state instead, and the inspector header while the inspector
+  is open, so the dot stands down there.
 - **Destinations, vertically centered**, 24 pt Lucide outline icons, no text labels:
   Chat (`message-circle`), Search (`search`), Feed (`newspaper`), Ideas (`lightbulb`),
   Goals (`square-check`), Activity (`list`), Schedules (`clock-3`), then a thin divider and
@@ -65,9 +67,10 @@ bottom:
   The selected icon gets a soft `surfaceMuted` circle behind it (44 pt). Every icon has a
   tooltip and an accessibility label with the destination name, and a keyboard shortcut
   (`⌘1`…`⌘6` for the pages in rail order, `⌘K` search, `⌘N` new chat).
-- **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point),
-  because approvals have no rail icon of their own; the badge clears when the queue empties.
-  No other badges.
+- **Badges.** Approvals waiting shows a count badge on the avatar (the inspector entry point)
+  on the same pages as the status dot, because approvals have no rail icon of their own; the
+  badge clears when the queue empties. In chat the status pill reads "Approval needed"
+  instead. No other badges.
 - **Bottom:** Settings (`settings`) and a menu (`menu`) holding Check for updates, the engine
   version, and Stop everything. An available update puts a dot on the menu icon instead of a
   separate download button, until the updater has its own screen.
@@ -89,12 +92,14 @@ The chat is the home screen and the one the reference leads with.
   "Chats". It opens the chat list panel. Top-right, the status pill: connection state and,
   while a run works, the status line in words ("youtube.com'da geziniyor", "Onay gerekiyor" in
   the approval accent). When idle and connected it reads "Connected" with a green dot; clicking
-  it opens the inspector. This is the status line's final home, replacing the sidebar spot
-  `docs/design.md` marked as temporary. The Reconnect action lives in this pill's menu when
-  disconnected.
-- **Header.** The avatar centered at the top of the column with the name pill overlapping its
-  bottom edge, as on iOS, at the appearance setting's size. It scrolls away with the transcript
-  on long chats; the rail avatar and the pills stay.
+  it opens the inspector. On "Approval needed" a card waiting in the open chat scrolls into
+  view instead, and only an approval from another chat opens the inspector's Approvals
+  segment. While the inspector is open the pill is hidden: its header shows the status. This
+  is the status line's final home, replacing the sidebar spot `docs/design.md` marked as
+  temporary. The Reconnect action lives in this pill's menu when disconnected.
+- **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
+  6 below): no large avatar and name pill at the top of the chat; the rail avatar is Max's one
+  identity on the Mac.
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
 - **Bubbles.** Assistant messages are left-aligned `surfaceMuted` bubbles; owner messages are
@@ -345,8 +350,9 @@ Decided: the lead took all eight on the recommended option, under owner delegati
    keeps the reference's reading size without dwarfing the rest of the Mac UI.
 5. **Mac bubble radius 18** (recommended) vs. keeping the shared 22. Eighteen is the
    reference's bubble; iOS keeps 22 either way.
-6. **Avatar in both rail and chat header** (recommended) vs. rail only. The reference has
-   both; the header avatar scrolls away, the rail one carries status and the inspector entry.
+6. **Avatar in both rail and chat header** (recommended) vs. rail only. Superseded by the
+   owner's one-place decision (task 262): rail only, no avatar and name pill atop the Mac
+   chat, and the connection dot, approvals badge and status pill never show together.
 7. **Schedules and Activity stay rail pages** (recommended) vs. inspector-only. Both outgrow
    the inspector; the inspector segment remains the glance.
 8. **Dark mode follows the appearance setting** (recommended) vs. light-only like the

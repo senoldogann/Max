@@ -56,6 +56,10 @@ public final class ChatSession {
     public internal(set) var isLoading = false
     /// A stop request for the running reply is in flight, so a second tap sends no second one.
     var isStoppingRun = false
+    /// Counts the owner's asks to see the waiting approval card, from a
+    /// status line outside the transcript; the screen scrolls to the
+    /// card on every change. See `requestScrollToPendingApproval()`.
+    public internal(set) var approvalScrollRequestCount = 0
 
     let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
