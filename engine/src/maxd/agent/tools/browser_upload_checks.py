@@ -26,7 +26,7 @@ from maxd.browser.driver import (
 )
 from maxd.browser.driver.inputs import FileInputCheck, InputFrame
 from maxd.browser.service import BrowserService
-from maxd.browser.view import BrowserView
+from maxd.browser.view import BrowserView, ViewToken
 
 NO_CHOOSER = (
     "No file chooser is open. Click the page's upload control with browser_act first; "
@@ -46,7 +46,7 @@ _FRAME_SCHEMES = frozenset({"http", "https", "file"})
 
 @dataclass(frozen=True, slots=True)
 class UploadStart:
-    """What the upload saw before the gate: epoch, chooser, top page and input frame.
+    """What the upload saw before the gate: token, chooser, top page and input frame.
 
     ``top_url`` is the top page the decision is tied to (the issued page
     for a ref, the chooser's page for a chooser) and ``frame`` is the
@@ -54,7 +54,7 @@ class UploadStart:
     again after the decision, under the same lock hold as the upload.
     """
 
-    epoch: int
+    token: ViewToken
     chooser: FileChooser | None
     downloads: Path
     top_url: str
@@ -132,7 +132,7 @@ async def capture(
     ones a file input gets.
     """
     async with browser.actions(run_id):
-        epoch = view.epoch
+        token = view.token()
         chooser = view.chooser()
         downloads = view.downloads_dir()
         element = None if ref is None else view.issued_ref(ref)
@@ -193,7 +193,7 @@ async def capture(
             await view.dispose_handle(frame.handle)
         return ToolResult(_NO_SITE, True)
     return UploadStart(
-        epoch, chooser, downloads, top_url, element, ref, frame, origin, multiple, drop, detached
+        token, chooser, downloads, top_url, element, ref, frame, origin, multiple, drop, detached
     )
 
 
@@ -216,7 +216,9 @@ async def recheck(
     here too (round 9). The live refusal is read last, after every
     await; ``fill_file_input`` says what can still happen after it.
     """
-    if view.epoch != start.epoch or (start.element is None and view.chooser() is not start.chooser):
+    if view.changed_since(start.token) or (
+        start.element is None and view.chooser() is not start.chooser
+    ):
         return changed()
     try:
         current = await view.current_url()
