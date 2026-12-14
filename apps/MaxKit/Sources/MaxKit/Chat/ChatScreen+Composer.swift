@@ -42,6 +42,14 @@ extension ChatScreen {
         .padding(.bottom, 10)
         // On the Mac, the composer's edges line up with the transcript column.
         .readableColumn()
+        #if os(macOS)
+            .background {
+                if showsLiveBrowserCard(session.transcript), let model = session.liveBrowserModel {
+                    ChatLiveBrowserOwner(model: model)
+                        .id(model.id)
+                }
+            }
+        #endif
         // The card needs its shared model before it can render a frame: create
         // it when the card first shows, and keep it with the session after.
         .task(id: showsLiveBrowserCard(session.transcript)) {
