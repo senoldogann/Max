@@ -3,23 +3,19 @@ import Foundation
 /// Dictation on `ChatSession`: push-to-talk into the draft. It never sends.
 extension ChatSession {
 
-    /// Starts dictation, or stops it and puts the spoken text in the draft. The draft is
-    /// never sent from here, so the owner reads it first.
+    /// Starts dictation when idle, or stops it and puts the spoken text in the draft when
+    /// recording. A tap while a start or a finish runs does nothing: one dictation at a
+    /// time, and the composer shows the mic disabled meanwhile. The draft is never sent
+    /// from here, so the owner reads it first.
     public func toggleDictation() async {
-        if dictation.state == .downloading { return }
-        if dictation.state == .recording {
-            let spoken: String
-            do {
-                spoken = try await dictation.stop()
-            } catch {
-                // Finalization failed: keep the finalized text as the draft, and show
-                // the failure under the composer instead of swallowing it.
-                dictationError = (error as? DictationError) ?? .stopFailed(error.localizedDescription)
-                spoken = dictation.finalizedTranscript
-            }
-            setDictatedDraft(composerDraft(afterDictation: spoken, existingDraft: draftBeforeDictation))
-            return
+        switch dictation.state {
+        case .idle: await startDictation()
+        case .recording: await finishDictation()
+        case .starting, .downloading, .finishing: return
         }
+    }
+
+    private func startDictation() async {
         dictationError = nil
         draftBeforeDictation = draft
         dictation.onPartialTranscript = { [weak self] partial in
@@ -29,13 +25,28 @@ extension ChatSession {
             )
         }
         do {
-            let locale = try dictationLocale(from: storedDictationLocaleIdentifier(defaults: .standard))
+            let locale = try dictationLocale(
+                from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            )
             try await dictation.start(locale: locale)
         } catch let error as DictationError {
             dictationError = error
         } catch {
             dictationError = .startFailed(error.localizedDescription)
         }
+    }
+
+    private func finishDictation() async {
+        let spoken: String
+        do {
+            spoken = try await dictation.stop()
+        } catch {
+            // Finalization failed: keep the finalized text as the draft, and show
+            // the failure under the composer instead of swallowing it.
+            dictationError = (error as? DictationError) ?? .stopFailed(error.localizedDescription)
+            spoken = dictation.finalizedTranscript
+        }
+        setDictatedDraft(composerDraft(afterDictation: spoken, existingDraft: draftBeforeDictation))
     }
 
     /// Records dictated text as the draft. Dictated only while the text differs from what

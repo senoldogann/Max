@@ -3,8 +3,7 @@
 Two chats browsing at once each get their own tab from the same context, and
 a run can only reach the tabs it owns. A tab the run's own action opens
 becomes its current tab (see ``RunPages``). Actions stay serialized on one
-lock: one browser process, one Chrome profile. No page gets clipboard
-access: long text is inserted as one input event, never pasted.
+lock: one browser, one profile. No clipboard access: text is one input event.
 """
 
 import asyncio
@@ -25,7 +24,13 @@ from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
 from maxd.browser.driver.pages import RunPages
-from maxd.browser.driver.read import close_pages, read_snapshot
+from maxd.browser.driver.read import (
+    ApprovedRead,
+    close_pages,
+    guard_read,
+    open_background_page,
+    read_snapshot,
+)
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import bounded_step
 from maxd.browser.driver.types import (
@@ -38,12 +43,11 @@ from maxd.browser.driver.types import (
     RawSnapshot,
     Step,
 )
+from maxd.browser.failures import closed_page_result
 from maxd.local_network import is_engine_url
 
-#: Shutdown budget (task 198): closing the context and stopping the driver are
-#: each bounded, so a wedged Chrome cannot hold maxd's exit hostage. Playwright's
-#: stop kills the browser, so no Chrome keeps the profile; a clean close took
-#: 0.8-2.8 s on the owner's Mac with three tabs and a screencast.
+#: Shutdown budget (task 198): context close and driver stop are each bounded,
+#: so a wedged Chrome cannot hold maxd's exit hostage (clean close: 0.8-2.8 s).
 CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
 DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
@@ -65,7 +69,7 @@ class ChromeSession:
         self._startup_page: Page | None = None
         self._crashed: list[Page] = []
         self._pages: RunPages[Page] = RunPages(self._is_dead)
-        self._events = PageEvents(self._on_popup)
+        self._events = PageEvents(self._on_popup, self._pages)
         self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
 
@@ -162,6 +166,7 @@ class ChromeSession:
     def _on_popup(self, run_id: str, opener: Page, popup: Page) -> None:
         """A run's tab opened another: adopt it when the run's action did it."""
         if not self._pages.owns(run_id, opener):
+            self._events.close_unowned(popup)
             return
         popup.on("crash", self._mark_crashed)
         self._watch(run_id, popup)
@@ -187,7 +192,7 @@ class ChromeSession:
         self._playwright = None
         self._issued_refs = {}
         self._crashed = []
-        self._events = PageEvents(self._on_popup)
+        self._events = PageEvents(self._on_popup, self._pages)
         self._files.clear()
         # The context close takes every page with it, so no per-tab round trips.
         if context is not None:
@@ -246,7 +251,7 @@ class ChromeSession:
             return startup
         context = self._context
         assert context is not None
-        return await context.new_page()
+        return await open_background_page(context, self._config.action_timeout_ms)
 
     async def navigate(self, run_id: str, url: str) -> str:
         """Go to ``url``, settle, and return the final URL."""
@@ -276,30 +281,46 @@ class ChromeSession:
             return page.url
 
     async def snapshot(self, run_id: str) -> RawSnapshot:
-        """The raw AI aria snapshot, with viewport size, scroll offset and server.
-
-        A tab the run's action just opened is read once it has loaded.
-        """
         async with self._lock:
-            page = await self._page_for(run_id)
-            if any(opened is page for opened in self._events.loading(run_id)):
-                await wait_opened(
-                    page, self._config.navigation_timeout_ms, self._config.action_timeout_ms
-                )
-            snapshot = await read_snapshot(
-                page, self._config.action_timeout_ms, await self._events.served_from(page)
-            )
+            snapshot = await self._snapshot(run_id, await self._page_for(run_id))
             self._issued_refs[run_id] = parse_snapshot_refs(snapshot.text)
             return snapshot
+
+    async def approved_snapshot(self, run_id: str, approved: ApprovedRead) -> RawSnapshot:
+        async with self._lock:
+            page = await self._page_for(run_id)
+            async with guard_read(page, self._events, approved):
+                snapshot = await self._snapshot(run_id, page)
+            self._issued_refs[run_id] = parse_snapshot_refs(snapshot.text)
+            return snapshot
+
+    async def _snapshot(self, run_id: str, page: Page) -> RawSnapshot:
+        if any(opened is page for opened in self._events.loading(run_id)):
+            await wait_opened(
+                page, self._config.navigation_timeout_ms, self._config.action_timeout_ms
+            )
+        return await read_snapshot(
+            page, self._config.action_timeout_ms, await self._events.served_from(page)
+        )
+
+    async def approved_image(
+        self, run_id: str, approved: ApprovedRead, capture: Callable[[Page], Awaitable[bytes]]
+    ) -> bytes:
+        async with self._lock:
+            page = self._require_page(run_id)
+            async with guard_read(page, self._events, approved):
+                return await capture(page)
 
     async def act(self, run_id: str, steps: Sequence[Step]) -> ActResult:
         """Run up to 10 steps against the refs of the run's latest snapshot."""
         return await self.act_checked(run_id, steps, None, None, None)
 
     async def current_url(self, run_id: str) -> str:
-        """The URL of the run's page; it never opens a tab or starts Chrome."""
+        """The URL of the run's page; no live page is the closed result."""
         async with self._lock:
-            return self._require_page(run_id).url
+            if (page := self._current(run_id)) is None:
+                raise closed_page_result()
+            return page.url
 
     async def served_from(self, run_id: str) -> str | None:
         """The address the run's page was served from; it never opens a tab."""
@@ -321,17 +342,11 @@ class ChromeSession:
         live: Sequence[Callable[[], bool] | None] | None,
         commits: Sequence[bool] | None,
     ) -> ActResult:
-        """Run gated steps; a tab one of them opens becomes the run's tab.
-
-        ``commits`` marks the steps the gate passed as a commit: only those
-        may have a ``confirm()`` they raise accepted (see ``PageEvents``).
-        """
         validate_steps(steps)
         async with self._lock:
             page = await self._page_for(run_id)
-            self._events.begin_act(run_id)
-            try:
-                result = await run_steps(
+            async with self._events.acting(run_id, self._config.action_timeout_ms / 1000):
+                return await run_steps(
                     page,
                     steps,
                     self._issued_refs.get(run_id, {}),
@@ -341,10 +356,6 @@ class ChromeSession:
                     commits,
                     lambda allowed: self._events.allow_confirm(run_id, allowed),
                 )
-            finally:
-                self._events.end_act(run_id)
-            await self._events.wait_expected(run_id, self._config.action_timeout_ms / 1000)
-            return result
 
     async def probe_checks(self, run_id: str) -> Reading:
         """The human checks in front of the run's page, for the gate to weigh."""
@@ -358,15 +369,7 @@ class ChromeSession:
         authorized: tuple[str, str] | None,
         live: Callable[[], bool] | None,
     ) -> CheckOutcome:
-        """Find the human check in front of the run's page and press it like a person.
-
-        This does not take the session lock for the loop: a check can wait on
-        the page for the whole timeout, and the live view must keep reading
-        while it does. The caller serializes the run's tool calls on
-        ``BrowserService.actions(run_id)`` instead, and ``live`` is re-checked
-        before every press. It never opens a tab: a run without a page has no
-        check.
-        """
+        """Keep the live view responsive while the check waits outside the session lock."""
         async with self._lock:
             page = self._require_page(run_id)
         return await pass_human_check(page, timeout_s, authorized, live)
@@ -377,10 +380,7 @@ class ChromeSession:
             return await work(self._require_page(run_id))
 
     async def new_cdp_session(self, run_id: str | None) -> CDPSession:
-        """A CDP session on one run's page, for screencast and other CDP-only
-        surfaces. The live view passes the run it follows; ``None`` follows
-        the newest page. It never opens a tab. The caller owns and detaches it.
-        """
+        """Attach to the selected or newest live tab. The caller owns and detaches CDP."""
         async with self._lock:
             target = run_id if run_id is not None else self.active_run()
             if target is None:

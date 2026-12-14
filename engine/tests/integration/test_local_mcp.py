@@ -66,7 +66,7 @@ def _make_mcp(tmp_path: Path, gate: Gate) -> LocalMcp:
         HANDOFF_KEEP_SECONDS,
     )
     registry = BrowserTools(browser, gate).registry()
-    files = BrowserFileTools(browser, gate, tmp_path).registry()
+    files = BrowserFileTools.on_this_mac(browser, gate, tmp_path, tmp_path / "data").registry()
     return LocalMcp(browser, registry.combined(files), RunTokens())
 
 
@@ -107,6 +107,9 @@ def _text(result: types.CallToolResult) -> str:
 
 async def _browser_calls(client: ClientSession, url: str, gate: _RecordingGate) -> None:
     tools = await client.list_tools()
+    # Task 343: browser tools are core, so each asks Claude Code to load its
+    # definition upfront instead of deferring it behind ToolSearch.
+    assert all(tool.meta == {"anthropic/alwaysLoad": True} for tool in tools.tools)
     assert {tool.name for tool in tools.tools} == {
         "browser_navigate",
         "browser_look",

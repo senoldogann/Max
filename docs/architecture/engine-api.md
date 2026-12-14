@@ -89,6 +89,17 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   transaction, so a send accepted meanwhile either refuses the delete or finds no chat. Activity and Feed rows
   are read from runs, so a deleted scheduled chat leaves them too; stream readers of its runs are woken and
   end. No files belong to a conversation under the data dir, so the rows are all of it.
+  **Revising a turn:** `POST /v1/conversations/{conversation_id}/messages/{message_id}/edit` takes a new `text`
+  for one of the owner's messages, and `POST .../messages/{message_id}/regenerate` (no body) asks the same turn
+  again, named by the owner's message or by its reply. Either cuts the chat back to that turn: every later
+  message is deleted, the cut runs stay in `runs` and in Activity, and one fresh run answers the kept turn from
+  the stored history. Providers get the whole history on every run and keep no session, so the cut is the whole
+  of the provider-side reset. Both answer 201 with the run, 404 for an unknown chat or message, 422 when the
+  named message is not a turn that route can cut (a reply cannot be edited, a reply with no owner turn above it
+  cannot be re-asked), 409 while the chat has a queued or running run (the client stops it first), and 503 while
+  the engine is stopping. The cut, the new run and the message's new `run_id` commit in one write transaction. A
+  revision is not replayed automatically: an ambiguous failure is left to the chat's next load. The routes are
+  listed as the `message_edit` feature of `GET /v1/version`, and an app reaches them only when it is listed.
   `GET /v1/approvals?status=pending` lists
   open approvals and `POST /v1/approvals/{approval_id}/decision` with `{"allow": bool}` answers one.
   `status` repeats, so one request lists several statuses newest first across them all.
@@ -154,7 +165,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   when the file is fine; otherwise `path`, `setting` and `reason`, never a value; the name is `setting`, not
   `key`, because the log formatter redacts a field called `key`), and `PUT /v1/settings` on the Mac listener
   validates with the same schema, merges the keys in the body, writes atomically with mode 0600 and stops the
-  engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. A file that cannot be
+  engine so launchd starts it again with the new values; a dev `uv run maxd` only stops. While a run is active
+  the PUT is refused with 409 unless the body sets `restart_now`, and once the file is saved the engine takes
+  no new chat message (503, as during any shutdown) until it has restarted. A file that cannot be
   read, parsed or validated is logged at error, reported as `file_problem` and ignored, so maxd starts with the
   values it can trust and a later PUT repairs the file.
 - **Chat message queue (API 2):** a device may post while a reply is active. The engine commits the owner
@@ -175,24 +188,73 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   resume ID to the state cue. An older client receives only the previous event types. Max fixes the approval
   mode at claim, never silently switches providers, and records the reply, terminal event and status atomically.
   Stop everything ends waiting work along with current runs, without starting it as a side effect of stopping.
+  If one run cannot be stopped, every other run is still stopped, the request answers 500, and that run's
+  chat starts none of its waiting messages by itself. While that run is still running, a message the owner
+  sends that chat queues behind it; the waiting messages move when that run is stopped or maxd restarts.
+  If the run that could not be stopped is itself a waiting message, the owner's next message to that chat
+  starts the oldest waiting message first. A stop-everything
+  request is cancelled only when maxd shuts down while it runs (requests still running two seconds into a
+  shutdown are cancelled; a client that disconnects or times out cancels nothing, and the clients do not
+  retry it). Its remaining stops then finish before the shutdown does, as if it had not been cancelled: no
+  waiting message of a chat in its snapshot starts, then or after the restart. Only the answer is lost, and
+  a stop that fails is logged. A queue advance that
+  fails on a transient store error (locked, busy, I/O) is tried again after 1, 5 and 15 seconds, then logged
+  as `chat_advance_failed`; the same schedule retries ending a claimed run whose start failed and listing
+  the waiting chats when the queue resumes, and that resume drains the scheduled queue whatever its chat
+  part did, with a chat held back by a failed stop everything staying held across resume retries. If stop
+  everything held a chat whose failed start's end write is still retrying, that retry still ends the row
+  but starts none of the chat's waiting messages by itself: they then wait for the owner's next message
+  (the oldest waiting message first), a stop or a restart. A message the owner sends inside that retry
+  window, after stop everything has finished, un-holds the chat, so the retry that ends the row advances
+  the oldest waiting message first and the owner's new message after it. A claimed run that still cannot
+  be ended is logged as
+  `chat_failed_start_end_failed` with its run id; its chat then moves only when the owner stops that run
+  by hand or maxd restarts, because a next message queues behind the still-running row.
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a
-  crashed run left in the data dir.
+  crashed run left in the data dir. maxd holds an exclusive lock on `<data dir>/maxd.lock` from start until
+  the process ends, so a second maxd on the same data directory writes one `data_dir_in_use` log line and
+  exits with status 1 before it opens the store.
   Schedules are idempotent per slot.
-- **Versions:** maxd and the apps exchange one shared API version, currently API 3.
+- **Versions:** maxd and the apps exchange one shared API version, currently API 3. Only tagged
+  builds are a supported pair: the contract gate (`engine/tests/support/api_compat.py`) compares
+  `engine/openapi.json` with the newest `stable-*` tag's own committed copy for both pairs (old
+  app with new engine, new app with old engine), and breaking differences need the API version
+  bumped past the tag's; a second breaking change after that bump and before the next tag is
+  excused by the same bump. The baseline is read from the tag with `git show`, so there is no
+  snapshot to regenerate after a release install. What the gate cannot see is listed once, in
+  `support.api_compat`'s docstring, so its green never reads as "compatible".
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
-  installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none)
-  and `chat_queue`.
+  installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
+  `chat_queue` and `features`, the optional route families this engine has. An app reaches a route
+  behind a feature only when the engine lists that name, so a Mac whose Max has not updated yet simply
+  does not offer the action, and adding such a route needs no API version bump; `message_edit` is the
+  first (the message revision routes). An engine that predates `features` omits it, and every feature
+  then reads as off. The contract gate classes a route added to the schema as compatible for both
+  pairs on that rule, and records that it cannot read the app's gating.
   Protected device routes (SSE included) require the header `X-Max-API: 3` exactly; a
   missing or different value answers 426 with
-  `{"detail": {"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}}`.
+  `{"detail": {"code": "api_version_mismatch", "error": "...", "api_version": 3}}`, where the
+  sentence names the side to update: a higher header value says Max on the Mac is older than the
+  app, a lower, missing or unparseable one keeps "This app is too old for your Mac. Update Max and
+  try again." The apps show their own localized text.
+  The four app and engine pairings also run for real in the `probe-pairs` job in
+  `.github/workflows/apps.yml`: a headless probe (`apps/MaxProbe`, its own Swift package over
+  MaxKit's public API, built against the baseline tag's MaxKit and against HEAD's) runs one
+  scripted session against each engine (version check, list, open, send, stream a reply, answer
+  an approval, read the policy) and prints one JSON verdict line. While both sides speak the
+  same API version every pairing must pass the session; once they differ, the probe must report
+  update-needed naming the side the versions say to update, and the engine's 426 must carry
+  `api_version_mismatch`, its own `api_version` and a sentence naming that same side
+  (`engine/scripts/run_probe_pairs.py` derives the expected side from the versions, so a wrong
+  side in either message turns the job red).
   Exempt from the header: `GET /v1/version` (still device-authenticated, so an older app
   can discover the version and ask for an update), the public `GET /v1/health`, pairing
   exchange, the Mac listener's local pairing and settings routes, and the run-token MCP
   endpoint. The live-view WebSocket (`/v1/live`) is a protected device route too; on a
   header mismatch it cannot answer HTTP 426, so it sends
-  `{"code": "api_version_mismatch", "error": "This app is too old for your Mac. Update Max and try again."}`
+  `{"code": "api_version_mismatch", "error": "...", "api_version": 3}` with the same sentence rule
   and closes with code 4426 before reading any token. Conversation responses carry
   `title_kind`. A mismatch is handled before loading conversation data.
   Open enums: the engine may grow an enum without the apps shipping a new

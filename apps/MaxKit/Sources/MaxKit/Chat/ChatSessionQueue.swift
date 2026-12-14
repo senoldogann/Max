@@ -7,8 +7,17 @@ extension ChatSession {
             loadedPendingPosts = true
             return
         }
-        let scope = await client.pendingChatScope()
+        let scope = client.pendingChatScope()
+        let legacyScope = await client.legacyPendingChatScope()
         guard !loadedPendingPosts else { return }
+        do {
+            try migrateLegacyPendingChatScope(root: directory, legacyScope: legacyScope, currentScope: scope)
+        } catch {
+            // The files not moved yet stay where they are; the next launch tries again.
+            chatCacheLogger.warning(
+                "legacy_journal_move_failed error=\(String(describing: error), privacy: .public) legacy_scope=\(legacyScope, privacy: .public) scope=\(scope, privacy: .public)"
+            )
+        }
         let store = PendingChatStore(directory: directory.appendingPathComponent(scope, isDirectory: true))
         pendingStore = store
         do {
@@ -26,10 +35,17 @@ extension ChatSession {
     /// chat the owner never sends in never reaches maxd or the drawer.
     public func send(spoken: Bool, language: String) async {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, !isReadOnly else { return }
+        guard !text.isEmpty, canCompose else { return }
+        if editingMessageID != nil {
+            // The composer is an edit of a sent message, not a new turn; an edit needs maxd.
+            guard !isReadOnly else { return }
+            await sendEdit(spoken: spoken, language: language)
+            return
+        }
         let conversationID: String
         do {
-            conversationID = try await ensureConversationID()
+            guard let ensured = try await ensureConversationID(), !isDiscarded else { return }
+            conversationID = ensured
         } catch {
             if isConnectionError(error) {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: false)
@@ -39,8 +55,10 @@ extension ChatSession {
             return
         }
         await loadPendingPosts()
-        guard self.conversationID == conversationID,
-              draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, !isReadOnly
+        // A session the root replaced meanwhile sends nothing: the text is
+        // still in the draft it handed over.
+        guard !isDiscarded, self.conversationID == conversationID,
+              draft.trimmingCharacters(in: .whitespacesAndNewlines) == text, canCompose
         else { return }
         guard loadedPendingPosts else {
             transcript.failure = pendingSaveError()
@@ -50,7 +68,8 @@ extension ChatSession {
         let post = PendingChatSend(
             id: retry?.text == text && retry?.conversationID == conversationID
                 ? (retry?.id ?? UUID()) : UUID(),
-            conversationID: conversationID, text: text, date: retry?.date ?? .now,
+            conversationID: conversationID, text: text,
+            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
             spokenLanguage: spoken ? language : nil, dictated: draftIsDictated
         )
         do {
@@ -59,6 +78,8 @@ extension ChatSession {
             transcript.failure = pendingSaveError()
             return
         }
+        // The recovered text this draft held now lives in the new post.
+        acknowledgeRecoveredDraft()
         if let retry {
             if retry.id != post.id { acknowledgePending(retry.id) }
             posts.removeAll { $0.id == retry.id }
@@ -72,7 +93,7 @@ extension ChatSession {
     }
 
     func restorePendingBubbles() {
-        for post in posts where post.conversationID == conversationID {
+        for post in posts where post.conversationID == conversationID && !isRecovered(post, held: heldRecoveredIDs) {
             if transcript.messages.contains(where: { $0.id == post.id && $0.runID != nil }) {
                 acknowledgePending(post.id)
                 continue
@@ -87,9 +108,10 @@ extension ChatSession {
     }
 
     /// Drops the deleted chat's unaccepted sends, journal included, so the
-    /// queue never posts into a conversation maxd no longer has.
+    /// queue never posts into a conversation maxd no longer has. Text
+    /// already recovered into the composer stays until the owner is done.
     func dropPendingPosts(conversationID id: String) {
-        for post in posts where post.conversationID == id {
+        for post in posts where post.conversationID == id && !isRecovered(post, held: heldRecoveredIDs) {
             acknowledgePending(post.id)
         }
         if retryPost?.conversationID == id {
@@ -107,7 +129,10 @@ extension ChatSession {
 
     func flushPendingPosts() {
         guard postTask == nil, !isReadOnly, acceptsPosts, isForegroundActive,
-              let engineHasQueue, let post = posts.first(where: { $0.phase.mayPost(queueSupported: engineHasQueue) })
+              let engineHasQueue,
+              let post = posts.first(where: {
+                  mayPostNow($0, held: heldRecoveredIDs, queueSupported: engineHasQueue)
+              })
         else { return }
         if !engineHasQueue, replyTask != nil { return }
         postTask = Task { [weak self] in
@@ -127,8 +152,16 @@ extension ChatSession {
         return !unfinished.contains { $0.conversationID == post.conversationID }
     }
 
-    private func postMessage(_ post: PendingChatSend, queueSupported: Bool) async {
-        guard acceptsPosts, isForegroundActive, !isReadOnly else { return }
+    /// Posts the entry the flush picked, as the live queue holds it when
+    /// this runs: the flush's copy decides nothing. An entry the owner sent
+    /// or cleared on a replaced session, or one recovered or handed over
+    /// since the flush, is neither saved nor posted; the flush after this
+    /// picks the next one.
+    private func postMessage(_ picked: PendingChatSend, queueSupported: Bool) async {
+        guard acceptsPosts, isForegroundActive, !isReadOnly,
+              let post = posts.first(where: { $0.id == picked.id }),
+              mayPostNow(post, held: heldRecoveredIDs, queueSupported: queueSupported)
+        else { return }
         var attempt = post
         // Mark before sending. Only servers that honor the stable ID are
         // safe to replay after the POST's outcome became ambiguous.
@@ -150,18 +183,13 @@ extension ChatSession {
                 accepted = try await client.sendMessage(conversationID: post.conversationID, text: post.text)
             }
         } catch {
-            deferPendingForReview(attempt)
-            if conversationID == post.conversationID, draft.isEmpty {
-                restoreDraft(post.text, dictated: post.dictated)
-                retryPost = post
-            }
-            if isConnectionError(error) || isEngineStopping(error) {
-                await applyConnectionSignal(.unreachable, error: error, saveCache: false)
-            }
+            await postFailed(post, error: error)
             return
         }
         acknowledgePending(post.id)
-        guard conversationID == post.conversationID else { return }
+        // A discarded session leaves the screen and the shared cache to
+        // the live one.
+        guard !isDiscarded, conversationID == post.conversationID else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
             transcript.messages[index].runID = accepted.runID
@@ -173,6 +201,10 @@ extension ChatSession {
             do {
                 try await reloadAcceptedQueue(in: post.conversationID)
             } catch {
+                if chatLoadFailure(for: error) == .gone {
+                    await leaveDeletedChat(id: post.conversationID)
+                    return
+                }
                 if isConnectionError(error) {
                     await applyConnectionSignal(.unreachable, error: error, saveCache: true)
                 }
@@ -182,7 +214,7 @@ extension ChatSession {
         writeCache()
     }
 
-    private func acknowledgePending(_ id: UUID) {
+    func acknowledgePending(_ id: UUID) {
         posts.removeAll { $0.id == id }
         do {
             try pendingStore?.acknowledge(id)
@@ -191,7 +223,7 @@ extension ChatSession {
         }
     }
 
-    private func deferPendingForReview(_ post: PendingChatSend) {
+    func deferPendingForReview(_ post: PendingChatSend) {
         var held = post
         held.phase = .review
         do {
@@ -212,14 +244,14 @@ extension ChatSession {
         transcript.messages[index].needsSendReview = true
     }
 
-    private func updatePending(_ post: PendingChatSend) {
+    func updatePending(_ post: PendingChatSend) {
         if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }
     }
 
     private func reloadAcceptedQueue(in id: String) async throws {
         let stored = try await client.messages(conversationID: id)
         guard conversationID == id, replyTask == nil else { return }
-        transcript.messages = try stored.map(chatMessage(from:))
+        transcript.messages = try chatMessages(from: stored)
         restorePendingBubbles()
     }
 
@@ -231,10 +263,10 @@ extension ChatSession {
     }
 
     func followQueuedReplies() {
-        guard replyTask == nil, !isReadOnly, let id = conversationID,
+        guard replyTask == nil, !isReadOnly, !isDiscarded, let id = conversationID,
             let owner = transcript.messages.first(where: {
                 $0.role == .owner && $0.runID != nil
-                    && ($0.runState == .running || $0.runState == .queued)
+                    && ($0.runState?.isUnfinished ?? false)
             }),
             let runID = owner.runID
         else { return }
@@ -279,6 +311,13 @@ extension ChatSession {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else {
                 transcript = failingRun(with: ownerFacingErrorText(for: error), in: transcript)
+                // A run maxd no longer has may have gone with its chat: any
+                // 404 here asks the chat's own load, which knows.
+                if isNotFoundAnswer(error),
+                    await leaveChatIfGone(id: id, generation: generation)
+                {
+                    return
+                }
             }
         }
         publishPendingReply()
@@ -291,12 +330,22 @@ extension ChatSession {
     /// One read of the stored chat after a run's Done. The reply's cards are
     /// written with the stored message at the end of the run and no stream
     /// event carries them, so this refetch is what puts them under the reply
-    /// without leaving the chat. A failed read, or an engine that still has
-    /// no message stored, keeps what the stream drew.
+    /// without leaving the chat. A chat maxd no longer has is left as a
+    /// deleted one. Any other failed read, or an engine that still has no
+    /// message stored, keeps what the stream drew.
     private func reloadFinishedReply(in id: String, generation: UUID) async {
-        guard let stored = try? await client.messages(conversationID: id) else { return }
+        let stored: [MessageOut]
+        do {
+            stored = try await client.messages(conversationID: id)
+        } catch {
+            guard conversationID == id, replyGeneration == generation else { return }
+            if chatLoadFailure(for: error) == .gone {
+                await leaveDeletedChat(id: id)
+            }
+            return
+        }
         guard conversationID == id, replyGeneration == generation else { return }
-        guard let messages = try? stored.map(chatMessage(from:)), !messages.isEmpty else { return }
+        guard let messages = try? chatMessages(from: stored), !messages.isEmpty else { return }
         transcript.messages = messages
         restorePendingBubbles()
         writeCache()
@@ -326,15 +375,14 @@ extension ChatSession {
     }
 }
 
+/// Whether the queue may post this entry now: its phase posts on this
+/// engine, and it is not recovered text the session holds.
+func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) -> Bool {
+    post.phase.mayPost(queueSupported: queueSupported) && !isRecovered(post, held: held)
+}
 
 private func pendingSaveError() -> String {
     String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
-}
-
-/// Whether maxd answered 503 because it is shutting down.
-func isEngineStopping(_ error: Error) -> Bool {
-    guard let clientError = error as? MaxClientError, case .http(503, _) = clientError else { return false }
-    return true
 }
 
 /// The transcript after the reply stream dropped with the engine: nothing

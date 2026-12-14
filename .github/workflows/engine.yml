@@ -3,10 +3,16 @@ name: engine
 # Runs on every pull request so the "engine" check can be required on main: when
 # no engine inputs changed, the jobs are skipped, and skipped jobs pass. The
 # packaged defaults live under engine/src/maxd/defaults/, inside engine/.
+# macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
+# MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
+# the lead runs them locally before landing. A main push runs every job with no change filter: the
+# concurrency group cancels older main runs, so the newest one must cover every commit since the last.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -26,7 +32,7 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/changed.sh "$BASE" engine engine/ .github/workflows/engine.yml .github/scripts/
 
   engine:
@@ -37,11 +43,13 @@ jobs:
       run:
         working-directory: engine
     steps:
-      # Full history: the OpenAPI contract test compares the committed
-      # schema against origin/main's copy for unaccepted breaking removals.
+      # Full history and tags: the OpenAPI contract tests compare the
+      # committed schema against origin/main's copy and against the
+      # newest stable-* tag's own copy (the contract gate baseline).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          fetch-tags: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
@@ -55,7 +63,7 @@ jobs:
   engine-mac:
     name: engine tests (mac)
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 8
     defaults:
@@ -76,7 +84,7 @@ jobs:
   wheel:
     name: wheel build and start smoke
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     # macOS: maxd reads the ComputerName with scutil at startup, so the
     # installed daemon only starts on a Mac, which is where it ships.
     runs-on: macos-latest

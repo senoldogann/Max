@@ -22,6 +22,8 @@ from maxd.desktop.view import (
     present,
 )
 
+ACTION_STOPPED = "This run has ended. The action was not taken."
+
 
 class DesktopError(RuntimeError):
     """A safe, user-facing desktop error."""
@@ -46,6 +48,9 @@ EXPAND_MAX_AGE_SECONDS: float = 30.0
 EXPAND_STALE = "Look at the app again before expanding a region of it."
 #: The note a truncated view carries inside the fence.
 _BOUNDED_NOTE: str = "\n(View limited; more elements may exist.)"
+#: Steps that name an app instead of a ref, and bring it to the front. Each
+#: runs on its own, never in a batch.
+APP_STEPS = frozenset({"focus", "open"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,12 +62,23 @@ class Snapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedApp:
+    """The installed app an open selector resolved to: ID and shown name."""
+
+    bundle_id: str
+    name: str
+
+
+@dataclass(frozen=True, slots=True)
 class Target:
     app: str
     action: str
     node: ViewNode | None
     snapshot: Snapshot | None
     epoch: int
+    #: The resolved app's name for an open step, so the approval card
+    #: shows the name beside the bundle ID (task 323 round 2).
+    name: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,9 +113,13 @@ class PreparedControl:
 class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
     def window_key(self, app: str | None) -> int | None: ...
+    def resolve_open(self, app: str) -> ResolvedApp: ...
     def read(self, app: str | None) -> Snapshot: ...
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
-    def focus(self, app: str) -> None: ...
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl: ...
+    def focus(self, app: str) -> str: ...
+    def open(self, app: str, live: Callable[[], bool]) -> str: ...
     def restore_focus(self) -> str | None: ...
 
 
@@ -148,6 +168,15 @@ class DesktopService:
 
     async def identify(self, app: str | None) -> str:
         return await self._call(lambda: self._driver.identify(app))
+
+    async def resolve_open(self, app: str) -> ResolvedApp:
+        """The app an open step's selector resolves to, launching nothing.
+
+        The permission gate runs on this resolved ID, never on the raw
+        selector Launch Services would resolve case-insensitively or by
+        name (task 323); the name rides along for the approval card.
+        """
+        return await self._call(lambda: self._driver.resolve_open(app))
 
     def _fenced(self, app: str, presentation: Presentation, truncated: bool) -> str:
         """The presentation as the model reads it: Max's marker line outside
@@ -265,8 +294,8 @@ class DesktopService:
         return self._fenced(snapshot.app, presentation, view.truncated)
 
     def resolve(self, step: Step) -> Target:
-        if step.action == "focus" and step.app is not None:
-            return Target(step.app, step.action, None, None, self._epoch)
+        if step.action in APP_STEPS and step.app is not None:
+            return Target(step.app, step.action, None, None, self._epoch, None)
         snapshot, view = self._snapshot, self._view
         if snapshot is None or view is None:
             raise DesktopError("Look at the app before using a desktop reference.")
@@ -278,39 +307,45 @@ class DesktopService:
             if f"a{node.ref}" == step.ref:
                 if node.secure() or not node.enabled:
                     raise DesktopError("This desktop control cannot be operated.")
-                return Target(snapshot.app, step.action, node, snapshot, self._epoch)
+                return Target(snapshot.app, step.action, node, snapshot, self._epoch, None)
         raise DesktopError("Look again and use a reference from the latest desktop view.")
 
     async def restore_focus(self) -> str | None:
         """Put the owner's app back in front after a focus step; its bundle or None."""
         return await self._call(self._driver.restore_focus)
 
-    async def apply(self, target: Target, step: Step) -> None:
-        await self.apply_checked(target, step, None)
+    async def apply(self, target: Target, step: Step) -> str | None:
+        return await self.apply_checked(target, step, None)
 
     async def apply_checked(
         self, target: Target, step: Step, live: Callable[[], bool] | None
-    ) -> None:
+    ) -> str | None:
+        """Run one approved step; a focus or open step returns the bundle it brought forward."""
+
+        def still_live() -> bool:
+            return live is None or live()
+
         def require_live() -> None:
-            if live is not None and not live():
-                raise DesktopError("This run has ended. The action was not taken.")
+            if not still_live():
+                raise DesktopError(ACTION_STOPPED)
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         if target.snapshot is None or target.node is None:
             self.invalidate()
 
-            def focus() -> None:
+            def bring_in() -> str:
                 require_live()
-                self._driver.focus(target.app)
+                if step.action == "open":
+                    return self._driver.open(target.app, still_live)
+                return self._driver.focus(target.app)
 
-            await self._call(focus)
-            return
+            return await self._call(bring_in)
         snapshot, node = target.snapshot, target.node
         approved = ActionIdentity(target.app, node.role, node.label, ())
 
         def perform() -> None:
-            current = self._driver.prepare(snapshot, node.key, step)
+            current = self._driver.prepare(snapshot, node.key, step, still_live)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
@@ -328,3 +363,4 @@ class DesktopService:
         # snapshot. The batch's remaining steps were resolved before the
         # first one ran, so they are unaffected.
         self._expandable.clear()
+        return None

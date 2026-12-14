@@ -99,6 +99,7 @@ private struct PairingPromptView: View {
             MaxTheme.verbatim(
                 String(format: String(localized: "Pair “%@”?"), device.name), style: .rowTitle
             )
+            .accessibilityIdentifier("pairing-prompt-title")
             if let login = device.tailscaleLogin, !login.isEmpty {
                 MaxTheme.verbatim(
                     String(format: String(localized: "Tailscale reports this login: %@"), login),
@@ -108,6 +109,11 @@ private struct PairingPromptView: View {
             MaxTheme.text(
                 "This device will be able to use Max with your accounts.", style: .rowSubtitle
             )
+            if device.proofKey {
+                MaxTheme.text(
+                    "This device can approve permission changes.", style: .rowSubtitle
+                )
+            }
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 MaxTheme.verbatim(
                     pairingCountdownText(expiresAt: device.expiresAt, now: context.date, locale: locale),
@@ -120,7 +126,9 @@ private struct PairingPromptView: View {
                     ProgressView().controlSize(.small)
                 }
                 Button("Don't pair") { answer(device, allow: false) }
+                    .accessibilityIdentifier("pairing-prompt-deny")
                 Button("Pair") { answer(device, allow: true) }
+                    .accessibilityIdentifier("pairing-prompt-allow")
             }
             .disabled(notifier.decidingID != nil || armedID != device.id)
         }

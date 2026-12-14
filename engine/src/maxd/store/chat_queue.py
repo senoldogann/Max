@@ -3,11 +3,13 @@
 import json
 import logging
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 from uuid import uuid4
 
+from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error, event_to_dict
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -17,7 +19,8 @@ from maxd.store.runs import Run, RunRow, run_from_row
 logger = logging.getLogger(__name__)
 
 _RUN_FIELDS = (
-    "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id"
+    "id, conversation_id, status, created_at, finished_at, approval_mode, provider, "
+    "schedule_id, steered_into"
 )
 _QUEUE_OWNER = "EXISTS (SELECT 1 FROM messages WHERE run_id = runs.id AND role = 'user')"
 
@@ -61,6 +64,61 @@ def accept_chat_message(
     return run_id
 
 
+def accept_new_chat(path: Path, title: str, text: str, provider: str) -> tuple[str, str]:
+    """Open a chat and queue its first message in one commit.
+
+    The conversation (Ask Risky, titled with owner text), the user message
+    and the queued run land together or not at all, so a failed accept
+    leaves no empty chat and a committed one is dispatched even if the
+    claim that follows fails. Returns (conversation_id, run_id).
+    """
+    conversation_id, run_id = uuid4().hex, uuid4().hex
+    stamp = datetime.now(UTC).isoformat()
+    title_folded, title_turkish = search_keys(title)
+    folded, turkish = search_keys(text)
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "INSERT INTO conversations (id, title, created_at, approval_mode, title_kind,"
+            " title_search, title_search_tr) VALUES (?, ?, ?, 'ask_risky', 'literal', ?, ?)",
+            (conversation_id, title, stamp, title_folded, title_turkish),
+        )
+        db.execute(
+            "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
+            " VALUES (?, ?, 'queued', ?, 'ask_risky', ?)",
+            (run_id, conversation_id, stamp, provider),
+        )
+        db.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
+            " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
+            (uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
+        )
+    return conversation_id, run_id
+
+
+def existing_message_run(
+    path: Path, conversation_id: str, text: str, message_id: str | None
+) -> str | None:
+    """The run an earlier send of this message already made, if there was one.
+
+    ``accept_chat_message`` dedupes on the message id; this reads the record
+    first, so the admission line can say a send was replayed, not created.
+    """
+    if message_id is None:
+        return None
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str, str, str, str | None] | None",
+            db.execute(
+                "SELECT conversation_id, text, role, run_id FROM messages WHERE id = ?",
+                (message_id,),
+            ).fetchone(),
+        )
+    if row is None or row[:3] != (conversation_id, text, "user"):
+        return None
+    return row[3]
+
+
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
     """Only the oldest waiting record may claim an idle chat."""
     with closing(connect(path)) as db, db:
@@ -84,6 +142,77 @@ def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
         # chat_started flipped: a watching SSE reader can send "started".
         notify_run_changed(path, run.id)
     return run
+
+
+@dataclass(frozen=True, slots=True)
+class SteeredMessage:
+    """One queued owner message a running run took in, and its run's id."""
+
+    run_id: str
+    text: str
+
+
+def claim_steered_messages(path: Path, run_id: str) -> list[SteeredMessage]:
+    """Take every queued owner message in ``run_id``'s chat into that run.
+
+    The steering claim (task 340), made at a tool boundary of the running
+    run: one ``BEGIN IMMEDIATE`` transaction, so parallel tool calls race
+    and exactly one result carries the notes, and a stop or finish that
+    lands first leaves nothing to claim. Only an interactive chat run
+    steers: still ``running``, no schedule. Each claimed run ends
+    ``done`` with ``chat_started`` set and a terminal ``Done`` event, so
+    its watchers see started then done, and ``steered_into`` names the
+    run that received it; the owner message row itself is untouched.
+    When nothing qualifies the list is empty and the queued runs start
+    next, as they did before steering.
+    """
+    now = datetime.now(UTC).isoformat()
+    data = event_to_dict(Done())
+    claimed: list[tuple[str, str, str]] = []  # run id, owner text, created_at
+    with closing(connect(path)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        running = cast(
+            "tuple[str] | None",
+            db.execute(
+                "SELECT conversation_id FROM runs WHERE id = ?"
+                " AND status = 'running' AND schedule_id IS NULL",
+                (run_id,),
+            ).fetchone(),
+        )
+        if running is None:
+            return []
+        rows = cast(
+            "list[tuple[str, str, str]]",
+            db.execute(
+                "SELECT r.id, m.text, r.created_at FROM runs r"
+                " JOIN messages m ON m.run_id = r.id AND m.role = 'user'"
+                " WHERE r.conversation_id = ? AND r.status = 'queued'"
+                " AND r.schedule_id IS NULL AND r.id <> ?"
+                " ORDER BY r.rowid, m.rowid",
+                (running[0], run_id),
+            ).fetchall(),
+        )
+        seen: set[str] = set()
+        for steered_id, text, created_at in rows:
+            claimed.append((steered_id, text, created_at))
+            if steered_id in seen:
+                continue
+            seen.add(steered_id)
+            db.execute(
+                "UPDATE runs SET status = 'done', chat_started = 1, finished_at = ?,"
+                " steered_into = ? WHERE id = ? AND status = 'queued'",
+                (now, run_id, steered_id),
+            )
+            db.execute(
+                "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
+                (steered_id, data["type"], json.dumps(data), now),
+            )
+    for steered_id in dict.fromkeys(item[0] for item in claimed):
+        created_at = next(item[2] for item in claimed if item[0] == steered_id)
+        # The one run-end line every terminal run gets, before the notify.
+        write_run_end(steered_id, Done(), created_at, now)
+        notify_run_changed(path, steered_id)
+    return [SteeredMessage(run_id=item[0], text=item[1]) for item in claimed]
 
 
 def waiting_chats(path: Path) -> list[str]:
@@ -141,6 +270,9 @@ def finish_chat_message(
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
             (run.id, data["type"], json.dumps(data), now),
         )
+    # The chat's own end: the one line this run gets, as on every other path,
+    # and before the notify, as in try_end_run.
+    write_run_end(run.id, event, run.created_at, now)
     notify_run_changed(path, run.id)
     return True
 

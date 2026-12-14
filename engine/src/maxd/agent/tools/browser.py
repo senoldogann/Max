@@ -12,7 +12,6 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from maxd.action_identity import ActionIdentity
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
@@ -25,6 +24,8 @@ from maxd.browser.driver import (
     front_check,
     render_check,
 )
+from maxd.browser.driver.read import ApprovedRead
+from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
@@ -86,10 +87,10 @@ class _Plan:
 
 
 def _text_read(
-    read: Callable[[BrowserView], Awaitable[str]],
-) -> Callable[[BrowserView], Awaitable[ToolResult]]:
-    async def result(view: BrowserView) -> ToolResult:
-        return _result(await read(view))
+    read: Callable[[BrowserView, ApprovedRead], Awaitable[str]],
+) -> Callable[[BrowserView, ApprovedRead], Awaitable[ToolResult]]:
+    async def result(view: BrowserView, approved: ApprovedRead) -> ToolResult:
+        return _result(await read(view, approved))
 
     return result
 
@@ -203,7 +204,7 @@ class BrowserTools:
             run,
             "browser_look",
             "Max did not allow this look.",
-            _text_read(lambda view: view.look()),
+            _text_read(lambda view, approved: view.look_approved(approved)),
         )
 
     async def find(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -217,7 +218,7 @@ class BrowserTools:
             run,
             "browser_find",
             "Max did not allow this search.",
-            _text_read(lambda view: view.find(text)),
+            _text_read(lambda view, approved: view.find(text, approved)),
         )
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:

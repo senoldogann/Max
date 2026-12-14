@@ -1,13 +1,14 @@
 """desktop_look presentations through the tool: skeleton, expand, diff."""
 
 import asyncio
+from collections.abc import Callable
 from time import monotonic
 
 from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.desktop.input import Step
-from maxd.desktop.service import DesktopService, PreparedControl, Snapshot
+from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 
@@ -34,8 +35,16 @@ class DenseDriver:
     def window_key(self, app: str | None) -> int | None:
         return self.window_key_value
 
-    def focus(self, app: str) -> None:
+    def resolve_open(self, app: str) -> ResolvedApp:
+        return ResolvedApp(app, app)
+
+    def focus(self, app: str) -> str:
         self.applied.append("focus")
+        return app
+
+    def open(self, app: str, live: Callable[[], bool]) -> str:
+        self.applied.append("open")
+        return app
 
     def restore_focus(self) -> str | None:
         self.applied.append("restore_focus")
@@ -150,7 +159,9 @@ class DenseDriver:
             )
         return Snapshot(self.front, 2, root, self.truncated)
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Refresh", ()),
             lambda: self.applied.append(step.action),

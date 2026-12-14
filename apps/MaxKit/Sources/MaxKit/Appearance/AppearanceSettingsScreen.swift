@@ -78,6 +78,7 @@ public struct AppearanceSettingsScreen: View {
             checkRow(title: choice.title, isSelected: store.settings.mode == choice) {
                 store.settings.mode = choice
             }
+            .accessibilityIdentifier("appearance-mode-\(choice.rawValue)")
             #if os(iOS)
             if choice != AppearanceChoice.allCases.last {
                 AppearanceDivider()
@@ -177,13 +178,18 @@ public struct AppearanceSettingsScreen: View {
     }
 }
 
-/// The 1 pt separator between the rows of one phone card.
+/// The hairline between the rows of one phone card, inset 16 pt from both
+/// edges as `docs/design.md` asks, so it never runs to the card's edge.
 struct AppearanceDivider: View {
+    @Environment(\.displayScale) private var displayScale
+
+    init() {}
+
     var body: some View {
         Rectangle()
             .fill(MaxTheme.ColorToken.separator.color)
-            .frame(height: 1)
-            .padding(.leading, MaxTheme.Spacing.screenMargin)
+            .frame(height: 1 / displayScale)
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
     }
 }
 

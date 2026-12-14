@@ -36,6 +36,7 @@ from maxd.private_data import (
 )
 from maxd.providers.base import Provider
 from maxd.recovery import recover_interrupted_runs
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
@@ -111,6 +112,7 @@ def _start_memory_maintenance(
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
         latest_tidy_finish(settings.database_path),
+        launcher.refuse_when_closing,
     )
 
 
@@ -229,6 +231,7 @@ def _build_parts(
         ideas,
         mcps,
         browser.owner_control,
+        RunWatchers(),
     )
 
 
@@ -269,13 +272,15 @@ def _build_surfaces(
     if memory is not None:
         app.router.routes.append(McpTransportRoute(MEMORY_MCP_PATH, endpoint=memory.mcp))
     app.state.settings = settings
-    restart = RestartSignal()
+    restart = RestartSignal(parts.launcher.begin_closing)
     app.state.restart_signal = restart
     app.state.token_store = parts.token_store
     app.state.provider = provider
     app.state.live_browser = parts.live_hub
     app.state.desktop_live = parts.desktop
     app.state.run_tasks = parts.launcher.tasks
+    app.state.run_watchers = parts.run_watchers
+    app.state.approval_broker = parts.approval_broker
     return app, tailnet, restart
 
 
