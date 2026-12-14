@@ -1,0 +1,142 @@
+import SwiftUI
+
+/// The composer and the status lines under it, split out of
+/// `ChatScreen.swift` for the 400-line rule. The members are
+/// internal, not private, because the screen's body and
+/// transcript read them from that file.
+extension ChatScreen {
+    /// The composer and the status lines under it, in the bottom safe-area bar so the
+    /// transcript scrolls under them. The bar has no background of its own; only the
+    /// composer's surface and the offline row keep their opaque `surface` fills.
+    var composerArea: some View {
+        VStack(spacing: 8) {
+            if session.editingMessageID != nil {
+                ChatEditingRow(onCancel: { session.cancelEditingMessage() })
+            } else if SkillSlashDraft(session.draft).isSlashLeading {
+                SkillComposerLane(session: session)
+            }
+            Composer(
+                text: draftBinding,
+                placeholder: composerPlaceholder,
+                onSend: {
+                    let text = session.draft
+                    let scope = session.skillScope
+                    let pin = session.skillPin
+                    let dictated = session.draftIsDictated
+                    let edit = session.editingMessageID
+                    let isNewSlash = edit == nil && SkillSlashDraft(text).isSlashLeading
+                    Task {
+                        guard session.draft == text, session.draftIsDictated == dictated,
+                              session.editingMessageID == edit,
+                              !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
+                        else { return }
+                        await session.sendFromComposer(
+                            spoken: dictated,
+                            language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+                        )
+                    }
+                },
+                onMic: { Task { await session.toggleDictation() } },
+                // A second tap while the stop is in flight is ignored by the session.
+                onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
+                dictation: session.dictation.state,
+                focusRequested: session.isComposerFocusRequested,
+                onFocused: { session.composerFocusHandled() },
+                isFocused: $composerFocused
+            )
+            .disabled(!session.canCompose)
+            dictationStatus
+            readOnlyStatus
+        }
+        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        .padding(.top, 8)
+        .padding(.bottom, 10)
+        // On the Mac, the composer's edges line up with the transcript column.
+        .readableColumn()
+        // The card needs its shared model before it can render a frame: create
+        // it when the card first shows, and keep it with the session after.
+        .task(id: showsLiveBrowserCard(session.transcript)) {
+            if showsLiveBrowserCard(session.transcript) {
+                _ = await session.makeLiveBrowserModel()
+            }
+        }
+        .sheet(isPresented: $showingBrowserSheet) {
+            if let model = session.liveBrowserModel {
+                // A secret card waiting on the owner banners over the
+                // full-screen viewer too, so opening the browser never
+                // hides the question the run is waiting on.
+                ChatBrowserSheet(
+                    model: model,
+                    pendingSecret: session.transcript.pendingSecretRequest,
+                    onSaveSecret: { id, value in
+                        Task { await session.saveSecret(id: id, value: value) }
+                    },
+                    onCancelSecret: { id in
+                        Task { await session.cancelSecret(id: id) }
+                    }
+                )
+            }
+        }
+    }
+
+    /// What the empty composer says: it writes as usual while Max answers,
+    /// says the message will wait while the chat is offline but can still
+    /// take one, and says Max is offline where it cannot.
+    var composerPlaceholder: LocalizedStringResource {
+        if !session.isReadOnly { return localized("Message") }
+        return session.canCompose ? localized("Offline. Sends when Max is back.") : localized("Max is offline")
+    }
+
+    /// The text field's binding: writes go through the session so an edit clears the
+    /// dictated flag.
+    var draftBinding: Binding<String> {
+        Binding(
+            get: { session.draft },
+            set: { session.setDraft($0) }
+        )
+    }
+
+    /// The saved-history line under the composer, with a way back to the live chat.
+    @ViewBuilder
+    var readOnlyStatus: some View {
+        if session.isReadOnly, let savedAt = session.cacheSavedAt {
+            // One instant for the cause and for the times the line shows.
+            let now = Date.now
+            ChatOfflineRow(
+                notice: chatOfflineNotice(
+                    cause: session.lostCause(now: now),
+                    savedAt: savedAt,
+                    now: now,
+                    calendar: calendar,
+                    locale: locale
+                ),
+                isRetrying: session.isLoading,
+                onRetry: { Task { await session.start() } }
+            )
+        }
+    }
+
+    /// The session's one-time notice, as an alert the owner dismisses.
+    var noticeBinding: Binding<Bool> {
+        Binding(
+            get: { session.notice != nil },
+            set: { isPresented in if !isPresented { session.dismissNotice() } }
+        )
+    }
+
+    /// The dictation download or failure, if any, under the composer.
+    @ViewBuilder
+    var dictationStatus: some View {
+        if session.dictation.state == .downloading {
+            MaxTheme.text(localized("Downloading the dictation model…"), style: .caption, color: .textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        } else if let error = session.dictationError {
+            ChatNotice(
+                icon: .alert, iconColor: .destructive, text: ownerFacingErrorText(for: error),
+                alignment: .leading
+            )
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+        }
+    }
+}

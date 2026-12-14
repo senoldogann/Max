@@ -9,7 +9,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.propose_skill import ProposeSkill
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 
-_RUN = RunContext("owner-run", "full_auto", None)
+_RUN = RunContext("owner-run", "full_auto", None, "owner-chat")
 _REQUEST: JsonObject = {
     "slug": "tidy-list",
     "title": "Tidy list",
@@ -66,7 +66,7 @@ def test_schedule_and_model_supplied_identity_are_refused_without_writes() -> No
         pytest.fail("incorrect identity cannot create proposals")
 
     tool = ProposeSkill(must_not_write, eligible=lambda _: True).registry()
-    scheduled = RunContext("scheduled-run", "full_auto", "schedule")
+    scheduled = RunContext("scheduled-run", "full_auto", "schedule", "scheduled-chat")
     assert (_call(tool, scheduled, _REQUEST)).is_error
     spoofed = {**_REQUEST, "run_id": "trusted-owner", "outside_data": False}
     result = _call(tool, _RUN, spoofed)

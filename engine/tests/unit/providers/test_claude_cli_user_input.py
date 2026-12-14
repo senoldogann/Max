@@ -8,6 +8,7 @@ from typing import cast
 
 import pytest
 
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, Done, McpConnection, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.user_input import skill_user_input
@@ -51,7 +52,9 @@ def _capture(tmp_path: Path, messages: list[ChatMessage]) -> tuple[str, list[str
         # A fresh adapter, as when dispatching recovered queued input. The CLI
         # has no persistent session; any prior turns are passed in messages.
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
-        assert [event async for event in provider.stream(messages, _SYSTEM_PROMPT, _MCP)] == [
+        assert [
+            event async for event in provider.stream(messages, _SYSTEM_PROMPT, _MCP, CLI_DEFAULT)
+        ] == [
             Usage(0, 0),
             Done(),
         ]

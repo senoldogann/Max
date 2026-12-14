@@ -19,6 +19,7 @@ from maxd.notify.sender import Delivery, PushOptions, http2_available
 from maxd.notify.service import build_notifier
 from maxd.notify.token import ProviderToken
 from maxd.providers.secrets import SecretReadError, Secrets
+from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
@@ -96,6 +97,7 @@ async def _build(settings: Settings, secrets: Secrets) -> object:
         DeviceTokenStore(settings.database_path),
         ScheduleStore(settings.database_path),
         broker,
+        RunWatchers(),
     )
 
 
@@ -124,6 +126,7 @@ def test_missing_apns_settings_leave_pushes_off(tmp_path: Path) -> None:
             DeviceTokenStore(settings.database_path),
             ScheduleStore(settings.database_path),
             broker,
+            RunWatchers(),
         )
         assert notifier is None
         assert broker.notify is None

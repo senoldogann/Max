@@ -9,6 +9,8 @@ from datetime import datetime
 
 import httpx
 
+from maxd.model_choice import ModelChoice
+
 from ._opencode_http import GoFailure, QuotaWindow, stream_go
 from ._opencode_stream import GoDone, GoText, GoTool
 from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, ToolCall, Usage
@@ -31,8 +33,15 @@ class OpenCodeGo:
         self._tools = [dict(tool) for tool in tools]
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
+        # This provider's model is the configured one; it never takes another
+        # from a run, so a schedule's Claude model cannot change it silently.
+        del choice
         try:
             key = await self._secrets.get("opencode-go", _ENV_KEY)
         except SecretReadError as error:

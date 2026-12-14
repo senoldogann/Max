@@ -75,6 +75,7 @@ extension ChatSession {
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
             consecutiveFailures = 0
+            markReached(at: .now)
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
             flushPendingPosts()
         } catch {
@@ -130,6 +131,7 @@ extension ChatSession {
             isReadOnly = true
             cacheSavedAt = .now
             lastConnectionError = error.map(ownerFacingErrorText(for:))
+            lastUnreachableReason = error.map(unreachableReason(for:))
             if saveCache {
                 writeCache()
             }
@@ -139,6 +141,7 @@ extension ChatSession {
             isReadOnly = true
             cacheSavedAt = .now
             lastConnectionError = error.map(ownerFacingErrorText(for:))
+            lastUnreachableReason = nil
         case .updateNeeded(let side):
             connectionState = .updateNeeded(side)
             isConnected = false
@@ -147,6 +150,7 @@ extension ChatSession {
             // The sentence names the side to update; a 426's own words
             // only ever name this app, which is wrong for an old engine.
             lastConnectionError = updateNeededMessage(side: side)
+            lastUnreachableReason = nil
             if saveCache {
                 writeCache()
             }
@@ -210,6 +214,7 @@ extension ChatSession {
         isReadOnly = false
         cacheSavedAt = nil
         lastConnectionError = nil
+        lastUnreachableReason = nil
         consecutiveFailures = 0
     }
 

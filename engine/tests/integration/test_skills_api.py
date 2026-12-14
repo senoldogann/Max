@@ -11,6 +11,7 @@ import httpx
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.propose_skill import ProposeSkill
 from maxd.api import create_app
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
@@ -68,7 +69,11 @@ class _HeldProvider:
         self.seen: list[list[str]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         received = [owner_text(message) for message in messages]
         self.seen.append(received)
@@ -102,7 +107,7 @@ async def _exercise_skill_replay(tmp_path: Path) -> None:
             store, eligible=lambda run: run.run_id == first_run
         ).registry()
         result = await registry.call(
-            RunContext(first_run, "full_auto", None),
+            RunContext(first_run, "full_auto", None, chat_id),
             "skill_propose",
             {"slug": "notes", "title": "Notes", "instructions": "Organize short meeting notes."},
         )

@@ -11,6 +11,7 @@ import pytest
 
 from maxd.json_logging import JsonFormatter
 from maxd.main import report_settings
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
 from maxd.settings import FILE_KEYS, Settings, masked, write_settings_file
 
 FILE = "settings.json"
@@ -18,6 +19,8 @@ FULL: dict[str, object] = {
     "version": 1,
     "provider": "opencode-go",
     "opencode_go_model": "glm-file",
+    "claude_model": "opus",
+    "claude_effort": "high",
     "public_url": "https://max.example.test:8443",
     "tailnet_port": 9000,
     "apns_key_id": "KEY1234567",
@@ -41,6 +44,7 @@ def test_the_file_fills_every_setting_and_its_source(tmp_path: Path) -> None:
     settings = _load(tmp_path)
     assert settings.provider == "opencode-go"
     assert settings.opencode_go_model == "glm-file"
+    assert settings.claude_choice == ModelChoice("opus", "high")
     assert settings.public_url == "https://max.example.test:8443"
     assert settings.tailnet_port == 9000
     assert settings.apns_configured
@@ -190,3 +194,41 @@ def test_a_problem_keeps_its_setting_name_through_the_log_formatter(tmp_path: Pa
     assert "[redacted]" not in stream.getvalue()
     assert "0.0.0.0" not in stream.getvalue()
     assert "nine" not in stream.getvalue()
+
+
+def test_the_claude_model_and_effort_follow_the_same_precedence(tmp_path: Path) -> None:
+    _write(tmp_path, FULL)
+    settings = _load(tmp_path, {"MAX_CLAUDE_MODEL": "haiku", "MAX_CLAUDE_EFFORT": "low"})
+    assert settings.claude_choice == ModelChoice("haiku", "low")
+    assert settings.sources["claude_model"] == "env"
+    assert settings.sources["claude_effort"] == "env"
+
+
+def test_an_unset_claude_model_and_effort_leave_the_cli_alone(tmp_path: Path) -> None:
+    settings = _load(tmp_path)
+    assert settings.claude_choice == CLI_DEFAULT
+
+
+@pytest.mark.parametrize(
+    ("key", "value", "kept"),
+    [
+        ("claude_model", "opus; rm -rf /", ModelChoice("", "high")),
+        ("claude_effort", "max", ModelChoice("opus", "default")),
+        ("claude_effort", "HIGH", ModelChoice("opus", "default")),
+    ],
+)
+def test_a_bad_claude_choice_is_reported_and_ignored(
+    tmp_path: Path, key: str, value: str, kept: ModelChoice
+) -> None:
+    _write(tmp_path, {**FULL, key: value})
+    settings = _load(tmp_path)
+    # One bad value never discards the other one.
+    assert settings.claude_choice == kept
+    assert [problem.setting for problem in settings.file_problems] == [key]
+
+
+def test_a_blank_claude_model_means_the_cli_default(tmp_path: Path) -> None:
+    _write(tmp_path, {**FULL, "claude_model": "  "})
+    settings = _load(tmp_path)
+    assert settings.claude_choice == ModelChoice("", "high")
+    assert settings.file_problems == ()
