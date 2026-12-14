@@ -53,7 +53,7 @@ def _provider(tmp_path: Path, replies: list[str]) -> ScriptedProvider:
 def _system_prompt() -> str:
     contents = MemoryContents("", "", "00000000000000aa", "00000000000000bb")
     context = context_block(datetime(2026, 12, 12, 7, 0, tzinfo=UTC), "Europe/Istanbul", "tr-TR")
-    return build_system_prompt(base_system_prompt("scripted"), contents, context)
+    return build_system_prompt(base_system_prompt(), contents, context)
 
 
 def _reply(provider: ScriptedProvider, scenario: ToneScenario) -> str:

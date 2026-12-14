@@ -78,6 +78,6 @@ def test_live_evals_need_the_opt_in() -> None:
 
 
 def test_the_append_command_only_swaps_the_prompt_flag(tmp_path: Path) -> None:
-    command = append_command(Path("claude"), tmp_path / "prompt.md", None, ())
+    command = append_command(Path("claude"), tmp_path / "prompt.md", None)
     assert "--append-system-prompt-file" in command
     assert "--system-prompt-file" not in command

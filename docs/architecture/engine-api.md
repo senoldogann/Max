@@ -133,9 +133,59 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `proof_key`, true when the device enrolled a proof key, so the owner sees before approving whether
   that device will later be able to loosen permissions; the key itself is never sent. `POST /v1/pairing/exchange` is available on both
   listeners. It rate-limits attempts before parsing, caps requests at 4 KiB, and returns a pending credential. It cannot call the API
-  until approved; denial or two minutes without approval revokes it. `GET /v1/devices` lists active
+  until approved; denial or two minutes without approval revokes it. A device is active, waiting,
+  expired or revoked; `engine/src/maxd/store/device_status.py` is the one place that decides which.
+  `GET /v1/devices` lists active
   devices. `DELETE /v1/devices/{id}` removes a paired device from the Mac, or from the device itself,
   and closes its open run and live streams. The Mac credential cannot be removed through this route.
+- **Signed hooks:** an outside caller (CI failing, an iPhone Shortcut, a monitor) starts a schedule
+  now with `POST /hooks/{schedule_id}` on either listener, without a device token or the `X-Max-API`
+  header; the HMAC is the only auth. The caller sends `X-Max-Hook-Timestamp` (unix seconds) and
+  `X-Max-Hook-Signature: sha256=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>`, compared in
+  constant time. The timestamp must sit within 300 seconds of the Mac's clock, judged on the same
+  clock reading as the replay check, and an accepted signature is remembered in memory for twice
+  that window after its timestamp, so the same signed
+  request sent twice starts one run and the repeat answers 401; a restart forgets the set, and a
+  caller that sends the same payload twice signs each call with its own timestamp. The body is raw
+  UTF-8 text up to 64 KiB (413 over, 422 not UTF-8), empty allowed. Every authentication failure —
+  unknown schedule, no secret, bad or stale signature, replay — answers the same
+  `401 {"detail": {"code": "hook_unauthorized", …}}` and logs one `hook_rejected` line with the
+  schedule id and a reason code, never the payload, secret or signature. Accepted hooks are
+  rate-limited per schedule to 10 per rolling minute (429 with `Retry-After`); rejected attempts
+  have their own budget of 60 per rolling minute, keyed by the path id and spent before the
+  schedule is looked up and before the secret is read (a call that then proves itself gets its
+  place back, and a failed Keychain read, 503, keeps it), so concurrent bad calls read the secret
+  at most 60 times and an unknown id turns to 429 exactly like a real one. Each limiter holds at
+  most 10,000 ids, refusing a new id with 429 at the cap, and drops expired ids at least once a
+  minute while it is used. An unknown id is checked against a dummy secret for the same HMAC cost;
+  the one difference left is the Keychain read a real id costs, and schedule ids are 128-bit random
+  hex, so the route does not offer enumeration. A disabled or
+  provider-blocked schedule answers 409 and never starts. An admitted call answers
+  `202 {run_id, conversation_id, schedule_id, state}` with state `started`, or `queued` with null
+  ids while it waits behind due slots under the same scheduled concurrency cap (the scheduler
+  hold holds it in line the same way); a queued call's
+  payload lives in memory only, so a restart loses it; stop everything drops waiting hook calls,
+  and a call that waited is re-checked at launch and dropped when its schedule was switched off,
+  deleted or changed. The run is an ordinary scheduled run — fresh chat, the schedule's provider
+  and desktop need, the signed-hook firing frame — but always at Ask Risky, whatever the schedule's
+  mode (`HOOK_APPROVAL_MODE` in `schedules/hooks.py`): the payload is untrusted and the taint effects
+  are not built, so until conversation taint lands a Full Auto schedule's hook run still asks before
+  anything risky. It claims no slot, so `last_slot` and the schedule's own timing are untouched. The payload goes
+  into the stored turn after the schedule's prompt, in a fenced block labelled as untrusted data
+  from the hook caller; the fence grows past any backtick run in the payload. The conversation is
+  tainted from its first step: `mark_hook_conversation_tainted` in `store/run_queue.py` is the seam
+  that sets the flag in the transaction that creates the chat, and until conversation taint lands
+  it is empty and the fence is the mitigation. The per-schedule secret (256 bits) lives only in the
+  `Max` Keychain service, account `hook:{schedule_id}`, written through `/usr/bin/security -i` with
+  the command on stdin so it never appears on argv, and never in the database, a log or the activity
+  record. A device-authenticated `POST /v1/schedules/{id}/hook-secret` rotates it (a Full Auto
+  schedule's rotation also needs a device proof, purpose `hook_secret`, as in
+  `docs/device-proof.md` section 4; otherwise 403 `needs_device_proof`; a proof sent with an Ask
+  Risky rotation is verified and consumed too) and returns
+  `{schedule_id, hook_path, secret}` once with `Cache-Control: no-store`; `DELETE` on the same path
+  removes it, deleting the schedule removes it too, switching the schedule to Full Auto removes it
+  (the owner re-arms it with a proof), and `ScheduleOut.hook_enabled` says whether one
+  exists without ever returning it.
 - **Problem reports (API 2):** Local and paired devices may submit `PUT /v1/reports/{id}`.
   There is no HTTP read or delete endpoint. Authenticate and check new-report budget before reading the bounded
   request stream (6 MiB). Each report includes a UUID v4 `id` matching the path, UTC `created_at`, a 1–4000
@@ -289,7 +339,20 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 - **Crash recovery:** launchd keeps MaxAgent alive; on start maxd marks runs that were in flight as
   interrupted (one `interrupted` error event each, which the apps show in the chat and Activity; no push is
   sent), leaves owner messages that were still waiting in the queue, and deletes any `.system-prompt-*.txt` a
-  crashed run left in the data dir. maxd holds an exclusive lock on `<data dir>/maxd.lock` from start until
+  crashed run left in the data dir. A run cut off that way — or by a provider error or the watchdog, never
+  by the owner's stop — can be resumed: `can_resume` on the chat failure and the activity row says so, and
+  `POST /v1/runs/{run_id}/resume` starts a new run in the same conversation, briefed by a system note
+  listing the steps that completed, the step cut off, and every outward call (send, delete, payment,
+  desktop act and their kin; unknown tools count as outward) as one that may already have happened and
+  must be checked before repeating. Read-only calls may repeat. One `run_resumes` row per original run is
+  the once-only record for both that manual resume and the automatic scheduled retry (see Schedules); a
+  resumed run stores no owner message, and its reply takes the cut-off failure's place in the chat. It
+  answers the original owner message: that message's files travel as content, and if the resume is cut
+  off too, its own failure (with its own `can_resume`) replaces the earlier one on that message. Under
+  OpenCode Go, which sends only the message a run answers, nothing is resumable: `can_resume` is false
+  and the route answers 409 without spending the once-only claim. `web_fetch` and `browser_check`
+  count as outward (a GET can commit; the check presses a button).
+  maxd holds an exclusive lock on `<data dir>/maxd.lock` from start until
   the process ends, so a second maxd on the same data directory writes one `data_dir_in_use` log line and
   exits with status 1 before it opens the store.
   Schedules are idempotent per slot.
@@ -298,7 +361,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `engine/openapi.json` with the newest `stable-*` tag's own committed copy for both pairs (old
   app with new engine, new app with old engine), and breaking differences need the API version
   bumped past the tag's; a second breaking change after that bump and before the next tag is
-  excused by the same bump. The baseline is read from the tag with `git show`, so there is no
+  excused by the same bump. The live-view WebSocket's JSON messages are typed models
+  (`engine/src/maxd/live/messages.py`) exported to `engine/live-schema.json` beside `openapi.json`
+  and generated and drift-checked the same way; the gate compares that file against the tag's copy
+  with the same classes once a stable tag carries it (tags before task 391 do not, so the live
+  comparison starts with the first tag that does). The socket's binary frames and close codes stay
+  outside the gate. The baseline is read from the tag with `git show`, so there is no
   snapshot to regenerate after a release install. What the gate cannot see is listed once, in
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   Decode fixtures check the same pairs behaviourally: the `decode-fixtures` job in
@@ -316,11 +384,28 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   does not offer the action, and adding such a route needs no API version bump; `message_edit` (the
   message revision routes), `attachments` (the upload routes, with the limits in
   `attachment_limits`) and `conversation_change` (the engine serves
-  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) are listed
-  today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
-  `live.md`). An engine that predates `features` omits it, and every feature then reads as off. The
-  contract gate classes a route added to the schema as compatible for both pairs on that rule, and
-  records that it cannot read the app's gating.
+  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) and
+  `run_resume` (`POST /v1/runs/{run_id}/resume`, behind the chat's Resume button, which shows only
+  when the name is listed and the failure says `can_resume`) are listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  `live.md`). An engine that predates `features` omits it, and every feature then reads as off.
+  A route added at the same API version is mergeable only as a guarded route (task 526, details and
+  residual risks in [guarded-routes.md](guarded-routes.md)): (1) the engine reports a new capability on
+  `GET /v1/version`, either a boolean field declared with a default in `VersionOut` (so the field is not
+  required and adding it is compatible) or a new name in `VERSION_FEATURES`; (2)
+  `apps/MaxKit/Sources/MaxKit/Resources/guarded-routes.json` names the route (`"METHOD /path"`, the
+  path template exactly as in `openapi.json`) with that capability; (3) the one MaxKit client method
+  that builds the route's request takes the version answer and throws `EngineCapabilityMissing`
+  before building anything when the capability is absent, and `GuardedRoutesTests` gets the route's
+  case. The gate reads the list from HEAD and calls the added route compatible for the new app with
+  the old engine only when the list names it, HEAD reports the capability as a plain boolean or a
+  features name, and the baseline tag's engine reports no capability of that name; otherwise the
+  route is breaking for that pair and needs an API version bump. The old app with the new engine is
+  always compatible. What the gate still cannot see: a second caller that reaches the route without
+  the client method, a capability the engine reports while the route does not work, and an older
+  engine that reports the capability by another means (see guarded-routes.md).
+  An added route no app calls (`NOT_CALLED` in `engine/scripts/decode_fixture_table.py`, proven by a
+  scan of MaxKit's call sites) is compatible for both pairs; once the app calls it, it moves to
+  `guarded-routes.json` with its capability.
   The optional `goal_hierarchy` capability enables goal create and patch requests
   with `parent_id`; a client must omit that field unless the capability is true (including an explicit
   null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.

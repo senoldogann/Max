@@ -91,7 +91,13 @@ def test_opening_or_reading_a_local_page_is_system_settings(tool: str) -> None:
 
 def test_acting_on_a_local_page_is_judged_by_its_control_only() -> None:
     """The page was already judged when it was read; a step there is not System settings."""
-    click = GateTarget("browser_act", "click", url="http://192.168.1.1/", element_role="button")
+    click = GateTarget(
+        "browser_act",
+        "click",
+        url="http://192.168.1.1/",
+        element_role="button",
+        element_name="Status",
+    )
     assert classify(click).category is RiskCategory.NONE
     desktop = GateTarget("desktop_look", "look", url="http://192.168.1.1/")
     assert classify(desktop).category is RiskCategory.NONE

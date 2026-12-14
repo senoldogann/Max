@@ -11,7 +11,7 @@ home chat's bounded history up to this run's own turn. Split out of
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 
@@ -21,12 +21,13 @@ from maxd.agent.local_time import system_zone
 from maxd.api.run_execute import RunPlan, StartFailure
 from maxd.desktop.service import DesktopError
 from maxd.model_choice import ModelChoice
-from maxd.providers.base import ChatMessage
+from maxd.providers.base import ChatMessage, ProviderPrompt
 from maxd.schedules.history import HistoryTurn, bounded_scheduled_history
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store import ConversationStore, Run
 from maxd.store.conversations import Message
 from maxd.store.goals import ScheduleStore
+from maxd.store.run_resume import resume_note_for
 
 #: Builds the run plan for a history: ``RunLauncher._chat_plan``.
 type ChatPlan = Callable[
@@ -110,8 +111,24 @@ def scheduled_claim(
         ]
     )
     history = [ChatMessage(turn.role, turn.text) for turn in turns]
+    # A resume of a cut-off scheduled run (task 333) stores no prompt of
+    # its own: the original slot's prompt is the last user turn, and the
+    # note stored with the claim briefs the run. The provider still
+    # needs the history to end with a user turn.
+    note = resume_note_for(database_path, run.id)
+    if note is not None and (not history or history[-1].role != "user"):
+        history.append(ChatMessage("user", "Continue the interrupted task."))
     zone = partial(str, schedule.timezone) if schedule is not None else system_zone
     # chat_mode None: a scheduled run keeps the base prompt, as when
     # the slot spawned directly (task 439); scheduled=True adds the
     # firing frame.
-    return ScheduledClaim(chat_plan(zone, history, None, True, choice(schedule)), failure)
+    plan = chat_plan(zone, history, None, True, choice(schedule))
+    if note is not None:
+        prompt = plan.prompt
+
+        def briefed() -> ProviderPrompt:
+            built = prompt()
+            return ProviderPrompt(built.history, built.system.rstrip() + "\n\n" + note + "\n")
+
+        plan = replace(plan, prompt=briefed)
+    return ScheduledClaim(plan, failure)

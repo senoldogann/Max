@@ -8,8 +8,6 @@ notify in, as ``chat_queue`` passes its own, so the store's one wake-up
 stays the caller's to name.
 """
 
-import json
-import uuid
 from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
@@ -20,8 +18,8 @@ from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
 from maxd.store.approvals import expire_run_approvals
-from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
+from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.secret_requests import expire_run_secret_requests
 
 type Notify = Callable[[Path, str], None]
@@ -56,16 +54,17 @@ def try_end_run(
         if cursor.rowcount == 0:
             return False
         # The update matched this row, so it is there to read.
-        (created_at,) = cast(
-            "tuple[str]",
-            connection.execute("SELECT created_at FROM runs WHERE id = ?", (run_id,)).fetchone(),
+        created_at, conversation_id = cast(
+            "tuple[str, str]",
+            connection.execute(
+                "SELECT created_at, conversation_id FROM runs WHERE id = ?", (run_id,)
+            ).fetchone(),
         )
         expire_run_approvals(connection, run_id, now)
         expire_run_secret_requests(connection, run_id, now)
-        connection.execute(
-            "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-            (run_id, data["type"], json.dumps(data), now),
-        )
+        # A stopped run has no text, but what it drew still reaches the owner.
+        insert_reply(connection, run_id, conversation_id, "", now)
+        insert_terminal_event(connection, run_id, data, now)
     # Every end state reaches the sink here, once: a stop, the watchdog,
     # a crashed run and restart recovery. Before the notify, so a notify
     # that raises after the commit still leaves the run its line.
@@ -105,29 +104,15 @@ def finish_existing_run(
         )
         if changed.rowcount != 1:
             return False
-        if reply:
-            folded, turkish = search_keys(reply)
-            connection.execute(
-                "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr, items_json, items_schema, tool_digest)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    uuid.uuid4().hex,
-                    conversation_id,
-                    reply,
-                    now,
-                    run_id,
-                    folded,
-                    turkish,
-                    items_json,
-                    items_schema,
-                    tool_digest,
-                ),
-            )
-        connection.execute(
-            "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-            (run_id, data["type"], json.dumps(data), now),
+        insert_reply(
+            connection,
+            run_id,
+            conversation_id,
+            reply,
+            now,
+            ReplyItems(items_json, items_schema, tool_digest),
         )
+        insert_terminal_event(connection, run_id, data, now)
     # The natural end of a chat, scheduled or private run: the same single
     # place a stopped run ends, so a run has exactly one of these lines.
     # Before the notify, as in try_end_run.
