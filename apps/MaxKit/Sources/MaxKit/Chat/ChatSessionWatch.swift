@@ -106,12 +106,13 @@ extension ChatSession {
                     ),
                     error: error, saveCache: true
                 )
-            } else if let clientError = error as? MaxClientError,
-                case .http(let statusCode, _) = clientError,
-                statusCode == 401
-            {
+            } else if (error as? MaxClientError) == .deviceTokenRejected {
                 consecutiveFailures = 0
                 await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
+            } else if case .http(401, _) = error as? MaxClientError {
+                // A gateway's 401 neither proves a revoked token nor
+                // authenticates the engine's return.
+                return
             } else if isConnectionError(error) || isEngineStopping(error) {
                 consecutiveFailures += 1
                 if consecutiveFailures >= Self.lostAfterFailures {

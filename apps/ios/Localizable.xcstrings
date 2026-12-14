@@ -1,6 +1,26 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Check again" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tekrar kontrol et"
+          }
+        }
+      }
+    },
+    "Pairing is still unconfirmed." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme henüz onaylanmadı."
+          }
+        }
+      }
+    },
     "Scheduled work: %@" : {
       "localizations" : {
         "en" : {
@@ -379,6 +399,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış"
+          }
+        }
+      }
+    },
+    "Start over" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Baştan başla"
+          }
+        }
+      }
+    },
+    "The pairing changed. Open Max again." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eşleme değişti. Max’i yeniden aç."
           }
         }
       }
