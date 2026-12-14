@@ -26,6 +26,9 @@ enum E2EHarness {
         static let record = "chat-composer-record"
         /// The read-only history line under the composer (MaxKit `ChatScreenParts`).
         static let offlineNotice = "chat-offline-notice"
+        /// The "Waiting to send" caption under a message written offline
+        /// that maxd has not seen yet (MaxKit `ChatScreen`).
+        static let waitingToSend = "chat-message-waiting-to-send"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
@@ -45,10 +48,15 @@ enum E2EHarness {
         /// The sentence and the action of a one-line failure (MaxKit `MaxInlineError`).
         static let inlineErrorMessage = "inline-error-message"
         static let inlineErrorAction = "inline-error-action"
-        /// Mac sidebar destination rows, by `Destination` raw value (`MacSidebar`).
-        static func sidebar(_ destination: String) -> String { "sidebar-\(destination)" }
-        /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView+Columns`).
+        /// Mac rail destination icons, by `Destination` raw value (`MacRail`).
+        static func rail(_ destination: String) -> String { "rail-\(destination)" }
+        /// The one Settings entry, at the foot of the Mac rail (`MacRail`).
+        static let railSettings = "rail-settings"
+        /// The floating inspector toggle at the chat column's trailing edge
+        /// while the inspector is closed (`MacFloatingPill`).
         static let showInspector = "inspector-show"
+        /// The same toggle while the inspector is open (`MacFloatingPill`).
+        static let hideInspector = "inspector-hide"
         /// Mac inspector Approvals segment (`MacInspector`).
         static let inspectorApprovals = "inspector-segment-approvals"
         /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
@@ -194,13 +202,26 @@ enum E2EHarness {
     }
 
     #if os(macOS)
-        /// Clicks a Mac sidebar destination by its `Destination` raw value,
-        /// such as "ideas": each row is a plain button (`MacDestinationRow`).
-        static func openSidebarDestination(_ destination: String, in app: XCUIApplication) {
-            let row = app.buttons[ID.sidebar(destination)].firstMatch
+        /// Clicks a Mac rail destination by its `Destination` raw value,
+        /// such as "ideas": each icon is a plain button (`MacRail`).
+        static func openRailDestination(_ destination: String, in app: XCUIApplication) {
+            let row = app.buttons[ID.rail(destination)].firstMatch
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
-                "sidebar row '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
+                "rail icon '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
+            )
+            activate(row)
+        }
+
+        /// Opens the Settings window from the Settings icon at the foot of
+        /// the rail (`MacRail`), the app's one entry point beside the app
+        /// menu's Settings item.
+        static func openSettings(in app: XCUIApplication) {
+            let row = element(ID.railSettings, in: app)
+            XCTAssertTrue(
+                row.waitForExistence(timeout: 10),
+                "no Settings icon at the foot of the rail. Accessibility tree:\n"
+                    + app.debugDescription
             )
             activate(row)
         }

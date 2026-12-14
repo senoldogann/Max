@@ -20,15 +20,41 @@ private nonisolated struct ResponseCompletion: @unchecked Sendable {
     let handler: () -> Void
 }
 
+/// The presentation completion handler, carried the same way: the
+/// decision reads the visible chat, which lives on the main actor.
+private nonisolated struct PresentationCompletion: @unchecked Sendable {
+    let handler: (UNNotificationPresentationOptions) -> Void
+}
+
 extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// A push that arrives in the foreground still banners: an approval
-    /// waiting on the owner is worth interrupting for.
+    /// waiting on the owner is worth interrupting for. The one exception
+    /// is a finished run about the chat already on screen (task 229):
+    /// no banner, and the chat refreshes so the reply appears in it.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .list, .sound])
+        var payload: [String: Any] = [:]
+        for (key, value) in notification.request.content.userInfo {
+            if let key = key as? String {
+                payload[key] = value
+            }
+        }
+        let kind = pushKind(userInfo: payload)
+        let completion = PresentationCompletion(handler: completionHandler)
+        Task { @MainActor in
+            switch pushPresentation(
+                kind: kind, openConversationID: self.visibleConversationID
+            ) {
+            case .refreshOpenChat:
+                self.onRefreshOpenChat?()
+                completion.handler([])
+            case .banner:
+                completion.handler([.banner, .list, .sound])
+            }
+        }
     }
 
     /// Allow and Deny decide the approval before the system hears back, so
@@ -61,7 +87,7 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         case (Self.denyActionID, .approval(let id, _)):
             await decide(id: id, allow: false)
         case (UNNotificationDefaultActionIdentifier, .some(let kind)):
-            open(pushTapDestination(kind))
+            open(pushDestination(for: kind))
         default:
             break
         }
@@ -70,37 +96,44 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// Sends a decision made from a notification's Allow or Deny action,
     /// through the live connection or, when the app has none yet (a
     /// background launch from the action), one made from the stored
-    /// pairing. An allow from a device with a proof key asks for Face ID
-    /// when maxd answers 403 `needs_device_proof`; a deny never does. A
-    /// failed or cancelled proof, or a 403 `needs_device_key` (this phone
-    /// has no key while another device has one), leaves the approval
-    /// pending and opens Approvals, where allowing again shows the hint;
-    /// it is never queued, because a later send would need the same
-    /// foreground proof. A decision that could not reach a maxd that can
-    /// answer (the Mac unreachable, a 426 update screen, no pairing to
-    /// build a client from) is queued in `UserDefaults` and sent on the
-    /// next usable connection, so it survives this process; the failure
-    /// notice still posts, so the owner knows it has not landed yet. A
-    /// refusal, a 409 for an approval already decided included, drops
-    /// any queued entry and posts the same notice.
+    /// pairing. The send itself is main's: `DeviceProofFlow.live` decides
+    /// through `deciding(...)`, so an allow from a device with a proof
+    /// key asks for Face ID when maxd answers 403 `needs_device_proof`
+    /// and a deny never does. The queue sits on top of that send: an
+    /// allow is never queued without its foreground proof — a failed or
+    /// cancelled proof, or a 403 `needs_device_key` (this phone has no
+    /// key while another device has one), leaves the approval pending,
+    /// drops any queued entry and opens Approvals, where allowing again
+    /// shows the hint. Only a decision that could not reach maxd (the
+    /// Mac unreachable, no pairing to build a client from) or was
+    /// refused with a 426 update screen is queued in `UserDefaults` for
+    /// the next usable connection, so it survives this process; the
+    /// failure notice `approvalDecisionFailureNotice(for:)` decides
+    /// still posts, so the owner knows it has not landed yet. Any other
+    /// refusal drops the entry and posts that notice, except a 409
+    /// (already decided, run ended), which is final and silent: the run
+    /// is not waiting on this answer, and any stale notice comes down.
     private func decide(id: String, allow: Bool) async {
         let decision = QueuedApprovalDecision(approvalID: id, allow: allow)
         do {
             let client = try decisionClient()
-            switch try await send(decision, with: client) {
+            let attempt = try await send(decision, with: client)
+            switch attempt.outcome {
             case .delivered:
                 decisionQueue.remove(approvalID: id)
-                removeDecisionFailureNotice(id: id)
+                removeApprovalDecisionFailureNotice(approvalID: id)
             case .refused:
                 decisionQueue.remove(approvalID: id)
-                await postDecisionFailure(id: id, allow: allow)
+                await postOrClear(attempt.notice, approvalID: id)
             case .retryLater:
                 decisionQueue.enqueue(decision)
-                await postDecisionFailure(id: id, allow: allow)
+                await postOrClear(attempt.notice, approvalID: id)
             }
         } catch let failure as DeviceProofFailure {
             // The approval stays pending: Face ID was cancelled or the key
-            // is unusable. Open Approvals so the owner can decide there.
+            // is unusable. Never queue an allow without its proof; open
+            // Approvals so the owner can decide there.
+            decisionQueue.remove(approvalID: id)
             logger.warning(
                 "allowing approval \(id, privacy: .public) from a push needs a proof that failed: \(String(describing: failure), privacy: .public)"
             )
@@ -113,34 +146,53 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                 "deciding approval \(id, privacy: .public) from a push failed: \(error.localizedDescription, privacy: .public)"
             )
             decisionQueue.enqueue(decision)
-            await postDecisionFailure(id: id, allow: allow)
+            await postOrClear(approvalDecisionFailureNotice(for: error), approvalID: id)
+        }
+    }
+
+    /// Posts the failure notice one attempt earned, or takes a stale
+    /// one down when the attempt earned none (a silent 409).
+    private func postOrClear(
+        _ notice: ApprovalDecisionFailureNotice?, approvalID: String
+    ) async {
+        if let notice {
+            await post(notice, approvalID: approvalID)
+        } else {
+            removeApprovalDecisionFailureNotice(approvalID: approvalID)
         }
     }
 
     /// Sends the queued notification answers through a usable
     /// connection, oldest first, each once: delivered and refused
     /// entries leave the queue, and the first answer that still cannot
-    /// reach maxd stops the pass with the rest queued. A queued allow
-    /// that needs a device proof asks for Face ID here, in the
+    /// reach maxd stops the pass with the rest queued (its notice was
+    /// posted when it queued, so a flush does not repost it). A queued
+    /// allow that needs a device proof asks for Face ID here, in the
     /// foreground connection that called `start`; a failed proof drops
     /// the entry and posts the failure notice, rather than prompting
-    /// again on every connection.
+    /// again on every connection. A 409 is final and silent, and takes
+    /// the queued entry's stale notice down.
     func flushQueuedDecisions(client: MaxClient) async {
         guard !isFlushingQueuedDecisions, !decisionQueue.pending().isEmpty else { return }
         isFlushingQueuedDecisions = true
         defer { isFlushingQueuedDecisions = false }
         await decisionQueue.flush { decision in
             do {
-                let outcome = try await send(decision, with: client)
-                if outcome == .delivered {
-                    removeDecisionFailureNotice(id: decision.approvalID)
+                let attempt = try await send(decision, with: client)
+                switch attempt.outcome {
+                case .delivered:
+                    removeApprovalDecisionFailureNotice(approvalID: decision.approvalID)
+                case .refused:
+                    await postOrClear(attempt.notice, approvalID: decision.approvalID)
+                case .retryLater:
+                    break
                 }
-                return outcome
+                return attempt.outcome
             } catch let failure as DeviceProofFailure {
                 logger.warning(
                     "queued allow for approval \(decision.approvalID, privacy: .public) needs a proof that failed: \(String(describing: failure), privacy: .public)"
                 )
-                await postDecisionFailure(id: decision.approvalID, allow: decision.allow)
+                await post(.couldNotSend, approvalID: decision.approvalID)
                 return .refused
             } catch {
                 // `send` throws only the proof failure above.
@@ -149,12 +201,20 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         }
     }
 
-    /// One send attempt: delivered, or the queue outcome its failure
-    /// means. Throws only `DeviceProofFailure`, which the caller
-    /// handles in the foreground and never queues.
+    /// One send attempt: the queue outcome, and the failure notice the
+    /// error earns (nil when delivered, and nil for a silent 409).
+    private struct SendAttempt {
+        let outcome: ApprovalDecisionSendOutcome
+        let notice: ApprovalDecisionFailureNotice?
+    }
+
+    /// One send attempt through main's device-proof flow: delivered, or
+    /// the queue outcome and notice its failure means. Throws only
+    /// `DeviceProofFailure`, which the caller handles in the foreground
+    /// and never queues.
     private func send(
         _ decision: QueuedApprovalDecision, with client: MaxClient
-    ) async throws -> ApprovalDecisionSendOutcome {
+    ) async throws -> SendAttempt {
         let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
             _ = try await flow.deciding(
@@ -167,23 +227,18 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                     )
                 }
             )
-            return .delivered
+            return SendAttempt(outcome: .delivered, notice: nil)
         } catch let failure as DeviceProofFailure {
             throw failure
         } catch {
             logger.warning(
                 "deciding approval \(decision.approvalID, privacy: .public) from a push failed: \(error.localizedDescription, privacy: .public)"
             )
-            return approvalDecisionSendOutcome(for: error)
+            return SendAttempt(
+                outcome: approvalDecisionSendOutcome(for: error),
+                notice: approvalDecisionFailureNotice(for: error)
+            )
         }
-    }
-
-    /// Takes down the failure notice for an approval whose queued
-    /// answer has now landed.
-    private func removeDecisionFailureNotice(id: String) {
-        UNUserNotificationCenter.current().removeDeliveredNotifications(
-            withIdentifiers: ["approval-failed-\(id)"]
-        )
     }
 
     /// The live client, else the one the stored pairing makes.
@@ -195,26 +250,29 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
         return client
     }
 
-    /// Tells the owner the answer did not reach the Mac. Tapping it opens
-    /// Approvals, where the request can be answered again; a second
-    /// failure for the same approval replaces the first notice.
-    private func postDecisionFailure(id: String, allow: Bool) async {
+    /// Posts one failed answer's local notice. The identifier is stable
+    /// per approval, so a repeated failure replaces the notice instead
+    /// of stacking. A posting failure can only be logged: there is no
+    /// second channel left to tell the owner through.
+    private func post(
+        _ notice: ApprovalDecisionFailureNotice, approvalID: String
+    ) async {
         let content = UNMutableNotificationContent()
-        content.title = allow
-            ? String(localized: "Couldn’t allow", table: Self.table)
-            : String(localized: "Couldn’t deny", table: Self.table)
-        content.body = String(localized: "Open Max to answer this request.", table: Self.table)
+        content.title = notice.title(locale: .current)
+        content.body = notice.body(locale: .current)
         content.sound = .default
         content.categoryIdentifier = Self.failedCategoryID
-        content.userInfo = ["kind": "approval", "approval_id": id]
+        content.userInfo = notice.userInfo(approvalID: approvalID)
         let request = UNNotificationRequest(
-            identifier: "approval-failed-\(id)", content: content, trigger: nil
+            identifier: notice.requestIdentifier(approvalID: approvalID),
+            content: content,
+            trigger: nil
         )
         do {
             try await UNUserNotificationCenter.current().add(request)
         } catch {
             logger.error(
-                "posting the failed-decision notice for \(id, privacy: .public) failed: \(error.localizedDescription, privacy: .public)"
+                "posting the failed-answer notice for approval \(approvalID, privacy: .public) failed: \(error.localizedDescription, privacy: .public)"
             )
         }
     }

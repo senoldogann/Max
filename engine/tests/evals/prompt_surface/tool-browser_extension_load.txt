@@ -1,11 +1,11 @@
 {
   "name": "browser_extension_load",
-  "description": "Load an unpacked Chrome extension from its folder into Max's own browser. The owner approves the install, then whether Max loads it again at each start; without that second approval it is gone at the next start.",
+  "description": "Load an unpacked Chrome extension folder into Max's browser. The owner approves the install, then whether it reloads at each start; without that second approval it is gone at the next start.",
   "input_schema": {
     "additionalProperties": false,
     "properties": {
       "path": {
-        "description": "The extension's folder, holding its manifest.json; an absolute path.",
+        "description": "Absolute path of the folder holding manifest.json.",
         "maxLength": 4096,
         "minLength": 1,
         "title": "Path",

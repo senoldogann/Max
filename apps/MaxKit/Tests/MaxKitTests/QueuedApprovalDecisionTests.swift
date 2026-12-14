@@ -125,10 +125,18 @@ final class QueuedApprovalDecisionTests: XCTestCase {
             .retryLater
         )
         XCTAssertEqual(
-            approvalDecisionSendOutcome(for: MaxClientError.http(statusCode: 500, body: "")),
+            approvalDecisionSendOutcome(for: MaxClientError.http(statusCode: 426, body: "")),
             .retryLater
         )
-        // maxd answered and refused: already decided, or not allowed.
+        // maxd answered and refused: already decided, not allowed, or a
+        // 5xx from a maxd that did answer. Only unreachable and 426 queue.
+        XCTAssertEqual(
+            approvalDecisionSendOutcome(for: MaxClientError.http(statusCode: 500, body: "")),
+            .refused
+        )
+        XCTAssertEqual(
+            approvalDecisionSendOutcome(for: MaxClientError.invalidResponse), .refused
+        )
         XCTAssertEqual(
             approvalDecisionSendOutcome(for: MaxClientError.http(statusCode: 409, body: "")),
             .refused

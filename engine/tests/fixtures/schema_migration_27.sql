@@ -7,9 +7,29 @@ CREATE INDEX approvals_run_status ON approvals(run_id, status);
 -- index approvals_status_created on approvals
 CREATE INDEX approvals_status_created ON approvals(status, created_at);
 
+-- index attachment_admissions_device_window on attachment_admissions
+CREATE INDEX attachment_admissions_device_window
+        ON attachment_admissions(device_id, received_at);
+
+-- index attachment_admissions_expiry on attachment_admissions
+CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
+
+-- index attachments_conversation on attachments
+CREATE INDEX attachments_conversation ON attachments(conversation_id);
+
+-- index attachments_message on attachments
+CREATE INDEX attachments_message ON attachments(message_id);
+
+-- index attachments_unclaimed_created on attachments
+CREATE INDEX attachments_unclaimed_created
+        ON attachments(created_at) WHERE message_id IS NULL;
+
 -- index conversations_kind_title_kind on conversations
 CREATE INDEX conversations_kind_title_kind
         ON conversations(kind, title_kind, created_at, id);
+
+-- index goals_parent_id on goals
+CREATE INDEX goals_parent_id ON goals(parent_id);
 
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
@@ -44,7 +64,18 @@ CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
 -- index schedules_goal_id on schedules
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
 
+-- index secret_request_once_pending on secret_requests
+CREATE UNIQUE INDEX secret_request_once_pending
+        ON secret_requests(run_id) WHERE status = 'pending';
+
+-- index secret_requests_status_created on secret_requests
+CREATE INDEX secret_requests_status_created
+        ON secret_requests(status, created_at);
+
 -- index sqlite_autoindex_approvals_1 on approvals
+-- (implicit);
+
+-- index sqlite_autoindex_attachments_1 on attachments
 -- (implicit);
 
 -- index sqlite_autoindex_conversations_1 on conversations
@@ -69,6 +100,9 @@ CREATE INDEX schedules_goal_id ON schedules(goal_id);
 -- (implicit);
 
 -- index sqlite_autoindex_schedules_1 on schedules
+-- (implicit);
+
+-- index sqlite_autoindex_secret_requests_1 on secret_requests
 -- (implicit);
 
 -- index sqlite_autoindex_vault_entries_1 on vault_entries
@@ -107,6 +141,31 @@ CREATE TABLE "approvals" (
     , decided_credential_kind TEXT
         CHECK (decided_credential_kind IN ('bearer', 'device_proof')));
 
+-- table attachment_admissions on attachment_admissions
+CREATE TABLE attachment_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+
+-- table attachments on attachments
+CREATE TABLE attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        message_id TEXT REFERENCES messages(id),
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text')),
+        name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 20971520),
+        sha256 TEXT NOT NULL,
+        width INTEGER CHECK (width IS NULL OR width > 0),
+        height INTEGER CHECK (height IS NULL OR height > 0),
+        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
+        created_at TEXT NOT NULL,
+        CHECK ((kind = 'image') = (width IS NOT NULL)),
+        CHECK ((kind = 'image') = (height IS NOT NULL)),
+        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
+    );
+
 -- table conversations on conversations
 CREATE TABLE conversations (
         id TEXT PRIMARY KEY,
@@ -136,7 +195,9 @@ CREATE TABLE goals (
         status TEXT NOT NULL CHECK (status IN ('tracking', 'active', 'done')),
         progress_note TEXT NOT NULL,
         created_at TEXT NOT NULL
-    );
+    , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
+        CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
+        CHECK (previous_status IN ('tracking', 'active')));
 
 -- table messages on messages
 CREATE TABLE messages (
@@ -243,6 +304,25 @@ CREATE TABLE schedules (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
             OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)
         )
+    );
+
+-- table secret_requests on secret_requests
+CREATE TABLE secret_requests (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        label TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        site TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('password', 'api_key', 'code')),
+        status TEXT NOT NULL
+            CHECK (status IN ('pending', 'saved', 'cancelled', 'expired')),
+        entry_ref TEXT,
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id),
+        decided_credential_kind TEXT
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof')),
+        CHECK ((status = 'saved') = (entry_ref IS NOT NULL))
     );
 
 -- table sqlite_sequence on sqlite_sequence

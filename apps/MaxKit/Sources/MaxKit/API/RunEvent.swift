@@ -3,7 +3,8 @@ import Foundation
 /// One run event payload, decoded on its `type` field.
 ///
 /// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
-/// `approval_requested` and `approval_resolved`. An unknown event type
+/// `approval_requested`, `approval_resolved`, `tool_step`,
+/// `secret_requested` and `secret_resolved`. An unknown event type
 /// throws, so the stream can skip it; an unknown approval category or
 /// resolution decodes as `.unknown` instead of failing.
 public enum RunEvent: Equatable, Sendable {
@@ -16,6 +17,11 @@ public enum RunEvent: Equatable, Sendable {
     case error(code: RunErrorCode, message: String, detail: RunErrorDetail?)
     case approvalRequested(ApprovalRequestedEvent)
     case approvalResolved(id: String, status: ApprovalResolution)
+    case toolStep(ToolStep)
+    case secretRequested(SecretRequestedEvent)
+    /// The card settled; `entryRef` is the opaque vault ref once saved.
+    /// The value itself is never in an event.
+    case secretResolved(id: String, status: SecretRequestStatus, entryRef: String?)
 }
 
 extension RunEvent {
@@ -23,8 +29,8 @@ extension RunEvent {
     public var isTerminal: Bool {
         switch self {
         case .done, .error: return true
-        case .started, .textDelta, .toolCall, .recoveryStep, .usage, .approvalRequested, .approvalResolved:
-            return false
+        case .started, .textDelta, .toolCall, .recoveryStep, .usage, .approvalRequested,
+            .approvalResolved, .toolStep, .secretRequested, .secretResolved: return false
         }
     }
 }
@@ -56,6 +62,12 @@ extension RunEvent: Decodable {
         case icon
         case details
         case status
+        case requestID = "request_id"
+        case label
+        case reason
+        case site
+        case kind
+        case entryRef = "entry_ref"
         case channel
         case failed
     }
@@ -137,6 +149,24 @@ extension RunEvent: Decodable {
             let id = try container.decode(String.self, forKey: .approvalID)
             let raw = try container.decode(String.self, forKey: .status)
             self = .approvalResolved(id: id, status: ApprovalResolution(rawValue: raw))
+        case "tool_step":
+            self = .toolStep(try ToolStep(from: decoder))
+        case "secret_requested":
+            self = .secretRequested(
+                SecretRequestedEvent(
+                    id: try container.decode(String.self, forKey: .requestID),
+                    label: try container.decode(String.self, forKey: .label),
+                    reason: try container.decode(String.self, forKey: .reason),
+                    site: try container.decode(String.self, forKey: .site),
+                    kind: try container.decode(SecretKind.self, forKey: .kind)
+                )
+            )
+        case "secret_resolved":
+            self = .secretResolved(
+                id: try container.decode(String.self, forKey: .requestID),
+                status: try container.decode(SecretRequestStatus.self, forKey: .status),
+                entryRef: try container.decodeIfPresent(String.self, forKey: .entryRef)
+            )
         default:
             throw RunEventDecodingError.unknownType(type)
         }

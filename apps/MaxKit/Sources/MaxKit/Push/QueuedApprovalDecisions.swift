@@ -20,34 +20,37 @@ public enum ApprovalDecisionSendOutcome: Equatable, Sendable {
     /// maxd took the decision: the entry leaves the queue.
     case delivered
     /// maxd answered and refused it, as for an approval already decided
-    /// (409) or an allow this device may not give (403): the entry
-    /// leaves the queue, because sending it again cannot change that.
+    /// (409), an allow this device may not give (403), or any other
+    /// answer that is not an unreachable Mac or a 426: the entry leaves
+    /// the queue, because sending it again cannot change that.
     case refused
-    /// The decision did not reach a maxd that could answer, as when the
-    /// Mac is unreachable or this build must update first (426): the
-    /// entry stays for the next connection.
+    /// The decision could not reach maxd, or this build must update
+    /// first (426): the entry stays for the next connection. These are
+    /// the only failures that queue.
     case retryLater
 }
 
 /// The queue outcome one send failure means, as a pure function of the
-/// error. A lost connection and a 426 keep the entry; an HTTP answer
-/// below 500 refuses it; a 5xx, an undecodable answer and anything
-/// unrecognised keep it, because the decision may not have landed and
-/// a retry of one that did is refused with a 409 and dropped then.
-/// A device-proof failure is not classified here: it needs the owner in
-/// the foreground, so the caller never queues it.
+/// error. Only "could not reach maxd" (a lost connection, the tailnet
+/// unreachable, a 502/504 gateway answer) and a 426 update screen keep
+/// the entry; every other failure — a refusal, a 409 for an approval
+/// already decided, a 5xx from a maxd that did answer, an undecodable
+/// answer, anything unrecognised — drops it, so the queue never retries
+/// against a possibly decided approval. A device-proof failure is not
+/// classified here: it needs the owner in the foreground, so the caller
+/// never queues it.
 public func approvalDecisionSendOutcome(for error: Error) -> ApprovalDecisionSendOutcome {
     if isConnectionError(error) { return .retryLater }
-    guard let clientError = error as? MaxClientError else { return .retryLater }
+    guard let clientError = error as? MaxClientError else { return .refused }
     switch clientError {
-    case .updateNeeded, .tailnetUnreachable:
+    case .updateNeeded:
         return .retryLater
     case .http(let statusCode, _):
-        return statusCode >= 500 ? .retryLater : .refused
-    case .policy:
-        return .refused
-    case .invalidResponse, .invalidURL, .decodingFailed, .streamEndedEarly:
+        return statusCode == 426 ? .retryLater : .refused
+    case .tailnetUnreachable:
         return .retryLater
+    case .policy, .invalidResponse, .invalidURL, .decodingFailed, .streamEndedEarly:
+        return .refused
     }
 }
 

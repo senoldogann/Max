@@ -4,6 +4,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable, ValuesView
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 
@@ -15,6 +16,7 @@ from maxd.agent.prompt import (
     chat_working_prompt,
 )
 from maxd.api.chat_advance import ChatAdvances
+from maxd.api.chat_history import chat_history
 from maxd.api.run_crash import FinalWriteFailed, crashed_run_event, end_crashed_run
 from maxd.api.run_execute import (
     FinalizeRun,
@@ -46,6 +48,7 @@ from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ApprovalMode, ScheduleOut
+from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
@@ -84,6 +87,7 @@ class RunLauncher:
         now: Callable[[], datetime],
         tabs: RunTabs | None,
         keep_awake: KeepAwake,
+        secret_broker: SecretBroker | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -92,6 +96,7 @@ class RunLauncher:
         self._desktop_ready = desktop_ready
         self._access = access
         self._broker = broker
+        self._secret_broker = secret_broker
         self._tabs = RunTabCloser(tabs)
         self._keep_awake = keep_awake
         self._shutdown_cancelled: set[asyncio.Task[None]] = set()
@@ -363,6 +368,7 @@ class RunLauncher:
                 self._broker.notify,
                 owner_visible,
                 finalize,
+                self._secret_broker,
             )
         )
         self._run_tasks[run.id] = task
@@ -494,10 +500,21 @@ class RunLauncher:
         )
         return started[0] if started is not None else None
 
-    def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
+    def interactive(
+        self,
+        conversation_id: str,
+        text: str,
+        message_id: str | None,
+        attachment_ids: tuple[str, ...],
+    ) -> str | None:
         self.refuse_when_closing()
         run_id = accept_chat_message(
-            self.settings.database_path, conversation_id, text, self.settings.provider, message_id
+            self.settings.database_path,
+            conversation_id,
+            text,
+            self.settings.provider,
+            message_id,
+            attachment_ids,
         )
         if run_id is not None:
             # The owner's message, sent after stop everything has
@@ -522,6 +539,7 @@ class RunLauncher:
         self.refuse_when_closing()
         run_id = revise_message(
             self.settings.database_path,
+            self.settings.attachments_dir,
             conversation_id,
             message_id,
             text,
@@ -661,24 +679,12 @@ class RunLauncher:
         if run.schedule_id is not None:
             self._start_claimed_schedule(run)
             return
-        history: list[ChatMessage] = []
-        reached = False
-        for message in ConversationStore(self.settings.database_path).list_messages(
-            run.conversation_id
-        ):
-            # A waiting message stopped before its turn is history for the
-            # owner, not a prompt the provider should execute in a later turn.
-            if message.run_id is not None and not message.run_started:
-                continue
-            # Past this run's own message, only the corrections that
-            # steered into it belong to its input (a regenerated reply
-            # carries them, task 566 re-check): they sit between the
-            # question and its answer, and a later queued turn stays out.
-            if reached and message.steered_into != run.id:
-                break
-            history.append(ChatMessage(message.role, message.text))
-            if message.run_id == run.id and message.role == "user":
-                reached = True
+        history = chat_history(
+            self.settings.database_path,
+            self.settings.attachments_dir,
+            run.conversation_id,
+            run.id,
+        )
         failure = (
             None
             if run.provider == self.settings.provider
@@ -711,7 +717,8 @@ class RunLauncher:
             self._choice,
         )
         self._scheduled.track(run.id)
-        self._spawn(run, claim.plan, claim.failure, True, finish_existing_run, "scheduled")
+        plan = replace(claim.plan, due=self._scheduled.take_due(run.id))
+        self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
     def resume_queue(self) -> None:
         self._resume_queue_except(frozenset(), 1)
@@ -801,7 +808,7 @@ class RunLauncher:
         # and fail its start, ending it and freeing the place, all
         # before this returns, so registering the returned id in the
         # queue would leak that place until restart.
-        self._scheduled.track(run.id)
+        self._scheduled.track(run.id, due)
         self.advances.advance(run.conversation_id)
         return run.id
 

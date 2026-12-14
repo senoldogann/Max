@@ -271,4 +271,76 @@ final class ReportOutboxTests: ReportOutboxTestCase {
         XCTAssertEqual(result, .queued(.waiting))
         XCTAssertEqual(ReportEngine.requests.count, 0)
     }
+
+    /// The review of task 418 (finding 2, task 488): the root runs the
+    /// flush inside SwiftUI's `.task(id:)`, and a connection change
+    /// cancels that task while a request is in flight. The pass belongs
+    /// to the outbox, so the cancelled caller does not take the request
+    /// with it and the queued report still leaves.
+    func testCancelledFlushStillDeliversTheQueuedReport() async throws {
+        let directory = try makeDirectory()
+        let outbox = ReportOutbox(directory: directory)
+        let report = try makeReport(screenshot: false)
+        let (client, requests, host) = HeldEngine.makeEngine()
+        addTeardownBlock { HeldEngine.release(host: host) }
+        _ = try await outbox.send(report, client: nil, versionsMatch: true, now: now)
+
+        let flushing = Task { [now] in
+            await outbox.flush(client: client, versionsMatch: true, now: now)
+        }
+        let arrived = await requests.next(
+            "PUT /v1/reports/\(report.id.uuidString.lowercased())"
+        )
+        let put = try XCTUnwrap(arrived)
+        flushing.cancel()
+        put.answer(status: 201, body: "{}")
+        _ = await flushing.value
+
+        let counts = await outbox.counts()
+        XCTAssertEqual(counts, ReportOutboxCounts(waiting: 0, failed: 0))
+        XCTAssertEqual(try contents(of: directory), [])
+    }
+
+    /// The review of task 418 (finding 3, task 488): Send queues the
+    /// report while a flush is in flight. The flush carries it in a
+    /// further pass, and Send waits for that pass before it reads the
+    /// entry back, so a report the engine holds is not reported as
+    /// queued.
+    func testSendDuringARunningFlushReturnsDelivered() async throws {
+        let directory = try makeDirectory()
+        let outbox = ReportOutbox(directory: directory)
+        let first = try makeReport(screenshot: false)
+        let second = try makeReport(screenshot: false)
+        let (client, requests, host) = HeldEngine.makeEngine()
+        addTeardownBlock { HeldEngine.release(host: host) }
+        _ = try await outbox.send(first, client: nil, versionsMatch: true, now: now)
+
+        let flushing = Task { [now] in
+            await outbox.flush(client: client, versionsMatch: true, now: now)
+        }
+        let arrived = await requests.next(
+            "PUT /v1/reports/\(first.id.uuidString.lowercased())"
+        )
+        let firstPut = try XCTUnwrap(arrived)
+        let sending = Task { [now] in
+            try await outbox.send(second, client: client, versionsMatch: true, now: now)
+        }
+        await until("the send waits in the running flush") {
+            await outbox.hasCoalescedPass
+        }
+
+        firstPut.answer(status: 201, body: "{}")
+        let secondArrived = await requests.next(
+            "PUT /v1/reports/\(second.id.uuidString.lowercased())"
+        )
+        let secondPut = try XCTUnwrap(secondArrived)
+        secondPut.answer(status: 201, body: "{}")
+
+        let result = try await sending.value
+        _ = await flushing.value
+        XCTAssertEqual(result, .delivered)
+        let counts = await outbox.counts()
+        XCTAssertEqual(counts, ReportOutboxCounts(waiting: 0, failed: 0))
+        XCTAssertEqual(try contents(of: directory), [])
+    }
 }

@@ -57,6 +57,15 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
     }
 }
 
+/// A card in the transcript still waiting on the owner, by kind and id.
+/// The waiting caption and the scroll to the card name it this way, so a
+/// secret request and an approval that share an id never stand in for
+/// each other.
+public enum PendingChatCard: Equatable, Hashable, Sendable {
+    case secret(String)
+    case approval(String)
+}
+
 /// What the chat screen shows: the messages plus the state of the current run.
 ///
 /// A plain value. `applying(_:to:)` folds run events into it, so the streaming logic is
@@ -65,6 +74,9 @@ public struct ChatTranscript: Equatable, Sendable {
     public var messages: [ChatMessage]
     /// The approval cards asked in this chat, in the order Max asked them.
     public var approvals: [ChatApproval]
+    /// The secret cards asked in this chat, in the order Max asked them.
+    /// The typed values are never here; see `ChatSecretRequest`.
+    public var secretRequests: [ChatSecretRequest] = []
     var recoverySteps: [ChatRecoveryStep] = []
     /// The reply segment still being collected from text deltas. It stays
     /// hidden until a non-text event or the end of the run completes it,
@@ -118,6 +130,30 @@ public struct ChatTranscript: Equatable, Sendable {
     /// Whether Max is waiting on the owner to allow or deny an action.
     public var hasPendingApproval: Bool {
         approvals.contains { $0.status == .pending }
+    }
+
+    /// Whether Max is waiting on the owner to type a secret.
+    public var hasPendingSecretRequest: Bool {
+        secretRequests.contains { $0.status == .pending }
+    }
+
+    /// The secret card waiting on the owner, for the live viewer's banner.
+    public var pendingSecretRequest: ChatSecretRequest? {
+        secretRequests.first { $0.status == .pending }
+    }
+
+    /// The approval card waiting on the owner, if any.
+    public var pendingApproval: ChatApproval? {
+        approvals.first { $0.status == .pending }
+    }
+
+    /// The one card the waiting caption stands for: a secret request
+    /// before an approval, the caption's own order. Nil when the run
+    /// waits on nobody.
+    public var pendingCard: PendingChatCard? {
+        if let request = pendingSecretRequest { return .secret(request.id) }
+        if let approval = pendingApproval { return .approval(approval.id) }
+        return nil
     }
 
     /// A transcript with these messages and no run.
@@ -198,12 +234,18 @@ public func applying(
                 to: next.recoverySteps
             )
         }
-    case .usage:
+    case .usage, .toolStep:
+        // Token counts and the step account change nothing on screen;
+        // the tool itself already showed through its tool call.
         break
     case .approvalRequested(let request):
         next = requestingApproval(request, in: next)
     case .approvalResolved(let id, let status):
         next = resolvingApproval(id: id, status: status, in: next)
+    case .secretRequested(let request):
+        next = requestingSecret(request, in: next)
+    case .secretResolved(let id, let status, _):
+        next = resolvingSecret(id: id, status: status, in: next)
     case .done:
         next = endingRun(next)
         next.pendingReactions.insert(.completed)
@@ -247,7 +289,7 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
     AvatarSnapshot(
         isConnected: isConnected,
         isVoiceActive: false,
-        isAwaitingApproval: transcript.hasPendingApproval,
+        isAwaitingApproval: transcript.hasPendingApproval || transcript.hasPendingSecretRequest,
         pendingReactions: transcript.pendingReactions,
         activeToolName: transcript.activeToolName,
         streamedTextLength: transcript.streamedTextLength,
@@ -256,87 +298,6 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
     )
 }
 
-/// The transcript after Max asked to do something risky. A request the
-/// transcript already holds is not added twice, so a resumed stream that
-/// replays the event leaves one card.
-public func requestingApproval(
-    _ request: ApprovalRequestedEvent, in transcript: ChatTranscript
-) -> ChatTranscript {
-    var next = completingReplySegment(in: transcript)
-    guard !next.approvals.contains(where: { $0.id == request.id }) else { return next }
-    next.approvals.append(
-        ChatApproval(
-            id: request.id,
-            category: request.category,
-            categories: request.categories,
-            summary: request.summary,
-            titleKey: request.titleKey,
-            titleArgs: request.titleArgs,
-            icon: request.icon,
-            details: request.details,
-            status: .pending,
-            afterMessageID: next.messages.prefix(replyInsertionIndex(next)).last?.id,
-            isDeciding: false,
-            decisionError: nil
-        )
-    )
-    return next
-}
-
-/// The transcript after an approval was allowed, denied or expired.
-public func resolvingApproval(
-    id: String, status: ApprovalResolution, in transcript: ChatTranscript
-) -> ChatTranscript {
-    updatingApproval(id: id, in: transcript) { approval in
-        approval.status = ApprovalStatus(status)
-        approval.isDeciding = false
-        approval.decisionError = nil
-    }
-}
-
-/// The transcript while the owner's decision for one approval is being sent.
-public func decidingApproval(id: String, in transcript: ChatTranscript) -> ChatTranscript {
-    updatingApproval(id: id, in: transcript) { approval in
-        approval.isDeciding = true
-        approval.decisionError = nil
-    }
-}
-
-/// The transcript after maxd accepted the owner's decision.
-public func decidedApproval(
-    _ decided: Approval, in transcript: ChatTranscript
-) -> ChatTranscript {
-    updatingApproval(id: decided.id, in: transcript) { approval in
-        approval.status = decided.status
-        approval.isDeciding = false
-        approval.decisionError = nil
-    }
-}
-
-/// The transcript after sending the owner's decision failed. A card that
-/// already resolved through the event stream keeps its final state and
-/// shows no error.
-public func failingApprovalDecision(
-    id: String, message: String, in transcript: ChatTranscript
-) -> ChatTranscript {
-    updatingApproval(id: id, in: transcript) { approval in
-        approval.isDeciding = false
-        if approval.status == .pending {
-            approval.decisionError = message
-        }
-    }
-}
-
-private func updatingApproval(
-    id: String, in transcript: ChatTranscript, change: (inout ChatApproval) -> Void
-) -> ChatTranscript {
-    guard let index = transcript.approvals.firstIndex(where: { $0.id == id }) else {
-        return transcript
-    }
-    var next = transcript
-    change(&next.approvals[index])
-    return next
-}
 
 /// Streamed text extends the reply being written, or starts a new one after a tool call.
 private func appendReplyText(_ text: String, at date: Date, to transcript: inout ChatTranscript) {
@@ -357,7 +318,7 @@ private func appendReplyText(_ text: String, at date: Date, to transcript: inout
     transcript.collectingReplyID = id
 }
 
-private func replyInsertionIndex(_ transcript: ChatTranscript) -> Int {
+func replyInsertionIndex(_ transcript: ChatTranscript) -> Int {
     let messages = transcript.messages
     if let owner = messages.firstIndex(where: { $0.id == transcript.runOwnerMessageID }),
        let followingOwner = messages[(owner + 1)...].firstIndex(where: { $0.role == .owner })

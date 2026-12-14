@@ -32,6 +32,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_look": "browsed_web",
     "browser_find": "browsed_web",
     "browser_act": "browsed_web",
+    "browser_action_save": "browsed_web",
+    "browser_action_run": "browsed_web",
     "browser_check": "browsed_web",
     "browser_screenshot": "browsed_web",
     "browser_upload": "browsed_web",
@@ -58,6 +60,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     # shows them replied.
     "present_items": "replied",
     "ask_owner": "replied",
+    # The secret card is part of the answer itself, like the question.
+    "request_secret": "replied",
 }
 
 

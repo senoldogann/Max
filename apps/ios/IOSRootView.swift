@@ -18,6 +18,15 @@ struct IOSRootView: View {
     /// state and sessions below are internal, not private, because the
     /// connection logic lives in `IOSRootView+Connection.swift`.
     @State var reconnectGate = ReconnectGate()
+    /// Whether the first connect, run by the push hooks' `.task`, has not
+    /// ended yet. True from the start: the root always runs it, and a tap
+    /// handed over before that `.task` begins waits for it like a tap
+    /// during it.
+    @State var isFirstConnectRunning = true
+    /// A tap on the update notice waiting for the running connect or
+    /// reconnect to end, to open Approvals then unless the app became
+    /// unavailable. Consumed by `openApprovalsIfTapWaits()`.
+    @State var opensApprovalsAfterAttempt = false
     /// The device token the current session holds, so a reconnect after a
     /// rejection can tell a fresh token from the rejected one.
     @State var currentToken: String?
@@ -87,19 +96,13 @@ struct IOSRootView: View {
             }
             ZStack(alignment: .leading) {
                 mainScreen
-                if isDrawerPresented {
-                    drawerScrim
-                }
-                MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
-                if isDrawerPresented {
-                    drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
-                }
+                drawerLayer
             }
         }
         .animation(.snappy(duration: 0.28), value: isDrawerPresented)
         .modifier(IOSPushHooks(
             push: push,
-            onStart: { await connectAndStart() },
+            onStart: { await runFirstConnect() },
             onDestination: openPushedDestination
         ))
         .onChange(of: scenePhase) { _, phase in
@@ -109,6 +112,8 @@ struct IOSRootView: View {
                 reloadFeed()
             }
         }
+        .onAppear(perform: updatePushVisibleChat)
+        .onChange(of: visibleChatID) { _, _ in updatePushVisibleChat() }
         .modifier(IOSDiagnosticsHooks(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
         .modifier(IOSRootSheets(
@@ -116,7 +121,7 @@ struct IOSRootView: View {
             chatSession: chatSession,
             profileSheetSegment: $profileSheetSegment,
             isSettingsPresented: $isSettingsPresented,
-            onOpenConversation: openConversation,
+            onOpenConversation: { openConversation($0) },
             onUnpaired: { Task { await leavePairing() } },
             unavailableButton: { dismissSheet in
                 unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
@@ -170,6 +175,26 @@ struct IOSRootView: View {
             .offset(x: mainScreenOffset)
             .allowsHitTesting(!isDrawerPresented)
             .accessibilityHidden(isDrawerPresented)
+    }
+
+    /// The scrim, the live screen's corners and the drawer, in that order. While the drawer is
+    /// open the layer is modal for VoiceOver, so the scrim's "Close the menu" element and the
+    /// drawer are all it reaches (task 301). While it is closed the layer holds only the corners
+    /// and is out of the accessibility tree, so it never stands between an accessibility hit
+    /// test and the live screen under it.
+    private var drawerLayer: some View {
+        ZStack(alignment: .leading) {
+            if isDrawerPresented {
+                drawerScrim
+            }
+            MainScreenCorners(isOpen: isDrawerPresented, offset: mainScreenOffset)
+            if isDrawerPresented {
+                drawer(width: DrawerLayout.drawerWidth(containerWidth: containerWidth))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(DrawerLayout.drawerLayerTraits(isDrawerOpen: isDrawerPresented))
+        .accessibilityHidden(DrawerLayout.drawerLayerIsHidden(isDrawerOpen: isDrawerPresented))
     }
 
     /// How far the live screen and its corners slide right: the drawer's width while it is open.
@@ -272,7 +297,7 @@ struct IOSRootView: View {
             }
         case .feed:
             if let feedSession {
-                FeedScreen(session: feedSession, onOpenConversation: openConversation)
+                FeedScreen(session: feedSession, onOpenConversation: { openConversation($0, runID: $1) })
             } else {
                 unavailableView
             }
@@ -284,7 +309,7 @@ struct IOSRootView: View {
             }
         case .goals:
             if let goalsSession {
-                MaxKit.GoalsScreen(session: goalsSession)
+                MaxKit.GoalsScreen(session: goalsSession, onCompose: composeInChat)
             } else {
                 unavailableView
             }
@@ -299,17 +324,19 @@ struct IOSRootView: View {
     /// profile sheet on Approvals, a finished run its chat (and a new Feed
     /// row, so Feed reloads behind it), a blocked or failed run the profile
     /// sheet on Activity, and a schedule that switched itself off the
-    /// profile sheet on Schedules.
+    /// profile sheet on Schedules. A notice that a 426 refused the
+    /// owner's answer opens Approvals through the version gate, as
+    /// `handleUpdateNoticeTap()` carries out.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
         case .approvals:
             isSettingsPresented = false
             profileSheetSegment = .approvals
-        case .conversation(let id):
+        case .conversation(let id, let runID):
             isSettingsPresented = false
             profileSheetSegment = nil
-            openConversation(id)
+            openConversation(id, runID: runID)
             reloadFeed()
         case .activity:
             isSettingsPresented = false
@@ -317,6 +344,9 @@ struct IOSRootView: View {
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
+        case .approvalsAfterVersionGate:
+            isSettingsPresented = false
+            handleUpdateNoticeTap()
         }
     }
 
@@ -348,11 +378,29 @@ struct IOSRootView: View {
         }
     }
 
+    /// The chat on screen, for push presentation (task 229): the open
+    /// conversation while the Chat tab shows it and no sheet covers it.
+    private var visibleChatID: String? {
+        guard selection == .chat, profileSheetSegment == nil,
+            !isSettingsPresented, !isDrawerPresented
+        else { return nil }
+        return chatSession?.openConversationID
+    }
+
+    /// Keeps the push registrar's visible chat and refresh current, so
+    /// a finished-run push about the open chat refreshes it instead of
+    /// bannering over it.
+    private func updatePushVisibleChat() {
+        push.visibleConversationID = visibleChatID
+        let session = chatSession
+        push.onRefreshOpenChat = { session?.refreshOpenChat() }
+    }
+
     /// Opens one conversation in the Chat tab, from a feed row, an
     /// accepted chat idea or a finished run's push.
-    private func openConversation(_ id: String) {
+    private func openConversation(_ id: String, runID: String? = nil) {
         selection = .chat
-        Task { await chatSession?.open(conversationID: id) }
+        Task { await chatSession?.open(conversationID: id, scrollToRunID: runID) }
     }
 
     /// Switches to the chat with `text` in the composer for the owner to
