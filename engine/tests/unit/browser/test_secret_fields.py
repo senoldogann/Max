@@ -91,3 +91,43 @@ def test_autocomplete_refuses_even_without_a_text_role() -> None:
     # gives it no textbox role; the DOM signal alone decides.
     assert is_secret_field(field(autocomplete="one-time-code", role=""))
     assert is_secret_field(field(autocomplete="new-password", tag="input", input_type="hidden"))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "yeniŞifre",
+        "Yenişifre",
+        "Kullanıcışifresi",
+        "yeniParola",
+        "password1",
+        "Passwords",
+        "newpassword",
+        "confirmPassword2",
+        "ŞifreTekrar",
+    ],
+)
+def test_secret_word_inside_a_longer_word_is_refused(name: str) -> None:
+    """review-516-r2: the stems matched only at the start of a word and
+    camelCase split only on ASCII capitals, so a Turkish compound
+    ("Kullanıcışifresi", "yeniŞifre") or a numbered or plural English
+    name ("password1", "Passwords") read as an ordinary field."""
+    assert is_secret_field(field(name=name))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "Search passwords",
+        "Passwordless sign-in email",
+        "Deşifre metni",
+        "Compass heading",
+        "Passport number",
+        "Kullanıcı adı",
+    ],
+)
+def test_ordinary_word_near_a_secret_stem_is_allowed(name: str) -> None:
+    """review-516-r2: widening the stems must not make ordinary words
+    secret: a search over saved passwords, "passwordless" and the
+    Turkish "deşifre" (decipher) stay text."""
+    assert not is_secret_field(field(name=name))

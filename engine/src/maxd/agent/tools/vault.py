@@ -225,9 +225,10 @@ class VaultTools:
         # browser act: category web_browsing, target the top-level
         # host. Ask mode and per-host Block rules apply, and the
         # gate is checked before the secret is read from the helper.
-        decision = await self._gate.check(
-            run, "fill_secret", ToolTarget(url, "fill_secret", issued.role, issued.name)
+        target = ToolTarget.fill_secret(
+            url, issued.role, issued.name, entry.label, entry.username_hint, args.field
         )
+        decision = await self._gate.check(run, "fill_secret", target)
         if denied := decision.refused_result("Max did not allow this fill."):
             return denied
         if decision.live is None:
@@ -241,8 +242,12 @@ class VaultTools:
         _, secret, host = loaded
         # Remember the value for run-long redaction BEFORE the fill,
         # so a refused fill — or a cancellation after the setter
-        # ran — still redacts a page echo of it.
+        # ran — still redacts a page echo of it. The host is recorded
+        # with it (task 359): a screenshot there is refused for the
+        # rest of the run, even if this fill is cut short after the
+        # setter ran.
         run.activity.add_secret(secret)
+        run.activity.add_filled_host(host)
         return await self._run_fill(run, args, issued, decision, host, secret, url)
 
     async def _run_fill(
