@@ -7,7 +7,7 @@ from collections.abc import Callable, Sequence
 from secrets import token_hex
 
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.gate import Gate, ToolTarget, refusal_off_loop
+from maxd.agent.tools.gate import Gate, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.desktop.app_id import is_bundle_id
 from maxd.desktop.apps import AppInfo, refusal_message
@@ -58,14 +58,14 @@ class DesktopApps:
         if arguments:
             return ToolResult("Listing running apps takes no arguments.", True)
         decision = await self._gate.check(run, "desktop_apps", ToolTarget("", "list running apps"))
-        if denied := await refusal_off_loop(decision, "Mac access was not approved."):
-            return ToolResult(denied, True)
+        if denied := await refused_result_off_loop(decision, "Mac access was not approved."):
+            return denied
         try:
             rows = app_rows(await asyncio.to_thread(self._running))
         except DesktopError as error:
             return ToolResult(str(error), True)
-        if denied := await refusal_off_loop(decision, "Mac access was not approved."):
-            return ToolResult(denied, True)
+        if denied := await refused_result_off_loop(decision, "Mac access was not approved."):
+            return denied
         nonce = token_hex(8)
         text = json.dumps(rows[:_LIMIT], ensure_ascii=False).replace("<", r"\u003c")
         label = "Running apps (limited to 40)" if len(rows) > _LIMIT else "Running apps"
