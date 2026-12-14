@@ -140,6 +140,12 @@ def test_openapi_routes_reference_named_schemas(tmp_path: Path) -> None:
         _child(_child(schema["paths"], "/v1/conversations/{conversation_id}"), "delete")
     )
     assert _as_object(delete["responses"])["204"] == {"description": "Successful Response"}
+    # Revising a turn starts a run like any accepted message.
+    for route in ("edit", "regenerate"):
+        path = f"/v1/conversations/{{conversation_id}}/messages/{{message_id}}/{route}"
+        assert _response_schema(schema, path, "post", "201") == {
+            "$ref": "#/components/schemas/CreatedRun"
+        }
     assert _response_schema(schema, "/v1/health", "get", "200") == {
         "$ref": "#/components/schemas/HealthOut"
     }

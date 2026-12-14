@@ -154,13 +154,17 @@ class _Driver:
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXPopUpButton", "Format", ()),
             lambda: self.applied.append(f"{step.action}:{step.option}"),
         )
 
-    def prepare_app(self, snapshot: Snapshot, step: Step) -> PreparedControl:
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         name = " > ".join(step.path) if step.path is not None else step.key
         role = "AXMenuItem" if step.action == "menu" else None
         return PreparedControl(

@@ -8,10 +8,10 @@ presses the item with the given title.
 """
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from maxd.desktop.ax import AX, attribute
-from maxd.desktop.service import DesktopError
+from maxd.desktop.service import ACTION_STOPPED, DesktopError
 from maxd.desktop.view import AxNode, clean
 
 _POPUP_OPEN_SECONDS = 1.0
@@ -72,7 +72,7 @@ def _pick(ax: AX, items: tuple[object, ...], wanted: str, where: str) -> object:
     return items[index]
 
 
-def choose_menu_item(ax: AX, app: object, path: Sequence[str]) -> None:
+def choose_menu_item(ax: AX, app: object, path: Sequence[str], ready: Callable[[], None]) -> None:
     """Press the item at ``path`` (menu bar title first) in the app's menu bar."""
     bar = attribute(ax, app, "AXMenuBar")
     if bar is None:
@@ -83,6 +83,7 @@ def choose_menu_item(ax: AX, app: object, path: Sequence[str]) -> None:
         where = "in the menu bar" if depth == 0 else "under " + " > ".join(path[:depth])
         item = _pick(ax, level, wanted, where)
         if depth == len(path) - 1:
+            ready()
             _press(ax, item, " > ".join(path))
             return
         menu = _submenu(ax, item)
@@ -91,25 +92,33 @@ def choose_menu_item(ax: AX, app: object, path: Sequence[str]) -> None:
         level = _children(ax, menu)
 
 
-def _open_popup_menu(ax: AX, element: object) -> object:
+def _open_popup_menu(ax: AX, element: object, live: Callable[[], bool]) -> object:
+    if not live():
+        raise DesktopError(ACTION_STOPPED)
     if ax.AXUIElementPerformAction(element, "AXPress") != 0:
         raise DesktopError("The popup button did not open. Look again.")
     deadline = time.monotonic() + _POPUP_OPEN_SECONDS
     while time.monotonic() < deadline:
         if (menu := _submenu(ax, element)) is not None:
             return menu
+        if not live():
+            raise DesktopError(ACTION_STOPPED)
         time.sleep(_POPUP_POLL_SECONDS)
     raise DesktopError("The popup button's menu did not appear. Look again.")
 
 
-def select_option(ax: AX, element: object, node: AxNode, option: str) -> None:
+def select_option(
+    ax: AX, element: object, node: AxNode, option: str, live: Callable[[], bool]
+) -> None:
     """Choose ``option`` in a popup button; the menu is closed again on a miss."""
     if node.role != "AXPopUpButton":
         raise DesktopError("Select works on a popup button; click other controls.")
-    menu = _open_popup_menu(ax, element)
+    menu = _open_popup_menu(ax, element, live)
     items = _children(ax, menu)
     try:
         item = _pick(ax, items, option, f'in "{node.title or node.description}"')
+        if not live():
+            raise DesktopError(ACTION_STOPPED)
     except DesktopError:
         ax.AXUIElementPerformAction(menu, "AXCancel")
         raise

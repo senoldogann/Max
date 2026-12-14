@@ -51,10 +51,14 @@ class _NoDesktop:
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare_app(self, snapshot: Snapshot, step: Step) -> PreparedControl:
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("no menu or key_combo step in this test")
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("desktop not used")
 
 

@@ -15,6 +15,7 @@ import SwiftUI
 struct MacSettingsView: View {
     let onboarding: OnboardingSession
     let agent: AgentRegistration
+    let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     /// The shared problem-report center, for the Reports pane's counts
     /// and its button into the report window.
@@ -161,7 +162,9 @@ struct MacSettingsView: View {
 
     private var setupPane: some View {
         Form {
-            SetupChecklist(session: onboarding, agent: agent, engineInstall: engineInstall)
+            SetupChecklist(
+                session: onboarding, agent: agent, loginItem: loginItem, engineInstall: engineInstall
+            )
             Section {
                 HStack {
                     Spacer()

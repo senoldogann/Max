@@ -58,7 +58,7 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
     monkeypatch.setattr("maxd.desktop.mac.click", click)
 
     prepared = driver.prepare(
-        Snapshot("test.editor", 7, node, False), 42, Step(action="click", ref="a1")
+        Snapshot("test.editor", 7, node, False), 42, Step(action="click", ref="a1"), lambda: True
     )
     prepared.act()
 
@@ -80,6 +80,7 @@ def test_a_target_that_quit_is_reported_as_changed(
             Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False),
             42,
             Step(action="click", ref="a1"),
+            lambda: True,
         )
 
 

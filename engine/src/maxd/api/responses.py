@@ -71,6 +71,9 @@ class MessageOut(BaseModel):
     failure: MessageFailureOut | None
     run_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The running run this message steered instead of starting its own
+    #: reply (task 340); omitted unless the message was steered.
+    steered_into: str | None = Field(default=None, exclude_if=lambda value: value is None)
     text_kind: EngineMessageKind | None = Field(default=None, exclude_if=lambda kind: kind is None)
     #: The envelope version and the typed items of an assistant reply. Both
     #: are omitted for a plain text message, so an old app reads the same
@@ -84,6 +87,9 @@ class CreatedRun(BaseModel):
 
     run_id: str
     run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Set when the message already steered the running run it joined
+    #: (task 340) by the time this answer was read; omitted otherwise.
+    steered_into: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActiveRunOut(BaseModel):
@@ -113,6 +119,9 @@ class VersionOut(BaseModel):
     is true, so a Mac that sends no pushes says so instead of asking. The
     engine always sends it; the field carries a schema default only so that
     adding it is compatible with an app built against an engine without it.
+    ``features`` names the optional route families this engine has, so an app
+    reaches one of those routes only when its name is listed and hides the
+    action on a Mac that has not updated; an engine that predates it omits it.
     """
 
     api_version: int
@@ -120,6 +129,7 @@ class VersionOut(BaseModel):
     engine_build: str | None
     chat_queue: bool
     push_available: bool = False
+    features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class HealthOut(BaseModel):

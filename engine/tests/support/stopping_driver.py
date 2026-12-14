@@ -40,10 +40,14 @@ class StoppingDriver:
         self.applied.append("restore_focus")
         return None
 
-    def prepare_app(self, snapshot: Snapshot, step: Step) -> PreparedControl:
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("no menu or key_combo step in this test")
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         def act() -> None:
             self.applied.append(step.action)
             self._stop()

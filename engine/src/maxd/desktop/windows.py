@@ -59,7 +59,11 @@ def dialog_windows(ax: AX, root: object, window: object) -> tuple[object, ...]:
     return tuple(
         other
         for other in windows
-        if other != window and attribute(ax, other, "AXSubrole") == DIALOG_SUBROLE
+        if other != window
+        and (
+            attribute(ax, other, "AXSubrole") == DIALOG_SUBROLE
+            or attribute(ax, other, "AXRole") == DIALOG_SUBROLE
+        )
     )
 
 

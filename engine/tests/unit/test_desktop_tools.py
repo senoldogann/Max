@@ -64,10 +64,14 @@ class Driver:
             raise self.restore_error
         return self.restore_to
 
-    def prepare_app(self, snapshot: Snapshot, step: Step) -> PreparedControl:
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("no menu or key_combo step in this test")
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity(self.front, "AXButton", self.title, ()),
             lambda: self.applied.append(step.action),
