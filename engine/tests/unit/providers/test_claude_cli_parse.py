@@ -323,7 +323,7 @@ def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() ->
 def test_the_clis_own_web_search_is_never_offered(mcp_url: str | None) -> None:
     """Task 351: the CLI's WebSearch ran outside Max's gate, so the conversation was
     tainted only when the stream was parsed, after the model had read the results.
-    Search is Max's own ``web_search`` tool now; the built-in is in neither list."""
+    Search is Max's own ``web_search`` tool now; the built-in is only ever denied."""
     command = build_command(
         Path("/opt/homebrew/bin/claude"),
         Path("/data/.system-prompt-1.txt"),
@@ -337,7 +337,8 @@ def test_the_clis_own_web_search_is_never_offered(mcp_url: str | None) -> None:
     if mcp_url is not None:
         allowed = command[command.index("--allowedTools") + 1].split(",")
         assert allowed == ["mcp__max__*", "ToolSearch"]
-    assert not any("WebSearch" in part for part in command)
+    denied_at = command.index("--disallowedTools") + 1
+    assert not any("WebSearch" in part for at, part in enumerate(command) if at != denied_at)
 
 
 def test_a_recorded_cli_web_search_is_never_taken_for_max_web_search() -> None:

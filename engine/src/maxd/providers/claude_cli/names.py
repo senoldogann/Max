@@ -15,3 +15,9 @@ MCP_WAIT_MS = 720_000
 #: it explicitly. It is an internal lookup, never an owner-facing step: the
 #: parser drops its calls instead of emitting them as run events.
 TOOL_SEARCH_TOOL = "ToolSearch"
+
+#: The CLI's own web tools, denied outright (review-525-r1). ``--tools`` already
+#: leaves them out; the deny list keeps them out should a later CLI stop treating
+#: ``--tools`` as exhaustive, since a search must go through Max's ``web_search``.
+#: ``Agent`` stays off this list: sub-agents run through it.
+DISALLOWED_BUILT_INS = ("WebSearch", "WebFetch")

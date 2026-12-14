@@ -4,8 +4,9 @@ Pure: the page is text in, hits out. The lite page needs no key and no
 JavaScript; each result is a ``result-link`` anchor followed by a
 ``result-snippet`` cell. An anchor's address is DuckDuckGo's redirect
 (``//duckduckgo.com/l/?uddg=<address>``), so the real address is decoded
-from it. A hit whose address is not public http or https, or that points
-back at DuckDuckGo itself (an ad's click tracker), is dropped.
+from it. A hit whose address is not public http or https, points back at
+DuckDuckGo itself (an ad's click tracker), or carries a control character or
+whitespace (which could forge extra lines in the listing), is dropped.
 """
 
 import re
@@ -21,6 +22,9 @@ MAX_SNIPPET_CHARS = 400
 MAX_ADDRESS_CHARS = 500
 
 _SPACES = re.compile(r"\s+")
+#: A control character or whitespace: ``urlsplit`` drops newlines silently, so an
+#: address carrying one would pass the checks and break the listing's lines.
+_UNSAFE_ADDRESS = re.compile(r"[\x00-\x20\x7f\s]")
 _OWN_HOSTS = frozenset({"duckduckgo.com", "lite.duckduckgo.com", "html.duckduckgo.com"})
 #: Words only DuckDuckGo's bot check page carries, never a result page.
 _CHALLENGE_MARKERS = ("anomaly-modal", "anomaly.js", "challenge-form")
@@ -58,7 +62,7 @@ def result_address(href: str) -> str | None:
         return None
     if parts.scheme not in ("http", "https") or not host or host in _OWN_HOSTS:
         return None
-    if len(href) > MAX_ADDRESS_CHARS:
+    if len(href) > MAX_ADDRESS_CHARS or _UNSAFE_ADDRESS.search(href):
         return None
     return href
 

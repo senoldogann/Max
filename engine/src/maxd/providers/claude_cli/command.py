@@ -11,7 +11,12 @@ from pathlib import Path
 
 from maxd.model_choice import ModelChoice, choice_arguments
 from maxd.providers.base import ChatMessage
-from maxd.providers.claude_cli.names import MCP_TOKEN_ENV, MCP_WAIT_MS, TOOL_SEARCH_TOOL
+from maxd.providers.claude_cli.names import (
+    DISALLOWED_BUILT_INS,
+    MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
+    TOOL_SEARCH_TOOL,
+)
 
 #: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
 #: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
@@ -56,7 +61,8 @@ def build_command(
 
     Every tool the model acts with is Max's, over MCP: web search included, so its
     results pass Max's gate and taint hook (task 351), and the CLI's ``WebSearch``
-    is never in ``--tools``. The only built-in is ``ToolSearch`` (see
+    is never in ``--tools`` and is denied by ``--disallowedTools`` besides. The only
+    built-in is ``ToolSearch`` (see
     :data:`TOOL_SEARCH_TOOL`), for a run with Max's MCP tools, so the rarely used
     definitions stay deferred out of the prompt; it is both made available
     (``--tools``) and allowed (``--allowedTools``), since print mode denies any tool
@@ -80,6 +86,8 @@ def build_command(
         "--setting-sources",
         "",
         "--no-session-persistence",
+        "--disallowedTools",
+        ",".join(DISALLOWED_BUILT_INS),
     ]
     if stream_json_input:
         command.extend(["--input-format", "stream-json"])

@@ -16,8 +16,8 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.net.fetch import Fetched, FetchError, WebFetcher
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.approvals import ApprovalStore
-from maxd.store.policy import PolicyStore
-from maxd.web.search import SearchHit
+from maxd.store.policy import Choice, PolicyStore
+from maxd.web.search import SearchHit, lite_search_url
 from maxd.web.search_backend import DuckDuckGoLite, SearchError
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
@@ -117,13 +117,12 @@ def test_a_bad_query_is_refused_before_any_search(query: str) -> None:
     assert backend.asked == []
 
 
-def test_web_browsing_on_block_refuses_the_search(tmp_path: Path) -> None:
-    """Task 203 carried over: Block on Web browsing stopped the CLI's search; it now
-    refuses Max's own search at the gate, before any request leaves the Mac."""
+def _real_gate(tmp_path: Path, choice: Choice, timeout: float) -> tuple[ApprovalGate, Path]:
+    """A real ApprovalGate on an isolated database, with ``_RUN`` live on it."""
     database = tmp_path / "maxd.sqlite3"
     initialize_database(database)
     policy = PolicyStore(database)
-    policy.patch("web_browsing", "block", policy.read().revision)
+    policy.patch("web_browsing", choice, policy.read().revision)
     tokens = RunTokens()
     tokens.mint(_RUN)
     conversation = ConversationStore(database).create_conversation("search")
@@ -132,13 +131,59 @@ def test_web_browsing_on_block_refuses_the_search(tmp_path: Path) -> None:
             "INSERT INTO runs (id, conversation_id, status, created_at) VALUES (?, ?, ?, ?)",
             (_RUN.run_id, conversation.id, "running", "2026-12-14T00:00:00+00:00"),
         )
-    gate = ApprovalGate(ApprovalBroker(ApprovalStore(database), 30), tokens, policy)
+    return ApprovalGate(ApprovalBroker(ApprovalStore(database), timeout), tokens, policy), database
+
+
+class _LiteAddressBackend(_Backend):
+    """A backend that names the real search page, as DuckDuckGoLite does."""
+
+    def address(self, query: str) -> str:
+        return lite_search_url(query)
+
+
+def test_web_browsing_on_block_refuses_the_search(tmp_path: Path) -> None:
+    """Task 203 carried over: Block on Web browsing stopped the CLI's search; it now
+    refuses Max's own search at the gate, before any request leaves the Mac."""
+    gate, _ = _real_gate(tmp_path, "block", 600.0)
     backend = _Backend((_HIT,))
     marks = _Marks()
     result = _search(WebSearchTools(gate, backend, marks))
     assert result.is_error
     assert backend.asked == []
     assert marks.marked == []
+
+
+def test_web_browsing_on_ask_opens_a_card_naming_only_the_search_host(tmp_path: Path) -> None:
+    """review-525-r1 (finding 3): nothing pinned that Ask asks before a search, or that
+    the stored card names only DuckDuckGo's host and never the query."""
+    gate, database = _real_gate(tmp_path, "ask", 0.05)
+    backend = _LiteAddressBackend((_HIT,))
+    result = _search(WebSearchTools(gate, backend, _Marks()), "owner secret diagnosis")
+    assert result.is_error
+    assert backend.asked == []
+    cards = gate.broker.store.list(("expired",), 10)
+    assert [(card.tool, card.run_id) for card in cards] == [("web_search", _RUN.run_id)]
+    assert "lite.duckduckgo.com" in cards[0].summary
+    with sqlite3.connect(database) as connection:
+        stored = connection.execute("SELECT * FROM approvals").fetchall()
+    assert len(stored) == 1
+    assert not any("secret" in str(value) for value in stored[0])
+    assert not any("diagnosis" in str(value) for value in stored[0])
+
+
+def test_a_block_set_mid_run_refuses_the_next_search(tmp_path: Path) -> None:
+    """review-525-r1 (finding 3): the gate is asked on every call, so a Block set between
+    two searches of one run refuses the second before it reaches the search engine."""
+    gate, database = _real_gate(tmp_path, "allow", 600.0)
+    backend = _Backend((_HIT,))
+    tools = WebSearchTools(gate, backend, _Marks())
+    assert not _search(tools, "first").is_error
+    policy = PolicyStore(database)
+    policy.patch("web_browsing", "block", policy.read().revision)
+    result = _search(tools, "second")
+    assert result.is_error
+    assert "Blocked by permissions: web_browsing" in result.text
+    assert backend.asked == ["first"]
 
 
 class _Fetcher:
