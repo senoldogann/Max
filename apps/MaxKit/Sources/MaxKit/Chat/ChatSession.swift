@@ -188,6 +188,13 @@ public final class ChatSession {
     /// engine that has no features list: a scheduled event then reads
     /// as it does today, the owner's bubble.
     var engineHasScheduleHomeChat: Bool?
+    /// The engine's last version answer, kept so a guarded route's
+    /// client method can check its capability before sending (the
+    /// resume route, task 346). Nil before a version check.
+    var engineInfo: VersionOut?
+    /// The message whose cut-off run a resume call is in flight for, so
+    /// a second tap sends no second one and its button spins.
+    public internal(set) var resumingMessageID: UUID?
     /// The message a feed row or a finished run's push asked the chat
     /// to scroll to, resolved when its conversation opened; nil when
     /// the open named no run or the transcript holds no such turn.

@@ -25,11 +25,10 @@ from maxd.agent.prompt import (
 from maxd.memory.files import MemoryContents
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
-from maxd.settings import ProviderName
 
 
 def prompt_template_text() -> str:
-    """Every prompt this module can build, on fixed inputs: each provider's base
+    """Every prompt this module can build, on fixed inputs: the base
     prompt, the tool-free one, the soul and memory fences, the context block,
     the current-time line and the scheduled-run frame as joined onto a turn, every
     approval mode, and the weekday and month names. The memory inputs include
@@ -42,7 +41,7 @@ def prompt_template_text() -> str:
         f"soul {tag_like}", over_budget_memory, "00000000000000aa", "00000000000000bb"
     )
     context = context_block(moment, "Europe/Istanbul", "tr-TR")
-    bases = [base_system_prompt(name) for name in get_args(ProviderName.__value__)]
+    bases = [base_system_prompt()]
     modes: tuple[ApprovalMode | None, ...] = (*get_args(ApprovalMode.__value__), None)
     bases.extend(chat_working_prompt(base, mode) for base in tuple(bases) for mode in modes)
     prompts = [build_system_prompt(base, contents, context) for base in bases]
