@@ -39,7 +39,7 @@ public struct LiveBrowserStreamState: Sendable, Equatable {
     /// a stale frame: the last page stays on screen only while a page is
     /// showing, never as a white frame with a Live caption.
     public var display: LiveBrowserDisplayState {
-        if isEnded { return .ended(endedError) }
+        if isEnded { return .ended(error: endedError) }
         if isReconnecting { return .reconnecting }
         if isIdle { return .idle }
         if hasFrame { return .live }
