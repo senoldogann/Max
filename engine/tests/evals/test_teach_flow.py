@@ -83,6 +83,10 @@ def _auth(token: str) -> dict[str, str]:
 
 
 async def _start(local: AsyncClient, phone: AsyncClient, local_token: str) -> str:
+    for client in (local, phone):
+        version = await client.get("/v1/version")
+        assert version.status_code == 200
+        assert "browser_teach" in version.json()["features"]
     assert (await phone.get("/v1/browser-teach")).status_code == 200
     assert (await phone.post("/v1/browser-teach/start")).status_code == 404
     assert (await local.post("/v1/browser-teach/start", headers=phone.headers)).status_code == 403

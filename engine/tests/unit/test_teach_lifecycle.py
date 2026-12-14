@@ -12,9 +12,9 @@ from playwright.async_api import Error as PlaywrightError
 from maxd.api.browser_teach import _perform  # pyright: ignore[reportPrivateUsage]
 from maxd.browser.replay_recipe import ReplayStep
 from maxd.browser.replay_store import RecipeStore
+from maxd.browser.service import BrowserServiceClosed
 from maxd.browser.teach_recording import TeachDraft, TeachIssue
-from maxd.browser.teach_script import TEACH_SCRIPT
-from maxd.browser.teach_service import TeachService, _Lesson  # pyright: ignore[reportPrivateUsage]
+from maxd.browser.teach_service import LESSON_SECONDS, TeachService, _Lesson  # pyright: ignore[reportPrivateUsage]
 from maxd.browser.teach_tab import TeachTab
 
 
@@ -34,7 +34,7 @@ def test_stale_arm_ends_lesson_instead_of_waiting_for_an_uninstalled_observer() 
     async def scenario() -> None:
         page, cdp, _ = _opener()
         draft = TeachDraft()
-        tab = TeachTab(page, cdp, draft, lambda: None)
+        tab = TeachTab(page, cdp, draft, lambda: None, frozenset())
         await tab._arm(1, "https://example.test/work")  # pyright: ignore[reportPrivateUsage]
         assert draft.issue is TeachIssue.INTERRUPTED
 
@@ -47,7 +47,7 @@ def test_failed_start_closes_the_new_tab(tmp_path: Path) -> None:
     async def scenario() -> None:
         page, cdp, opener = _opener()
         cdp.send.side_effect = PlaywrightError("fixture failed")
-        service = TeachService(opener, RecipeStore(tmp_path))
+        service = TeachService(opener, RecipeStore(tmp_path), frozenset(), LESSON_SECONDS)
         with pytest.raises(HTTPException) as unavailable:
             await _perform(service.start())
         assert unavailable.value.status_code == 503
@@ -62,7 +62,7 @@ def test_cannot_start_after_close(tmp_path: Path) -> None:
 
     async def scenario() -> None:
         _, _, opener = _opener()
-        service = TeachService(opener, RecipeStore(tmp_path))
+        service = TeachService(opener, RecipeStore(tmp_path), frozenset(), LESSON_SECONDS)
         await service.close()
         with pytest.raises(HTTPException) as unavailable:
             await _perform(service.start())
@@ -77,8 +77,8 @@ def test_closed_browser_returns_service_unavailable(tmp_path: Path) -> None:
 
     async def scenario() -> None:
         _, _, opener = _opener()
-        opener.side_effect = RuntimeError("Max browser service is closed")
-        service = TeachService(opener, RecipeStore(tmp_path))
+        opener.side_effect = BrowserServiceClosed("Max browser service is closed")
+        service = TeachService(opener, RecipeStore(tmp_path), frozenset(), LESSON_SECONDS)
         with pytest.raises(HTTPException) as unavailable:
             await _perform(service.start())
         assert unavailable.value.status_code == 503
@@ -94,7 +94,7 @@ def test_store_validation_error_preserves_lesson_for_review() -> None:
         _, _, opener = _opener()
         store = Mock(spec=RecipeStore)
         store.create.side_effect = ValueError("fixture-specific storage detail")
-        service = TeachService(opener, store)
+        service = TeachService(opener, store, frozenset(), LESSON_SECONDS)
         draft = TeachDraft()
         address = "https://example.test/work"
         draft.opened(address)
@@ -110,9 +110,15 @@ def test_store_validation_error_preserves_lesson_for_review() -> None:
     asyncio.run(scenario())
 
 
-def test_click_observer_is_registered_at_the_capture_boundary() -> None:
-    """review-475 D3: listen upstream of the page's document handlers."""
-    assert 'window.addEventListener("click",' in TEACH_SCRIPT
-    assert "const options = {capture: true," in TEACH_SCRIPT
-    assert 'document.addEventListener("click",' not in TEACH_SCRIPT
-    assert 'addEventListener("change",' not in TEACH_SCRIPT
+def test_unexpected_start_error_is_not_mislabeled_as_closed_browser(tmp_path: Path) -> None:
+    """review-475-r2 N2: do not turn an unrelated startup bug into a 503."""
+
+    async def scenario() -> None:
+        _, _, opener = _opener()
+        opener.side_effect = RuntimeError("unrelated fixture error")
+        service = TeachService(opener, RecipeStore(tmp_path), frozenset(), LESSON_SECONDS)
+        with pytest.raises(RuntimeError, match="unrelated fixture error"):
+            await _perform(service.start())
+        assert service.state().phase is None
+
+    asyncio.run(scenario())

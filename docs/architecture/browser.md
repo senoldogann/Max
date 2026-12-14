@@ -182,10 +182,11 @@ keeps it under the name you choose. **Discard recording** saves nothing.
 The iPhone shows the lesson's status and asks you to continue on the Mac.
 There is no model-facing recording tool.
 
-The first release records clicks on simple, unique controls in one top-frame
-page. Form filling and label clicks are not supported. A navigation, frame,
-unsupported control, popup, file upload, paste, or field interaction stops
-the lesson without saving any of it. Values, keystrokes, filenames, cookies,
+The first release records direct pointer clicks on simple, unique controls in
+one top-frame page. Keyboard activation, form input (including inside page
+components), and label or unknown clicks are not supported. These interactions,
+navigation, frames, popups, file uploads, or paste stop the lesson without saving
+any of it. Values, keystrokes, filenames, cookies,
 and secret field names aren't collected.
 The preview shows types of steps, not page text. Only the canonical page
 address and target digests are kept in the existing recipe format. An

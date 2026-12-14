@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from maxd.browser.driver.read import close_pages
 from maxd.browser.replay_store import RecipeStore
+from maxd.browser.service import BrowserServiceClosed
 from maxd.browser.teach_recording import TeachDraft, TeachIssue, TeachPhase
 from maxd.browser.teach_tab import TeachTab
 
@@ -54,8 +55,8 @@ class TeachService:
         self,
         open_tab: Callable[[], Awaitable[tuple[Page, CDPSession]]],
         recipes: RecipeStore,
-        engine_ports: frozenset[int] = frozenset(),
-        seconds: float = LESSON_SECONDS,
+        engine_ports: frozenset[int],
+        seconds: float,
     ) -> None:
         self._open_tab = open_tab
         self._recipes = recipes
@@ -93,7 +94,7 @@ class TeachService:
             async with asyncio.timeout(15):
                 try:
                     page, cdp = await self._open_tab()
-                except RuntimeError as error:
+                except BrowserServiceClosed as error:
                     raise TeachUnavailable from error
                 active = _Lesson(uuid4().hex, TeachDraft())
                 active.tab = TeachTab(

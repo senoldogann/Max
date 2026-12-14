@@ -196,14 +196,27 @@ TEACH_SCRIPT = r"""
     }).catch(() => fail("interrupted"));
   }
 
+  function listening(event) {
+    return event.isTrusted && !stopped && !!banner;
+  }
+
   window.addEventListener("click", event => {
-    if (!event.isTrusted || stopped || !banner || !(event.target instanceof Element)) return;
+    if (!listening(event)) return;
+    if (event.detail === 0 || !(event.target instanceof Element) ||
+        event.composedPath()[0] !== event.target) {
+      fail("ambiguous");
+      return;
+    }
     const node = event.target.closest(candidates);
-    if (!node) return;
-    // Never infer an action on a separate control from its label.
-    if (node instanceof HTMLLabelElement) { fail("ambiguous"); return; }
+    if (!node || node instanceof HTMLLabelElement) {
+      // Neither a click on an unknown surface nor indirection through a
+      // label can become a verified action.
+      fail("ambiguous");
+      return;
+    }
     const issue = fieldIssue(node) || (node.closest(editable) ? "ambiguous" : "");
     if (issue) { fail(issue); return; }
+    if (node !== event.target) { fail("ambiguous"); return; }
     observeClick(node);
     if (!stopped && node instanceof HTMLButtonElement && node.type === "submit" && node.form) {
       justClickedSubmitter = node;
@@ -211,12 +224,26 @@ TEACH_SCRIPT = r"""
     }
   }, options);
 
-  // A field reached by keyboard is also out of scope. Never read which key.
+  function fieldFromPath(event) {
+    return event.composedPath().find(node => node instanceof Element && node.matches(editable));
+  }
+
+  // Nothing here reads a key, text, value, input type or clipboard data from
+  // an event. A closed component can hide the actual field, so any trusted
+  // input event stops the recording, even when only its host is visible.
   window.addEventListener("keydown", event => {
-    if (!event.isTrusted || stopped || !banner || !(event.target instanceof Element)) return;
-    const field = event.target.closest(editable);
+    if (!listening(event)) return;
+    const field = fieldFromPath(event);
     if (field) fail(fieldIssue(field) || "ambiguous");
   }, options);
+
+  function refuseInput(event) {
+    if (!listening(event)) return;
+    const field = fieldFromPath(event);
+    fail((field && fieldIssue(field)) || "ambiguous");
+  }
+  window.addEventListener("beforeinput", refuseInput, options);
+  window.addEventListener("input", refuseInput, options);
 
   // A page may upload from a drop without touching a file input. Do not
   // inspect its transfer or clipboard; a recording containing one is incomplete.

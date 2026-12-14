@@ -26,6 +26,10 @@ HANDOFF_KEEP_SECONDS = 600.0
 CLOSE_TIMEOUT_SECONDS = 7.0
 
 
+class BrowserServiceClosed(RuntimeError):
+    """The browser service has already shut down."""
+
+
 class BrowserService:
     def __init__(
         self,
@@ -65,7 +69,7 @@ class BrowserService:
     async def session(self) -> ChromeSession:
         async with self._lifecycle:
             if self._closed:
-                raise RuntimeError("Max browser service is closed")
+                raise BrowserServiceClosed("Max browser service is closed")
             await self._session.start()
             return self._session
 

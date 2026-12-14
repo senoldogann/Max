@@ -35,7 +35,7 @@ class TeachTab:
         cdp: CDPSession,
         draft: TeachDraft,
         on_change: Callable[[], None],
-        engine_ports: frozenset[int] = frozenset(),
+        engine_ports: frozenset[int],
     ) -> None:
         self.page = page
         self.cdp = cdp
