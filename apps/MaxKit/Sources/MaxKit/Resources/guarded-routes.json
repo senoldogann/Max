@@ -1,0 +1,10 @@
+[
+  {
+    "route": "GET /v1/schedules/hold",
+    "capability": "scheduler_hold"
+  },
+  {
+    "route": "PUT /v1/schedules/hold",
+    "capability": "scheduler_hold"
+  }
+]

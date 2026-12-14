@@ -65,7 +65,9 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
-#: is listed, so adding such a route needs no API version bump.
+#: is listed, so adding such a route needs no API version bump once MaxKit's
+#: guarded-routes.json names it (docs/architecture/guarded-routes.md). The
+#: contract gate reads these names with ``ast``: keep this a literal tuple.
 #: ``live_remote_input``: the live socket takes the owner's
 #: pointer, wheel and key batches for a held run, and the finish-step
 #: take-over. An app sends them only when this name is listed.
