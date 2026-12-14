@@ -5324,6 +5324,13 @@
         "title": "ScheduleCreate",
         "description": "The create body: a Full Auto schedule carries a device proof.\n\nCreating in ``full_auto`` is a loosening (``docs/device-proof.md``\nsection 4): the proof rides beside the spec, never inside the\nstored row, so ``ScheduleOut`` does not carry it back."
       },
+      "ScheduleCreator": {
+        "type": "string",
+        "enum": [
+          "owner",
+          "agent"
+        ]
+      },
       "ScheduleKind": {
         "type": "string",
         "enum": [
@@ -5475,6 +5482,21 @@
               }
             ],
             "title": "Conversation Id"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/ScheduleCreator",
+            "default": "owner"
+          },
+          "source_conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Conversation Id"
           }
         },
         "additionalProperties": false,
