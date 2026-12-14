@@ -5,7 +5,8 @@ Ported from Dot's ``src/dotagent/web/text.py`` (f220a1e) and cut down to what
 ``hidden`` attribute, ``aria-hidden``, inline ``display:none`` and
 ``visibility:hidden``/``collapse``, furniture tags), as ``html.parser``
 reads it; parser and CSS tricks and tag-soup corners of the tree builder
-(adoption agency, foster parenting, frameset, nested foreign content) are not covered.
+(adoption agency, where foster-parented content is placed, frameset, nested
+foreign content) are not covered.
 Hiding by a stylesheet class or by script is not seen either, so this is a
 cleaner of page furniture and not the defence against injected instructions
 (conversation taint is). The page is data: nothing here follows a link, runs

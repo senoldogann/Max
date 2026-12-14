@@ -29,6 +29,11 @@ _BOUNDARY_KINDS = ("scope", "table", "li", "dt")
 # the table itself.
 _ROW_CONTEXT = ("table", "tbody", "thead", "tfoot", "tr")
 _SECTION_CONTEXT = ("table", "tbody", "thead", "tfoot")
+# The HTML elements whose innermost index the table rules ask for: the
+# contexts above, plus the cell and caption a nested table may sit in.
+# An index list per name, so a foreign ``tr``/``tbody`` is never taken
+# for a table context and no question walks the stack.
+_HTML_TABLE_INDEXED = (*_ROW_CONTEXT, "td", "th", "caption")
 
 
 class StackMixin:
@@ -44,6 +49,7 @@ class StackMixin:
         self._foreign_roots: list[int] = []
         self._html_at: list[int] = []
         self._html_template_at: list[int] = []
+        self._html_table_at: dict[str, list[int]] = {name: [] for name in _HTML_TABLE_INDEXED}
         self._hidden_formatting_at: list[int] = []
         self._open: Counter[str] = Counter()
         self._overflow: Counter[str] = Counter()
@@ -124,6 +130,8 @@ class StackMixin:
             self._html_at.append(index)
             if tag == "template":
                 self._html_template_at.append(index)
+            if tag in self._html_table_at:
+                self._html_table_at[tag].append(index)
         if hidden_formatting:
             self._hidden_formatting_at.append(index)
         if tag in _rules.SPECIAL_TAGS:
@@ -167,6 +175,11 @@ class StackMixin:
         positions = self._positions.get(tag)
         return positions[-1] if positions else None
 
+    def _innermost_html(self, tag: str) -> int | None:
+        """The innermost open HTML element named ``tag`` (table rules only)."""
+        indices = self._html_template_at if tag == "template" else self._html_table_at[tag]
+        return indices[-1] if indices else None
+
     def _boundary_above(self, index: int, kind: str) -> bool:
         """Whether a boundary element of scope ``kind`` is open above ``index``."""
         boundaries = self._boundaries[kind]
@@ -203,6 +216,9 @@ class StackMixin:
         for boundaries in self._boundaries.values():
             while boundaries and boundaries[-1] >= index:
                 boundaries.pop()
+        for indices in self._html_table_at.values():
+            while indices and indices[-1] >= index:
+                indices.pop()
         for indices in (
             self._special_at,
             self._foreign_roots,
@@ -234,6 +250,17 @@ class StackMixin:
             return
         candidate = self._foreign_root()
         if candidate is not None:
+            # Pop until an HTML element or an integration point is the
+            # parent: an ``svg`` root under a plain ``annotation-xml``
+            # takes the ``math`` around it with it, as a browser does.
+            root = len(self._foreign_roots) - 1
+            while (
+                root > 0
+                and self._namespace[candidate - 1] != "html"
+                and not self._integration[candidate - 1]
+            ):
+                root -= 1
+                candidate = self._foreign_roots[root]
             self._pop_through(candidate, cause=tag)
 
     def _clear_to_table_context(self, tag: str) -> None:
@@ -249,13 +276,34 @@ class StackMixin:
         names = (
             _ROW_CONTEXT if tag in {"td", "th"} else _SECTION_CONTEXT if tag == "tr" else ("table",)
         )
-        found = [at for name in names if (at := self._innermost(name)) is not None]
+        found = [at for name in names if (at := self._innermost_html(name)) is not None]
         if not found:
             return
         context = max(found)
         if context < len(self._stack) - 1 and not self._boundary_above(context, "table"):
             self._close_anchor(context + 1)
             self._pop_through(context + 1, cause=tag)
+
+    def _close_table_in_table(self) -> None:
+        """A ``table`` start tag in table context closes the open table.
+
+        In a cell, a caption or a template a nested table stays nested,
+        as in a browser; anywhere else inside a table (its sections and
+        rows included) the second table ends the first, so what follows
+        is body content and not foster-parented table content.
+        """
+        table = self._innermost_html("table")
+        if table is None:
+            return
+        inner = [
+            at
+            for name in ("td", "th", "caption", "template")
+            if (at := self._innermost_html(name)) is not None
+        ]
+        if inner and max(inner) > table:
+            return
+        self._close_anchor(table)
+        self._pop_through(table, cause="table")
 
     def _close_head(self, tag: str) -> None:
         """Body content ends an unclosed head, as a browser does."""
@@ -281,6 +329,8 @@ class StackMixin:
             if tag == "optgroup" and self._open["select"] and self._stack[-1:] == ["optgroup"]:
                 self._pop_through(len(self._stack) - 1, cause=tag)
             return
+        if tag == "table":
+            self._close_table_in_table()
         closable = _rules.IMPLIED_END.get(tag)
         if closable is None:
             return
@@ -301,7 +351,7 @@ class StackMixin:
                     index, frozenset({"button"})
                 )
             if stopped:
-                return
+                break
             self._close_anchor(index)
             self._pop_through(index, cause=tag)
         if kind == "table":
