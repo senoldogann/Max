@@ -49,7 +49,9 @@ extension MacRootView {
         MacNotRunningScreen(problem: .notAnswering, isRetrying: isRetrying, onTryAgain: retry)
     }
 
-    /// The live chat with its inspector and the one toolbar toggle for it.
+    /// The live chat with its inspector. The panel's one toggle sits on the
+    /// window toolbar (`MacRootView`), so it stays at the trailing edge in
+    /// both states.
     private func liveChat(
         session: ChatSession, live: LiveViewModel, desktop: DesktopLiveViewModel, client: MaxClient
     ) -> some View {
@@ -72,9 +74,6 @@ extension MacRootView {
                 ToolbarItem(placement: .primaryAction) {
                     ChatShareControl(session: session)
                 }
-                ToolbarItem(placement: .primaryAction) {
-                    inspectorToggle
-                }
             }
             .inspector(isPresented: $showInspector) {
                 MacInspector(
@@ -89,23 +88,6 @@ extension MacRootView {
                 )
                 .inspectorColumnWidth(min: 300, ideal: 360)
             }
-    }
-
-    /// Shows or hides the inspector; the badge counts approvals waiting.
-    private var inspectorToggle: some View {
-        Button {
-            toggleInspector()
-        } label: {
-            Label {
-                Text(showInspector ? "Hide panel" : "Show panel")
-            } icon: {
-                MaxIcon.panelRight.image
-            }
-        }
-        .keyboardShortcut("i", modifiers: [.command, .option])
-        .help(showInspector ? "Hide panel" : "Show panel")
-        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
-        .badge(approvalNotifier.pendingCount)
     }
 
     /// The chat on its cached history. Its own line under the composer
@@ -184,5 +166,46 @@ extension MacRootView {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// New chat: opens a new conversation in the Chat destination and
+    /// refreshes the list, so the chat it replaced shows up there.
+    var newChatButton: some View {
+        Button {
+            startNewChat()
+        } label: {
+            Label {
+                Text("New chat")
+            } icon: {
+                MaxIcon.squarePen.image
+            }
+        }
+        .keyboardShortcut("n", modifiers: .command)
+        .help("New chat")
+        .accessibilityLabel("New chat")
+    }
+    /// The inspector belongs to the chat: its toggle shows while a live chat
+    /// is the column on screen, and rides at the trailing edge of the toolbar
+    /// in both of the panel's states.
+    var showsInspectorToggle: Bool {
+        guard selection == .chat, case .ready = connection else { return false }
+        return true
+    }
+    /// The one toolbar toggle for the right panel, at the trailing edge of the
+    /// toolbar next to it. The badge counts approvals waiting.
+    var inspectorToggle: some View {
+        Button {
+            toggleInspector()
+        } label: {
+            Label {
+                Text(showInspector ? "Hide panel" : "Show panel")
+            } icon: {
+                MaxIcon.panelRight.image
+            }
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .help(showInspector ? "Hide panel" : "Show panel")
+        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
+        .badge(approvalNotifier.pendingCount)
     }
 }
