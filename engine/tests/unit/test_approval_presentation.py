@@ -232,3 +232,29 @@ def test_a_fill_secret_card_names_the_saved_login_not_a_control() -> None:
     # The card survives the store's round trip unchanged.
     saved: JsonObject = {"presentation": presentation_json(card)}
     assert presentation_from_stored("fill_secret", "web_browsing", saved) == card
+
+
+def test_a_cross_site_upload_card_names_where_the_download_came_from() -> None:
+    """Task 398: a run download given to another site asks with both
+    sites on the card, one Downloaded from row per distinct origin;
+    an origin Max does not know reads as unknown, never as the site
+    receiving the file. Fails before the fix: the target carries no
+    download origin and the card has no such row."""
+    card = approval_presentation(
+        "browser_upload",
+        "send",
+        ToolTarget(
+            "https://other.example",
+            "upload",
+            "file chooser",
+            "statement.csv, notes.csv, mystery.csv",
+            downloaded_from=("https://bank.example", None),
+        ),
+    )
+    rows = [(detail.label, detail.value) for detail in card.details]
+    assert ("Site", "https://other.example") in rows
+    assert [value for label, value in rows if label == "Downloaded from"] == [
+        "https://bank.example",
+        "unknown site",
+    ]
+    assert ("Files", "statement.csv, notes.csv, mystery.csv") in rows

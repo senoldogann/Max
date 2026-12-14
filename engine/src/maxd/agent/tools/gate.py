@@ -33,6 +33,10 @@ class ToolTarget:
     fill_entry_label: str | None = None
     fill_username: str | None = None
     fill_field_ref: str | None = None
+    #: For a browser_upload of files the run downloaded: the origin
+    #: each file came from, distinct, in file order. ``None``
+    #: is a download whose origin Max does not know (task 398).
+    downloaded_from: tuple[str | None, ...] = ()
 
     @classmethod
     def fill_secret(
