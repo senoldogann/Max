@@ -7,6 +7,7 @@ lock: one browser, one profile. No clipboard access: text is one input event.
 """
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Sequence
 from types import TracebackType
 
@@ -19,6 +20,7 @@ from maxd.browser.driver.act import parse_snapshot_refs, run_steps, validate_ste
 from maxd.browser.driver.check import pass_human_check
 from maxd.browser.driver.check_logic import CheckOutcome, Reading
 from maxd.browser.driver.check_scan import find_checks
+from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
@@ -45,6 +47,8 @@ from maxd.local_network import is_engine_url
 CONTEXT_CLOSE_TIMEOUT_SECONDS = 5.0
 DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
+_LOG = logging.getLogger(__name__)
+
 
 class ChromeSession:
     """A Playwright persistent context on a given profile directory.
@@ -66,6 +70,14 @@ class ChromeSession:
         self._events = PageEvents(self._on_popup)
         self._files = RunFiles(config, lambda run_id, text: self._events.note(run_id, text))
         self._issued_refs: dict[str, dict[str, ElementRef]] = {}
+        #: The extensions a run loaded, loaded again at each start (task 560).
+        self._extensions = ExtensionLoader(config.profile_dir, self._open_browser_cdp)
+        self._browser_cdp: CDPSession | None = None
+
+    @property
+    def extensions(self) -> ExtensionLoader:
+        """The extensions of this profile (task 560)."""
+        return self._extensions
 
     async def __aenter__(self) -> "ChromeSession":
         await self.start()
@@ -137,6 +149,12 @@ class ChromeSession:
         self._startup_page = startup
         if startup is not None:
             startup.on("crash", self._mark_crashed)
+        # The extensions the owner approved load again at each start; one that
+        # will not is logged, never a failed start (task 560).
+        try:
+            await self._extensions.reload_at_start()
+        except BrowserDriverError as error:
+            _LOG.warning("browser_extensions_start_failed", extra={"error": str(error)})
 
     def _browser_up(self) -> bool:
         context = self._context
@@ -185,13 +203,29 @@ class ChromeSession:
         self._playwright = None
         self._issued_refs = {}
         self._crashed = []
+        cdp, self._browser_cdp = self._browser_cdp, None
         self._events = PageEvents(self._on_popup)
         self._files.clear()
         # The context close takes every page with it, so no per-tab round trips.
+        if cdp is not None:
+            await bounded_step("browser_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
         if context is not None:
             await bounded_step("context_close", context.close(), CONTEXT_CLOSE_TIMEOUT_SECONDS)
         if playwright is not None:
             await bounded_step("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_SECONDS)
+
+    async def _open_browser_cdp(self) -> CDPSession:
+        """A browser-level CDP session (the ``Extensions`` domain's target),
+        made on first use and detached at close. Never takes the session lock:
+        the start path calls it while it holds it."""
+        if self._browser_cdp is not None:
+            return self._browser_cdp
+        context = self._context
+        browser = context.browser if context is not None else None
+        if browser is None:
+            raise BrowserDriverError("the browser is closed or has not started")
+        self._browser_cdp = await browser.new_browser_cdp_session()
+        return self._browser_cdp
 
     async def close_page(self, run_id: str) -> None:
         """Close the run's own tab, if it still has one."""

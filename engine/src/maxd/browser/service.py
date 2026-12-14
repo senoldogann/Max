@@ -4,6 +4,7 @@ import asyncio
 import logging
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.view import BrowserView
 from maxd.live.handoff import OwnerControl
 
@@ -74,6 +75,11 @@ class BrowserService:
     def handoff_count(self) -> int:
         """How many ended runs still hold their tab open for the owner."""
         return len(self._keep)
+
+    @property
+    def extensions(self) -> ExtensionLoader:
+        """The unpacked extensions of Max's profile (task 560)."""
+        return self._session.extensions
 
     def has_tab(self, run_id: str) -> bool:
         """Whether this run still owns a tab."""

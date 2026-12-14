@@ -92,4 +92,9 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "calendar_events",
         "reminders_list",
         "web_fetch",
+        # Task 560: an extension is loaded on request, so its three tools wait
+        # behind the ToolSearch lookup like the rest of the deferred set.
+        "browser_extension_load",
+        "browser_extension_list",
+        "browser_extension_remove",
     }

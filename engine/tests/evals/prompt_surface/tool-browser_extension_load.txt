@@ -1,0 +1,21 @@
+{
+  "name": "browser_extension_load",
+  "description": "Load an unpacked Chrome extension, from the folder that holds its manifest.json, into Max's own browser. It runs in every tab from then on. The owner approves the install and, separately, whether Max loads it again at each start; without that second approval it is gone at the next start. Chrome runs a copy of the folder, so load it again after changing the folder.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "path": {
+        "description": "The extension's folder, holding its manifest.json; an absolute path.",
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Path",
+        "type": "string"
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "title": "_Load",
+    "type": "object"
+  }
+}
