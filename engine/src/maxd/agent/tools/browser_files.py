@@ -288,7 +288,7 @@ class BrowserFileTools:
         # and filled secret field; if the mask cannot be built
         # the screenshot is refused rather than taken unmasked.
         try:
-            session = await self._browser.session()
+            session = await self._browser.session_for(run.run_id)
             snapshot = await session.approved_snapshot(run.run_id, approved)
             approved.verify(snapshot.url, snapshot.served_from)
         except BrowserDriverError as error:

@@ -87,7 +87,7 @@ def test_bad_stream_excerpt_is_redacted_before_logging(
 
 
 class _BrokenBrowser(BrowserService):
-    async def session(self) -> ChromeSession:
+    async def session_for(self, run_id: str) -> ChromeSession:
         raise PlaywrightError(f"Browser operation timed out; filled {_PRIVATE_INPUT}")
 
 

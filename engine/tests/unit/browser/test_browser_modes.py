@@ -1,24 +1,34 @@
 """Unit tests: browser modes, attach endpoint reading, pool (task 554).
 
 Ported with Dot's attach.py/modes.py/pool.py at c72dfdb3e. The attach path
-is proven against a fake DevToolsActivePort file and a listening socket;
-attaching to a real owner's Chrome is a live check on the owner's Mac.
+is proven against a fake DevToolsActivePort file and a fake Chrome
+``/json/version`` listener; attaching to a real owner's Chrome is a live
+check on the owner's Mac. The identity checks (the lock's pid is Chrome
+for the data directory, the listener is that Chrome) are the task 554
+review fixes: a stale lock or a reused port must never see the secret
+endpoint path.
 """
 
 import asyncio
 import json
 import os
 import socket
+import threading
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
 import pytest
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.driver import attach as attach_module
 from maxd.browser.driver.attach import (
     AttachError,
     endpoint_url,
     inspect_chrome,
+    is_chrome_for,
     parse_port_file,
     read_debug_endpoint,
     redact_endpoint,
@@ -37,6 +47,58 @@ def _fake_chrome_dir(tmp_path: Path, port: int) -> Path:
         f"{port}\n/devtools/browser/secret-path\n", encoding="utf-8"
     )
     return data_dir
+
+
+@contextmanager
+def _fake_version_server(
+    body: Callable[[int], dict[str, object]] | None, seen: list[str]
+) -> Generator[int]:
+    """A loopback listener answering ``/json/version`` with ``body`` (task 554).
+
+    ``seen`` collects every request path, so a test can prove the secret
+    endpoint path was never sent to a listener that is not Chrome.
+    """
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            answer = body(server.server_address[1]) if body is not None else None
+            payload = b"not chrome" if answer is None else json.dumps(answer).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield cast(tuple[str, int], server.server_address)[1]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def _chrome_command(data_dir: Path) -> str:
+    return (
+        f"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome --user-data-dir={data_dir}"
+    )
+
+
+def _holder(data_dir: Path) -> Callable[[int], str]:
+    """A fake ``_process_command``: the lock's pid is Chrome on ``data_dir``."""
+    return lambda pid: _chrome_command(data_dir)
+
+
+def _version_body(port: int, path: str = "/devtools/browser/secret-path") -> dict[str, object]:
+    return {
+        "Browser": "Chrome/144.0.0.0",
+        "webSocketDebuggerUrl": f"ws://127.0.0.1:{port}{path}",
+    }
 
 
 def test_parse_port_file_reads_port_and_path() -> None:
@@ -66,16 +128,20 @@ def test_parse_port_file_refuses_a_broken_file(text: str) -> None:
         parse_port_file(text, Path("DevToolsActivePort"))
 
 
-def test_read_debug_endpoint_from_a_fake_port_file(tmp_path: Path) -> None:
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        port = cast(tuple[str, int], listener.getsockname())[1]
-        data_dir = _fake_chrome_dir(tmp_path, port)
+def test_read_debug_endpoint_from_a_fake_port_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[str] = []
+    data_dir = tmp_path / "Chrome"
+    monkeypatch.setattr(attach_module, "_process_command", _holder(data_dir))
+    with _fake_version_server(lambda port: _version_body(port), seen) as port:
+        _fake_chrome_dir(tmp_path, port)
         endpoint = read_debug_endpoint(data_dir)
         assert endpoint.port == port
         state = inspect_chrome(data_dir)
         assert (state.running, state.remote_debugging, state.port) == (True, True, port)
+    # Only the identity probe was sent; it names no secret.
+    assert seen == ["/json/version", "/json/version"]
 
 
 def test_attach_refuses_when_chrome_is_not_running(tmp_path: Path) -> None:
@@ -85,16 +151,96 @@ def test_attach_refuses_when_chrome_is_not_running(tmp_path: Path) -> None:
     assert (state.running, state.remote_debugging, state.port) == (False, False, None)
 
 
-def test_attach_refuses_a_stale_port_file(tmp_path: Path) -> None:
-    # Chrome running (the lock names this process) but nothing listens on
-    # the named port: remote debugging is off, and the error says how.
+def test_attach_refuses_a_stale_port_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Chrome running but nothing listens on the named port: remote
+    # debugging is off, and the error says how.
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = cast(tuple[str, int], probe.getsockname())[1]
     data_dir = _fake_chrome_dir(tmp_path, port)
+    monkeypatch.setattr(attach_module, "_process_command", _holder(data_dir))
     with pytest.raises(AttachError, match="does not allow remote debugging"):
         read_debug_endpoint(data_dir)
     assert inspect_chrome(data_dir).remote_debugging is False
+
+
+def test_attach_refuses_a_reused_lock_pid(tmp_path: Path) -> None:
+    """Task 554 review: a stale SingletonLock whose pid was reused by a
+    non-Chrome process must not be treated as the owner's Chrome, even
+    with a listener on the port file's port. The lock here names this
+    test process, which is not Chrome."""
+    seen: list[str] = []
+    with _fake_version_server(lambda port: _version_body(port), seen) as port:
+        data_dir = _fake_chrome_dir(tmp_path, port)
+        with pytest.raises(AttachError, match="Chrome is not running"):
+            read_debug_endpoint(data_dir)
+        assert inspect_chrome(data_dir).running is False
+    assert seen == []
+
+
+def test_attach_refuses_chrome_for_another_data_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 554 review: the lock's pid is Chrome, but for another data
+    directory, so its port file is not this Chrome's to trust."""
+    seen: list[str] = []
+    with _fake_version_server(lambda port: _version_body(port), seen) as port:
+        data_dir = _fake_chrome_dir(tmp_path, port)
+        monkeypatch.setattr(
+            attach_module,
+            "_process_command",
+            _holder(tmp_path / "OtherChrome"),
+        )
+        with pytest.raises(AttachError, match="Chrome is not running"):
+            read_debug_endpoint(data_dir)
+    assert seen == []
+
+
+def test_attach_refuses_a_fake_non_chrome_listener(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 554 review: a reused port answered by a non-Chrome process
+    is refused, and the secret endpoint path is never sent to it."""
+    seen: list[str] = []
+    data_dir = tmp_path / "Chrome"
+    monkeypatch.setattr(attach_module, "_process_command", _holder(data_dir))
+    with _fake_version_server(None, seen) as port:
+        _fake_chrome_dir(tmp_path, port)
+        with pytest.raises(AttachError, match="does not allow remote debugging"):
+            read_debug_endpoint(data_dir)
+        assert inspect_chrome(data_dir).remote_debugging is False
+    assert seen == ["/json/version", "/json/version"]
+    assert all("secret-path" not in path for path in seen)
+
+
+def test_attach_refuses_a_chrome_with_a_different_endpoint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 554 review: a real Chrome answering on the reused port, but
+    naming a different browser endpoint, is not the port file's Chrome."""
+    seen: list[str] = []
+    data_dir = tmp_path / "Chrome"
+    monkeypatch.setattr(attach_module, "_process_command", _holder(data_dir))
+    with _fake_version_server(
+        lambda port: _version_body(port, "/devtools/browser/other"), seen
+    ) as port:
+        _fake_chrome_dir(tmp_path, port)
+        with pytest.raises(AttachError, match="does not allow remote debugging"):
+            read_debug_endpoint(data_dir)
+
+
+def test_is_chrome_for_reads_the_command_line(tmp_path: Path) -> None:
+    """Task 554 review: Finder-launched Chrome has no data-dir switch and
+    counts only for the default directory; helpers never count."""
+    from maxd.browser.modes import default_owner_chrome_dir
+
+    plain = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+    assert is_chrome_for(plain, default_owner_chrome_dir(Path.home()))
+    assert not is_chrome_for(plain, tmp_path)
+    assert is_chrome_for(_chrome_command(tmp_path), tmp_path)
+    assert not is_chrome_for(_chrome_command(tmp_path) + " --type=renderer", tmp_path)
+    assert not is_chrome_for("/usr/bin/python3 -m http.server", tmp_path)
+    assert not is_chrome_for(None, tmp_path)
 
 
 def test_mode_store_round_trips_and_defaults(tmp_path: Path) -> None:
@@ -115,6 +261,7 @@ class _FakeSession:
     def __init__(self, mode: BrowserMode) -> None:
         self.mode = mode
         self.started = False
+        self.starts = 0
         self.closed = False
         self.closed_pages: list[str] = []
 
@@ -126,6 +273,10 @@ class _FakeSession:
 
     async def start(self) -> None:
         self.started = True
+        self.starts += 1
+
+    def active_run(self) -> str | None:
+        return None
 
     async def close_page(self, run_id: str) -> None:
         self.closed_pages.append(run_id)

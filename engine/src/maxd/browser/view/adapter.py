@@ -102,6 +102,16 @@ class BrowserView(UploadsView):
         self._generation = session.generation(run_id)
 
     @property
+    def session(self) -> ChromeSession:
+        """The session this run's tab lives in, fixed when the view was made.
+
+        A mode switch never moves a run: every per-run call goes through
+        this session, and only a new view takes the current mode
+        (task 554).
+        """
+        return self._session
+
+    @property
     def run_id(self) -> str:
         """The run this view belongs to."""
         return self._run_id

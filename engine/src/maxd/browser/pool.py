@@ -40,6 +40,19 @@ class SessionPool:
             self._sessions[mode] = found
         return found
 
+    def peek(self, mode: BrowserMode) -> ChromeSession | None:
+        """The session for ``mode`` if one was made, without making one."""
+        return self._sessions.get(mode)
+
+    def drop(self, mode: BrowserMode) -> ChromeSession | None:
+        """Forget ``mode``'s session and return it; the caller closes it.
+
+        Dropping the owner's session when Max leaves owner mode is what
+        makes the next switch attach afresh, so Chrome asks Allow again
+        per connection (task 554).
+        """
+        return self._sessions.pop(mode, None)
+
     def made(self) -> tuple[ChromeSession, ...]:
         """The sessions made so far, in mode order of first use."""
         return tuple(self._sessions.values())

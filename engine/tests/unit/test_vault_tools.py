@@ -87,7 +87,7 @@ class _FakeService:
     def view(self, run_id: str) -> _FakeView:
         return self._view
 
-    async def session(self) -> _FakeSession | None:
+    async def session_for(self, run_id: str) -> _FakeSession | None:
         return self._session
 
     async def fill_secret(

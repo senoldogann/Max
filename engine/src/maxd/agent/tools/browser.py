@@ -196,10 +196,16 @@ class BrowserTools:
             try:
                 if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
-                await self._browser.session()
+                await self._browser.session_for(run.run_id)
                 if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
                 return text_result(await view.navigate(url))
+            except BrowserDriverError as error:
+                # An attach failure is a tool result, never an escape (task 554).
+                _LOG.warning(
+                    "browser_tool_failed", extra={"tool": "browser_navigate", "error": error.code}
+                )
+                return ToolResult(f"The browser could not open this page: {error}.", True)
             except PlaywrightError as error:
                 reason = log_browser_failure("browser_navigate", error)
                 return ToolResult(
@@ -212,13 +218,9 @@ class BrowserTools:
         except ValidationError:
             return ToolResult("browser_look takes no arguments.", True)
         self._view(run.run_id)
+        read = _text_read(lambda view, approved: view.look_approved(approved))
         return await gated_read(
-            self._browser,
-            self._gate,
-            run,
-            "browser_look",
-            "Max did not allow this look.",
-            _text_read(lambda view, approved: view.look_approved(approved)),
+            self._browser, self._gate, run, "browser_look", "Max did not allow this look.", read
         )
 
     async def find(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -227,13 +229,9 @@ class BrowserTools:
         except ValidationError:
             return ToolResult("Give browser_find the text to search for.", True)
         self._view(run.run_id)
+        read = _text_read(lambda view, approved: view.find(text, approved))
         return await gated_read(
-            self._browser,
-            self._gate,
-            run,
-            "browser_find",
-            "Max did not allow this search.",
-            _text_read(lambda view, approved: view.find(text, approved)),
+            self._browser, self._gate, run, "browser_find", "Max did not allow this search.", read
         )
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
@@ -305,8 +303,7 @@ class BrowserTools:
                 if denied := await refusal_off_loop(decision, "Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
-            # A step the gate passed as a commit may have its own confirm()
-            # accepted; every other dialog is dismissed.
+            # A gate-passed commit step may accept its confirm(); others dismiss.
             commits = [
                 classify(classifier_target("browser_act", target)).risky
                 for target in planned.targets
@@ -332,13 +329,12 @@ class BrowserTools:
             return ToolResult("The browser could not complete these steps. Look again.", True)
 
     async def _probe_check(self, view: BrowserView, url: str, epoch: int) -> Reading | ToolResult:
-        """The checks on the page the model last saw, read under the actions
-        lock; a page that moved on since then is reported as changed."""
+        """Checks on the last-seen page; a page that moved on is changed."""
         try:
             async with self._browser.actions(view.run_id):
                 if view.epoch != epoch:
                     return changed()
-                await self._browser.session()
+                await self._browser.session_for(view.run_id)
                 if await view.current_url() != url:
                     return changed()
                 return await view.probe_checks()
@@ -365,9 +361,7 @@ class BrowserTools:
         reading = await self._probe_check(view, url, previous_epoch)
         if isinstance(reading, ToolResult):
             return reading
-        # The gate is consulted before any press, outside the actions lock so
-        # waiting on the owner does not hold the browser. Without an approval
-        # nothing is pressed; with one, ``live`` is re-checked before each press.
+        # Gate first, outside the actions lock; re-check ``live`` per press.
         front = front_check(reading.checks)
         authorized: tuple[str, str] | None = None
         live: Callable[[], bool] | None = None

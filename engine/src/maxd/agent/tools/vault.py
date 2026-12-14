@@ -150,7 +150,7 @@ class VaultTools:
         if not self._browser.has_tab(run.run_id):
             return ToolResult("Open a page first.", True)
         try:
-            session = await self._browser.session()
+            session = await self._browser.session_for(run.run_id)
             url = await session.current_url(run.run_id)
         except BrowserDriverError:
             return ToolResult("Open a page first.", True)
@@ -207,7 +207,7 @@ class VaultTools:
         fill instead of filling it.
         """
         try:
-            session = await self._browser.session()
+            session = await self._browser.session_for(run.run_id)
             url = await session.current_url(run.run_id)
         except BrowserDriverError as error:
             _LOG.warning(

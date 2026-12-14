@@ -1,12 +1,8 @@
 """Each run's downloads, file choosers and screenshots: a thin adapter (task 257).
 
-A download a run's tab starts is copied into ``<runs_dir>/<run_id>/downloads``
-under a safe, unique name and reported with its size; Chrome's progress
-events cancel one past the cap mid-transfer, and the finished size is
-checked again before the copy. Max never opens a download. A file chooser
-is intercepted, so no native dialog appears: it waits as the run's pending
-chooser until ``browser_upload`` answers it or a newer one replaces it.
-"""
+Downloads land in ``<runs_dir>/<run_id>/downloads`` under a safe, unique
+name; progress events cancel one past the cap, and Max never opens one.
+In the owner's Chrome (task 554) a download is cancelled instead."""
 
 import asyncio
 import logging
@@ -27,6 +23,7 @@ from maxd.browser.driver.files_logic import (
     failed_notice,
     is_safe_run_id,
     over_cap,
+    owner_download_refused_notice,
     safe_file_name,
     saved_notice,
     still_downloading_notice,
@@ -34,13 +31,9 @@ from maxd.browser.driver.files_logic import (
     unique_name,
 )
 from maxd.browser.driver.inputs import FileInputs, InputFrame
-from maxd.browser.driver.types import (
-    BrowserConfig,
-    BrowserDriverError,
-    ElementRef,
-    UploadRefusal,
-)
+from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef, UploadRefusal
 from maxd.browser.labels import REMOVE_OVERLAY_SCRIPT, RefMark, overlay_script
+from maxd.browser.modes import MODE_OWNER
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -75,6 +68,7 @@ class RunFiles:
 
     def __init__(self, config: BrowserConfig, note: Callable[[str, str], None]) -> None:
         self._runs_dir = config.runs_dir
+        self._owner_mode = config.mode == MODE_OWNER
         self._max_bytes = config.max_download_bytes
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
@@ -84,6 +78,8 @@ class RunFiles:
         self._started: dict[str, int] = {}
         self._watching: dict[str, set[Page]] = {}
         self._too_large: dict[str, Counter[tuple[Page, str, str]]] = {}
+        # Owner-mode downloads refused, so both events refuse once.
+        self._refused: dict[str, set[tuple[Page, str, str]]] = {}
         self._choosers: dict[str, FileChooser] = {}
         self._naming = asyncio.Lock()
 
@@ -125,15 +121,23 @@ class RunFiles:
 
         def begin(event: JsonObject) -> None:
             guid, url, name = event.get("guid"), event.get("url"), event.get("suggestedFilename")
-            if isinstance(guid, str) and isinstance(url, str) and isinstance(name, str):
-                names[guid] = (url, name)
+            if not (isinstance(guid, str) and isinstance(url, str) and isinstance(name, str)):
+                return
+            names[guid] = (url, name)
+            if self._owner_mode and page in self._watching.get(run_id, ()):
+                # Refuse before bytes land in the owner's folder (task 554).
+                self._refuse_owner_download(run_id, page, url, name)
+                cancel = asyncio.ensure_future(send("Browser.cancelDownload", {"guid": guid}))
+                cancel.add_done_callback(_logged)
 
         def progress(event: JsonObject) -> None:
             guid = event.get("guid")
             if not isinstance(guid, str) or page not in self._watching.get(run_id, ()):
                 return
             if event.get("state") != "inProgress":
-                names.pop(guid, None)
+                key = names.pop(guid, None)
+                if key is not None and self._owner_mode:
+                    self._refused.get(run_id, set()).discard((page, *key))
                 return
             key = names.get(guid)
             if key is None:
@@ -310,6 +314,7 @@ class RunFiles:
         self._watching.pop(run_id, None)
         self._started.pop(run_id, None)
         self._too_large.pop(run_id, None)
+        self._refused.pop(run_id, None)
         self._choosers.pop(run_id, None)
 
     def clear(self) -> None:
@@ -320,7 +325,24 @@ class RunFiles:
         self._choosers[run_id] = chooser
         self._note(run_id, chooser_notice(chooser.is_multiple()))
 
+    def _refuse_owner_download(self, run_id: str, page: Page, url: str, name: str) -> None:
+        """Count and report one refused owner-mode download, once per download."""
+        key = (page, url, name)
+        refused = self._refused.setdefault(run_id, set())
+        if key in refused:
+            return
+        refused.add(key)
+        self._started[run_id] = self.started(run_id) + 1
+        self._note(run_id, owner_download_refused_notice(safe_file_name(name)))
+
     def _on_download(self, run_id: str, page: Page, download: Download) -> None:
+        if self._owner_mode:
+            self._refuse_owner_download(run_id, page, download.url, download.suggested_filename)
+            task = asyncio.ensure_future(_discard(download))
+            saving = self._saving.setdefault(run_id, {})
+            saving[task] = safe_file_name(download.suggested_filename)
+            task.add_done_callback(lambda done: saving.pop(done, None))
+            return
         self._started[run_id] = self.started(run_id) + 1
         name = safe_file_name(download.suggested_filename)
         task = asyncio.ensure_future(self._save(run_id, page, download, name))
@@ -333,8 +355,7 @@ class RunFiles:
         try:
             failure = await download.failure()
             if failure is not None:
-                # Playwright exposes no CDP guid on Download. Consume each
-                # cancellation once, scoped to the page that started it.
+                # No CDP guid on Download: consume each cancellation once.
                 refused = self._too_large.get(run_id)
                 too_large = refused is not None and refused[key] > 0
                 if refused is not None and too_large:

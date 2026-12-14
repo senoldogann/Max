@@ -13,7 +13,8 @@ loads it again each time it starts Chrome on that profile, until a run removes
 it. Chrome loads a copy Max made of the folder (``max-extensions/`` in the
 profile), which a run's commands may neither read nor change: the code that
 runs at the next start is the code that was approved, not whatever the folder
-holds by then. Max's own Chrome only; there is no attach mode to guard yet.
+holds by then. Max's own Chrome only: in owner mode the extension tools
+refuse (task 554), so nothing loads into the owner's Chrome.
 
 Dot's ``payment_guard.py`` has no counterpart here: Max has no page-script tool
 such as ``browser_eval``, so a page's own click never reaches Max's code.

@@ -93,7 +93,12 @@ class BrowserCapture:
     async def _start_capture(self, width: int, height: int) -> None:
         session = self._session
         if not isinstance(session, ChromeSession):
-            session = await session()
+            try:
+                session = await session()
+            except BrowserDriverError as error:
+                # Saved owner mode with no Chrome to attach to is no
+                # page to show, not a capture crash (task 554).
+                raise NoPage from error
         self._resolved_session = session
         # Read the page before attaching: if the run adopts a tab while
         # the CDP session opens, the stored page is the older one and

@@ -14,6 +14,7 @@ from maxd.browser.driver.attach import (
     read_debug_endpoint,
     redact_endpoint,
 )
+from maxd.browser.driver.owner_tabs import OwnerTabGuard
 from maxd.browser.driver.types import BrowserConfig
 from maxd.browser.modes import MODE_OWNER
 
@@ -137,7 +138,12 @@ async def attach_context(config: BrowserConfig) -> tuple[Playwright, Browser, Br
         await browser.close()
         await playwright.stop()
         raise AttachError("Chrome has no browser context to open tabs in")
-    return playwright, browser, browser.contexts[0]
+    context = browser.contexts[0]
+    # Before anything else: Max must never answer a dialog in the
+    # owner's own tabs (task 554). The guard lives as long as the
+    # context's page events do; nothing needs to keep a reference.
+    OwnerTabGuard(context)
+    return playwright, browser, context
 
 
 @dataclass(frozen=True, slots=True)

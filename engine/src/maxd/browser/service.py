@@ -3,7 +3,10 @@
 One session per browser mode (task 554): Max's own Chrome by default, or
 the owner's already open Chrome. The pool makes the other mode's session on
 first use, so switching modes needs no restart; a run keeps the session its
-view was made on, and new runs work in the newly chosen Chrome.
+view was made on, and new runs work in the newly chosen Chrome. Leaving
+owner mode detaches from the owner's Chrome once no run uses it, so the
+Allow the owner clicked is per connection, never kept for the engine's
+life.
 """
 
 import asyncio
@@ -11,7 +14,7 @@ import dataclasses
 import logging
 from collections.abc import Callable
 
-from playwright.async_api import Page
+from playwright.async_api import CDPSession, Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
@@ -56,6 +59,9 @@ class BrowserService:
         factory: SessionFactory = session_factory or default_factory
         self._pool = SessionPool(factory, first=session, first_mode=config.mode)
         self._views: dict[str, BrowserView] = {}
+        # The extension loader of Max's own profile. Reading it makes no
+        # session; loading through it starts Max's own Chrome (task 554).
+        self._extensions = ExtensionLoader(config.profile_dir, self._open_own_cdp)
         self._keep: dict[str, asyncio.Task[None]] = {}
         self._held: set[str] = set()
         self._handoff_keep_seconds = handoff_keep_seconds
@@ -76,21 +82,54 @@ class BrowserService:
         """Work in ``mode``'s Chrome from now on, and remember the choice.
 
         No restart: the pool holds one session per mode and makes the other
-        on first use. Switching to the owner's Chrome attaches at once, so
-        the owner clicks Allow now and a Chrome that cannot be attached to
-        fails here, leaving the mode as it was. Runs already at work keep
-        the session (and tab) they started on.
+        on first use. Switching to the owner's Chrome always verifies the
+        attach, even when owner mode is already chosen, so the owner
+        clicks Allow now and a Chrome that cannot be attached to fails
+        here, leaving the mode as it was. Leaving owner mode detaches
+        from the owner's Chrome once no run uses it (at once, or at the
+        last such run's end): Allow is per connection. Runs already at
+        work keep the session (and tab) they started on.
         """
         async with self._lifecycle:
             if self._closed:
                 raise RuntimeError("Max browser service is closed")
-            if mode == MODE_OWNER and mode != self._mode:
+            if mode == MODE_OWNER:
                 await self._pool.session_for(mode).start()
             if self._mode_store is not None:
                 await asyncio.to_thread(self._mode_store.write, mode)
             self._mode = mode
             logger.info("browser_mode_switched", extra={"mode": mode})
+            if mode != MODE_OWNER:
+                await self._detach_owner_if_unused()
             return self._mode
+
+    def _owner_in_use(self) -> bool:
+        """Whether a run still works in the owner's Chrome.
+
+        A view bound to the owner session counts, tab or not: detaching
+        under it would make its next call attach again mid-run. A held
+        tab counts through its view, which stays until the hold ends.
+        """
+        owner = self._pool.peek(MODE_OWNER)
+        if owner is None:
+            return False
+        return any(view.session is owner for view in self._views.values()) or any(
+            owner.has_page(run_id) for run_id in self._keep
+        )
+
+    async def _detach_owner_if_unused(self) -> None:
+        """Detach from the owner's Chrome when leaving owner mode (task 554).
+
+        The session is dropped from the pool and closed, which in owner
+        mode closes only Max's tabs (none, when unused) and detaches;
+        the owner's Chrome stays open. The next switch to owner mode
+        attaches afresh, so Chrome asks Allow again.
+        """
+        if self._mode == MODE_OWNER or self._owner_in_use():
+            return
+        owner = self._pool.drop(MODE_OWNER)
+        if owner is not None:
+            await owner.close()
 
     def actions(self, run_id: str) -> asyncio.Lock:
         """The lock for this run's page work.
@@ -106,11 +145,36 @@ class BrowserService:
         return lock
 
     async def session(self) -> ChromeSession:
-        """The current mode's session, started; the live view follows it."""
+        """The session the live view follows, started.
+
+        A session a run already has a tab in wins over the current mode,
+        so the live view keeps showing that run across a mode switch
+        without attaching to the other Chrome; with no run tab anywhere,
+        the current mode's session starts.
+        """
         async with self._lifecycle:
             if self._closed:
                 raise RuntimeError("Max browser service is closed")
+            for made in self._pool.made():
+                if made.active_run() is not None:
+                    await made.start()
+                    return made
             session = self._pool.session_for(self._mode)
+            await session.start()
+            return session
+
+    async def session_for(self, run_id: str) -> ChromeSession:
+        """The session ``run_id``'s tab lives in, started (task 554).
+
+        Every per-run call goes through here: a run keeps the session
+        its view was made on across a mode switch, and only a new view
+        takes the current mode. A run with no view yet gets one, bound
+        to the current mode.
+        """
+        async with self._lifecycle:
+            if self._closed:
+                raise RuntimeError("Max browser service is closed")
+            session = self.view(run_id).session
             await session.start()
             return session
 
@@ -139,7 +203,7 @@ class BrowserService:
         taking control while the snapshot resolves still refuses
         the fill instead of filling it.
         """
-        session = await self.session()
+        session = await self.session_for(run_id)
 
         def check() -> str | None:
             if self.owner_control.get(run_id).owners:
@@ -185,10 +249,20 @@ class BrowserService:
     def extensions(self) -> ExtensionLoader:
         """The unpacked extensions of Max's own profile (task 560).
 
-        Extensions live in Max's Chrome, never the owner's, so this always
-        reads the own-mode session, whichever mode new work goes to.
+        Extensions live in Max's Chrome, never the owner's. Reading this
+        makes no session, half-started or otherwise; loading through it
+        starts Max's own Chrome. In owner mode the extension tools
+        refuse instead (task 554).
         """
-        return self._pool.session_for(MODE_OWN).extensions
+        return self._extensions
+
+    async def _open_own_cdp(self) -> CDPSession:
+        """The browser CDP session of Max's own Chrome, started on demand."""
+        async with self._lifecycle:
+            if self._closed:
+                raise RuntimeError("Max browser service is closed")
+            session = self._pool.session_for(MODE_OWN)
+        return await session.browser_cdp()
 
     def has_tab(self, run_id: str) -> bool:
         """Whether this run still owns a tab, in either mode's session."""
@@ -223,6 +297,7 @@ class BrowserService:
             return
         self._forget_run(run_id)
         await self._close_pages(run_id)
+        await self._detach_owner_if_unused()
 
     async def _close_pages(self, run_id: str) -> None:
         """Close the run's tab in whichever mode's session holds it."""
@@ -241,6 +316,7 @@ class BrowserService:
             return
         self._forget_run(run_id)
         await self._close_pages(run_id)
+        await self._detach_owner_if_unused()
 
     def _forget_run(self, run_id: str) -> None:
         self._views.pop(run_id, None)

@@ -22,6 +22,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.steering import owner_steering_block
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedule_actions import ScheduledActions
+from maxd.browser.driver import BrowserDriverError
 from maxd.browser.service import BrowserService
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
@@ -119,6 +120,22 @@ def _record_step(
         )
 
 
+async def call_registry(
+    registry: ToolRegistry, run: RunContext, name: str, arguments: dict[str, object]
+) -> ToolResult:
+    """One tool call; an unexpected browser failure is a tool error.
+
+    A driver error a tool did not turn into a result itself (an attach
+    failure at a session start, a mid-run disconnect) must reach the
+    model as an error it can act on, never escape the call (task 554).
+    """
+    try:
+        return await registry.call(run, name, cast(JsonObject, arguments))
+    except BrowserDriverError as error:
+        logger.warning("browser_tool_failed", extra={"tool": name, "error": error.code})
+        return ToolResult(f"The browser could not do that: {error}.", True)
+
+
 class LocalMcp:
     def __init__(
         self,
@@ -177,7 +194,7 @@ class LocalMcp:
                 result = (
                     ToolResult("draw it from the results", True)
                     if name in ITEM_TOOLS and alongside
-                    else await registry.call(run, name, cast(JsonObject, arguments))
+                    else await call_registry(registry, run, name, arguments)
                 )
             except asyncio.CancelledError:
                 cancelled = True

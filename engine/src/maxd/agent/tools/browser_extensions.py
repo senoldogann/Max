@@ -12,10 +12,12 @@ extension asks like any other browser action; its rows are one kind
 
 Dot's ``payment_guard.py`` has no counterpart here: Max has no page-script tool
 such as ``browser_eval``, so a page's own click never reaches Max's code, and
-task 560 leaves it out of scope.
+task 560 leaves it out of scope. In owner mode (task 554) the tools refuse:
+extensions load only in Max's own Chrome, never the owner's.
 """
 
 import asyncio
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, cast
 
@@ -32,6 +34,7 @@ from maxd.browser.driver.extension_rules import (
 )
 from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.types import BrowserDriverError
+from maxd.browser.modes import MODE_OWNER, BrowserMode
 from maxd.browser.service import BrowserService
 
 LOAD_TOOL = "browser_extension_load"
@@ -39,6 +42,11 @@ LIST_TOOL = "browser_extension_list"
 REMOVE_TOOL = "browser_extension_remove"
 
 _INSTALL_REFUSED = "Max did not allow loading this extension."
+_OWNER_MODE_REFUSED = (
+    "Extensions load only in Max's own Chrome. Max is working in the owner's "
+    "Chrome; switch the browser mode to Max's Chrome to load, list or remove "
+    "extensions."
+)
 _REMOVE_REFUSED = "Max did not allow removing this extension."
 _PATH = Field(
     min_length=1,
@@ -86,13 +94,25 @@ def _listed(record: LoadedExtension) -> str:
 class BrowserExtensionTools:
     """The three extension tools, gated like every other browser tool."""
 
-    def __init__(self, extensions: ExtensionLoader, gate: Gate) -> None:
+    def __init__(
+        self,
+        extensions: ExtensionLoader,
+        gate: Gate,
+        mode: Callable[[], BrowserMode] | None = None,
+    ) -> None:
         self._extensions = extensions
         self._gate = gate
+        self._mode = mode
 
     @classmethod
     def on_this_mac(cls, browser: BrowserService, gate: Gate) -> "BrowserExtensionTools":
-        return cls(browser.extensions, gate)
+        return cls(browser.extensions, gate, lambda: browser.mode)
+
+    def _owner_refusal(self) -> ToolResult | None:
+        """The owner-mode refusal, before any gate card (task 554)."""
+        if self._mode is not None and self._mode() == MODE_OWNER:
+            return ToolResult(_OWNER_MODE_REFUSED, True)
+        return None
 
     def registry(self) -> ToolRegistry:
         return ToolRegistry(
@@ -135,6 +155,8 @@ class BrowserExtensionTools:
             return ToolResult(
                 "browser_extension_load takes the path of the extension's folder.", True
             )
+        if refusal := self._owner_refusal():
+            return refusal
         folder = Path(parsed.path).expanduser()
         try:
             await asyncio.to_thread(manifest_refusal, folder)
@@ -167,6 +189,8 @@ class BrowserExtensionTools:
         )
 
     async def listed(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        if refusal := self._owner_refusal():
+            return refusal
         decision = await self._gate.check(run, LIST_TOOL, ToolTarget("about:blank", "look"))
         if denied := decision.refusal("Max did not allow listing the extensions."):
             return ToolResult(denied, True)
@@ -189,6 +213,8 @@ class BrowserExtensionTools:
             return ToolResult(
                 "browser_extension_remove takes the id browser_extension_list shows.", True
             )
+        if refusal := self._owner_refusal():
+            return refusal
         decision = await self._gate.check(
             run, REMOVE_TOOL, ToolTarget(parsed.extension_id, "remove", role="extension")
         )

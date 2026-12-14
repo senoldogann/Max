@@ -107,3 +107,17 @@ def chooser_notice(multiple: bool) -> str:
         f"The page opened a file chooser for {count}. Answer it with browser_upload, or "
         "leave it; Max chose nothing yet."
     )
+
+
+def owner_download_refused_notice(name: str) -> str:
+    """A download a run's tab started in the owner's Chrome, cancelled (task 554).
+
+    Owner mode never touches the owner's global download behaviour, so a
+    download Max's tab starts there is refused instead of landing in the
+    owner's downloads folder, outside the run folder and its cap.
+    """
+    return (
+        f'The page started a download, "{name}". Max cancelled it: downloads work '
+        "in Max's own Chrome, not in the owner's Chrome. Switch the browser mode "
+        "to Max's Chrome to download it."
+    )

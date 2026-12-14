@@ -59,7 +59,7 @@ class _Service:
     def view(self, run_id: str) -> BrowserView:
         return cast(BrowserView, self.fake_view)
 
-    async def session(self) -> None:
+    async def session_for(self, run_id: str) -> None:
         return None
 
 

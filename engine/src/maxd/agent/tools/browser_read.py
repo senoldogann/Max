@@ -58,7 +58,7 @@ async def gated_read(
         try:
             if denied := await refusal_off_loop(decision, refusal):
                 return ToolResult(denied, True)
-            await browser.session()
+            await browser.session_for(run.run_id)
             if url is not None and (
                 view.epoch != previous_epoch or await view.current_url() != url
             ):

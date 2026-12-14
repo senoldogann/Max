@@ -56,7 +56,7 @@ class _FailingBrowser:
     def view(self, run_id: str) -> _FailingView:
         return _FailingView()
 
-    async def session(self) -> _FailingSession:
+    async def session_for(self, run_id: str) -> _FailingSession:
         return _FailingSession()
 
 

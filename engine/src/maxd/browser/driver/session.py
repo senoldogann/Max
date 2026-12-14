@@ -1,13 +1,8 @@
 """ChromeSession: one Chrome, one tab per run, serialized actions.
 
-Two chats browsing at once each get their own tab from the same context, and
-a run can only reach the tabs it owns (see ``RunPages``). Actions stay
-serialized on one lock. No clipboard access: text is one input event.
-
-In ``owner`` mode (task 554) Max works only in tabs it opened itself in
-the owner's Chrome, and closing detaches instead of closing Chrome. The
-tab ledger (task 559) belongs to Max's own Chrome only: it neither
-records nor closes tabs in the owner's Chrome.
+Each run reaches only its own tabs (``RunPages``); no clipboard access.
+In ``owner`` mode (task 554) Max works only in tabs it opened in the
+owner's Chrome and closing detaches; the tab ledger (task 559) is own-mode only.
 """
 
 import asyncio
@@ -54,28 +49,21 @@ from maxd.browser.watch.network import CallGoneError, Fetched, answer_text
 from maxd.json_types import JsonValue
 from maxd.local_network import is_engine_url
 
-#: Budget for detaching the browser CDP session at shutdown (task 198); the
-#: context and driver steps carry their own budgets in ``shutdown.py``.
+#: Budget for detaching the browser CDP session at shutdown (task 198).
 DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 
 _LOG = logging.getLogger(__name__)
 
 
 class ChromeSession(TabBookkeeping):
-    """One Chrome in one mode: Max's own profile, or the owner's Chrome.
-
-    Own mode drives Chrome over the pipe, so no remote debugging port is
-    opened; owner mode attaches over DevToolsActivePort (task 554). A run's
-    tabs open on its first browser action and close at its end.
-    """
+    """One Chrome in one mode; a run's tabs open on first use, close at its end."""
 
     def __init__(self, config: BrowserConfig) -> None:
         self._config = config
         self._lock = asyncio.Lock()
         self._playwright: Playwright | None = None
         self._context: BrowserContext | None = None
-        # Attached browser in owner mode (closing detaches); the startup
-        # page of Max's own Chrome, handed to the first run that needs one.
+        # Attached browser (owner mode) and own Chrome's startup page.
         self._browser: Browser | None = None
         self._startup_page: Page | None = None
         self._crashed: list[Page] = []
@@ -146,8 +134,7 @@ class ChromeSession(TabBookkeeping):
         self._browser = opened.browser
         self._context = opened.context
         if self._config.mode == MODE_OWN:
-            # Close the tabs a Max process that did not end cleanly left
-            # (task 559), then hand the first surviving page to a run.
+            # Close tabs a crashed Max left (task 559); keep the first survivor.
             await self._ledger.close_left(opened.context)
             self._startup_page = next(
                 (page for page in opened.context.pages if not page.is_closed()), None
@@ -157,8 +144,7 @@ class ChromeSession(TabBookkeeping):
             self._startup_page = opened.startup_page
         if self._startup_page is not None:
             self._startup_page.on("crash", self._mark_crashed)
-        # Approved extensions load again at each start of Max's own Chrome
-        # (task 560); never into the owner's Chrome. A failure is logged.
+        # Approved extensions reload at own-Chrome start only (task 560).
         if self._config.mode == MODE_OWN:
             try:
                 await self._extensions.reload_at_start()
@@ -183,15 +169,19 @@ class ChromeSession(TabBookkeeping):
         self._records.clear()
         self._files.clear()
         if self._config.mode == MODE_OWN:
-            # A clean end leaves no ledger entry (task 559). The owner's
-            # Chrome keeps no ledger, and forgetting here would erase the
-            # own-mode session's record in the shared file.
+            # A clean end leaves no ledger entry (task 559); owner mode must
+            # not erase the own-mode record in the shared file.
             await self._ledger.forget()
         if cdp is not None:
             await bounded_step("browser_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
-        # Own mode: the context close takes every page with it. Owner mode:
-        # only the tabs Max opened close, then detach (task 554).
+        # Own: close all. Owner: close Max's tabs, then detach (task 554).
         await close_chrome(browser, context, playwright, owned, close_pages)
+
+    async def browser_cdp(self) -> CDPSession:
+        """The browser CDP session, starting Chrome first (task 554)."""
+        async with self._lock:
+            await self._ensure_context()
+            return await self._open_browser_cdp()
 
     async def _open_browser_cdp(self) -> CDPSession:
         """The browser CDP session for ``Extensions``, made once; never locks (start holds it)."""
