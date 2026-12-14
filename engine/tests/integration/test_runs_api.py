@@ -17,7 +17,7 @@ import httpx
 import uvicorn
 from fastapi import FastAPI
 
-from maxd.agent.prompt import PROMPT_VERSION
+from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.api import create_app
 from maxd.json_types import JsonObject
 from maxd.model_choice import ModelChoice

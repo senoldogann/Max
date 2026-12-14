@@ -3,6 +3,7 @@
 import logging
 import sqlite3
 from pathlib import Path
+from typing import Literal
 
 from maxd.providers.base import Error
 from maxd.run_error_detail import CRASHED_MESSAGE, INTERRUPTED_MESSAGE, NOT_SAVED_MESSAGE
@@ -20,24 +21,34 @@ class FinalWriteFailed(Exception):
     """
 
 
-def crashed_run_event(error: BaseException, stopping: bool) -> Error:
+type CrashEnding = Literal["shutdown", "finalization", "nobody"]
+
+
+def crashed_run_event(error: BaseException, ending: CrashEnding) -> Error | None:
     """The terminal event for a run whose task raised ``error``.
 
-    A final write that failed says the result could not be saved,
-    whoever was ending the run: it had already ended, unsaved. A task
-    that raised for another reason while a stop, the watchdog or a
-    shutdown was ending the run keeps the ``interrupted`` event that
-    crash has always had. For a stop or the watchdog this write comes
-    first, and the finalization's guarded write finds the row already
-    ended; a shutdown writes no ending of its own. Otherwise nobody
-    cancelled the run, so it ends ``transient`` (the diagnostics
-    ``failed``, not ``cancelled``) saying maxd could not finish it.
-    Restart recovery is not this path and still ends its runs
-    ``interrupted``.
+    ``None`` when a stop or watchdog finalization is ending the run:
+    it cancels the task and waits on it, so it always writes after
+    this done callback, with its own retry, and a failure there
+    raises and logs. Writing here first stole that ending (task
+    510): an owner stop read as a restart that never happened, and
+    a watchdog timeout lost its event, streak and push. The crash
+    itself is still logged by the caller.
+
+    A shutdown cancel writes no ending of its own, so the crash
+    keeps the ``interrupted`` event, which is true there. A final
+    write that failed says the result could not be saved, whoever
+    else was ending the run: it had already ended, unsaved.
+    Otherwise nobody cancelled the run, so it ends ``transient``
+    (the diagnostics ``failed``, not ``cancelled``) saying maxd
+    could not finish it. Restart recovery is not this path and
+    still ends its runs ``interrupted``.
     """
+    if ending == "finalization":
+        return None
     if isinstance(error, FinalWriteFailed):
         return Error("transient", NOT_SAVED_MESSAGE)
-    if stopping:
+    if ending == "shutdown":
         return Error("interrupted", INTERRUPTED_MESSAGE)
     return Error("transient", CRASHED_MESSAGE)
 

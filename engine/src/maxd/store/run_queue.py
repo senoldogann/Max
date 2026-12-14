@@ -174,15 +174,20 @@ def latest_tidy_finish(path: Path) -> datetime | None:
     return datetime.fromisoformat(stamp) if stamp is not None else None
 
 
-def record_skipped_schedule(path: Path, due: DueSlot) -> bool:
-    """Record a one-off skipped as too late, consuming its slot once.
+def record_skipped_schedule(
+    path: Path, due: DueSlot, code: str = TOO_LATE_CODE, message: str = TOO_LATE_MESSAGE
+) -> bool:
+    """Record a slot skipped without running, consuming it once.
 
-    The claim, the home chat, the prompt and a terminal error run
-    commit together, like ``enqueue``: the Activity feed derives its row
+    A one-off too late to run and a waiting slot stop everything
+    skipped both land here; ``code`` and ``message`` say which. The
+    claim, the home chat, the prompt and a terminal error run commit
+    together, like ``enqueue``: the Activity feed derives its row
     from that run, so the owner sees the skip and why. False when
     the schedule moved on after the snapshot, so the next tick
-    offers the fresh one and the skip records then. The run never ran, so on
-    purpose it writes no diagnostics ``run_finalized`` line.
+    offers the fresh one and the skip records then. The run never
+    ran, so on purpose it writes no diagnostics ``run_finalized``
+    line.
     """
     stamp = datetime.now(UTC).isoformat()
     schedule = due.schedule
@@ -207,7 +212,7 @@ def record_skipped_schedule(path: Path, due: DueSlot) -> bool:
             "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, 'error', ?, ?)",
             (
                 run.id,
-                json.dumps({"type": "error", "code": TOO_LATE_CODE, "message": TOO_LATE_MESSAGE}),
+                json.dumps({"type": "error", "code": code, "message": message}),
                 stamp,
             ),
         )

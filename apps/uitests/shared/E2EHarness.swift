@@ -78,6 +78,12 @@ enum E2EHarness {
         static let ideaRow = "idea-row"
         /// The ask-first switch, on the Mac inspector and the iOS profile.
         static let askFirstSwitch = "ask-first-switch"
+        /// Mac large-mascot places (`ChatMascotPlacement`): the inspector
+        /// header while it is open, the empty chat's middle while closed.
+        /// The rail's smaller mascot stays in both states.
+        static let mascotInspector = "mascot-inspector"
+        static let mascotChatEmpty = "mascot-chat-empty"
+        static let railAvatar = "rail-avatar"
     }
 
     /// The first element anywhere in `app` with `identifier`.

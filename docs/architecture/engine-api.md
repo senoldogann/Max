@@ -190,9 +190,11 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   an older engine would otherwise answer without the file.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
-  `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas
-  runs use their own prompts and record none. A unit test hashes the prompt templates and fails when their text
-  changes without a new version. A store whose `user_version` is newer than
+  opaque `PROMPT_VERSION` id of the template set it was built with, when its provider call starts. The id is a
+  hash-derived integer over the templates on fixed inputs, not ordered and not every byte sent (tool schemas
+  are covered by the prompt-surface snapshot, which records the id); memory tidy and ideas runs use their own
+  prompts and record none. Runs recorded before the id was hash-derived keep the old counters 1..17,
+  which the id never equals. A store whose `user_version` is newer than
   this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.
 
 ## Operations
@@ -276,7 +278,12 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   `engine/openapi.json` with the newest `stable-*` tag's own committed copy for both pairs (old
   app with new engine, new app with old engine), and breaking differences need the API version
   bumped past the tag's; a second breaking change after that bump and before the next tag is
-  excused by the same bump. The baseline is read from the tag with `git show`, so there is no
+  excused by the same bump. The live-view WebSocket's JSON messages are typed models
+  (`engine/src/maxd/live/messages.py`) exported to `engine/live-schema.json` beside `openapi.json`
+  and generated and drift-checked the same way; the gate compares that file against the tag's copy
+  with the same classes once a stable tag carries it (tags before task 391 do not, so the live
+  comparison starts with the first tag that does). The socket's binary frames and close codes stay
+  outside the gate. The baseline is read from the tag with `git show`, so there is no
   snapshot to regenerate after a release install. What the gate cannot see is listed once, in
   `support.api_compat`'s docstring, so its green never reads as "compatible".
   Decode fixtures check the same pairs behaviourally: the `decode-fixtures` job in

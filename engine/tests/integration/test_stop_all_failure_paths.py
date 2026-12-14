@@ -199,8 +199,10 @@ def test_a_held_scheduled_run_frees_its_concurrency_place(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
     """Task 587 (b): a scheduled run held waiting in its home chat
-    keeps the one concurrency place until the advance ends it; ending
-    it lets the waiting slot start."""
+    keeps the one concurrency place until the advance ends it.
+    Stop everything records the slot waiting behind it as skipped
+    (task 421), so ending the held run is proved by a slot offered
+    afterwards starting at once."""
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
@@ -249,17 +251,33 @@ def test_a_held_scheduled_run_frees_its_concurrency_place(
                 await launcher.stop_all()
             assert _status(settings, held_run.id) == "queued"
             assert provider.prompts == ["first"]
+            # Stop everything skipped the waiting slot: it is consumed
+            # and never runs (task 421, M24 part 2).
+            next_after = schedules.get(next_schedule.id)
+            assert next_after is not None and next_after.last_slot == due
             failing.run_ids.clear()
             later = _accept(launcher, chat.id, "later")
-            # Ending the held run freed its place: the waiting slot ran.
-            await asyncio.wait_for(provider.completed("scheduled next").wait(), HANG_GUARD_SECONDS)
+            # The advance ends the held run, freeing its place; a slot
+            # offered now starts at once instead of waiting.
+            for _ in range(100):
+                if _status(settings, held_run.id) == "error":
+                    break
+                await asyncio.sleep(0.05)
             assert _status(settings, held_run.id) == "error"
             assert run_events(settings, held_run.id) == [("error", "interrupted")]
             assert _status(settings, later) == "queued"
+            after_schedule = schedules.create(
+                ScheduleSpec(
+                    prompt="scheduled after", kind="once", run_at=due, approval_mode="full_auto"
+                ),
+                now,
+            )
+            launcher.scheduled(DueSlot(after_schedule, due))
+            await asyncio.wait_for(provider.completed("scheduled after").wait(), HANG_GUARD_SECONDS)
             assert await launcher.stop(first) == "stopped"
             await asyncio.wait_for(provider.completed("later").wait(), HANG_GUARD_SECONDS)
             await asyncio.gather(*launcher.tasks, return_exceptions=True)
-            assert provider.prompts == ["first", "scheduled next", "later"]
+            assert provider.prompts == ["first", "scheduled after", "later"]
         finally:
             provider.release_all()
             await launcher.close()

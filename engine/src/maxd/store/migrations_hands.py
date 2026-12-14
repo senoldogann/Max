@@ -142,13 +142,26 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE conversations ADD COLUMN history_summary TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary_through TEXT;
     """,
+    # Migration 29 (task 448): the scheduler-wide hold. One singleton row,
+    # like permission_policy, so "pause all schedules" survives a restart
+    # instead of silently resuming on the next launch. No row is inserted:
+    # a missing row reads as not paused, and the first PUT creates it.
+    # Additive only. Renumbered 29 at the merge after history took 28 on
+    # main (#445).
+    """
+    CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
+    """,
     # No reserved migration numbers and no placeholder migrations, ever
     # (postoffice msg 3786): a migration takes the next free number when
     # its PR lands, so a store never records a version whose real
-    # migrations it has not run. After main's migrations 27 (attachments)
-    # and 28 (history), this PR's taint and run_commands migrations are
-    # 29 and 30.
-    # Migration 29 (task 319): conversation taint. Untrusted text (a web
+    # migrations it has not run. After main's migrations 27 (attachments),
+    # 28 (history) and 29 (scheduler hold), this PR's taint and
+    # run_commands migrations are 30 and 31.
+    # Migration 30 (task 319): conversation taint. Untrusted text (a web
     # page, a web search, another app's window) has entered the
     # conversation; it never clears. Existing conversations that already
     # used one of those tools start tainted, because their history replays
@@ -158,7 +171,7 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     # caller starts tainted conservatively even though new recalls mark
     # only on a tainted hit. A row whose data is not JSON is skipped,
     # never fails the migration. Edited in place before shipping (PR #312
-    # review): migration 29 has reached no install yet.
+    # review): migration 30 has reached no install yet.
     """
     ALTER TABLE conversations ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0
         CHECK (tainted IN (0, 1));
@@ -174,7 +187,7 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         )
     );
     """,
-    # Migration 30 (task 320): the run_commands permission category, for
+    # Migration 31 (task 320): the run_commands permission category, for
     # the shell and the file writes outside the workspace that come later.
     # Every existing policy row gets Inherit, which asks in Ask Risky and
     # allows in Full Auto unless the conversation is tainted. The approvals

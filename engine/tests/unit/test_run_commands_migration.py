@@ -1,4 +1,4 @@
-"""Migration 30: the run_commands policy column and the approvals rebuild (task 320)."""
+"""Migration 31: the run_commands policy column and the approvals rebuild (task 320)."""
 
 import sqlite3
 from pathlib import Path
@@ -9,7 +9,7 @@ from maxd.approvals.types import categories_of, category_of
 from maxd.store import db, migrations
 from maxd.store.policy import PolicyStore
 
-_RUN_COMMANDS_MIGRATION = 30
+_RUN_COMMANDS_MIGRATION = 31
 
 
 def test_a_fresh_store_inherits_and_checks_the_new_column(tmp_path: Path) -> None:
@@ -72,7 +72,7 @@ def _populate(connection: sqlite3.Connection) -> None:
     connection.execute("UPDATE permission_policy SET \"send\" = 'block', revision = 4 WHERE id = 1")
 
 
-def test_a_populated_v29_store_keeps_every_row(
+def test_a_populated_v30_store_keeps_every_row(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
@@ -85,7 +85,9 @@ def test_a_populated_v29_store_keeps_every_row(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert int(connection.execute("PRAGMA user_version").fetchone()[0]) == 30
+        assert int(connection.execute("PRAGMA user_version").fetchone()[0]) == len(
+            migrations.MIGRATIONS
+        )
         assert connection.execute("SELECT * FROM approvals ORDER BY id").fetchall() == before
         indexes = {row[1] for row in connection.execute("PRAGMA index_list(approvals)")}
         assert {

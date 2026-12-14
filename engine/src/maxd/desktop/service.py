@@ -23,6 +23,7 @@ from maxd.desktop.view import (
     expand_presentation,
     present,
 )
+from maxd.desktop.window_root import focused_window_key
 
 ACTION_STOPPED = "This run has ended. The action was not taken."
 
@@ -246,7 +247,7 @@ class DesktopService:
             and previous.run_id == run_id
             and previous.app == snapshot.app
             and previous.pid == snapshot.pid
-            and previous.root_key == snapshot.root.key
+            and previous.root_key == focused_window_key(snapshot.root)
         )
         diff_base = previous if same_window and not recover else None
         presentation = present(
@@ -274,7 +275,7 @@ class DesktopService:
             run_id,
             snapshot.app,
             snapshot.pid,
-            snapshot.root.key,
+            focused_window_key(snapshot.root),
             view,
             presentation.skeleton_presented,
             self._clock(),

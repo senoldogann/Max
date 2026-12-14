@@ -34,11 +34,19 @@
   chats keep a null pointer, with no backfill, and get a dedicated home on their next run. A
   scheduled run's user turn is stored with `kind = scheduled_event`, exposed as the message's
   open `kind` field under the `schedule_home_chat` version feature, as is the schedule's optional
-  `conversation_id`; API stays 3. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  `conversation_id`; API stays 3. A scheduler-wide hold, `GET` and `PUT /v1/schedules/hold`, pauses every schedule at once and
+  survives a restart: while it is on the scheduler starts nothing, built-in checks included, and each
+  schedule keeps its own on/off state. Releasing it fires only the latest missed slot, like a wake.
+  A hold that cannot be read counts as on (the tick is logged) rather than starting work the owner
+  paused. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its
   cron, time zone or kind, spends every slot up to that moment, so the first slot after the change is the first
-  to run; a paused one-off whose time has passed still runs late when it is switched on. Each slot's prompt and run are stored together in the home chat before the model is invoked, as a
+  to run; a paused one-off whose time has passed still runs late when it is switched on. At most one run of a
+  schedule is in flight at a time: a slot due while its schedule's previous run still runs waits like a slot
+  behind a full queue, keeping only its newest slot, and Stop everything records a waiting slot as skipped,
+  which consumes it, so it starts neither as a side effect of stopping nor at the next tick, while the
+  schedule stays on and later slots run. Each slot's prompt and run are stored together in the home chat before the model is invoked, as a
   `queued` run claimed through the chat queue, so a scheduled run waits behind an owner run in the
   same chat and keeps the schedule's own approval mode at claim, whatever the chat's mode is. A
   slot is consumed when its row is stored, so if starting that run then fails the slot does not

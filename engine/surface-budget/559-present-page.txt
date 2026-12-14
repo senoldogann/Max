@@ -1,0 +1,1 @@
++1000 task 559: present_page and ref-mark screenshot guidance joined main's drop-zone upload: the run sends 42,845, and cutting it would gut present_page's own description (workspace-only, sandboxed, nothing loaded from the network or this Mac).

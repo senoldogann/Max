@@ -1,6 +1,5 @@
 """Lazy PyObjC driver. All methods run on the desktop worker."""
 
-import logging
 import re
 import sys
 import time
@@ -16,17 +15,12 @@ from maxd.desktop.apps import (
     InstalledApp,
     choose_installed,
     find_running,
-    is_running,
     names_max,
     refusal_message,
     same_bundle,
 )
 from maxd.desktop.ax import AX, Walk, app_element, attribute, set_timeout
-from maxd.desktop.focus import (
-    bring_forward_needed,
-    plan_focus,
-    restore_needed,
-)
+from maxd.desktop.focus import bring_forward_needed, plan_focus
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
 from maxd.desktop.input import Step
 from maxd.desktop.input_guard import (
@@ -50,6 +44,7 @@ from maxd.desktop.protected import (
     app_refused,
     system_refused,
 )
+from maxd.desktop.restoring import restore_owner_focus
 from maxd.desktop.screen import DisplayAPI, require_ready
 from maxd.desktop.service import (
     ACTION_STOPPED,
@@ -64,7 +59,6 @@ from maxd.desktop.service import (
 from maxd.desktop.view import AxNode, label_of
 from maxd.desktop.windows import read_tree, settle
 
-_LOG = logging.getLogger(__name__)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
 #: How long a focus step waits for the target to really be in front, and how
 #: often it looks. Activation is asynchronous and macOS may decline it.
@@ -274,39 +268,15 @@ class MacDriver:
         )
 
     def restore_focus(self) -> str | None:
-        """Put the app the owner had in front back in front; its bundle or None.
-
-        Only when the app this step activated is still in front: an owner
-        who moved on by hand keeps the app they chose. A restore that cannot
-        activate the owner's app raises, so the caller never reports a focus
-        that did not happen.
-        """
+        """Put the app the owner had in front back in front; its bundle or None."""
         remembered, self._restore_to = self._restore_to, None
         if remembered is None:
             return None
         owner, activated = remembered
         _, _, _, apps, frontmost = self._interfaces()
-        front = frontmost.frontmost_app()
-        if not restore_needed(owner.bundle_id, activated, front.bundle_id if front else None):
-            return None
-        bundle = owner.bundle_id
-        if not bundle:
-            return None
-        if not is_running(apps.running(), owner.pid):
-            # Never relaunch the owner's app during a restore.
-            _LOG.warning(
-                "desktop_restore_skipped",
-                extra={"pid": owner.pid, "bundle_id": bundle, "reason": "not_running"},
-            )
-            raise DesktopError(
-                "The Mac app the owner had in front is no longer running, so it was left closed."
-            )
-        if not activate(
-            apps, frontmost, owner, FOCUS_SETTLE_SECONDS, time.monotonic, time.sleep, self._home
-        ):
-            _LOG.warning("desktop_restore_failed", extra={"pid": owner.pid, "bundle_id": bundle})
-            raise DesktopError("The Mac app the owner had in front could not be brought back.")
-        return bundle
+        return restore_owner_focus(
+            apps, frontmost, owner, activated, FOCUS_SETTLE_SECONDS, self._home
+        )
 
     def _target_app(self, apps: Apps, frontmost: Front, snapshot: Snapshot) -> AppInfo:
         """The snapshot's app, still running under the same pid."""
