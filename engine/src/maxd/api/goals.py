@@ -84,7 +84,7 @@ def register_goals(router: APIRouter, store: GoalStore) -> None:
 
     @router.post("/v1/goals", status_code=201)
     def create_goal(body: GoalSpec) -> GoalOut:
-        return _write(lambda: store.create(body, parent_id=body.parent_id))
+        return _write(lambda: store.create(body))
 
     @router.get("/v1/goals/{goal_id}")
     def get_goal(goal_id: str) -> GoalOut:

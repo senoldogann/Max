@@ -25,6 +25,7 @@ from maxd.schedules.home import dedicated_home_title
 from maxd.schedules.models import (
     Cron,
     GoalFields,
+    GoalSpec,
     Line,
     Progress,
     Prompt,
@@ -172,7 +173,9 @@ class GoalTools:
             )
         if denied := await self._authorize(run, "goal_create", args.title):
             return denied
-        goal = await asyncio.to_thread(self._store.create, args)
+        # The tool creates top-level goals only; nesting is an owner action in the app.
+        spec = GoalSpec.model_validate(args.model_dump() | {"parent_id": None})
+        goal = await asyncio.to_thread(self._store.create, spec)
         return ToolResult(f"Goal created.\n{_wrapped('goal', goal.model_dump(mode='json'))}", False)
 
     async def update(self, run: RunContext, arguments: JsonObject) -> ToolResult:

@@ -11,7 +11,6 @@ from uuid import uuid4
 
 from maxd.schedules.due import slot_after_patch
 from maxd.schedules.models import (
-    GoalFields,
     GoalOut,
     GoalPatch,
     GoalSpec,
@@ -112,13 +111,10 @@ class GoalStore:
         with _connection(self.database_path) as db:
             return _goal(db.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone())
 
-    def create(self, spec: GoalFields, *, parent_id: str | None = None) -> GoalOut:
+    def create(self, spec: GoalSpec) -> GoalOut:
         goal_id = uuid4().hex
-        args = spec.model_dump(mode="json") | {
-            "id": goal_id,
-            "created_at": _now(),
-            "parent_id": parent_id,
-        }
+        parent_id = spec.parent_id
+        args = spec.model_dump(mode="json") | {"id": goal_id, "created_at": _now()}
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
             validate_parent(db, goal_id, parent_id)
