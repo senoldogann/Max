@@ -24,6 +24,7 @@ from maxd.api import create_app, run_launch
 from maxd.api.run_limits import RUN_LIMITS
 from maxd.ideas.models import ChatIdea, StoredIdea
 from maxd.ideas.store import IdeaStore
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, Run
@@ -31,7 +32,11 @@ from maxd.store import DeviceTokenStore, Run
 
 class _Provider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("A shopping list.")
         yield Done()

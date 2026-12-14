@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, ToolCall
 from support.evals.cases import CASES
 from support.evals.runner import (
@@ -30,7 +31,11 @@ class _ScriptedProvider:
         self._runs = list(runs)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         del messages, system_prompt, mcp
         for event in self._runs.pop(0):

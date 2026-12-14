@@ -41,7 +41,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
   endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
-  No Apple Events targets are scripted today, so the Automation report is empty.
+  No Apple Events targets are scripted today, so the Automation report is empty. Mac Settings → Claude reads
+  and saves the Claude model and effort through the Mac listener's `GET /v1/settings` and `PUT /v1/settings/claude`; a save stops
+  maxd so it starts again with the values, and the pane says so.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason

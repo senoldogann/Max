@@ -17,6 +17,7 @@ from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.ideas.routine import morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
@@ -30,7 +31,11 @@ class _Provider:
     system_prompt = ""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.count += 1
         self.system_prompt = system_prompt
