@@ -190,9 +190,10 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   an older engine would otherwise answer without the file.
 - **Store:** one SQLite file (conversations, messages, run events, activity, approvals, goals, schedules, devices).
   Migrations keyed by `PRAGMA user_version`. No ORM. A chat or scheduled run records `prompt_version`, the
-  `PROMPT_VERSION` of the system prompt it was built with, when its provider call starts; memory tidy and ideas
-  runs use their own prompts and record none. A unit test hashes the prompt templates and fails when their text
-  changes without a new version. A store whose `user_version` is newer than
+  opaque `PROMPT_VERSION` id of the template set it was built with, when its provider call starts. The id is a
+  hash-derived integer over the templates on fixed inputs, not ordered and not every byte sent (tool schemas
+  are covered by the prompt-surface snapshot, which records the id); memory tidy and ideas runs use their own
+  prompts and record none. A store whose `user_version` is newer than
   this maxd knows is refused untouched at startup, so a rollback never runs on an unknown schema.
 
 ## Operations
