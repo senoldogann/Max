@@ -174,7 +174,8 @@
   A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
   push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
-  row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
+  row (a success or switching it on resets the count; a blocked, desktop-readiness or account/network
+  (`auth`/`entitlement`/`transient`) run never feeds it): the
   first failure after a success pushes once, the rest of the streak stays silent, and the tenth switches the
   schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its

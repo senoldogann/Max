@@ -206,7 +206,8 @@ class RunLauncher:
     def _count_unsaved_schedule(self, run: Run, event: Error) -> None:
         """Feed a scheduled run whose final write failed to its streak.
 
-        The run ends ``transient``, a code the streak counts, but the
+        The run ends ``transient``, a code the streak does not count
+        (the network's state), but this failure is Max's own: the
         commit that would have counted it is the write that failed, so
         without this the schedule neither counts the failure nor
         pushes, and could fail every slot silently. Counting goes
@@ -219,7 +220,9 @@ class RunLauncher:
         """
         if run.schedule_id is None:
             return
-        schedule_failures = record_schedule_outcome(self.settings.database_path, run, event, False)
+        schedule_failures = record_schedule_outcome(
+            self.settings.database_path, run, event, False, final_write_failed=True
+        )
         notify = self._broker.notify
         if notify is None:
             return
@@ -291,26 +294,32 @@ class RunLauncher:
         """Stop every in-flight run and return the stopped ids, oldest first.
 
         This ends runs; it does not pause schedules, so a stopped schedule
-        still fires at its next slot. A stop that fails does not end the
-        loop: every other run is still stopped, including the waiting
-        messages of a chat whose running run could not be stopped, the
-        chats of the failed runs are not advanced (their queued messages
-        belong to the stop), nor retried by an advance that was already
-        waiting to retry, and one ``StopAllIncomplete`` names the failed
-        runs at the end. A waiting message whose own end write failed
-        too is remembered as held: it never starts afterwards, and the
-        next advance of its chat (the owner's next message, a hand
-        stop, the end retry) ends it instead of claiming it. A later
-        stop of a failed run retries it and advances its chat.
+        still fires at its next slot. A scheduled slot still waiting its
+        turn starts none of that: it is recorded as skipped, which
+        consumes it, so the resume below and the next tick offer it no
+        more, while its schedule stays on for later slots. A stop that
+        fails does not end the loop: every other run is still stopped,
+        including the waiting messages of a chat whose running run could
+        not be stopped, the chats of the failed runs are not advanced
+        (their queued messages belong to the stop), nor retried by an
+        advance that was already waiting to retry, and one
+        ``StopAllIncomplete`` names the failed runs at the end. A waiting
+        message whose own end write failed too is remembered as held: it
+        never starts afterwards, and the next advance of its chat (the
+        owner's next message, a hand stop, the end retry) ends it instead
+        of claiming it. A later stop of a failed run retries it and
+        advances its chat.
 
         If reading the snapshot itself fails, nothing is stopped and
         this call resumes no chat and drains no scheduled slot: with
         no snapshot there is no held set to resume around, so resuming
         would start the very queued messages the owner asked to stop.
-        The pause still lifts, so the launcher is not wedged; the
-        waiting messages stay waiting until the next advance (the
-        owner's next message, a run ending) or the owner presses Stop
-        everything again, and the read error reaches the caller.
+        Waiting scheduled slots are still recorded as skipped: that
+        starts nothing and is what the owner asked for. The pause still
+        lifts, so the launcher is not wedged; the waiting messages stay
+        waiting until the next advance (the owner's next message, a run
+        ending) or the owner presses Stop everything again, and the read
+        error reaches the caller.
 
         The loop is owned here, not by the request, and the caller awaits
         it through a shield, as a single stop's finalization is. The
@@ -371,7 +380,13 @@ class RunLauncher:
                 if outcome == "stopped":
                     stopped.append(run.id)
         finally:
-            self._stopping_all -= 1
+            try:
+                # Still paused, so no waiting slot can start between
+                # taking them and recording each one as skipped; slots
+                # offered while the stops ran are waiting too by now.
+                self._skip_waiting_scheduled()
+            finally:
+                self._stopping_all -= 1
             # Only a snapshot that was read may resume the queue: a
             # failed read has no held set, and resuming around an
             # empty one would start the queued messages this stop
@@ -384,6 +399,50 @@ class RunLauncher:
         if failed:
             raise StopAllIncomplete(tuple(run.id for run, _ in failed)) from failed[0][1]
         return stopped
+
+    def _skip_waiting_scheduled(self) -> None:
+        """Record every waiting scheduled slot as skipped by the owner.
+
+        Each record consumes its slot, so neither the resume after
+        stop everything nor the next scheduler tick offers it again.
+        One slot failing to record is logged and does not strand the
+        others or the resume.
+        """
+        for due in self._scheduled.take_waiting():
+            try:
+                recorded = record_skipped_schedule(
+                    self.settings.database_path, due, "interrupted", STOPPED_MESSAGE
+                )
+                if not recorded:
+                    recorded = self._record_skip_fresh(due)
+            except Exception:
+                logger.exception("schedule_skip_failed", extra={"schedule_id": due.schedule.id})
+                continue
+            logger.info(
+                "schedule_skipped_stop_all",
+                extra={"schedule_id": due.schedule.id, "recorded": recorded},
+            )
+
+    def _record_skip_fresh(self, due: DueSlot) -> bool:
+        """Record the skip against the schedule as it stands now.
+
+        The waiting snapshot went stale while the slot waited, most
+        often an edit; stop everything still skips that slot, so retry
+        once with the fresh row. A schedule since disabled or deleted,
+        a one-off rescheduled to another time, and a slot already
+        spent need no record: none of them is offered again as it was.
+        """
+        fresh = ScheduleStore(self.settings.database_path).get(due.schedule.id)
+        if fresh is None or not fresh.enabled:
+            return False
+        if fresh.kind == "once":
+            if fresh.run_at != due.at or fresh.last_slot == due.at:
+                return False
+        elif fresh.last_slot is not None and due.at <= fresh.last_slot:
+            return False
+        return record_skipped_schedule(
+            self.settings.database_path, DueSlot(fresh, due.at), "interrupted", STOPPED_MESSAGE
+        )
 
     def _spawn(
         self,
@@ -820,7 +879,7 @@ class RunLauncher:
                 keep_event,
                 claim.plan.choice,
             )
-        self._scheduled.track(run.id)
+        self._scheduled.track(run.id, schedule_id=run.schedule_id)
         plan = replace(plan, due=self._scheduled.take_due(run.id))
         self._spawn(run, plan, claim.failure, True, finish_existing_run, "scheduled")
 
@@ -857,7 +916,9 @@ class RunLauncher:
         never. The reason reaches the owner as the schedule's
         ``blocked``; here it is logged once per schedule and
         provider per process, not once per tick. A slot over the
-        scheduled concurrency limit waits its turn in ``ScheduledQueue``.
+        scheduled concurrency limit, or due while its schedule's
+        previous run is still in flight, waits its turn in
+        ``ScheduledQueue``: one run per schedule at a time.
         """
         if not self._blocked(due.schedule):
             self._scheduled.offer(due)
