@@ -57,6 +57,47 @@
             XCTAssertEqual(size(of: bounded, in: infinite), CGSize(width: 700, height: 500))
         }
 
+        /// A zero width with no height asked for is the same minimum
+        /// measurement as the zero proposal, so it gets the floor too, not
+        /// the height the content fitted wrapped at zero width. Found by
+        /// the Mac UI tests `testOfflineHistoryStaysWritable` and
+        /// `testOfflineLiveNoticesKilledMaxd` on CI run 49207931776
+        /// (PR #432): the window stayed 674 pt tall, its content laid out
+        /// about 180 pt taller, and the offline composer field sat at
+        /// y 842, below the window, so it could not be clicked.
+        func testWindowContentKeepsAZeroWidthMeasurementToTheFloor() {
+            let fitted = CGSize(width: 700, height: 854)
+            let reported = MaxWindowContent.reportedSize(
+                proposal: ProposedViewSize(width: 0, height: nil), fitted: fitted, minHeight: floor
+            )
+            XCTAssertEqual(reported, CGSize(width: 700, height: floor))
+        }
+
+        /// The other proposals keep their answers: a finite height fills
+        /// it, the ideal and maximum proposals keep the fitted size.
+        func testWindowContentReportedSizeForTheOtherProposals() {
+            let fitted = CGSize(width: 700, height: 854)
+            XCTAssertEqual(
+                MaxWindowContent.reportedSize(
+                    proposal: ProposedViewSize(width: 1024, height: 674), fitted: fitted, minHeight: floor
+                ),
+                CGSize(width: 700, height: 674)
+            )
+            XCTAssertEqual(
+                MaxWindowContent.reportedSize(
+                    proposal: ProposedViewSize(width: nil, height: nil), fitted: fitted, minHeight: floor
+                ),
+                fitted
+            )
+            XCTAssertEqual(
+                MaxWindowContent.reportedSize(
+                    proposal: ProposedViewSize(width: .infinity, height: .infinity),
+                    fitted: fitted, minHeight: floor
+                ),
+                fitted
+            )
+        }
+
         /// An unspecified proposal (the window's ideal size) gets what the
         /// content reports.
         func testWindowContentLeavesTheIdealSizeToTheContent() {
