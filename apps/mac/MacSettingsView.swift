@@ -20,6 +20,8 @@ struct MacSettingsView: View {
     /// The shared problem-report center, for the Reports pane's counts
     /// and its button into the report window.
     let reportCenter: MacReportCenter
+    /// The app's quick-ask shortcut, which the Quick ask pane changes.
+    let quickAsk: QuickAskController
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
@@ -112,6 +114,8 @@ struct MacSettingsView: View {
             dictationPane
         case .reports:
             MacReportsPane(center: reportCenter)
+        case .quickAsk:
+            QuickAskSettingsPane(controller: quickAsk)
         case .setup:
             setupPane
         }
@@ -210,6 +214,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     case about
     case dictation
     case engine
+    case quickAsk
     case reports
     case setup
 
@@ -222,14 +227,14 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     }
 
     /// The sections whose screens only the Mac has, after the mirrored ones.
-    static var macOnly: [MacSettingsPane] { [.engine, .claude, .reports, .setup] }
+    static var macOnly: [MacSettingsPane] { [.engine, .quickAsk, .claude, .reports, .setup] }
 
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
         case .devices, .permissions, .appearance, .dictation, .about:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .engine, .claude, .reports, .setup:
+        case .engine, .quickAsk, .claude, .reports, .setup:
             nil
         }
     }
@@ -241,6 +246,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .engine:
             return String(localized: "Engine")
+        case .quickAsk:
+            return String(localized: "Quick ask")
         case .claude:
             return String(localized: "Claude")
         case .reports:
@@ -259,6 +266,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .engine:
             return .plug
+        case .quickAsk:
+            return .chat
         case .claude:
             return .zap
         case .reports:

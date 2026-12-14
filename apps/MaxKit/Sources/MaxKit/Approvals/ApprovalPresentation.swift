@@ -265,3 +265,14 @@ public func approvalCardRows(
     }
     return rows
 }
+
+/// Which waiting approvals an inspector segment lists, in order: every
+/// one but the approval whose chat card is on screen, which keeps its
+/// one place in the chat (decision 3319). The approval the panel was
+/// opened on is listed even then, so a notification or activity click
+/// lands on its row.
+public func inspectorListedApprovals(
+    pending: [Approval], onScreenApprovalID: String?, highlightedApprovalID: String?
+) -> [Approval] {
+    pending.filter { $0.id != onScreenApprovalID || $0.id == highlightedApprovalID }
+}

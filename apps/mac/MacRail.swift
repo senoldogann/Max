@@ -186,8 +186,8 @@ private struct MacRailAvatar: View {
     /// `showsStatus` holds. Clicking it toggles the inspector; the
     /// panel's one trailing-edge toggle is the floating pill over the
     /// chat (`MacInspectorTogglePill`, task 534), which carries the
-    /// `inspector-show` / `inspector-hide` identifiers and the shortcut,
-    /// so the avatar keeps its own identifier.
+    /// `inspector-show` / `inspector-hide` identifiers, so the avatar
+    /// keeps its own identifier and carries ⌘I from every destination.
     var body: some View {
         Button(action: action) {
             AvatarView(
@@ -220,6 +220,7 @@ private struct MacRailAvatar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .keyboardShortcut("i", modifiers: .command)
         .help(isInspectorShown ? Text("Hide panel") : Text("Show panel"))
         .accessibilityLabel(avatarLabel)
         .accessibilityIdentifier("rail-avatar")
