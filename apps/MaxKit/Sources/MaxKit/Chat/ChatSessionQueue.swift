@@ -306,9 +306,18 @@ extension ChatSession {
     }
 
     private func reloadAcceptedQueue(in id: String) async throws {
+        // The same in-flight race as the Done refetch: a message accepted
+        // while this fetch runs is not in the stored list yet, and a card
+        // anchored under a streamed segment must not lose its message.
+        let shownBeforeFetch = Set(transcript.messages.map(\.id))
+        let pendingBeforeFetch = Set(posts.map(\.id))
         let stored = try await client.messages(conversationID: id)
         guard conversationID == id, replyTask == nil else { return }
-        transcript.messages = try chatMessages(from: stored)
+        transcript = mergingRefetchedMessages(
+            try chatMessages(from: stored), into: transcript,
+            shownBeforeFetch: shownBeforeFetch, pendingBeforeFetch: pendingBeforeFetch,
+            pendingNow: Set(posts.map(\.id))
+        )
         restorePendingBubbles()
     }
 }
