@@ -24,11 +24,14 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_logging import configure_logging
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.memory.backups import BACKUP_DIR_NAME
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
+from maxd.memory.writer import MemoryWriter
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
 
 
@@ -150,7 +153,17 @@ def test_only_mcp_server_errors_write_access_records(
         tools,
         ApprovalBroker(ApprovalStore(settings.database_path), 10),
         MemoryMaintenance(
-            MemoryConsolidation(tmp_path, files, PolicyStore(settings.database_path), COOLDOWN),
+            MemoryConsolidation(
+                tmp_path,
+                files,
+                PolicyStore(settings.database_path),
+                COOLDOWN,
+                MemoryWriter.production(
+                    files,
+                    MemoryHistoryStore(settings.database_path),
+                    tmp_path / BACKUP_DIR_NAME,
+                ),
+            ),
             tidy,
         ),
     )

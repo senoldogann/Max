@@ -176,10 +176,8 @@ class CalendarTools:
             start, end = parse_range(args.from_, args.to, zone)
         except ValueError as error:
             return ToolResult(str(error), True)
-        if refusal := await self._refusal(
-            run, "calendar_events", ToolTarget("", "calendar_events")
-        ):
-            return ToolResult(refusal, True)
+        if refusal := await self._refusal(run, "calendar_events"):
+            return refusal
         try:
             found = await asyncio.wait_for(
                 asyncio.to_thread(self._reader.events, start, end), EVENTKIT_TIMEOUT_SECONDS
@@ -195,8 +193,8 @@ class CalendarTools:
             _NoArguments.model_validate(arguments)
         except ValidationError:
             return ToolResult("reminders_list takes no arguments.", True)
-        if refusal := await self._refusal(run, "reminders_list", ToolTarget("", "reminders_list")):
-            return ToolResult(refusal, True)
+        if refusal := await self._refusal(run, "reminders_list"):
+            return refusal
         try:
             found = await asyncio.wait_for(
                 asyncio.to_thread(self._reader.reminders), EVENTKIT_TIMEOUT_SECONDS
@@ -237,7 +235,7 @@ class CalendarTools:
             place=plan.calendar or None,
         )
         if refusal := await self._refusal(run, "calendar_create_event", target):
-            return ToolResult(refusal, True)
+            return refusal
         try:
             created = await asyncio.wait_for(
                 asyncio.to_thread(self._writer.create_event, plan), EVENTKIT_TIMEOUT_SECONDS
@@ -276,7 +274,7 @@ class CalendarTools:
             place=plan.list_name or None,
         )
         if refusal := await self._refusal(run, "reminders_create", target):
-            return ToolResult(refusal, True)
+            return refusal
         try:
             created = await asyncio.wait_for(
                 asyncio.to_thread(self._writer.create_reminder, plan), EVENTKIT_TIMEOUT_SECONDS
@@ -295,6 +293,8 @@ class CalendarTools:
             False,
         )
 
-    async def _refusal(self, run: RunContext, tool: str, target: ToolTarget) -> str | None:
-        decision = await self._gate.check(run, tool, target)
-        return decision.refusal("Calendar access denied.")
+    async def _refusal(
+        self, run: RunContext, tool: str, target: ToolTarget | None = None
+    ) -> ToolResult | None:
+        decision = await self._gate.check(run, tool, target or ToolTarget("", tool))
+        return decision.refused_result("Calendar access denied.")

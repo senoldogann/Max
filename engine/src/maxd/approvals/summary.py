@@ -17,6 +17,38 @@ def clean_label(text: str | None, limit: int) -> str:
     return " ".join(flat.split())[:limit]
 
 
+def visible_command(command: str | None) -> str:
+    """A shell command exactly as written, with invisible characters shown.
+
+    The owner approves the command itself, so nothing collapses or is
+    cut (review-424): newlines, tabs and carriage returns read as
+    ``⏎``, ``⇥`` and ``␍``, every other whitespace character (a
+    no-break or ideographic space, U+2028/U+2029 included) as a
+    ``\\uNNNN`` escape, so only U+0020 reads as a plain space
+    (review-424-r2), other control and formatting characters
+    (direction overrides included) as ``\\xNN`` / ``\\uNNNN`` escapes,
+    and every other character, repeated spaces included, stays.
+    """
+    if not command:
+        return ""
+    shown: list[str] = []
+    for char in command:
+        if char == "\n":
+            shown.append("⏎")
+        elif char == "\t":
+            shown.append("⇥")
+        elif char == "\r":
+            shown.append("␍")
+        elif char != " " and (char.isspace() or char in ("\u2028", "\u2029")):
+            shown.append(f"\\u{ord(char):04x}")
+        elif unicodedata.category(char)[0] == "C":
+            code = ord(char)
+            shown.append(f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}")
+        else:
+            shown.append(char)
+    return "".join(shown)
+
+
 def punycode_host(url: str) -> str:
     try:
         host = urlsplit(url).hostname
@@ -72,6 +104,11 @@ def target_details(target: ToolTarget) -> JsonObject:
         "fields": [
             clean_label(field, 80) for field in target.fields[:20] if clean_label(field, 80)
         ],
+        # A shell command is what the owner approves, so the audit row
+        # stores it whole and exactly as written (the tool caps its
+        # length); the card and summary show it visibly (review-424).
+        "command": target.command or "",
+        "cwd": clean_label(target.cwd, 160),
     }
 
 
@@ -90,6 +127,11 @@ def approval_summary(category: ApprovalCategory, details: JsonObject) -> str:
         "system_settings": "System settings",
     }[category]
     parts = [f"{title}: {quoted('action')}"]
+    raw_command = details["command"]
+    if isinstance(raw_command, str) and raw_command:
+        # The full command, visibly: a summary that collapses a newline
+        # into a space describes a different command (review-424).
+        parts.append(f"command {json.dumps(visible_command(raw_command), ensure_ascii=False)}")
     for field in ("host", "bundle_id", "role", "name", "key", "when", "place"):
         if value := quoted(field):
             parts.append(f"{field.replace('_', ' ')} {value}")

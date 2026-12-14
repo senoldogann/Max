@@ -35,6 +35,9 @@ public final class SchedulesSession {
     /// gets no request and the screen shows no pause-all switch; the app
     /// reads the features list, never the route's 404.
     public private(set) var engineHasSchedulerHold = false
+    /// The last version answer, which the hold calls take: their client
+    /// methods send nothing unless it lists `scheduler_hold` (task 526).
+    private var engineInfo: VersionOut?
     /// The version check answered once; a reload does not ask again.
     /// A failed check leaves it false, so the next load retries.
     private var versionChecked = false
@@ -65,6 +68,7 @@ public final class SchedulesSession {
             if let info = await info {
                 engineHasScheduleHomeChat = info.supports(.scheduleHomeChat)
                 engineHasSchedulerHold = info.supports(.schedulerHold)
+                engineInfo = info
                 versionChecked = true
             }
             loadedAt = .now
@@ -77,9 +81,9 @@ public final class SchedulesSession {
         // the switch unknown, never at the old value, and its reason lands
         // on the hold alone: the list's own failure stays as it is.
         holdFailure = nil
-        if engineHasSchedulerHold {
+        if let engineInfo, engineHasSchedulerHold {
             do {
-                holdPaused = try await client.schedulerHold().paused
+                holdPaused = try await client.schedulerHold(engine: engineInfo).paused
             } catch {
                 holdPaused = nil
                 holdFailure = scheduleErrorMessage(for: error)
@@ -95,11 +99,11 @@ public final class SchedulesSession {
     /// the list's `failure`, which may name another problem the owner is
     /// reading, is left alone.
     public func setHoldPaused(_ paused: Bool) async {
-        guard !isHoldChanging, holdPaused != paused else { return }
+        guard !isHoldChanging, holdPaused != paused, let engineInfo else { return }
         isHoldChanging = true
         holdFailure = nil
         do {
-            holdPaused = try await client.setSchedulerHold(paused: paused).paused
+            holdPaused = try await client.setSchedulerHold(paused: paused, engine: engineInfo).paused
         } catch {
             holdFailure = scheduleErrorMessage(for: error)
         }

@@ -173,17 +173,25 @@ public struct ApprovalDetail: Codable, Equatable, Sendable {
     public var label: String
     public var value: String
     public var sensitive: Bool
+    /// What the row carries: "command" rows chunk a shell command.
+    /// Notifications read this explicit engine field, never the
+    /// English label (review-424-r3). Nil from an older engine.
+    public var kind: String?
 
-    public init(label: String, value: String, sensitive: Bool = false) {
+    public init(
+        label: String, value: String, sensitive: Bool = false, kind: String? = nil
+    ) {
         self.label = label
         self.value = value
         self.sensitive = sensitive
+        self.kind = kind
     }
 
     enum CodingKeys: String, CodingKey {
         case label
         case value
         case sensitive
+        case kind
     }
 
     public init(from decoder: Decoder) throws {
@@ -191,6 +199,7 @@ public struct ApprovalDetail: Codable, Equatable, Sendable {
         label = try container.decode(String.self, forKey: .label)
         value = try container.decode(String.self, forKey: .value)
         sensitive = try container.decodeIfPresent(Bool.self, forKey: .sensitive) ?? false
+        kind = try container.decodeIfPresent(String.self, forKey: .kind)
     }
 }
 

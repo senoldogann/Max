@@ -385,3 +385,61 @@ def test_pending_and_device_list_show_proof_key(tmp_path: Path) -> None:
             assert all(d["proof_key"] is False for d in devices)
 
     asyncio.run(check())
+
+
+def test_pairing_wait_and_unpair_wire_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 425: pin the existing engine replies the phone uses to reconcile a retry."""
+    clock = _Clock()
+    monkeypatch.setattr(app_factory, "SystemClock", lambda: clock)
+    app, owner = _local(tmp_path)
+    tail = cast(FastAPI, app.state.tailnet_app)
+
+    async def check() -> None:
+        async with _client(app) as mac, _client(tail) as phone:
+
+            async def begin() -> tuple[int, dict[str, str]]:
+                issued = await mac.post(_PAIR, headers=owner)
+                assert issued.status_code == 200
+                exchanged = await phone.post(
+                    f"{_PAIR}/exchange",
+                    json={"code": issued.json()["code"], "device_name": "Phone"},
+                )
+                assert exchanged.status_code == 200
+                return exchanged.json()["device_id"], _auth(exchanged.json()["token"])
+
+            def rejected(response: httpx.Response) -> None:
+                assert response.status_code == 401
+                assert response.headers["www-authenticate"] == "Bearer"
+                assert response.json() == {"detail": "missing or invalid device token"}
+
+            approved, credential = await begin()
+            waiting = await phone.get("/v1/version", headers=credential)
+            assert waiting.status_code == 403
+            assert waiting.json() == {"detail": "waiting for approval on your Mac"}
+            assert (
+                await mac.post(
+                    f"{_PAIR}/pending/{approved}/decision", headers=owner, json={"allow": True}
+                )
+            ).status_code == 204
+            clock.at += timedelta(seconds=121)
+            assert (await phone.get("/v1/version", headers=credential)).status_code == 200
+            assert (
+                await phone.delete(f"/v1/devices/{approved}", headers=credential)
+            ).status_code == 204
+            rejected(await phone.delete(f"/v1/devices/{approved}", headers=credential))
+
+            denied, credential = await begin()
+            assert (
+                await mac.post(
+                    f"{_PAIR}/pending/{denied}/decision", headers=owner, json={"allow": False}
+                )
+            ).status_code == 204
+            rejected(await phone.delete(f"/v1/devices/{denied}", headers=credential))
+
+            expired, credential = await begin()
+            clock.at += timedelta(seconds=121)
+            rejected(await phone.delete(f"/v1/devices/{expired}", headers=credential))
+
+    asyncio.run(check())

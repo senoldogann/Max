@@ -106,6 +106,7 @@ def test_a_recovered_run_marks_the_message_it_never_replied_to(tmp_path: Path) -
                 "required_provider": None,
                 "configured_provider": None,
             },
+            "can_resume": True,
         }
         recovered = runs.get_run(crashed.id)
         assert recovered is not None

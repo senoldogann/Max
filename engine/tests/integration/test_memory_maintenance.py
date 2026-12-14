@@ -24,6 +24,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
+from maxd.memory.writer import MemoryWriter
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
@@ -36,6 +37,7 @@ from maxd.providers.base import (
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
@@ -75,11 +77,14 @@ class _Setup:
         settings = Settings(data_dir=tmp_path)
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files = files
-        self.memory = MemoryTools(files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME)
+        self.memory = MemoryTools(
+            files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME, tmp_path / "maxd.sqlite3"
+        )
         browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
         self.mcp = LocalMcp(browser, self.memory.registry(), RunTokens())
         policy = PolicyStore(settings.database_path)
-        consolidation = MemoryConsolidation(tmp_path, files, policy, COOLDOWN)
+        consolidation = MemoryConsolidation(tmp_path, files, policy, COOLDOWN, self.memory.writer)
+        self.consolidation = consolidation
         self.memory.on_memory_change(consolidation.changed)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
         tidy_tokens = RunTokens()
@@ -92,10 +97,12 @@ class _Setup:
         )
 
     async def write(self, content: str) -> None:
-        revision = self.files.snapshot("memory").revision
-        arguments: JsonObject = {"file": "memory", "revision": revision, "content": content}
-        result = await self.memory.memory_write(_RUN, arguments)
-        assert not result.is_error
+        # Task 543: MEMORY.md whole-file writes are the owner's save now;
+        # memory_write is SOUL.md only. The tidy still hears the change.
+        saved = self.memory.writer.owner_save(
+            "memory", content, self.files.snapshot("memory").sha256
+        )
+        self.consolidation.changed(len(saved.data))
 
     async def append(self, text: str) -> None:
         assert not (await self.memory.memory_append(_RUN, {"text": text})).is_error
@@ -112,7 +119,7 @@ async def _scenario(tmp_path: Path) -> None:
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://max"
     ) as client:
-        await setup.write("a" * 16000)
+        await setup.write("a" * 16350)
         soul_now = setup.files.snapshot("soul")
         soul_text = soul_now.data.decode("utf-8") + "- Be brief.\n"
         soul = await setup.memory.memory_write(
@@ -120,11 +127,11 @@ async def _scenario(tmp_path: Path) -> None:
         )
         assert not soul.is_error
         assert not app.state.run_tasks
-        await setup.append("b" * 500)
+        await setup.append("crosses the budget")
         assert len(app.state.run_tasks) == 1
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             await provider.started.wait()
-        # One copy from the agent's own write, then the tidy's own.
+        # One copy from the owner save, then the tidy's own.
         backups = sorted((tmp_path / "memory-backups").glob("MEMORY-*.md"))
         assert len(backups) == 2
         assert backups[-1].read_bytes() == (tmp_path / "MEMORY.md").read_bytes()
@@ -284,10 +291,12 @@ def test_the_tidy_endpoint_needs_its_own_tokens(tmp_path: Path) -> None:
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
     tokens = RunTokens()
-    consolidation = MemoryConsolidation(
-        tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN
+    memory = MemoryTools(
+        files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME, tmp_path / "maxd.sqlite3"
     )
-    memory = MemoryTools(files, FullAutoGate(), tmp_path / BACKUP_DIR_NAME)
+    consolidation = MemoryConsolidation(
+        tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN, memory.writer
+    )
     mcp = LocalMcp(browser, memory.registry(), tokens)
     shared = LocalMcp(browser, consolidation_registry(consolidation, FullAutoGate()), tokens)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
@@ -308,7 +317,10 @@ def test_tidy_rechecks_after_cooldown_without_another_change(tmp_path: Path) -> 
             tmp_path,
             files,
             PolicyStore(tmp_path / "maxd.sqlite3"),
-            cooldown=timedelta(seconds=0.05),
+            timedelta(seconds=0.05),
+            MemoryWriter.production(
+                files, MemoryHistoryStore(tmp_path / "maxd.sqlite3"), tmp_path / BACKUP_DIR_NAME
+            ),
         )
         launched: list[str] = []
 
@@ -341,7 +353,10 @@ def test_tidy_launch_failure_records_finish_and_rechecks_after_cooldown(
             tmp_path,
             files,
             PolicyStore(tmp_path / "maxd.sqlite3"),
-            cooldown=timedelta(seconds=0.05),
+            timedelta(seconds=0.05),
+            MemoryWriter.production(
+                files, MemoryHistoryStore(tmp_path / "maxd.sqlite3"), tmp_path / BACKUP_DIR_NAME
+            ),
         )
         attempts = 0
 
@@ -378,7 +393,10 @@ def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path)
             tmp_path,
             files,
             PolicyStore(tmp_path / "maxd.sqlite3"),
-            cooldown=timedelta(seconds=0.05),
+            timedelta(seconds=0.05),
+            MemoryWriter.production(
+                files, MemoryHistoryStore(tmp_path / "maxd.sqlite3"), tmp_path / BACKUP_DIR_NAME
+            ),
         )
         launched = 0
 
@@ -406,7 +424,13 @@ def _started_tidy(
     files.ensure_seeded()
     (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
     consolidation = MemoryConsolidation(
-        tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN
+        tmp_path,
+        files,
+        PolicyStore(tmp_path / "maxd.sqlite3"),
+        COOLDOWN,
+        MemoryWriter.production(
+            files, MemoryHistoryStore(tmp_path / "maxd.sqlite3"), tmp_path / BACKUP_DIR_NAME
+        ),
     )
     tasks: list[asyncio.Task[None]] = []
 

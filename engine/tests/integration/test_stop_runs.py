@@ -259,6 +259,7 @@ def test_stop_mid_stream_ends_the_run_as_interrupted(tmp_path: Path) -> None:
             "code": "interrupted",
             "message": "Stopped by the owner.",
             "error_detail": _STOP_DETAIL,
+            "can_resume": False,
         }
     finally:
         _stop_server(client, server, thread)
