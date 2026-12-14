@@ -12,11 +12,12 @@ note stored with the claim briefs it when it starts.
 
 import json
 import sqlite3
+from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Literal, cast
 from uuid import uuid4
 
 from maxd.agent.resume_note import (
@@ -47,6 +48,10 @@ _LITERAL_CHAT = (
     "EXISTS (SELECT 1 FROM conversations c WHERE c.id = runs.conversation_id"
     " AND c.title_kind = 'literal')"
 )
+#: Providers a resume cannot brief: a Go run sends only the message it
+#: answers (task 374), and a resume run stores none of its own, so it
+#: would start with no prompt and no note (review-491-r1).
+_NO_RESUME_PROVIDERS = frozenset({"opencode-go"})
 _UNCLAIMED = "NOT EXISTS (SELECT 1 FROM run_resumes WHERE original_run_id = runs.id)"
 
 
@@ -76,6 +81,11 @@ class PendingRetry:
     original_run_id: str
     conversation_id: str
     due_at: datetime
+
+
+def provider_supports_resume(provider: str) -> bool:
+    """Whether runs under the configured ``provider`` may be resumed or retried."""
+    return provider not in _NO_RESUME_PROVIDERS
 
 
 def _utc_now() -> str:
@@ -248,30 +258,49 @@ def claim_scheduled_retry(path: Path, run_id: str, note: str, due_at: datetime) 
     return cursor.rowcount == 1
 
 
-def create_retry_run(path: Path, original_run_id: str) -> str | None:
-    """Create a claimed retry's queued run; ``None`` if it already exists
-    or the claim is gone (the conversation was deleted meanwhile)."""
+type RetryOutcome = Literal["created", "skipped", "gone"]
+
+
+def create_retry_run(path: Path, original_run_id: str) -> tuple[RetryOutcome, str | None]:
+    """Create a claimed retry's queued run, re-checking the chat at fire time.
+
+    ``skipped`` when the chat moved on since the claim (a newer run, or the
+    chat is no longer literal): the old task must not re-run after newer
+    work, so the claim is marked spent with the reason and no run is made.
+    ``gone`` when the run already exists or the claim is gone (the
+    conversation was deleted meanwhile).
+    """
     stamp = _utc_now()
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = cast(
-            "tuple[str | None] | None",
+            "tuple[str | None, str | None] | None",
             db.execute(
-                "SELECT new_run_id FROM run_resumes WHERE original_run_id = ?",
+                "SELECT new_run_id, skipped FROM run_resumes WHERE original_run_id = ?",
                 (original_run_id,),
             ).fetchone(),
         )
-        if row is None or row[0] is not None:
-            return None
+        if row is None or row[0] is not None or row[1] is not None:
+            return "gone", None
         original = _original(db, original_run_id)
         if original is None:
-            return None
+            return "gone", None
+        current = db.execute(
+            f"SELECT 1 FROM runs WHERE id = ? AND {_LATEST} AND {_LITERAL_CHAT}",
+            (original_run_id,),
+        ).fetchone()
+        if current is None:
+            db.execute(
+                "UPDATE run_resumes SET skipped = 'chat_moved_on' WHERE original_run_id = ?",
+                (original_run_id,),
+            )
+            return "skipped", None
         new_run_id = _insert_resume_run(db, original, stamp)
         db.execute(
             "UPDATE run_resumes SET new_run_id = ? WHERE original_run_id = ?",
             (new_run_id, original_run_id),
         )
-    return new_run_id
+    return "created", new_run_id
 
 
 def pending_retries(path: Path) -> list[PendingRetry]:
@@ -284,6 +313,7 @@ def pending_retries(path: Path) -> list[PendingRetry]:
                 "SELECT rr.original_run_id, r.conversation_id, rr.due_at FROM run_resumes rr"
                 " JOIN runs r ON r.id = rr.original_run_id"
                 " WHERE rr.kind = 'scheduled_retry' AND rr.new_run_id IS NULL"
+                " AND rr.skipped IS NULL"
                 " ORDER BY rr.due_at ASC"
             ).fetchall(),
         )
@@ -324,3 +354,28 @@ def resume_note_for(path: Path, run_id: str) -> str | None:
             db.execute("SELECT note FROM run_resumes WHERE new_run_id = ?", (run_id,)).fetchone(),
         )
     return row[0] if row is not None else None
+
+
+def resume_origins(path: Path, conversation_id: str) -> dict[str, str]:
+    """Each resume run in the conversation, mapped to the run it resumed."""
+    with closing(connect(path)) as db:
+        rows = cast(
+            "list[tuple[str, str]]",
+            db.execute(
+                "SELECT rr.new_run_id, rr.original_run_id FROM run_resumes rr"
+                " JOIN runs r ON r.id = rr.new_run_id"
+                " WHERE r.conversation_id = ? AND rr.new_run_id IS NOT NULL",
+                (conversation_id,),
+            ).fetchall(),
+        )
+    return dict(rows)
+
+
+def resume_root(origins: Mapping[str, str], run_id: str) -> str:
+    """The run whose owner message ``run_id`` answers, through any chain of
+    resumes; ``run_id`` itself when it is not a resume."""
+    seen: set[str] = set()
+    while run_id in origins and run_id not in seen:
+        seen.add(run_id)
+        run_id = origins[run_id]
+    return run_id

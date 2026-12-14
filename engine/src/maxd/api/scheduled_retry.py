@@ -22,6 +22,7 @@ from maxd.store.run_resume import (
     create_retry_run,
     load_cut_off,
     pending_retries,
+    provider_supports_resume,
     scheduled_cut_off_candidates,
 )
 
@@ -126,6 +127,7 @@ class ScheduledRetry:
             or cut_off.has_outward
             or cut_off.run.schedule_id is None
             or cut_off.run.provider != self._provider
+            or not provider_supports_resume(self._provider)
         ):
             return
         due_at = self._now() + timedelta(seconds=self._delay)
@@ -146,7 +148,7 @@ class ScheduledRetry:
         if timer is not None and timer is not asyncio.current_task():
             timer.cancel()
         try:
-            new_run_id = create_retry_run(self._path, retry.original_run_id)
+            outcome, new_run_id = create_retry_run(self._path, retry.original_run_id)
         except (sqlite3.Error, OSError, ValueError) as error:
             logger.error(
                 "scheduled_retry_create_failed",
@@ -154,6 +156,11 @@ class ScheduledRetry:
                 exc_info=error,
             )
             self._arm(retry, _CAP_RECHECK_SECONDS)
+            return
+        if outcome == "skipped":
+            # The chat moved on during the delay: re-running the old task
+            # after newer work could duplicate it (review-491-r1).
+            logger.info("scheduled_retry_skipped", extra={"run_id": retry.original_run_id})
             return
         if new_run_id is None:
             return

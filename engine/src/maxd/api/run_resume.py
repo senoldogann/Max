@@ -26,6 +26,10 @@ def register_run_resume(protected: APIRouter, launcher: RunLauncher) -> None:
                 status_code=409,
                 detail="This run needs a different provider than Max is configured for.",
             )
+        if outcome == "provider_unsupported":
+            raise HTTPException(
+                status_code=409, detail="Resuming a run is not available with OpenCode Go."
+            )
         if outcome != "created" or new_run_id is None:
             raise HTTPException(status_code=409, detail="This run cannot be resumed.")
         run = RunStore(launcher.settings.database_path).get_run(new_run_id)

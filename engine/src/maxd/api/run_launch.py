@@ -70,7 +70,12 @@ from maxd.store.goals import ScheduleStore
 from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
-from maxd.store.run_resume import claim_manual_resume, load_cut_off, resume_note_for
+from maxd.store.run_resume import (
+    claim_manual_resume,
+    load_cut_off,
+    provider_supports_resume,
+    resume_note_for,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -896,8 +901,13 @@ class RunLauncher:
         plan = claim.plan
         if self.settings.provider == "opencode-go":
             # Go gets only the snapshotted schedule prompt and no tools
-            # (task 374); the claim's desktop/provider failure stands.
+            # (task 374); the claim's desktop/provider failure stands. A
+            # resume run stores no prompt of its own: it never runs empty.
             current = current_chat_text(self.settings.database_path, run)
+            if current is None and claim.failure is None:
+                claim = replace(
+                    claim, failure=StartFailure("No current Go schedule prompt was found.", False)
+                )
             plan = RunPlan(
                 PublicGoPrompt(
                     current or "",
@@ -925,13 +935,17 @@ class RunLauncher:
         """Resume a cut-off run at the owner's request (task 333).
 
         Returns ``(outcome, new_run_id)``: ``created``, ``unknown``,
-        ``not_resumable`` or ``provider_mismatch`` (which does not consume
-        the once-only resume). Raises ``EngineClosing`` while closing.
+        ``not_resumable``, ``provider_mismatch`` or ``provider_unsupported``
+        (neither of the last two consumes the once-only resume). Raises
+        ``EngineClosing`` while closing.
         """
         self.refuse_when_closing()
         cut_off = load_cut_off(self.settings.database_path, run_id)
         if cut_off is None:
             return "unknown", None
+        if not provider_supports_resume(self.settings.provider):
+            # Refused before the claim, so switching back keeps the resume.
+            return "provider_unsupported", None
         if not cut_off.eligible:
             return "not_resumable", None
         if cut_off.run.provider not in (None, self.settings.provider):

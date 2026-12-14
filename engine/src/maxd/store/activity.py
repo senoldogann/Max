@@ -58,6 +58,8 @@ class ActivityStore:
     """The activity read model over the runs tables."""
 
     database_path: Path
+    #: False under a provider that cannot resume a cut-off run (task 333).
+    resume_supported: bool = True
 
     def list_items(self, limit: int) -> list[ActivityItem]:
         """The newest ``limit`` finished or waiting rows, newest first.
@@ -95,7 +97,9 @@ class ActivityStore:
             schedule_prompts,
             conversation_titles,
             main_chat_id,
-            frozenset(resumable_context_ids(self.database_path, run_ids)),
+            frozenset(resumable_context_ids(self.database_path, run_ids))
+            if self.resume_supported
+            else frozenset(),
         )
         return [
             replace(row, engine_title_kind=title_kinds.get(row.conversation_id)) for row in rows

@@ -57,6 +57,7 @@ from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
+from maxd.store.run_resume import provider_supports_resume
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -338,7 +339,10 @@ def register_routes(
     versioned = _version_router(settings)
     attachments = parts.attachments
 
-    register_conversations(protected, parts.conversation_store, parts.run_store, attachments)
+    resume_supported = provider_supports_resume(settings.provider)
+    register_conversations(
+        protected, parts.conversation_store, parts.run_store, attachments, resume_supported
+    )
     _register_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
@@ -357,7 +361,7 @@ def register_routes(
         system_zone,
         parts.launcher.resume_queue,
     )
-    register_activity(protected, ActivityStore(settings.database_path))
+    register_activity(protected, ActivityStore(settings.database_path, resume_supported))
     register_feed(protected, settings.database_path)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files)

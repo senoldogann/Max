@@ -111,8 +111,13 @@ def register_conversations(
     conversations: ConversationStore,
     runs: RunStore,
     attachments: AttachmentStore,
+    resume_supported: bool = True,
 ) -> None:
-    """Register conversation and message-listing routes."""
+    """Register conversation and message-listing routes.
+
+    ``resume_supported`` is false under a provider that cannot resume a
+    cut-off run, so no failure offers a resume (task 333).
+    """
 
     @protected.post("/v1/conversations", status_code=201)
     def create_conversation(body: CreateConversationBody) -> ConversationOut:
@@ -182,5 +187,9 @@ def register_conversations(
         if conversation is None:
             raise HTTPException(status_code=404, detail="conversation not found")
         return message_responses(
-            conversations, runs, conversation, attachments.by_message(conversation_id)
+            conversations,
+            runs,
+            conversation,
+            attachments.by_message(conversation_id),
+            resume_supported,
         )

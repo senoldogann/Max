@@ -17,10 +17,8 @@ type ToolEffect = Literal["read_only", "outward"]
 READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
         "web_search",
-        "web_fetch",
         "browser_look",
         "browser_find",
-        "browser_check",
         "browser_screenshot",
         "desktop_look",
         "goal_list",
@@ -32,13 +30,16 @@ READ_ONLY_TOOLS: frozenset[str] = frozenset(
     }
 )
 
-#: Calls known to change state. ``browser_navigate`` is here because a
-#: plain GET can commit (an unsubscribe or confirm link); the rest write,
+#: Calls known to change state. ``browser_navigate`` and ``web_fetch`` are
+#: here because a plain GET can commit (an unsubscribe or confirm link), and
+#: ``browser_check`` presses a human check like a person; the rest write,
 #: send, create or act on the Mac. Names with no tool yet (``run_commands``,
 #: the planned shell) are listed so they classify outward the day they land.
 OUTWARD_TOOLS: frozenset[str] = frozenset(
     {
         "browser_navigate",
+        "web_fetch",
+        "browser_check",
         "browser_act",
         "browser_upload",
         "desktop_act",

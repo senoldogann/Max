@@ -284,7 +284,8 @@ CREATE TABLE run_resumes (
         kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
         note TEXT NOT NULL,
         due_at TEXT,
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
     );
 
 -- table runs on runs
