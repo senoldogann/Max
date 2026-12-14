@@ -90,12 +90,11 @@ extension IOSRootView {
         onWaitingForPairing(captured)
     }
 
-    /// Keep a tuple captured before the rejection, for the explicit
-    /// Pair again action; never delete a newly stored, different tuple.
-    private func recordRejectedPairing(_ captured: PairedCredentials?) {
-        guard let captured, captured.token == currentToken,
-            (try? PairedDeviceStore.load()) == captured
-        else { return }
+    /// Keep the exact tuple captured before the rejection. A Keychain read
+    /// here could fail while the phone is locked and lose the retry target.
+    /// Pair again reads again and only clears a tuple matching this one.
+    private func recordRejectedPairing(_ captured: PairedCredentials) {
+        guard captured.token == currentToken else { return }
         rejectedPairing = captured
     }
 

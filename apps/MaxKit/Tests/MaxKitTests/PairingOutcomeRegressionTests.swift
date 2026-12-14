@@ -134,6 +134,24 @@ final class PairingStoreInterruptionTests: XCTestCase {
         XCTAssertNil(try store.load())
     }
 
+    /// Task 425 review: a locked Keychain must leave the capture usable on
+    /// the next Pair again tap, with no credential or proof deletion on failure.
+    func testPairAgainCanRetryAKeychainReadForTheSameCapturedTuple() throws {
+        let captured = try credentials("a", id: 1)
+        let adapter = InterruptedKeychain(captured)
+        let store = PairedCredentialsStore(adapter: adapter) { _ in }
+        var proofRemovals = 0
+
+        adapter.failRead = true
+        XCTAssertThrowsError(try store.clear(matching: captured) { proofRemovals += 1 })
+        XCTAssertTrue(adapter.steps.isEmpty)
+        XCTAssertEqual(proofRemovals, 0)
+        adapter.failRead = false
+        XCTAssertTrue(try store.clear(matching: captured) { proofRemovals += 1 })
+        XCTAssertEqual(proofRemovals, 1)
+        XCTAssertNil(try store.load())
+    }
+
     private func credentials(_ label: String, id: Int) throws -> PairedCredentials {
         PairedCredentials(
             baseURL: try XCTUnwrap(URL(string: "https://\(label).fixture.ts.net")),
@@ -153,12 +171,16 @@ private final class InterruptedKeychain: PairedKeychainAdapter, @unchecked Senda
     private(set) var steps: [Step] = []
     private(set) var observed: [PairedCredentials?] = []
     var failBeforeWrite: PairedKeychainItem?
+    var failRead = false
 
     init(_ initial: PairedCredentials) {
         values = Dictionary(uniqueKeysWithValues: pairedKeychainValues(for: initial).map { ($0.item, $0.value) })
     }
 
-    func read(item: PairedKeychainItem) throws -> String? { values[item] }
+    func read(item: PairedKeychainItem) throws -> String? {
+        if failRead { throw PairedKeychainError(operation: .read, item: item, status: -1) }
+        return values[item]
+    }
 
     func write(item: PairedKeychainItem, value: String) throws {
         if item == failBeforeWrite {
