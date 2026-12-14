@@ -10,7 +10,15 @@ extension ChatSession {
     func writeCache() {
         guard !isShutDown, let cacheStore, let conversationID else { return }
         let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
-        let messages = transcript.messages.filter { !unaccepted.contains($0.id) }
+        // The reply segment still being collected is hidden on screen, so
+        // the cache never holds it either: a stream that drops mid-reply
+        // must not leave the half-collected text behind as a finished
+        // message for the next unreachable start. The reload on reconnect
+        // puts the stored outcome in its place.
+        let collecting = transcript.collectingReplyID
+        let messages = transcript.messages.filter {
+            !unaccepted.contains($0.id) && $0.id != collecting
+        }
         let savedAt = Date.now
         let scope = client.pendingChatScope()
         cacheWrite = cacheStore.enqueueMutation {

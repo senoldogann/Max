@@ -7,8 +7,11 @@ is the page's listener reading the approved bytes.
 """
 
 import asyncio
-import base64
 import re
+import threading
+from collections.abc import Generator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
@@ -22,18 +25,47 @@ from maxd.browser.driver import drop as drop_driver
 from support.browser_verify import make_service, open_page, wait_pending
 from support.policy_fixture import PolicyFixture
 
-_REPORT = b"day,steps\n" + b"2026-12-11,9000\n" * 76
-_PAGE = (
-    """<!doctype html><title>Drop</title>
-<a href="data:text/csv;base64,"""
-    + base64.b64encode(_REPORT).decode()
-    + """" download="report.csv">Get report</a>
+#: The report the page makes as a ``blob:`` download: 1226 bytes,
+#: credited to the page that made it (task 398) when the page is
+#: served over http. A ``data:`` link would record no site, so
+#: dropping it back would ask, and a ``blob:`` made on a ``file:``
+#: page carries a null origin, so it would ask too.
+_PAGE = """<!doctype html><title>Drop</title>
+<a id="report" download="report.csv">Get report</a>
 <div id="zone" role="button" aria-label="Drop files here"
   ondragover="event.preventDefault()"
   ondrop="dropped.textContent = [...event.dataTransfer.files]
     .map((file) => file.name + ':' + file.size).join(',')">Drop files here</div>
-<div id="dropped">nothing dropped</div>"""
-)
+<div id="dropped">nothing dropped</div>
+<script>
+report.href = URL.createObjectURL(new Blob(
+  ["day,steps\\n" + "2026-12-11,9000\\n".repeat(76)], {type: "text/csv"}));
+</script>"""
+
+
+class _Site(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        body = _PAGE.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, format: str, *args: object) -> None:
+        pass
+
+
+@contextmanager
+def _serve() -> Generator[str]:
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Site)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}/"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def _ref(view: str, role: str, name: str) -> str:
@@ -71,16 +103,15 @@ def _decide(fixture: PolicyFixture, approval_id: str, allow: bool) -> None:
 
 
 def test_a_run_file_drops_on_the_zone_without_asking(tmp_path: Path) -> None:
-    async def run() -> None:
+    async def run(url: str) -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = make_service(tmp_path)
         tools = BrowserTools(service, fixture.gate)
         files = BrowserFileTools.on_this_mac(service, fixture.gate, tmp_path, tmp_path / "data")
         full_auto = fixture.run("full_auto")
-        page = tmp_path / "drop.html"
-        page.write_text(_PAGE)
         try:
-            await open_page(service, full_auto, page)
+            navigated = await tools.navigate(full_auto, {"url": url})
+            assert not navigated.is_error, navigated.text
             downloaded = await _click(tools, full_auto, "link", "Get report")
             assert "downloaded a file" in downloaded
             looked = await tools.look(full_auto, {})
@@ -100,7 +131,8 @@ def test_a_run_file_drops_on_the_zone_without_asking(tmp_path: Path) -> None:
         finally:
             await service.close()
 
-    asyncio.run(run())
+    with _serve() as url:
+        asyncio.run(run(url))
 
 
 def test_an_owner_file_asks_even_in_full_auto_and_names_the_zone(tmp_path: Path) -> None:

@@ -33,7 +33,7 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: .github/scripts/changed.sh "$BASE" engine engine/ .github/workflows/engine.yml .github/scripts/
+        run: .github/scripts/changed.sh "$BASE" engine engine/ apps/shell-helper/ .github/workflows/engine.yml .github/scripts/
 
   engine:
     needs: changes
@@ -75,10 +75,20 @@ jobs:
         with:
           python-version: "3.13"
       - run: uv sync --locked
+      # Build the real shell spawn helper and point the mac shell tests
+      # at it (review-424): without MAX_SHELL_HELPER_PATH they always
+      # skipped, so a helper that started its child with stdio closed
+      # shipped green. The smoke run fails the job on that shape alone.
+      - name: Build the shell spawn helper
+        run: |
+          cc -O2 -Wall -Wextra -Werror -o "$RUNNER_TEMP/MaxShellHelper" ../apps/shell-helper/max_shell_spawn.c
+          test "$("$RUNNER_TEMP/MaxShellHelper" -- /bin/echo hi)" = "hi"
       # Only the darwin-marked tests: the Linux job already runs the rest.
       # MAX_RUN_DESKTOP_LIVE stays unset, so the opt-in live capture tests skip;
       # the Accessibility test skips itself when the runner has no grant.
       - name: Run macOS engine tests without live capture
+        env:
+          MAX_SHELL_HELPER_PATH: ${{ runner.temp }}/MaxShellHelper
         run: uv run pytest -m "mac and not live" -rs
 
   wheel:

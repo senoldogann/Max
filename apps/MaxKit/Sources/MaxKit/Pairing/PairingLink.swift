@@ -132,5 +132,9 @@ public func isWaitingForApproval(_ error: Error) -> Bool {
     guard let clientError = error as? MaxClientError,
         case .http(let statusCode, let body) = clientError
     else { return false }
-    return statusCode == 403 && body.contains("waiting for approval")
+    struct Envelope: Decodable { let detail: String }
+    guard statusCode == 403,
+        let answer = try? JSONDecoder().decode(Envelope.self, from: Data(body.utf8))
+    else { return false }
+    return answer.detail == "waiting for approval on your Mac"
 }

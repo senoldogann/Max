@@ -178,7 +178,7 @@ final class ConnectionStateTests: XCTestCase {
 
     func testUnauthorizedIsATokenRejectedOutcome() {
         XCTAssertEqual(
-            connectionAttemptOutcome(for: MaxClientError.http(statusCode: 401, body: "")),
+            connectionAttemptOutcome(for: MaxClientError.deviceTokenRejected),
             .tokenRejected
         )
     }

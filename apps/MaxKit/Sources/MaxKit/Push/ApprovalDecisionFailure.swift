@@ -102,7 +102,7 @@ public func approvalDecisionFailureNotice(
         }
         return .couldNotSend
     case .tailnetUnreachable, .invalidResponse, .invalidURL,
-        .decodingFailed, .streamEndedEarly, .policy:
+        .decodingFailed, .streamEndedEarly, .policy, .deviceTokenRejected:
         return .couldNotSend
     }
 }

@@ -22,28 +22,37 @@ public enum LiveStreamChoice: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 }
 
-/// The Browser / Desktop picker over the two live streams. Switching away
-/// from a stream stops it: the hidden view disappears, and disappearing is
-/// what sends stop to the engine.
+/// The Browser / Desktop picker. Merely choosing a surface doesn't start
+/// its stream. A current chat can lend its browser frame without another
+/// subscription. Leaving an explicitly opened stream removes its owner.
 public struct LivePanelView: View {
     private let browser: LiveViewModel
     private let desktop: DesktopLiveViewModel
-    @State private var choice: LiveStreamChoice
+    private let chatBrowser: LiveViewModel?
+    private let teachClient: MaxClient?
+    @State private var selection: LivePanelSelection
 
     public init(
         browser: LiveViewModel,
         desktop: DesktopLiveViewModel,
-        choice: LiveStreamChoice
+        choice: LiveStreamChoice,
+        chatBrowser: LiveViewModel? = nil,
+        teachClient: MaxClient? = nil
     ) {
         self.browser = browser
         self.desktop = desktop
-        self._choice = State(initialValue: choice)
+        self.chatBrowser = chatBrowser
+        self.teachClient = teachClient
+        self._selection = State(initialValue: LivePanelSelection(choice: choice))
     }
 
     public var body: some View {
         // No title: the Mac inspector's segmented bar already names the panel.
         VStack(alignment: .leading, spacing: 12) {
-            Picker(localized("Live view"), selection: $choice) {
+            Picker(
+                localized("Live view"),
+                selection: Binding(get: { selection.choice }, set: { selection.select($0) })
+            ) {
                 MaxTheme.text(localized("Browser"), style: .body)
                     .tag(LiveStreamChoice.browser)
                 MaxTheme.text(localized("Desktop"), style: .body)
@@ -51,17 +60,40 @@ public struct LivePanelView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            switch choice {
+            switch selection.presentation(hasChatBrowser: chatBrowser != nil) {
+            case .preview:
+                openButton
             case .browser:
                 LiveBrowserView(model: browser)
                     .frame(maxWidth: .infinity)
+            case .chatBrowser:
+                if let chatBrowser {
+                    LiveBrowserView(model: chatBrowser, managesStream: false)
+                        .frame(maxWidth: .infinity)
+                }
+                openButton
             case .desktop:
                 LiveDesktopView(model: desktop)
+            }
+            // Teaching is an explicit action in its own tab; entering Live
+            // or changing its picker must not subscribe to a browser stream.
+            if selection.choice == .browser, let teachClient {
+                BrowserTeachView(client: teachClient)
             }
         }
         // The inspector proposes its full height: fill it so the picker
         // and the frame sit at the top instead of floating in the middle.
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    private var openButton: some View {
+        let browserSelected = selection.choice == .browser
+        return Button {
+            selection.open()
+        } label: {
+            Text(browserSelected ? localized("Open browser") : localized("Show desktop"))
+        }
+        .accessibilityIdentifier(browserSelected ? "inspector-open-browser" : "inspector-show-desktop")
     }
 }
 
