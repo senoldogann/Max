@@ -35,6 +35,11 @@ class AgentRef:
 
 
 MAIN_AGENT = AgentRef(0, 0)
+#: The most sub-agents one run numbers; later starts fold into the last one, so a stream
+#: naming endless parent ids cannot grow the tracker's agents without bound.
+MAX_AGENTS = 64
+#: The key of a parent id that is not a non-empty string: still a sub-agent, never main.
+_UNKNOWN_PARENT = "\0unknown-parent"
 
 
 @dataclass(slots=True)
@@ -52,15 +57,23 @@ class AgentTracker:
     _by_call: dict[str, AgentRef] = field(default_factory=dict[str, AgentRef])
     _spend: dict[int, _Spend] = field(default_factory=dict[int, _Spend])
     _finished: dict[int, tuple[int, int]] = field(default_factory=dict[int, tuple[int, int]])
+    #: Numbers the messages that carry no id, so each counts once and never shares a key.
+    _unnamed: int = 0
 
     def start(self, call_id: str, starter: AgentRef) -> AgentRef:
-        """Number the sub-agent the ``Agent`` call ``call_id`` starts; a repeat keeps its ref."""
+        """Number the sub-agent the ``Agent`` call ``call_id`` starts; a repeat keeps its ref.
+
+        Past ``MAX_AGENTS`` a new call is the last agent again (found in review 529 r1).
+        """
         known = self._by_call.get(call_id)
         if known is not None:
             return known
-        agent = AgentRef(len(self._by_call) + 1, starter.depth + 1)
+        if len(self._spend) >= MAX_AGENTS:
+            agent = next(ref for ref in self._by_call.values() if ref.index == MAX_AGENTS)
+        else:
+            agent = AgentRef(len(self._spend) + 1, starter.depth + 1)
+            self._spend[agent.index] = _Spend()
         self._by_call[call_id] = agent
-        self._spend[agent.index] = _Spend()
         return agent
 
     def source(self, line: JsonObject) -> AgentRef:
@@ -68,12 +81,14 @@ class AgentTracker:
 
         A parent the tracker never saw start (a line out of order) still counts as a
         sub-agent of the main one, never as the main agent: its text must stay out of the
-        reply either way.
+        reply either way. So does a parent that is not a non-empty string (found in review
+        529 r1): only a missing or null one is the main agent.
         """
         parent = line.get("parent_tool_use_id")
-        if not isinstance(parent, str) or not parent:
+        if parent is None:
             return MAIN_AGENT
-        return self.start(parent, MAIN_AGENT)
+        key = parent if isinstance(parent, str) and parent else _UNKNOWN_PARENT
+        return self.start(key, MAIN_AGENT)
 
     def note_message(self, agent: AgentRef, line: JsonObject) -> None:
         """Count one sub-agent ``assistant`` line's message usage, once per message id."""
@@ -83,7 +98,11 @@ class AgentTracker:
             return
         message_id = message.get("id")
         usage = json_object(message.get("usage"))
-        key = message_id if isinstance(message_id, str) and message_id else f"line-{id(line)}"
+        if isinstance(message_id, str) and message_id:
+            key = message_id
+        else:
+            self._unnamed += 1
+            key = f"\0line-{self._unnamed}"
         if usage is not None:
             spend.messages[key] = usage_tokens(usage)
         spend.last_asked_tool = any(
@@ -123,8 +142,16 @@ class AgentTracker:
             output_tokens += used[1]
         return input_tokens, output_tokens
 
-    def with_subagents(self, usage: Usage) -> Usage:
-        """The run's usage from the result line, with every sub-agent's tokens added."""
+    def with_subagents(self, usage: Usage, reported: tuple[int, int] | None = None) -> Usage:
+        """The run's usage from the result line, with every sub-agent's tokens added.
+
+        A run that started a sub-agent takes ``reported``, the result line's
+        ``modelUsage`` sum, when it has one: a sub-agent's ``assistant`` lines carry
+        partial output counts, so the sum of the per-agent estimates undercounts (found in
+        review 529 r1). A run without sub-agents keeps the result line's own usage.
+        """
+        if self._spend and reported is not None:
+            return Usage(reported[0], reported[1])
         extra_in, extra_out = self.total()
         return Usage(
             (usage.input_tokens or 0) + extra_in,

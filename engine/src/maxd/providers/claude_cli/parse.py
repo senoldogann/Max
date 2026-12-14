@@ -49,6 +49,7 @@ from maxd.providers.claude_cli.lines import (
     JsonObject,
     content_blocks,
     json_object,
+    model_usage_tokens,
     rate_limit,
     result_events,
     tool_results,
@@ -83,6 +84,7 @@ _BUILT_IN_TOOL_NAMES: dict[str, str] = {
     WEB_SEARCH_TOOL: "web_search",
     **{name: SUBAGENT_TOOL_NAME for name in SUBAGENT_TOOLS},
 }
+_MCP_PREFIX = "mcp__max__"
 
 
 def _delta_text(line: JsonObject) -> str | None:
@@ -104,21 +106,26 @@ def _text_delta(line: JsonObject) -> list[ProviderEvent]:
     return [TextDelta(text=text)] if text is not None else []
 
 
-def _tool_name(raw_name: str) -> str:
+def _tool_name(raw_name: object) -> str:
+    """Max's name for a CLI tool, or ``""`` for one Max never offered.
+
+    Only Max's MCP tools and the built-ins in ``_BUILT_IN_TOOL_NAMES`` are steps. Any other
+    name (``ToolSearch``, or a ``Bash`` a sub-agent's prompt made it try, which the CLI
+    refuses) is dropped: no activity kind names it (found in review 529 r1).
+    """
+    if not isinstance(raw_name, str):
+        return ""
     if raw_name in _BUILT_IN_TOOL_NAMES:
         return _BUILT_IN_TOOL_NAMES[raw_name]
-    return raw_name.removeprefix("mcp__max__")
+    return raw_name.removeprefix(_MCP_PREFIX) if raw_name.startswith(_MCP_PREFIX) else ""
 
 
 def _tool_call(block: JsonObject, agent: AgentRef = MAIN_AGENT) -> ToolCall | None:
     """One content block as ``agent``'s ``ToolCall``, or ``None`` when it is not a usable call."""
-    if block.get("type") != "tool_use" or block.get("name") == TOOL_SEARCH_TOOL:
-        # A ToolSearch call only loads a deferred definition into the model's
-        # context; it is not a step the owner sees, and no activity kind names it.
+    if block.get("type") != "tool_use":
         return None
     call_id = block.get("id")
-    raw_name = block.get("name")
-    name = _tool_name(raw_name) if isinstance(raw_name, str) else ""
+    name = _tool_name(block.get("name"))
     arguments = json_object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
         arguments_json = json.dumps(arguments) if arguments is not None else None
@@ -267,8 +274,11 @@ class ReplyStream:
                     *self._agents.finish(line),
                 ]
             case "result":
+                reported = model_usage_tokens(line)
                 events = [
-                    self._agents.with_subagents(event) if isinstance(event, Usage) else event
+                    self._agents.with_subagents(event, reported)
+                    if isinstance(event, Usage)
+                    else event
                     for event in _line_events(line)
                 ]
                 if line.get("is_error") is True:

@@ -53,3 +53,12 @@ def test_the_sub_agent_start_has_no_action_kind_of_its_own() -> None:
     assert {"subagent"} == NON_ACTION_TOOLS
     assert "subagent" not in TOOL_ACTION_KINDS
     assert action_kinds(["subagent"]) == ("replied",)
+
+
+def test_a_stored_tool_name_with_no_kind_is_skipped_not_raised_on() -> None:
+    """Found in review 529 r1: one stored ``tool_call`` named ``Bash`` made
+    ``action_kinds`` raise ``KeyError``, and the whole activity feed with it."""
+    assert action_kinds(["Bash", "browser_navigate", "ToolSearch"]) == ("browsed_web",)
+    assert action_kinds(["Bash"]) == ("replied",)
+    item = _row("done", [_call(1, "Bash", agent=1), _event(2, {"type": "done"})])
+    assert item.actions == ("replied",)

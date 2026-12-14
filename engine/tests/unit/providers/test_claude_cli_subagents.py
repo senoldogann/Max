@@ -76,6 +76,8 @@ def test_the_recorded_sub_agent_call_is_agent_one_and_only_the_main_reply_stream
 
 
 def test_the_recorded_run_counts_the_sub_agent_in_its_usage() -> None:
+    """The run total is the CLI's own ``modelUsage``: summing the agents' line snapshots
+    undercounted output, 242 against the CLI's 299 (found in review 529 r1)."""
     usages = [event for event in _recorded() if isinstance(event, Usage)]
     assert [usage.agent for usage in usages] == [1, None]
     sub_agent, total = usages
@@ -83,8 +85,8 @@ def test_the_recorded_run_counts_the_sub_agent_in_its_usage() -> None:
     # Its one tool-asking message (input 3,961, output 24) plus the hand-back report it
     # wrote in the foreground (input 5,007, output 61), read from tool_use_result.
     assert (sub_agent.input_tokens, sub_agent.output_tokens) == (8968, 85)
-    # The result line's main-agent usage (8,758 in, 157 out) plus the sub-agent's.
-    assert (total.input_tokens, total.output_tokens) == (8758 + 8968, 157 + 85)
+    # The result line's modelUsage: fresh, cache-read and cache-written input, and output.
+    assert (total.input_tokens, total.output_tokens) == (1268 + 10624 + 7094, 299)
 
 
 def test_sub_agent_text_and_deltas_never_reach_the_reply() -> None:

@@ -91,13 +91,13 @@ def unmapped_tools(tool_names: Iterable[str]) -> set[str]:
 def action_kinds(tool_names: Iterable[str]) -> tuple[ActivityActionKind, ...]:
     """The row's action kinds, first use first and each once.
 
-    A run that ran no tool answered the owner, so it reports ``replied``.
+    A run that ran no tool answered the owner, so it reports ``replied``. A stored name
+    with no kind (a tool Max never offered) is skipped, never raised on: one such row
+    must not fail the whole feed (found in review 529 r1).
     """
     kinds: list[ActivityActionKind] = []
     for name in tool_names:
-        if name in NON_ACTION_TOOLS:
-            continue
-        kind = action_kind(name)
-        if kind not in kinds:
+        kind = None if name in NON_ACTION_TOOLS else TOOL_ACTION_KINDS.get(name)
+        if kind is not None and kind not in kinds:
             kinds.append(kind)
     return tuple(kinds) if kinds else ("replied",)

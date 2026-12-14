@@ -52,6 +52,26 @@ def usage_tokens(usage: JsonObject) -> tuple[int, int]:
     return input_tokens, json_int(usage.get("output_tokens"))
 
 
+def model_usage_tokens(line: JsonObject) -> tuple[int, int] | None:
+    """The run's tokens from a ``result`` line's ``modelUsage``, every model summed, or
+    ``None`` when the line has none. The CLI counts it from each message's final usage,
+    so it is exact where the ``assistant`` lines' snapshots undercount output (found in
+    review 529 r1)."""
+    models = json_object(line.get("modelUsage"))
+    if models is None:
+        return None
+    input_tokens = output_tokens = 0
+    for value in models.values():
+        model = json_object(value) or {}
+        input_tokens += (
+            json_int(model.get("inputTokens"))
+            + json_int(model.get("cacheReadInputTokens"))
+            + json_int(model.get("cacheCreationInputTokens"))
+        )
+        output_tokens += json_int(model.get("outputTokens"))
+    return input_tokens, output_tokens
+
+
 def _result_text(content: object) -> str:
     """A tool result's text: a plain string, or its text blocks joined.
 

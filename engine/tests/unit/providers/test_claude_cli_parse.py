@@ -53,10 +53,10 @@ def test_reply_boundaries_use_message_starts_before_tool_position(with_starts: b
         _line(
             {
                 "type": "assistant",
-                "message": {"content": [{"type": "tool_use", "id": "tool-1", "name": "example"}]},
+                "message": {"content": [{"type": "tool_use", "id": "t1", "name": "mcp__max__x"}]},
             }
         )
-    ) == [ToolCall("tool-1", "example")]
+    ) == [ToolCall("t1", "x")]
     if with_starts:
         # Another event for the same message is not a new turn.
         assert stream.parse(start) == []
