@@ -40,7 +40,7 @@ from maxd.desktop.launch import (
     activate,
 )
 from maxd.desktop.native_input import Events, click, keyboard, scroll
-from maxd.desktop.opening import checked_sleep, open_resolved
+from maxd.desktop.opening import OPEN_STOPPED, checked_sleep, open_resolved
 from maxd.desktop.protected import (
     PROTECTED_INPUT_DENIED,
     app_refused,
@@ -261,7 +261,7 @@ class MacDriver:
         """
         _, _, _, apps, frontmost = self._interfaces()
         resolved = self._resolve(apps, app)
-        sleep = checked_sleep(live, time.sleep)
+        sleep = checked_sleep(live, time.sleep, stopped=OPEN_STOPPED)
         return open_resolved(
             apps,
             frontmost,

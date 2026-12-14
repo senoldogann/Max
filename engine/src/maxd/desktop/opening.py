@@ -30,7 +30,7 @@ OPEN_STOPPED = "This run has ended, so the app was not brought forward."
 
 
 def checked_sleep(
-    live: Callable[[], bool], sleep: Callable[[float], None], *, stopped: str = OPEN_STOPPED
+    live: Callable[[], bool], sleep: Callable[[float], None], *, stopped: str
 ) -> Callable[[float], None]:
     """``sleep`` that first fails when the run has ended.
 
