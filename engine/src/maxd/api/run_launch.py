@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, ValuesView
 from datetime import datetime
 from functools import partial
 
@@ -48,6 +48,7 @@ from maxd.store.chat_queue import (
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
 logger = logging.getLogger(__name__)
@@ -81,7 +82,6 @@ class RunLauncher:
         self.settings = settings
         self.provider = provider
         self._now = now
-        self.tasks: set[asyncio.Task[None]] = set()
         self._run_tasks: dict[str, asyncio.Task[None]] = {}
         self._desktop_ready = desktop_ready
         self._access = access
@@ -111,11 +111,15 @@ class RunLauncher:
         self._blocked_logged: set[tuple[str, str]] = set()
         self._push_tasks: set[asyncio.Task[None]] = set()
 
+    @property
+    def tasks(self) -> ValuesView[asyncio.Task[None]]:
+        """The runs still in flight, as a read-only view of the one task map."""
+        return self._run_tasks.values()
+
     def _paused(self) -> bool:
         return self._closing or self._stopping_all > 0
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
-        self.tasks.discard(task)
         shutdown_cancelled = task in self._shutdown_cancelled
         self._shutdown_cancelled.discard(task)
         if self._run_tasks.get(run.id) is task:
@@ -314,7 +318,6 @@ class RunLauncher:
                 finalize,
             )
         )
-        self.tasks.add(task)
         self._run_tasks[run.id] = task
         task.add_done_callback(partial(self._task_done, run))
         self._watchdogs.arm(run.id, kind)
@@ -431,6 +434,28 @@ class RunLauncher:
             # failed start's end write is still retrying: that retry
             # then advances the oldest waiting message first. Only an
             # owner message releases.
+            self.advances.release(conversation_id)
+            self._advance(conversation_id)
+        return run_id
+
+    def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
+        """Cut the chat back to one message and start the run that answers it.
+
+        ``text`` edits the owner's message; ``None`` asks the same turn again.
+        The cut and the new run commit together in ``revise_message``, then the
+        queue claims the run like any other accepted message. Raises
+        ``ChatBusy``, ``MessageNotFound`` or ``NotRevisable`` untouched, so
+        the route can answer with its own words.
+        """
+        self.refuse_when_closing()
+        run_id = revise_message(
+            self.settings.database_path,
+            conversation_id,
+            message_id,
+            text,
+            self.settings.provider,
+        )
+        if run_id is not None:
             self.advances.release(conversation_id)
             self._advance(conversation_id)
         return run_id

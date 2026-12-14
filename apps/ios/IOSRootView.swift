@@ -75,6 +75,11 @@ struct IOSRootView: View {
                     onDismiss: { push.dismissExplanation() }
                 )
             }
+            if push.showsPushUnavailable {
+                PushUnavailableRow(
+                    onDismiss: { push.dismissPushUnavailable() }
+                )
+            }
             ZStack(alignment: .leading) {
                 mainScreen
                 if isDrawerPresented {
@@ -90,16 +95,13 @@ struct IOSRootView: View {
         .modifier(IOSPushHooks(
             push: push,
             onStart: { await connectAndStart() },
-            connectedClient: {
-                if case .connected(let client, _) = connection { return client }
-                return nil
-            },
             onDestination: openPushedDestination
         ))
         .onChange(of: scenePhase) { _, phase in
             chatSession?.setForegroundActive(phase == .active)
             if phase == .active {
                 retryTailnetOnForeground()
+                reloadFeed()
             }
         }
         .modifier(IOSDiagnosticsHooks(selection: selection))
@@ -109,7 +111,7 @@ struct IOSRootView: View {
             profileSheetSegment: $profileSheetSegment,
             isSettingsPresented: $isSettingsPresented,
             onOpenConversation: openConversation,
-            onUnpaired: onUnpaired,
+            onUnpaired: { Task { await leavePairing() } },
             unavailableButton: { dismissSheet in
                 unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
             },
@@ -273,19 +275,21 @@ struct IOSRootView: View {
     }
 
     /// Opens the screen a tapped push asked for: an approval opens the
-    /// profile sheet on Approvals, a finished run the Feed tab, a blocked
-    /// or failed run the profile sheet on Activity, and a schedule that
-    /// switched itself off the profile sheet on Schedules.
+    /// profile sheet on Approvals, a finished run its chat (and a new Feed
+    /// row, so Feed reloads behind it), a blocked or failed run the profile
+    /// sheet on Activity, and a schedule that switched itself off the
+    /// profile sheet on Schedules.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
         case .approvals:
             isSettingsPresented = false
             profileSheetSegment = .approvals
-        case .feed:
-            selection = .feed
-            // The run that just finished is newer than any load the tab still counts as fresh.
-            Task { await feedSession?.load() }
+        case .conversation(let id):
+            isSettingsPresented = false
+            profileSheetSegment = nil
+            openConversation(id)
+            reloadFeed()
         case .activity:
             isSettingsPresented = false
             profileSheetSegment = .activity
@@ -295,7 +299,16 @@ struct IOSRootView: View {
         }
     }
 
-    /// Opens one conversation in the Chat tab, from a feed row.
+    /// Fetches the Feed now, past its freshness window: its screen loads
+    /// only when it appears and its last load is stale, and finished work
+    /// arrives while the app is away or behind a push.
+    private func reloadFeed() {
+        guard let feedSession else { return }
+        Task { await feedSession.load() }
+    }
+
+    /// Opens one conversation in the Chat tab, from a feed row, an
+    /// accepted chat idea or a finished run's push.
     private func openConversation(_ id: String) {
         selection = .chat
         Task { await chatSession?.open(conversationID: id) }

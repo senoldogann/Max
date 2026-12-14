@@ -1,3 +1,4 @@
+import AVFoundation
 import MaxKit
 import SwiftUI
 import UIKit
@@ -15,8 +16,12 @@ struct PairingScreen: View {
     @State private var pastedLink = ""
     @State private var pendingLink: PairingLink?
     @State private var isScannerPresented = false
+    /// The camera is off for Max, so the scan button gives way to the
+    /// way to Settings. Checked again whenever the app comes back.
+    @State private var isCameraDenied = false
     @State private var isWaitingForApproval = false
     @State private var failure: String?
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         VStack(spacing: 16) {
@@ -49,11 +54,21 @@ struct PairingScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(MaxTheme.ColorToken.background.color)
         .sheet(isPresented: $isScannerPresented) {
-            PairingScannerView { payload in
-                isScannerPresented = false
-                confirm(payload)
-            }
+            PairingScannerView(
+                onPayload: { payload in
+                    isScannerPresented = false
+                    confirm(payload)
+                },
+                onUnavailable: {
+                    isScannerPresented = false
+                    isCameraDenied = true
+                }
+            )
             .ignoresSafeArea()
+        }
+        .task { refreshCameraDenied() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { refreshCameraDenied() }
         }
         .alert(
             Text(verbatim: pendingLink.map { String(localized: "Connect to \($0.host)?") } ?? ""),
@@ -93,11 +108,14 @@ struct PairingScreen: View {
 
     private var pairingControls: some View {
         VStack(spacing: 12) {
-            if DataScannerViewController.isSupported
-                && DataScannerViewController.isAvailable
-            {
+            // Without a camera that can scan, as in the Simulator, the link
+            // is pasted. A denied camera shows the way to Settings, never
+            // a scanner that stays empty.
+            if DataScannerViewController.isSupported && isCameraDenied {
+                PairingCameraDeniedView()
+            } else if DataScannerViewController.isSupported {
                 Button {
-                    isScannerPresented = true
+                    Task { await openScanner() }
                 } label: {
                     MaxTheme.text("Scan the code on your Mac", style: .body)
                         .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -132,6 +150,24 @@ struct PairingScreen: View {
             .buttonStyle(.plain)
             .disabled(pastedLink.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+    }
+
+    /// Opens the scanner once the camera is allowed, asking the first
+    /// time; a refusal shows the way to Settings instead of an empty
+    /// scanner.
+    private func openScanner() async {
+        switch await PairingCameraAccess.request() {
+        case .granted:
+            isCameraDenied = false
+            isScannerPresented = true
+        case .denied, .undetermined:
+            isCameraDenied = true
+        }
+    }
+
+    /// Reads the camera permission again, as after a trip to Settings.
+    private func refreshCameraDenied() {
+        isCameraDenied = PairingCameraAccess.from(AVCaptureDevice.authorizationStatus(for: .video)) == .denied
     }
 
     /// Validates the scanned or pasted link and asks before any request.

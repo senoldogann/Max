@@ -75,13 +75,15 @@ public enum ActivityIcon: OpenEnum {
     }
 }
 
-/// What state a row is in: waiting for the owner's decision, or the run's
-/// outcome once it ends. Mirrors the engine's `ActivityState`.
+/// What state a row is in: waiting for the owner's decision, running
+/// while the run is still in flight, or the run's outcome once it ends.
+/// Mirrors the engine's `ActivityState`.
 ///
 /// An unknown state from a newer engine decodes as `.unknown` instead of
 /// failing the whole activity list, so the row still shows its detail.
 public enum ActivityState: OpenEnum {
     case waiting
+    case running
     case finished
     case failed
     case interrupted
@@ -90,6 +92,7 @@ public enum ActivityState: OpenEnum {
     public init(rawValue: String) {
         switch rawValue {
         case "waiting": self = .waiting
+        case "running": self = .running
         case "finished": self = .finished
         case "failed": self = .failed
         case "interrupted": self = .interrupted
@@ -101,6 +104,7 @@ public enum ActivityState: OpenEnum {
     public var rawValue: String {
         switch self {
         case .waiting: return "waiting"
+        case .running: return "running"
         case .finished: return "finished"
         case .failed: return "failed"
         case .interrupted: return "interrupted"

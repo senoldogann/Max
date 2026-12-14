@@ -9,3 +9,9 @@ import Foundation
 public func localized(_ key: String.LocalizationValue) -> LocalizedStringResource {
     LocalizedStringResource(key, bundle: .module)
 }
+
+/// The language the app's interface is in, from the bundle's own localizations: one of the
+/// languages the app ships, not the device's language list.
+public func appInterfaceLocale(bundle: Bundle) -> Locale {
+    Locale(identifier: bundle.preferredLocalizations.first ?? "en")
+}
