@@ -185,6 +185,7 @@ class ShellTools:
                 tainted=tainted,
                 live=self._live(decision),
                 owner=run.conversation_id,
+                safe=verdict.kinds == frozenset({"safe"}),
             )
         except ShellRefusedError as error:
             # Stopped before the command was taken: a Block landing

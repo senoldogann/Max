@@ -286,6 +286,8 @@ class ApprovalTitleArgsEvent(BaseModel):
     control: str = ""
     goal: str = ""
     file: str = ""
+    entry: str = ""
+    username: str = ""
 
 
 class ApprovalRequestedEvent(BaseModel):
