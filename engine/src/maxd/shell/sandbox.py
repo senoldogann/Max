@@ -36,6 +36,46 @@ from pathlib import Path
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 
+#: Files in ~/.ssh that are not private keys.
+_SSH_PUBLIC_NAMES = frozenset({"config", "authorized_keys", "environment", "rc"})
+
+
+def ssh_private_keys(home: Path) -> tuple[Path, ...]:
+    """The private key files under ``~/.ssh``, resolved.
+
+    Subdirectories and symlinks are followed (review-424): a key in
+    ``~/.ssh/work/`` or reached through a link seals at its resolved
+    path, which is the path the sandbox matches. Public keys, the
+    config and the agent socket stay open; everything else regular is
+    treated as a key. Blocking; the caller runs it in a thread.
+    """
+    keys: set[Path] = set()
+    visited: set[Path] = set()
+    stack = [home / ".ssh"]
+    while stack:
+        folder = stack.pop()
+        try:
+            resolved = folder.resolve()
+            if resolved in visited:
+                continue
+            visited.add(resolved)
+            entries = sorted(folder.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            name = entry.name
+            if name.endswith(".pub") or name in _SSH_PUBLIC_NAMES or name.startswith("known_hosts"):
+                continue
+            try:
+                if entry.is_dir():
+                    stack.append(entry)
+                elif entry.is_file():
+                    keys.add(entry.resolve())
+            except OSError:
+                continue
+    return tuple(sorted(keys))
+
+
 #: Programs that hand another program something to run outside the
 #: sandbox, plus the Keychain CLI hands.md names.
 _DENIED_EXEC: tuple[Path, ...] = (

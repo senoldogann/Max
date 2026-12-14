@@ -158,6 +158,7 @@ _METACHARACTERS = frozenset("$\\;|&<>\n\r`(){}")
 _DELETE_COMMANDS = frozenset({"rm", "rmdir", "unlink", "shred", "srm", "trash"})
 _SEND_COMMANDS = frozenset(
     {
+        "ssh",
         "nc",
         "ncat",
         "netcat",
@@ -174,7 +175,13 @@ _SEND_COMMANDS = frozenset(
 )
 #: Prefix words that run the command after them; the scan unwraps them so
 #: ``env sudo ...`` and ``nohup rm ...`` classify as what they run.
-_PREFIX_COMMANDS = frozenset({"env", "command", "exec", "nice", "nohup", "time", "stdbuf", "xargs"})
+_PREFIX_COMMANDS = frozenset({"env", "nice", "nohup", "time", "stdbuf", "xargs"})
+#: zsh precommand modifiers: they change how the next command is read or
+#: run, never what it is, so ``noglob rm ...`` and ``- rm ...`` classify
+#: as the command after them (review-424-r2). Unlike the prefixes above
+#: they take no flags of their own to skip (``command -v`` names a lookup,
+#: not a run, and stays unreadable as a command word below).
+_PRECOMMAND_MODIFIERS = frozenset({"noglob", "nocorrect", "builtin", "command", "exec", "-"})
 _SEPARATORS = frozenset({";", "|", "&", "&&", "||", "(", ")", "\n"})
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 
@@ -216,6 +223,19 @@ def _command_word(segment: list[str]) -> tuple[str, list[str]]:
             words.pop(0)
             continue
         name = PurePosixPath(word).name
+        if word in _PRECOMMAND_MODIFIERS or name in _PRECOMMAND_MODIFIERS:
+            words.pop(0)
+            if name == "command":
+                # ``command -p`` still runs the command after it, with a
+                # default PATH; ``-v``/``-V`` only look a name up.
+                while words and words[0] == "-p":
+                    words.pop(0)
+            elif name == "exec":
+                while words and words[0] in ("-c", "-l"):
+                    words.pop(0)
+                if len(words) >= 2 and words[0] == "-a":
+                    words = words[2:]
+            continue
         if name in _PREFIX_COMMANDS:
             words.pop(0)
             while words and (words[0].startswith("-") or _ASSIGNMENT.match(words[0])):
@@ -225,20 +245,34 @@ def _command_word(segment: list[str]) -> tuple[str, list[str]]:
     return "", []
 
 
+#: ``find`` primaries that run a command per match; with ``rm`` after
+#: them the find deletes (review-424-r2).
+_FIND_RUN_PRIMARIES = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
+
+
 def _is_delete(name: str, arguments: list[str]) -> bool:
     if name in _DELETE_COMMANDS:
         return True
-    if name == "find" and "-delete" in arguments:
-        return True
-    return name == "git" and bool(arguments) and arguments[0] == "clean"
+    if name == "find":
+        if "-delete" in arguments:
+            return True
+        return any(
+            argument in _FIND_RUN_PRIMARIES
+            and index + 1 < len(arguments)
+            and PurePosixPath(arguments[index + 1]).name == "rm"
+            for index, argument in enumerate(arguments)
+        )
+    return name == "git" and bool(arguments) and arguments[0] in ("clean", "rm")
 
 
 def _is_send(name: str, arguments: list[str]) -> bool:
     if name in _SEND_COMMANDS:
         return True
+    if name == "git":
+        return bool(arguments) and arguments[0] == "push"
     if name == "curl":
         return any(
-            argument.startswith(("-d", "--data", "-F", "--form", "-T", "--upload-file"))
+            argument.startswith(("-d", "--data", "-F", "--form", "-T", "--upload", "--json"))
             or argument in ("-X", "--request")
             for argument in arguments
         )

@@ -22,7 +22,10 @@ def visible_command(command: str | None) -> str:
 
     The owner approves the command itself, so nothing collapses or is
     cut (review-424): newlines, tabs and carriage returns read as
-    ``⏎``, ``⇥`` and ``␍``, other control and formatting characters
+    ``⏎``, ``⇥`` and ``␍``, every other whitespace character (a
+    no-break or ideographic space, U+2028/U+2029 included) as a
+    ``\\uNNNN`` escape, so only U+0020 reads as a plain space
+    (review-424-r2), other control and formatting characters
     (direction overrides included) as ``\\xNN`` / ``\\uNNNN`` escapes,
     and every other character, repeated spaces included, stays.
     """
@@ -36,6 +39,8 @@ def visible_command(command: str | None) -> str:
             shown.append("⇥")
         elif char == "\r":
             shown.append("␍")
+        elif char != " " and (char.isspace() or char in ("\u2028", "\u2029")):
+            shown.append(f"\\u{ord(char):04x}")
         elif unicodedata.category(char)[0] == "C":
             code = ord(char)
             shown.append(f"\\x{code:02x}" if code <= 0xFF else f"\\u{code:04x}")

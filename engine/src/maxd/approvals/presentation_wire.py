@@ -1,0 +1,109 @@
+"""An approval presentation's stored form: JSON out, and back in.
+
+Split from :mod:`maxd.approvals.presentation` (review-424-r2, the
+400-line limit): that module builds a card from a resolved target,
+this one writes it into the approval row and reads it back, deriving
+nothing. A stored presentation that predates title kinds, or is
+malformed, reads as absent and the caller derives a card instead.
+"""
+
+import unicodedata
+
+from maxd.approvals.summary import clean_label
+from maxd.approvals.types import (
+    ApprovalDetail,
+    ApprovalPresentation,
+    ApprovalTitleArgs,
+    icon_of,
+    title_key_of,
+)
+from maxd.json_types import JsonObject, JsonValue
+
+
+def title_args_json(args: ApprovalTitleArgs) -> JsonObject:
+    return {
+        "site": args.site,
+        "app": args.app,
+        "control": args.control,
+        "goal": args.goal,
+        "file": args.file,
+    }
+
+
+def title_args_from_json(raw: JsonValue) -> ApprovalTitleArgs:
+    """Typed title arguments from stored or wire JSON; anything malformed
+    reads as unnamed, never as a sentence."""
+    if not isinstance(raw, dict):
+        return ApprovalTitleArgs()
+
+    def arg(key: str, limit: int) -> str:
+        value = raw.get(key)
+        return clean_label(value, limit) if isinstance(value, str) else ""
+
+    return ApprovalTitleArgs(
+        site=arg("site", 254),
+        app=arg("app", 160),
+        control=arg("control", 100),
+        goal=arg("goal", 100),
+        file=arg("file", 40),
+    )
+
+
+def presentation_json(presentation: ApprovalPresentation) -> JsonObject:
+    return {
+        "title_key": presentation.title_key,
+        "title_args": title_args_json(presentation.title_args),
+        "icon": presentation.icon,
+        "details": [
+            {"label": detail.label, "value": detail.value, "sensitive": detail.sensitive}
+            for detail in presentation.details
+        ],
+    }
+
+
+def _stored_value(value: str) -> str:
+    """A stored detail value read back without collapsing it.
+
+    Rows were cleaned when written; reading them back through
+    ``clean_label`` collapsed a shell command's repeated spaces and
+    markers into a different command (review-424). Only control and
+    formatting characters are dropped, as a guard on old rows, and the
+    row stays under the 300 characters it was written under.
+    """
+    return "".join(char for char in value if unicodedata.category(char)[0] != "C")[:300]
+
+
+def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
+    """A stored presentation, or None when the row predates it or is malformed."""
+    if not isinstance(raw, dict):
+        return None
+    # A presentation stored before title kinds existed carries only an
+    # engine-worded title; it reads as absent so the caller derives a
+    # kind from the stored target instead of showing that sentence.
+    if not isinstance(raw.get("title_key"), str):
+        return None
+    icon = raw.get("icon")
+    details = raw.get("details")
+    if not isinstance(details, list):
+        return None
+    rows: list[ApprovalDetail] = []
+    # A whole shell command chunks into more rows than a label card:
+    # 2,000 characters, each at worst a six-character escape, chunked
+    # at 280, plus folder and category, stays under 64 (review-424).
+    for detail in details[:64]:
+        if not isinstance(detail, dict):
+            return None
+        label, value = detail.get("label"), detail.get("value")
+        if not isinstance(label, str) or not isinstance(value, str):
+            return None
+        rows.append(
+            ApprovalDetail(
+                clean_label(label, 40), _stored_value(value), detail.get("sensitive") is True
+            )
+        )
+    return ApprovalPresentation(
+        title_key_of(raw.get("title_key")),
+        title_args_from_json(raw.get("title_args")),
+        icon_of(icon),
+        tuple(rows),
+    )

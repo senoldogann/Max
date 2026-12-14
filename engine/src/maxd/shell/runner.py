@@ -16,8 +16,10 @@ f220a1e, ``tools/shell.py``) and adapted to hands.md:
   process tree is killed, ``setsid`` children included; when a detached
   descendant cannot be verified dead, the outcome says so (review-424).
 - A synchronous run is capped at 100 s. Longer work is a background job
-  followed with ``shell_poll`` and stopped with ``shell_kill``; only
-  the run that started a job may poll or kill it (review-424).
+  followed with ``shell_poll`` and stopped with ``shell_kill``; jobs are
+  keyed by conversation, so a later run of the same chat may poll or
+  kill one and a run of another chat may not (review-424-r2). Every job
+  is killed when maxd shuts down (``close``).
 - Output keeps the head and the tail (64 KiB + 192 KiB) with an omitted
   marker, is masked against the secrets the environment filter dropped,
   and is fenced as untrusted data by the tool layer.
@@ -28,6 +30,7 @@ f220a1e, ``tools/shell.py``) and adapted to hands.md:
 
 import asyncio
 import contextlib
+import logging
 import os
 import time
 from collections.abc import Callable, Mapping
@@ -39,6 +42,10 @@ from maxd.shell.env_filter import child_env, mask_secrets, secret_values
 from maxd.shell.output import OutputWindow
 from maxd.shell.process_tree import kill_group, kill_tree
 from maxd.shell.sandbox import SANDBOX_EXEC, sandbox_profile
+from maxd.shell.sandbox import ssh_private_keys as ssh_private_keys
+
+logger = logging.getLogger(__name__)
+
 
 #: The one environment variable carrying the spawn helper's path, set by
 #: MaxAgent from its own bundle location. Missing or empty means the
@@ -53,8 +60,6 @@ _LOGIN_ENV_TIMEOUT_SECONDS = 10.0
 #: forgotten oldest first, and more running than this refuse to start.
 _MAX_JOBS = 32
 _MAX_RUNNING_JOBS = 8
-#: Files in ~/.ssh that are not private keys.
-_SSH_PUBLIC_NAMES = frozenset({"config", "authorized_keys", "environment", "rc"})
 
 
 class ShellUnavailableError(RuntimeError):
@@ -87,7 +92,8 @@ class _Job:
     window: OutputWindow
     reader: asyncio.Task[None]
     started: float
-    #: The run that started the job; only it may poll or kill it.
+    #: The conversation that started the job; only a run of that chat
+    #: may poll or kill it (review-424-r2).
     owner: str = ""
     finished_at: float | None = field(default=None)
 
@@ -98,42 +104,6 @@ async def _pump(stream: asyncio.StreamReader, window: OutputWindow) -> None:
         if not chunk:
             return
         window.feed(chunk)
-
-
-def ssh_private_keys(home: Path) -> tuple[Path, ...]:
-    """The private key files under ``~/.ssh``, resolved.
-
-    Subdirectories and symlinks are followed (review-424): a key in
-    ``~/.ssh/work/`` or reached through a link seals at its resolved
-    path, which is the path the sandbox matches. Public keys, the
-    config and the agent socket stay open; everything else regular is
-    treated as a key. Blocking; the caller runs it in a thread.
-    """
-    keys: set[Path] = set()
-    visited: set[Path] = set()
-    stack = [home / ".ssh"]
-    while stack:
-        folder = stack.pop()
-        try:
-            resolved = folder.resolve()
-            if resolved in visited:
-                continue
-            visited.add(resolved)
-            entries = sorted(folder.iterdir())
-        except OSError:
-            continue
-        for entry in entries:
-            name = entry.name
-            if name.endswith(".pub") or name in _SSH_PUBLIC_NAMES or name.startswith("known_hosts"):
-                continue
-            try:
-                if entry.is_dir():
-                    stack.append(entry)
-                elif entry.is_file():
-                    keys.add(entry.resolve())
-            except OSError:
-                continue
-    return tuple(sorted(keys))
 
 
 class ShellRunner:
@@ -297,6 +267,35 @@ class ShellRunner:
             detached_may_remain=detached_may_remain,
         )
 
+    async def _kill_and_wait(self, job: _Job) -> bool:
+        """Kill a job's tree off the event loop and reap it; True when a
+        detached descendant may remain (review-424-r2)."""
+        may_remain = await asyncio.to_thread(kill_tree, job.process.pid)
+        await job.process.wait()
+        return may_remain
+
+    async def close(self) -> None:
+        """Kill every background job and forget them all: maxd shutdown
+        leaves no shell job running behind it (review-424-r2)."""
+        jobs = list(self._jobs.values())
+        self._jobs.clear()
+        running = [job for job in jobs if job.process.returncode is None]
+        if running:
+            results = await asyncio.gather(
+                *(self._kill_and_wait(job) for job in running),
+                return_exceptions=True,
+            )
+            for job, result in zip(running, results, strict=True):
+                if result is True:
+                    logger.warning(
+                        "shell job %s: a detached descendant may still be "
+                        "running after maxd shutdown",
+                        job.job_id,
+                    )
+        for job in jobs:
+            job.reader.cancel()
+        await asyncio.gather(*(job.reader for job in jobs), return_exceptions=True)
+
     async def run(
         self,
         command: str,
@@ -309,8 +308,9 @@ class ShellRunner:
     ) -> ShellOutcome:
         """Run one command, synchronously (capped) or as a background job.
 
-        ``owner`` is the calling run's id: a background job answers
-        only to that run's poll and kill (review-424).
+        ``owner`` is the calling run's conversation id: a background
+        job answers only to that chat's poll and kill, from any later
+        run of it (review-424-r2).
         """
         if (
             background
@@ -337,16 +337,20 @@ class ShellRunner:
             try:
                 await asyncio.wait_for(job.process.wait(), timeout)
             except TimeoutError:
-                await asyncio.to_thread(kill_tree, job.process.pid)
-                await job.process.wait()
+                await self._kill_and_wait(job)
                 # Always reported: a descendant that orphaned itself
                 # before the kill snapshot cannot be named or verified
                 # dead (review-424).
                 return await self._finish(job, timed_out=True, detached_may_remain=True)
             return await self._finish(job, timed_out=False)
         except asyncio.CancelledError:
-            kill_tree(job.process.pid)
-            job.reader.cancel()
+            # Off the event loop, shielded so the kill and the reap
+            # finish even though this run is being cancelled; a
+            # descendant that may have survived is reported, not
+            # silently left (review-424-r2).
+            may_remain = await asyncio.shield(self._kill_and_wait(job))
+            if may_remain:
+                logger.warning("shell command cancelled: a detached descendant may still run")
             raise
         finally:
             job.reader.cancel()
@@ -362,7 +366,7 @@ class ShellRunner:
 
     async def poll(self, job_id: str, owner: str) -> ShellOutcome | None:
         """A job's state and output so far; ``None`` for an unknown id
-        or a job another run started (review-424)."""
+        or a job another chat started (review-424-r2)."""
         job = self._jobs.get(job_id)
         if job is None or job.owner != owner:
             return None
@@ -379,14 +383,13 @@ class ShellRunner:
 
     async def kill(self, job_id: str, owner: str) -> ShellOutcome | None:
         """Stop a job's whole process tree; ``None`` for an unknown id
-        or a job another run started (review-424)."""
+        or a job another chat started (review-424-r2)."""
         job = self._jobs.get(job_id)
         if job is None or job.owner != owner:
             return None
         was_running = job.process.returncode is None
         if was_running:
-            await asyncio.to_thread(kill_tree, job.process.pid)
-            await job.process.wait()
+            await self._kill_and_wait(job)
         # As on timeout: an orphaned detached descendant cannot be
         # verified dead, so a kill of a running job says so.
         return await self._finish(job, timed_out=False, detached_may_remain=was_running)

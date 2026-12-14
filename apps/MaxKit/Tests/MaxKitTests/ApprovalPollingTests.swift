@@ -63,3 +63,37 @@ final class ApprovalPollingTests: XCTestCase {
         )
     }
 }
+
+/// The pure notification-category choice (review-424-r2): a card with a
+/// Command row gets no Allow or Deny action, so a tap opens the card.
+final class ApprovalNotificationKindTests: XCTestCase {
+
+    func testACommandRowOpensTheCardInsteadOfOfferingAllow() {
+        XCTAssertEqual(
+            approvalNotificationKind(
+                details: [ApprovalDetail(label: "Command", value: "rm file")]
+            ),
+            .openOnly
+        )
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Command 1/2", value: "rm"),
+                ApprovalDetail(label: "Command 2/2", value: "file"),
+                ApprovalDetail(label: "Folder", value: "/Users/owner"),
+            ]),
+            .openOnly
+        )
+    }
+
+    func testOtherCardsKeepTheirActions() {
+        XCTAssertEqual(approvalNotificationKind(details: nil), .actionable)
+        XCTAssertEqual(approvalNotificationKind(details: []), .actionable)
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com"),
+                ApprovalDetail(label: "Category", value: "Send"),
+            ]),
+            .actionable
+        )
+    }
+}

@@ -89,6 +89,16 @@ class ApprovalDetail:
 
 
 @dataclass(frozen=True, slots=True)
+class ApprovalPresentation:
+    """One approval card: title kind and arguments, icon, detail rows."""
+
+    title_key: ApprovalTitleKey
+    title_args: ApprovalTitleArgs
+    icon: ApprovalIcon
+    details: tuple[ApprovalDetail, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ApprovalRequested:
     approval_id: str
     category: ApprovalCategory

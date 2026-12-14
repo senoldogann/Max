@@ -18,6 +18,7 @@ from maxd.notify.payloads import (
     disabled_payload,
     failed_payload,
     finished_payload,
+    has_command_row,
     secret_payload,
     soul_changed_payload,
 )
@@ -83,7 +84,11 @@ class PushNotifier:
         expires = int(time.time() + self._approval_seconds)
         self._start(
             lambda: approval_payload(
-                approval.id, approval.summary, approval.run_id, approval.conversation_id
+                approval.id,
+                approval.summary,
+                approval.run_id,
+                approval.conversation_id,
+                actionable=not has_command_row(detail.label for detail in approval.details),
             ),
             PushOptions(expires, approval.id),
         )

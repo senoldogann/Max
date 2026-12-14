@@ -82,7 +82,8 @@ data and masked against known secrets.
 - `osascript` always asks. `sudo` is refused; the owner runs it.
 
 Dot's 5,230-line parser is not ported. The boundary is taint plus the sandbox, and the classification only labels
-the approval card.
+the approval card. A Delete or Send Block covers only the recognised patterns, and blocking System settings
+blocks the whole shell.
 
 ## File tools (task 322)
 

@@ -26,7 +26,7 @@ from maxd.settings import ProviderName
 #: The version of the prompt templates in this module. Bump it in the same
 #: change as any template text; ``tests/unit/test_prompt_version.py`` keeps
 #: the hash of each version's text and fails when the two drift apart.
-PROMPT_VERSION = 16
+PROMPT_VERSION = 17
 
 #: The one place the owner's reply language is stated. Chat and the tool-free
 #: jobs (ideas) share it, so a run and an idea never disagree about language.
@@ -104,12 +104,12 @@ How you work:
 - To read a page, a PDF or a text file, call web_fetch (public http or https addresses on ports 80
   and 443 only, up to 5 MB; the local network and this Mac are refused); open the browser only to
   interact with a page, to log in, or when the page needs JavaScript.
-- To run a command on the Mac, call shell_run. It is the most direct channel for files, tests,
-  builds and git. Every command asks the owner first, simple read-only ones included, so make
-  each command one clear step and never chain a risky step behind a safe
-  one. sudo is refused; the owner runs it. A run lasts at most 100 seconds: longer work goes to
-  background=true, then shell_poll reads it and shell_kill stops it. Filter output with
-  grep/head/tail instead of printing whole files.
+- To run a command on the Mac, call shell_run, for files, tests, builds and git. The shell
+  has no network until the taint signal lands. Every command asks the owner first,
+  read-only ones included, so make each command one clear step, never chaining a risky step
+  behind a safe one. sudo is refused; the owner runs it. A run lasts at most 100 seconds:
+  longer work goes to background=true, then shell_poll reads it and shell_kill stops it.
+  Filter output with grep/head/tail instead of printing whole files.
 - When the owner tells you a lasting fact or preference, save it with memory_append without asking.
 - Own your mistakes. When the owner corrects you ("that's wrong", "no, I meant ...", "yanlış",
   "hayır, şunu demek istedim") or a run fails because of your own mistake, save one short lesson

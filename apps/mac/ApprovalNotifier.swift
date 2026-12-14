@@ -59,6 +59,10 @@ final class ApprovalNotifier: NSObject {
     private static let notifiedIDsKey = "approvalNotifier.notifiedIDs"
 
     private nonisolated static let categoryID = "approval-waiting"
+    /// The category with no actions, for a card with a Command row:
+    /// a tap opens the full card instead of offering Allow for a
+    /// command the banner cannot show whole (review-424-r2).
+    private nonisolated static let openCategoryID = "approval-waiting-open"
     private static let allowActionID = "approval-allow"
     private static let denyActionID = "approval-deny"
     private nonisolated static let approvalIDKey = "approval_id"
@@ -86,7 +90,13 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category])
+        let openCategory = UNNotificationCategory(
+            identifier: Self.openCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category, openCategory])
     }
 
     /// True once per notification click that no root view has handled yet.
@@ -158,7 +168,9 @@ final class ApprovalNotifier: NSObject {
         // The localized question, never the engine's English debug summary.
         content.body = approvalListTitle(for: approval, locale: .current)
         content.sound = .default
-        content.categoryIdentifier = Self.categoryID
+        content.categoryIdentifier =
+            approvalNotificationKind(details: approval.details) == .openOnly
+            ? Self.openCategoryID : Self.categoryID
         content.userInfo = [Self.approvalIDKey: approval.id]
         let request = UNNotificationRequest(
             identifier: "approval-\(approval.id)", content: content, trigger: nil
@@ -305,7 +317,9 @@ extension ApprovalNotifier: UNUserNotificationCenterDelegate {
             completionHandler()
             return
         }
-        guard content.categoryIdentifier == Self.categoryID else {
+        guard content.categoryIdentifier == Self.categoryID
+            || content.categoryIdentifier == Self.openCategoryID
+        else {
             // Another notifier's banner, such as a device asking to pair:
             // bring Max forward, where the app shows its own news.
             Task { @MainActor in NSApp.activate() }

@@ -39,7 +39,7 @@ from maxd.shell.sandbox import sandbox_profile, sealed_paths
 from support.gates import FullAutoGate
 
 _RUN = RunContext("review424-run", "full_auto", None, "fixture-chat")
-_OTHER_RUN = RunContext("review424-other-run", "full_auto", None, "fixture-chat")
+_OTHER_RUN = RunContext("review424-other-run", "full_auto", None, "other-chat")
 
 _FAKE_HELPER = """#!/usr/bin/env python3
 import os
@@ -238,9 +238,9 @@ def test_a_nul_byte_is_a_clean_tool_error(tmp_path: Path) -> None:
     assert "NUL" in text
 
 
-def test_only_the_calling_run_owns_a_background_job(tmp_path: Path) -> None:
-    """review-424 item 8: shell_poll and shell_kill accept only job
-    ids the calling run started."""
+def test_only_the_calling_chat_owns_a_background_job(tmp_path: Path) -> None:
+    """review-424 item 8, widened by review-424-r2 M1: shell_poll and
+    shell_kill accept only job ids the calling chat started."""
 
     async def scenario() -> tuple[str, str, str, str]:
         tools = _tools(tmp_path, FullAutoGate())

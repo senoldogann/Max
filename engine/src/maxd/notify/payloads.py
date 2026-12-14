@@ -1,6 +1,7 @@
 """APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
+from collections.abc import Iterable
 
 from maxd.json_types import JsonObject
 
@@ -11,6 +12,9 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
+#: The category with no actions, for an approval whose card the owner
+#: must open to see what they would allow (review-424-r2).
+APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The categories the apps register so the lock screen hides a finished
 #: run's reply and a blocked run's message behind a placeholder.
 FINISHED_CATEGORY = "RUN_FINISHED"
@@ -71,19 +75,37 @@ def _aps(alert: JsonObject, category: str | None) -> JsonObject:
     return aps
 
 
-def approval_payload(
-    approval_id: str, summary: str, run_id: str, conversation_id: str | None
-) -> JsonObject:
-    """An actionable push: the app shows Allow and Deny for this approval.
+def has_command_row(labels: Iterable[str]) -> bool:
+    """Whether a presentation's detail labels carry a Command row.
 
-    It carries the run and its conversation, so the app can open the
-    chat the approval belongs to (a scheduled run's home chat, task
-    566); the conversation is omitted only when it is not known.
+    A shell command is chunked across ``Command`` / ``Command i/n``
+    rows; a notification cannot show it whole (the body is cut), so
+    such an approval gets no Allow or Deny action and a tap opens the
+    full card instead (review-424-r2).
+    """
+    return any(label == "Command" or label.startswith("Command ") for label in labels)
+
+
+def approval_payload(
+    approval_id: str,
+    summary: str,
+    run_id: str,
+    conversation_id: str | None,
+    actionable: bool = True,
+) -> JsonObject:
+    """A push for this approval: Allow and Deny, unless not actionable.
+
+    ``actionable`` is false when the card has a Command row: the
+    category then carries no actions, so the owner opens the full
+    card before deciding (review-424-r2). The payload carries the run
+    and its conversation, so the app can open the chat the approval
+    belongs to (a scheduled run's home chat, task 566); the
+    conversation is omitted only when it is not known.
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, APPROVAL_CATEGORY),
+        "aps": _aps(alert, APPROVAL_CATEGORY if actionable else APPROVAL_OPEN_CATEGORY),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,

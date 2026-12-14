@@ -18,11 +18,18 @@ import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
 
-from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import GateDecision, ToolTarget
-from maxd.agent.tools.targets import classifier_target
+from maxd.agent.tools.gate_categories import (
+    always_asks,
+    applicable_categories,
+    blocked_reason,
+    blocking_category,
+    line_category,
+    never_asks,
+    risk_category,
+)
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
@@ -37,10 +44,8 @@ from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
-from maxd.schedules.models import ApprovalMode
 from maxd.store.gate_state import GateState, read_gate_state
 from maxd.store.policy import (
-    CATEGORIES,
     CategoryId,
     EffectiveResult,
     PolicyCorruptError,
@@ -62,144 +67,7 @@ _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
 _REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
 
-_RISK: dict[RiskCategory, CategoryId] = {
-    RiskCategory.PAYMENT: "payment",
-    RiskCategory.SEND: "send",
-    RiskCategory.DELETE: "delete",
-    RiskCategory.SYSTEM_SETTINGS: "system_settings",
-}
-
 _ENDED = "This run has ended. The action was not taken."
-
-
-def _line_category(tool: str, target: ToolTarget) -> CategoryId | None:
-    """The category the sink's gate line names: the primary one, else the first.
-
-    A goal tool has no category at all, so its line carries none rather than
-    failing the check it reports on.
-    """
-    categories, primary = _applicable(tool, target)
-    if primary is not None:
-        return primary
-    return categories[0] if categories else None
-
-
-def _tool_category(tool: str) -> CategoryId | None:
-    """The tool's own category; goal tools have none, risk only.
-
-    ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
-    browser tools: a Block refuses it and an Ask asks (task 325 review).
-    """
-    if tool.startswith("browser_") or tool == "web_fetch":
-        return "web_browsing"
-    if tool.startswith("desktop_"):
-        return "desktop_control"
-    if tool.startswith("memory_"):
-        return "memory"
-    return None
-
-
-def _shell_category(target: ToolTarget) -> CategoryId | None:
-    """The category a shell command's classification maps to (task 321).
-
-    A safe read-only command has none and never asks in a clean chat;
-    in a tainted chat every command asks, safe ones included, in every
-    mode (lead decision on task 321, matching memory writes). Deletes
-    and network senders use their own categories. Everything else is
-    the ``run_commands`` category of task 320, which has not landed:
-    until it does, it interim-maps to ``system_settings`` and always
-    asks (see ``_always_asks``), which is stricter than the design,
-    never looser. Landing 320 replaces this mapping with
-    ``run_commands``.
-    """
-    match target.shell_kind:
-        case "delete":
-            return "delete"
-        case "send":
-            return "send"
-        case "run_commands" | "always_ask":
-            return "system_settings"
-        case "safe" if target.tainted:
-            return "system_settings"
-        case _:
-            return None
-
-
-def _risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
-        # of memory, so a Block on either refuses it.
-        return "system_settings"
-    if tool == "shell_run":
-        return _shell_category(target)
-    return _RISK.get(classify(classifier_target(tool, target)).category)
-
-
-def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
-    """Applicable categories in catalog order, and the most specific one.
-
-    The most specific is the resolved risk category when there is one,
-    else the tool category; it drives the card's summary and the single
-    ``category`` older readers see.
-    """
-    own = _tool_category(tool)
-    risk = _risk_category(tool, target)
-    found = {category for category in (own, risk) if category is not None}
-    return tuple(category for category in CATEGORIES if category in found), risk or own
-
-
-def _never_asks(tool: str) -> bool:
-    """``memory_recall`` reads the owner's own past chats: a Memory
-    Block refuses it, but an Ask never turns the read into a card."""
-    return tool == "memory_recall"
-
-
-def _always_asks(tool: str, target: ToolTarget) -> bool:
-    """A SOUL.md write asks in every mode, Full Auto included (owner
-    decision 2026-12-11). A Block still refuses it; an Allow or the mode
-    cannot relax it below Ask. So does giving a page a file the run did
-    not download itself (task 327): the upload happens after the run read
-    a web page, so the instruction may have come from the page, and a file
-    that leaves the Mac cannot be taken back. A file the run downloaded
-    itself reaches the gate as ``upload_run_file``, never ``upload``."""
-    if tool == "memory_write" and target.name == "soul":
-        return True
-    if tool == "shell_run":
-        # osascript always asks, and so does every command in a tainted
-        # conversation, safe ones included, Full Auto included (lead
-        # decision on task 321). A plain run_commands command also asks
-        # until the category lands (task 320): the interim mapping is
-        # stricter than the design, and landing 320 drops that clause.
-        if target.shell_kind in ("run_commands", "always_ask"):
-            return True
-        return target.tainted and target.shell_kind not in (None, "refused")
-    # Loading an extension is code that sees every page and every sign-in and is
-    # loaded again at each start (task 560): both cards are asked in every mode.
-    if tool == "browser_extension_load" and target.action in ("install", "persistence"):
-        return True
-    return tool == "browser_upload" and target.action == "upload"
-
-
-def _blocking_category(
-    state: GateState, categories: tuple[CategoryId, ...], mode: ApprovalMode
-) -> CategoryId | None:
-    """The first applicable Block in catalog order, from one snapshot.
-
-    An unreadable policy blocks categorized tools, reported against
-    their first applicable category.
-    """
-    if not categories:
-        return None
-    if state.policy is None:
-        return categories[0]
-    for category in categories:
-        if effective_result(category, state.policy.choice_for(category), mode) == "block":
-            return category
-    return None
-
-
-def _blocked_reason(category: CategoryId) -> str:
-    return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
 
 
 class ApprovalGate:
@@ -232,10 +100,10 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = _risk_category(tool, target)
+        risk = risk_category(tool, target)
         if risk is None:
             return False
-        categories, _ = _applicable(tool, target)
+        categories, _ = applicable_categories(tool, target)
         try:
             policy = self.policy.read()
         except PolicyCorruptError:
@@ -278,14 +146,14 @@ class ApprovalGate:
                 self.broker.take_decision_request(run.run_id),
                 tool,
                 "asked" if _ASKED.get() else ("allowed" if allowed else "refused"),
-                _line_category(tool, target),
+                line_category(tool, target),
                 _RESOLUTION.get(),
                 _REASON.get(),
             )
         )
 
     async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
-        categories, primary = _applicable(tool, target)
+        categories, primary = applicable_categories(tool, target)
         mode = run.approval_mode
 
         def live() -> bool:
@@ -298,7 +166,7 @@ class ApprovalGate:
             if not self.tokens.is_live(run):
                 return False
             state = self._snapshot(run)
-            return state.running and _blocking_category(state, categories, mode) is None
+            return state.running and blocking_category(state, categories, mode) is None
 
         if not self.tokens.is_live(run):
             _REASON.set("ended")
@@ -345,8 +213,8 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             _REASON.set("block")
-            return GateDecision(False, _blocked_reason(blocking))
-        if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
+            return GateDecision(False, blocked_reason(blocking))
+        if ("ask" not in results.values() or never_asks(tool)) and not always_asks(tool, target):
             if not self.tokens.is_live(run) or not state.running:
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)
@@ -390,10 +258,10 @@ class ApprovalGate:
         # landed while waiting (expiring this card) refuses as a Block,
         # not as an owner decision, and never dispatches.
         state = await asyncio.to_thread(self._snapshot, run)
-        blocking = _blocking_category(state, categories, run.approval_mode)
+        blocking = blocking_category(state, categories, run.approval_mode)
         if blocking is not None:
             _REASON.set("block")
-            return GateDecision(False, _blocked_reason(blocking))
+            return GateDecision(False, blocked_reason(blocking))
         if status != "allowed":
             _REASON.set("owner" if status == "denied" else "expired")
             return GateDecision(
@@ -422,8 +290,8 @@ class ApprovalGate:
                 _REASON.set("block")
                 # One fresh snapshot, off the loop (task 397).
                 state = await asyncio.to_thread(self._snapshot, run)
-                blocking = _blocking_category(state, categories, run.approval_mode)
-                return GateDecision(False, _blocked_reason(blocking or primary))
+                blocking = blocking_category(state, categories, run.approval_mode)
+                return GateDecision(False, blocked_reason(blocking or primary))
             case "not_running":
                 _REASON.set("ended")
                 return GateDecision(False, _ENDED)
