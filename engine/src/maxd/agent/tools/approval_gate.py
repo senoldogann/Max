@@ -5,7 +5,8 @@ the applicable categories are the tool's own category plus the resolved
 risk category, and Block beats Ask, which beats Allow, across them. An
 explicit Ask or Block applies in Full Auto too; Inherit keeps the run's
 saved mode deciding. A SOUL.md write always asks unless blocked, and so
-does giving a page a file the run did not download itself. An
+does giving a page a file the run did not download itself, or a
+download given to a site other than the one it came from. An
 unreadable policy fails closed for categorized tools, and ``live``
 re-reads the policy so a mid-run Block refuses the next step of a
 multi-step act. Each check and each ``live`` reads the policy and the
@@ -161,8 +162,12 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     cannot relax it below Ask. So does giving a page a file the run did
     not download itself (task 327): the upload happens after the run read
     a web page, so the instruction may have come from the page, and a file
-    that leaves the Mac cannot be taken back. A file the run downloaded
-    itself reaches the gate as ``upload_run_file``, never ``upload``."""
+    that leaves the Mac cannot be taken back. A download given to a
+    different origin than it came from, or one whose origin is
+    unknown, is the same case (task 398): the page asking for it may be
+    another site harvesting a file from a signed-in one. Both reach the
+    gate as ``upload``; only a download going back to its own origin
+    reaches it as ``upload_run_file``."""
     if tool == "memory_write" and target.name == "soul":
         return True
     # Loading an extension is code that sees every page and every sign-in and is
