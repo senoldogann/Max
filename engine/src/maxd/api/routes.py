@@ -39,6 +39,7 @@ from maxd.api.responses import (
     StoppedRunsOut,
     VersionOut,
 )
+from maxd.api.run_artifacts import register_run_artifacts
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
 from maxd.api.secret_requests import register_secret_requests
@@ -77,6 +78,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "claude_model_choice",
     "live_remote_input",
     "scheduler_hold",
+    "run_artifacts",
 )
 
 
@@ -340,6 +342,7 @@ def register_routes(
     register_conversations(protected, parts.conversation_store, parts.run_store, attachments)
     _register_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
+    register_run_artifacts(protected, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)

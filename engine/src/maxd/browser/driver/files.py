@@ -76,6 +76,7 @@ class RunFiles:
     def __init__(self, config: BrowserConfig, note: Callable[[str, str], None]) -> None:
         self._runs_dir = config.runs_dir
         self._max_bytes = config.max_download_bytes
+        self._publish = config.publish_download
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
         self._drops = PageDrops(config.action_timeout_ms)
@@ -352,7 +353,10 @@ class RunFiles:
             if size > self._max_bytes:
                 self._note(run_id, too_large_notice(name, self._max_bytes))
                 return
-            self._note(run_id, saved_notice(await self._keep(run_id, download, name), size))
+            final = await self._keep(run_id, download, name)
+            if self._publish is not None:
+                await asyncio.to_thread(self._publish, run_id, final)
+            self._note(run_id, saved_notice(final, size))
         except PlaywrightError as error:
             _LOG.warning("browser_download_failed", extra={"error": str(error)})
             self._note(run_id, failed_notice(name, "the browser lost it"))

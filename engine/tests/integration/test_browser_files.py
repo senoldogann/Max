@@ -11,7 +11,8 @@ import re
 import threading
 import time
 from collections.abc import Generator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -20,6 +21,9 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.settings import Settings
+from maxd.store.db import connect_existing
+from maxd.store.run_artifacts import ArtifactStore
 from support.policy_fixture import PolicyFixture
 
 _REPORT = b"day,steps\n" + b"2026-12-11,9000\n" * 76
@@ -105,9 +109,8 @@ def _ref(view: str, role: str, name: str) -> str:
 
 
 def _service(tmp_path: Path, max_download_bytes: int) -> BrowserService:
-    config = BrowserConfig(
-        tmp_path / "profile",
-        tmp_path / "runs",
+    config = replace(
+        BrowserConfig.from_settings(Settings(data_dir=tmp_path)),
         channel=None,
         headless=True,
         max_download_bytes=max_download_bytes,
@@ -126,6 +129,8 @@ async def _click(tools: BrowserTools, run: RunContext, role: str, name: str) -> 
 
 
 def test_downloads_land_in_the_run_folder_with_their_size(tmp_path: Path) -> None:
+    """Task 452 adds durable publications for complete browser downloads, not failed ones."""
+
     async def run(url: str) -> None:
         fixture = PolicyFixture(tmp_path, 3)
         service = _service(tmp_path, 1024 * 1024)
@@ -150,6 +155,18 @@ def test_downloads_land_in_the_run_folder_with_their_size(tmp_path: Path) -> Non
                 "report.csv",
             ]
             assert _Site.big_sent < _BIG_CHUNKS * len(_CHUNK)
+            with closing(connect_existing(fixture.settings.database_path)) as db:
+                records = db.execute(
+                    "SELECT id, name FROM run_artifacts WHERE run_id = ? ORDER BY name",
+                    (full_auto.run_id,),
+                ).fetchall()
+            assert [name for _, name in records] == ["report (1).csv", "report.csv"]
+            store = ArtifactStore(fixture.settings)
+            for identifier, _ in records:
+                artifact = store.open(full_auto.run_id, str(identifier))
+                assert artifact is not None
+                with open(artifact.fd, "rb") as file:
+                    assert file.read() == _REPORT
         finally:
             await service.close()
 
