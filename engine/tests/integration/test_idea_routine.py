@@ -19,6 +19,7 @@ from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.ideas.routine import MORNING_SUMMARY_CRON, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.schedules.scheduler import SystemClock
@@ -126,7 +127,11 @@ class _NoRuns:
     """The accept route needs a provider; accepting a schedule starts no run."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         raise AssertionError("accepting a schedule idea must not start a run")
         yield Done()

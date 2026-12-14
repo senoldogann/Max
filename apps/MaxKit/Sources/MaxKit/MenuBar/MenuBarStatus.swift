@@ -2,16 +2,23 @@ import SwiftUI
 
 /// What the menu bar item says about Max right now.
 ///
-/// It is derived from the last `MenuBarPoll` of `GET /v1/runs/active`, so it
-/// stays a pure value with no client.
+/// The app maps its own connection state to `isConnected`, the runs in flight
+/// from `GET /v1/runs/active` and the waiting approvals from
+/// `GET /v1/approvals?status=pending`, so this stays a pure value with no
+/// client. The app polls these for the life of the app, not only while the
+/// menu is open: a scheduled run finishes or waits for the owner with no
+/// window up.
 public enum MenuBarStatus: Equatable, Sendable {
     /// No poll has finished yet, so the app does not know whether maxd answers.
     /// This is not "not running": that needs a failed poll.
     case unknown
-    /// Connected, and no run is in flight.
+    /// Connected, nothing waits for the owner and no run is in flight.
     case idle
     /// Connected, with this many runs in flight.
     case working(count: Int)
+    /// Connected, with this many approvals waiting for the owner. It outranks
+    /// `working`, because the run that waits is the one the owner has to act on.
+    case needsYou(count: Int)
     /// maxd is not reachable, so the app knows nothing about runs.
     case notRunning
 
@@ -22,6 +29,8 @@ public enum MenuBarStatus: Equatable, Sendable {
         case .idle: return String(localized: "Max is idle", bundle: .module)
         case .working(let count):
             return String(localized: "Max is working · \(count) tasks", bundle: .module)
+        case .needsYou(let count):
+            return String(localized: "Max needs you · \(count) approvals", bundle: .module)
         case .notRunning: return String(localized: "Max is not running", bundle: .module)
         }
     }
@@ -31,6 +40,7 @@ public enum MenuBarStatus: Equatable, Sendable {
         switch self {
         case .unknown, .idle: return .circleDot
         case .working: return .zap
+        case .needsYou: return .bell
         case .notRunning: return .alert
         }
     }
@@ -42,32 +52,31 @@ public enum MenuBarStatus: Equatable, Sendable {
         case .unknown: return .textTertiary
         case .idle: return .textSecondary
         case .working: return .statusBlue
+        case .needsYou: return .badgeYellow
         case .notRunning: return .destructive
         }
     }
-
-    /// True while at least one run can still be stopped.
-    public var hasRuns: Bool {
-        runCount > 0
-    }
-
-    /// The number of runs in flight, or 0 when the status does not know of any.
-    public var runCount: Int {
-        if case .working(let count) = self { return count }
-        return 0
-    }
 }
 
-/// The status for the last poll.
+/// The status for one connection state, one list of active runs and the
+/// count of approvals waiting for the owner.
 ///
-/// `.unknown` keeps the first moments honest: before any poll the app shows a
+/// `hasPolled` keeps the first moments honest: before any poll the app shows a
 /// neutral "Max" instead of claiming maxd is not running.
-public func menuBarStatus(poll: MenuBarPoll) -> MenuBarStatus {
-    switch poll {
-    case .unknown: return .unknown
-    case .notRunning: return .notRunning
-    case .reachable(let runs): return runs.isEmpty ? .idle : .working(count: runs.count)
-    }
+public func menuBarStatus(
+    hasPolled: Bool, isConnected: Bool, activeRuns: [ActiveRun], needsYou: Int
+) -> MenuBarStatus {
+    guard hasPolled else { return .unknown }
+    guard isConnected else { return .notRunning }
+    guard needsYou <= 0 else { return .needsYou(count: needsYou) }
+    guard !activeRuns.isEmpty else { return .idle }
+    return .working(count: activeRuns.count)
+}
+
+/// The Dock badge: the needs-you count, and nothing while none waits. A count
+/// of zero clears the badge instead of drawing a "0".
+public func dockBadgeLabel(needsYou: Int) -> String? {
+    needsYou > 0 ? String(needsYou) : nil
 }
 
 /// The question the inline confirmation asks before it stops every run.

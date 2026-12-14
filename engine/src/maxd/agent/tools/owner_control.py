@@ -21,6 +21,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
@@ -167,6 +168,7 @@ def controlled_tools(
     tools = (
         BrowserTools(browser, controlled)
         .registry()
+        .combined(BrowserTabTools(browser, controlled).registry())
         .combined(BrowserFileTools.on_this_mac(browser, controlled, home, data_dir).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())

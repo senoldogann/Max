@@ -41,7 +41,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
   endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
-  No Apple Events targets are scripted today, so the Automation report is empty.
+  No Apple Events targets are scripted today, so the Automation report is empty. Mac Settings → Claude reads
+  and saves the Claude model and effort through the Mac listener's `GET /v1/settings` and `PUT /v1/settings/claude`; a save stops
+  maxd so it starts again with the values, and the pane says so.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
@@ -57,6 +59,15 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   Mac is unreachable the app shows cached history read-only. The cache belongs to one pairing (endpoint and token):
   another pairing's cache is never shown, and unpairing deletes the cache and the pending-message journal.
   Installed through Xcode or TestFlight internal testing; no App Store.
+- **Menu bar status and notices:** one app-owned poller (`apps/mac/MaxStatusPoller.swift`) reads
+  `GET /v1/runs/active`, `GET /v1/approvals?status=pending` and `GET /v1/feed` together every five seconds for
+  the life of the app, because scheduled work ends or waits with no window open. It is the only background
+  polling loop: the approval notifier is handed each poll's pending list instead of polling itself. The menu bar
+  item shows idle, working with a run count, or needs-you with the waiting approval count, and sets the Dock
+  badge to that count. A newly finished, failed or interrupted scheduled run posts one local notification, titled
+  by its prompt (or the app's "Scheduled work") and worded by the app's catalog; the feed rows from the first
+  poll after launch are taken as already read, so a launch never replays yesterday's runs, and nothing is posted
+  while Max's main window is key. Permission is asked on the first notification, never at launch.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
   background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
   app (see the Browser bullet). Dictation as on iOS.

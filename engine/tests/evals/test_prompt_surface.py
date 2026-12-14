@@ -97,4 +97,10 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_extension_load",
         "browser_extension_list",
         "browser_extension_remove",
+        # The three tab readers of task 557 read what a page already wrote; a
+        # run finds them through ToolSearch when a look is not enough, as it
+        # finds the other readers.
+        "browser_console",
+        "browser_network",
+        "browser_extract",
     }

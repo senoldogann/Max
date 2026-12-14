@@ -13,6 +13,7 @@ from maxd.api.run_execute import (
     _stream_run,  # pyright: ignore[reportPrivateUsage]
     keep_event,
 )
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -165,7 +166,11 @@ class _QuestioningProvider:
         self._run = run
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("Before the question.")
         result = await AskOwner().call(self._run, cast(JsonObject, _arguments()))
@@ -183,6 +188,7 @@ def test_the_run_stops_at_the_question_and_drops_the_text_after_it(tmp_path: Pat
         prompt=lambda: ProviderPrompt([ChatMessage("user", "Pick one")], "system"),
         access=None,
         keep=keep_event,
+        choice=settings.claude_choice,
     )
     outcome = asyncio.run(_stream_run(settings, _QuestioningProvider(run), run, plan, None))
 

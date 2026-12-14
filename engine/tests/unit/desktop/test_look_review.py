@@ -147,8 +147,9 @@ def test_a_diff_prints_the_whole_row_a_changed_line_sits_in() -> None:
         assert f"[{ref}]" in shown.text
         assert ref in shown.issued
     assert '"Invoice 3"' in shown.text
-    # An untouched row's Delete is carried without being printed again.
-    assert deletes[10] in shown.issued
+    # An untouched row's Delete is withheld inside the changed table.
+    assert deletes[10] not in shown.issued
+    assert deletes[10] in shown.withdrawn
     assert f"[{deletes[10]}]" not in shown.text
 
 
