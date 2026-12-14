@@ -150,8 +150,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
     Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
     schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
-  - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running). Menu rows: `app-window`
-    (Open Max), `panel-right` (Show live view).
+  - Menu bar status: `circle-dot` (idle), `zap` (working), `bell` (needs you), `circle-alert` (not running).
+    Menu rows: `app-window` (Open Max), `panel-right` (Show live view).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
@@ -362,9 +362,11 @@ grant with its status and "Open System Settings" only while it is missing. "Done
 and Screen Recording are granted; "Not now" only closes the window.
 
 A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
-and the words in `textPrimary` (idle, working with a task count, or not running), a warning row with "Fix" only
-while Max is not running in the background, "Open Max" and "Show live view" as Lucide menu rows, and a
-destructive "Stop everything" that asks before it stops every task. The question is inline in the panel, not a
-sheet: no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
-its menu is open, so a closed menu sends no traffic. Before the first poll, and again after the menu closes, the
-status line says "Max" with a neutral glyph, because an unknown state is not "not running".
+and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
+running), a warning row with "Fix" only while Max is not running in the background, "Open Max" and "Show live
+view" as Lucide menu rows, and a destructive "Stop everything" that asks before it stops every task. The question
+is inline in the panel, not a sheet: no dialog over a menu bar panel, so a mouse click always lands. The item's
+state is the app's own, polled for as long as Max runs, so the glyph in the bar and the Dock badge (the needs-you
+count) follow work that ends or waits with no window and no menu open; the panel adds the kill switch and refreshes
+the agent and install rows only while it is up. Before the first poll the status line says "Max" with a neutral
+glyph, because an unknown state is not "not running".
