@@ -22,6 +22,7 @@ from maxd.providers.base import ErrorCode
 from maxd.rich_items import MessageItem
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
+from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 
 
@@ -237,6 +238,26 @@ class ApprovalResolvedEvent(BaseModel):
     status: ApprovalResolution
 
 
+class SecretRequestedEvent(BaseModel):
+    """The private card asking the owner for a secret. Copy only:
+    the value the owner types is never in an event."""
+
+    type: Literal["secret_requested"]
+    request_id: str
+    label: str
+    reason: str
+    site: str
+    kind: SecretKind
+
+
+class SecretResolvedEvent(BaseModel):
+    type: Literal["secret_resolved"]
+    request_id: str
+    status: SecretResolution
+    #: The opaque vault entry ref once saved; null otherwise.
+    entry_ref: str | None = None
+
+
 class StartedEvent(BaseModel):
     type: Literal["started"]
 
@@ -249,6 +270,8 @@ RunEventOut = Annotated[
     | ErrorEvent
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
+    | SecretRequestedEvent
+    | SecretResolvedEvent
     | StartedEvent,
     Field(discriminator="type"),
 ]

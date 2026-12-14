@@ -1669,22 +1669,6 @@
         }
       }
     },
-    "Opens the document" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens the document"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Belgeyi açar"
-          }
-        }
-      }
-    },
     "Show panel" : {
       "localizations" : {
         "en" : {
@@ -2601,6 +2585,32 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max oturum açıldığında açılsın"
+          }
+        }
+      }
+    },
+    "Scrolls to the card" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta kaydırır"
+          }
+        }
+      }
+    },
+    "Max needs a secret from you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs a secret from you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senden gizli bir bilgi istiyor"
           }
         }
       }

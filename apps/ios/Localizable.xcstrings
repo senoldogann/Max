@@ -847,6 +847,16 @@
         }
       }
     },
+    "Scrolls to the card" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta kaydırır"
+          }
+        }
+      }
+    },
     "Search" : {
       "localizations" : {
         "en" : {
@@ -1021,38 +1031,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
-          }
-        }
-      }
-    },
-    "What Max knows" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What Max knows"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max’in bildikleri"
-          }
-        }
-      }
-    },
-    "Who Max is" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Who Max is"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max kimdir"
           }
         }
       }
@@ -1889,22 +1867,6 @@
         }
       }
     },
-    "Couldn’t load Soul and Memory" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t load Soul and Memory"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ruh ve Hafıza yüklenemedi"
-          }
-        }
-      }
-    },
     "Report saved, but Max on your Mac didn’t accept it" : {
       "localizations" : {
         "en" : {
@@ -2045,6 +2007,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diller yükleniyor"
+          }
+        }
+      }
+    },
+    "Max needs a secret from you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs a secret from you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senden gizli bir bilgi istiyor"
           }
         }
       }

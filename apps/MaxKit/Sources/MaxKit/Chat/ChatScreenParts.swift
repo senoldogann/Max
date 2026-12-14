@@ -117,6 +117,11 @@ struct ChatOfflineRow: View {
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
             MaxTheme.verbatim(notice, style: .caption)
+                // Two lines is what the sentence takes at the column's width;
+                // the cap keeps a zero-width minimum-size measurement from
+                // wrapping it a word per line and pushing the composer below
+                // the window (task 570, PR #432).
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("chat-offline-notice")

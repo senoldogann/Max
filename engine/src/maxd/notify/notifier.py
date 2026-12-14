@@ -18,12 +18,14 @@ from maxd.notify.payloads import (
     disabled_payload,
     failed_payload,
     finished_payload,
+    secret_payload,
     soul_changed_payload,
 )
 from maxd.notify.sender import PushOptions, PushSender
 from maxd.providers.base import Done, Error
 from maxd.run_watchers import RunWatchers
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES
+from maxd.secret_requests.types import SecretRequest
 from maxd.store import DeviceTokenStore, Run
 from maxd.store.goals import ScheduleStore
 
@@ -84,6 +86,18 @@ class PushNotifier:
                 approval.id, approval.summary, approval.run_id, approval.conversation_id
             ),
             PushOptions(expires, approval.id),
+        )
+
+    async def secret_needed(self, request: SecretRequest) -> None:
+        """Tell every device a secret card waits, until the card expires.
+
+        The push names the site that asked and nothing else; the value
+        the owner types never rides a push.
+        """
+        expires = int(time.time() + self._approval_seconds)
+        self._start(
+            lambda: secret_payload(request.id, request.site, request.conversation_id),
+            PushOptions(expires, request.id),
         )
 
     async def desktop_blocked(self, record: Run, message: str, owner_visible: bool) -> None:

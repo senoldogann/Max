@@ -26,6 +26,9 @@ enum E2EHarness {
         static let record = "chat-composer-record"
         /// The read-only history line under the composer (MaxKit `ChatScreenParts`).
         static let offlineNotice = "chat-offline-notice"
+        /// The "Waiting to send" caption under a message written offline
+        /// that maxd has not seen yet (MaxKit `ChatScreen`).
+        static let waitingToSend = "chat-message-waiting-to-send"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"

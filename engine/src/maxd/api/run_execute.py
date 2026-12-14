@@ -44,6 +44,7 @@ from maxd.providers.base import (
 from maxd.rich_items import MessageItem, stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
+from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
@@ -312,6 +313,7 @@ async def execute_run(
     notify: "PushNotifier | None",
     owner_visible: bool,
     finalize: FinalizeRun,
+    secret_broker: SecretBroker | None = None,
 ) -> None:
     run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
     if provider is None or failure is not None:
@@ -341,6 +343,8 @@ async def execute_run(
             outcome = _Outcome(Error("transient", "provider failed"), "")
         finally:
             broker.end_run(run.run_id)
+            if secret_broker is not None:
+                secret_broker.end_run(run.run_id)
     desktop_failure = failure is not None and failure.desktop
     outcome, finalized, schedule_failures = await _commit_shielded(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure

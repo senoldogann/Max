@@ -46,6 +46,7 @@ from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ApprovalMode, ScheduleOut
+from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
@@ -84,6 +85,7 @@ class RunLauncher:
         now: Callable[[], datetime],
         tabs: RunTabs | None,
         keep_awake: KeepAwake,
+        secret_broker: SecretBroker | None = None,
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -92,6 +94,7 @@ class RunLauncher:
         self._desktop_ready = desktop_ready
         self._access = access
         self._broker = broker
+        self._secret_broker = secret_broker
         self._tabs = RunTabCloser(tabs)
         self._keep_awake = keep_awake
         self._shutdown_cancelled: set[asyncio.Task[None]] = set()
@@ -363,6 +366,7 @@ class RunLauncher:
                 self._broker.notify,
                 owner_visible,
                 finalize,
+                self._secret_broker,
             )
         )
         self._run_tasks[run.id] = task
