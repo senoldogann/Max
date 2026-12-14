@@ -3,10 +3,15 @@ name: apps
 # Runs on every pull request so "build and test the apps" can be required on main:
 # when no app inputs changed, the jobs are skipped, and skipped jobs pass.
 # The UI suites launch a real maxd, so API and store changes are app inputs too.
+# macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
+# MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
+# the lead runs them locally before landing, and every main push runs all of them.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -32,7 +37,7 @@ jobs:
   maxkit:
     name: MaxKit tests
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     # macos-latest currently resolves to the macos-26-arm64 image with Xcode 26.x
     # (Swift 6.3), which is what the apps need. Pin the image here if that changes.
     runs-on: macos-latest
@@ -59,7 +64,7 @@ jobs:
   ios-device:
     name: iOS device build
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 20
 
@@ -94,7 +99,7 @@ jobs:
   ui-mac:
     name: ui tests (mac)
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     # Every phase runs even after one fails, so a red run can take longer than
     # a green one (14 min Mac, 19 min iOS); the budget leaves room for the
@@ -156,7 +161,7 @@ jobs:
   ui-ios:
     name: ui tests (ios)
     needs: changes
-    if: needs.changes.outputs.apps == 'true'
+    if: needs.changes.outputs.apps == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     # Every phase runs even after one fails, so a red run can take longer than
     # a green one (14 min Mac, 19 min iOS); the budget leaves room for the

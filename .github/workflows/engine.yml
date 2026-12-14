@@ -3,10 +3,15 @@ name: engine
 # Runs on every pull request so the "engine" check can be required on main: when
 # no engine inputs changed, the jobs are skipped, and skipped jobs pass. The
 # packaged defaults live under engine/src/maxd/defaults/, inside engine/.
+# macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
+# MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
+# the lead runs them locally before landing, and every main push runs all of them.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -57,7 +62,7 @@ jobs:
   engine-mac:
     name: engine tests (mac)
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 8
     defaults:
@@ -78,7 +83,7 @@ jobs:
   wheel:
     name: wheel build and start smoke
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     # macOS: maxd reads the ComputerName with scutil at startup, so the
     # installed daemon only starts on a Mac, which is where it ships.
     runs-on: macos-latest
