@@ -80,6 +80,21 @@ extension PushTests {
         XCTAssertEqual(pushKind(userInfo: ["kind": "schedule_disabled"]), .scheduleDisabled)
     }
 
+    func testDecodesSoulChangedPayload() {
+        // The exact shape maxd sends after a SOUL write (task 201): the
+        // fixed title's localization key, the kind and the run id, and
+        // none of the file's text.
+        let payload: [String: Any] = [
+            "aps": [
+                "alert": ["title-loc-key": "Max changed its SOUL.md"],
+                "sound": "default",
+            ],
+            "kind": "soul_changed",
+            "run_id": "run-1",
+        ]
+        XCTAssertEqual(pushKind(userInfo: payload), .soulChanged)
+    }
+
     func testDecodesBlockedResetTime() {
         let payload: [String: Any] = [
             "kind": "run_blocked",

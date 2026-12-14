@@ -25,8 +25,9 @@ public func hexPushToken(_ token: Data) -> String {
 /// The keys are the contract with maxd's push builder (task 85), fixed by
 /// the lead in the post office decision on payload keys: every payload carries `kind`
 /// (`approval`, `secret_request`, `run_finished`, `run_blocked`,
-/// `run_failed` or `schedule_disabled`) at the top level, next to
-/// `aps`; an approval also carries a string `approval_id` and `summary`,
+/// `soul_changed`, `run_failed` or `schedule_disabled`) at the top
+/// level, next to `aps`; an approval also carries a string
+/// `approval_id` and `summary`,
 /// and its `aps.category` is `APPROVAL`; the run kinds carry a string
 /// `run_id`, and a finished run also the string `conversation_id` of the
 /// chat it wrote to. A finished run's `aps.category` is `RUN_FINISHED`
@@ -51,6 +52,11 @@ public enum PushKind: Equatable, Sendable {
     /// formats the same reset from the feed; the push body stays the
     /// engine's text.
     case runBlocked(resetsAt: Int?)
+    /// A run changed SOUL.md (task 201's push): the payload carries only
+    /// the fixed title's localization key and the run id, never the
+    /// file's text, so a tap opens Soul and Memory and the app reloads
+    /// the file when it becomes active.
+    case soulChanged
     /// A scheduled run's first failure after a success.
     case runFailed
     /// Ten failures in a row switched the schedule off.
@@ -71,6 +77,8 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return finishedKind(userInfo: userInfo)
     case "run_blocked":
         return .runBlocked(resetsAt: userInfo["resets_at"] as? Int)
+    case "soul_changed":
+        return .soulChanged
     case "run_failed":
         return .runFailed
     case "schedule_disabled":

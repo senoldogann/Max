@@ -16,6 +16,9 @@ enum PushDestination: Equatable {
     case activity
     /// The profile sheet on its Schedules segment.
     case schedules
+    /// The profile sheet on its Soul and Memory segment, where the
+    /// changed SOUL.md reloads.
+    case soulAndMemory
 }
 
 /// The screen a tap on a push's body opens, as a pure function of its kind.
@@ -28,6 +31,7 @@ func pushTapDestination(_ kind: PushKind) -> PushDestination {
         return .conversation(conversationID, runID: runID)
     case .runBlocked, .runFailed: return .activity
     case .scheduleDisabled: return .schedules
+    case .soulChanged: return .soulAndMemory
     }
 }
 

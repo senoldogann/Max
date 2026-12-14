@@ -298,8 +298,9 @@ struct IOSRootView: View {
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run its chat (and a new Feed
     /// row, so Feed reloads behind it), a blocked or failed run the profile
-    /// sheet on Activity, and a schedule that switched itself off the
-    /// profile sheet on Schedules.
+    /// sheet on Activity, a schedule that switched itself off the
+    /// profile sheet on Schedules, and a SOUL change the profile sheet
+    /// on Soul and Memory, which reloads SOUL.md as it opens.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
@@ -317,6 +318,9 @@ struct IOSRootView: View {
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
+        case .soulAndMemory:
+            isSettingsPresented = false
+            profileSheetSegment = .soulAndMemory
         }
     }
 
