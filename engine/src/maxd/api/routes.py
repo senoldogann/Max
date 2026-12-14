@@ -69,6 +69,7 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
+    "conversation_change",
     "schedule_home_chat",
     "claude_model_choice",
 )

@@ -89,11 +89,13 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "features": [
                 "message_edit",
                 "attachments",
+                "conversation_change",
                 "schedule_home_chat",
                 "claude_model_choice",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),
+            "goal_hierarchy": True,
         }
     finally:
         client.close()

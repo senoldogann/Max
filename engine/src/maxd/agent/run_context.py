@@ -68,3 +68,6 @@ class RunContext:
     #: The run's ledger (cards presented, calls in flight). It is state, not
     #: identity, so two contexts for the same run compare equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
+
+    #: Trusted runtime metadata, not part of the tool token identity.
+    schedule_goal: str | None = field(default=None, repr=False, compare=False)

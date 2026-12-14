@@ -46,6 +46,18 @@ class ConversationOut(BaseModel):
     )
 
 
+class ConversationChangeOut(BaseModel):
+    """The change token of one conversation, for the live-update poll.
+
+    Opaque: a client records it and reloads the conversation when a
+    later token differs. It moves when a message lands and when a run
+    is claimed or finishes, so the bubble, the typing state and the
+    reply each show within one poll of the other device's action.
+    """
+
+    change_token: str
+
+
 class MessageFailureOut(BaseModel):
     """The error that ended the run a user message started, when it left no reply."""
 
@@ -171,6 +183,10 @@ class VersionOut(BaseModel):
     reaches one of those routes only when its name is listed and hides the
     action on a Mac that has not updated; an engine that predates it omits it.
     ``attachment_limits`` is set when ``features`` lists ``attachments``.
+    ``conversation_change`` there says the engine serves
+    ``GET /v1/conversations/{id}/change``, so a device polls it only when the
+    name is listed and never reads an older engine's unknown route as a
+    deleted chat.
     """
 
     api_version: int
@@ -180,6 +196,7 @@ class VersionOut(BaseModel):
     push_available: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
     attachment_limits: AttachmentLimitsOut | None = None
+    goal_hierarchy: bool = True
 
 
 class HealthOut(BaseModel):
