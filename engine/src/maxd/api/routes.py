@@ -45,6 +45,7 @@ from maxd.api.run_launch import RunLauncher
 from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
 from maxd.api.settings import RestartSignal, register_settings
+from maxd.api.skills import register_skills
 from maxd.attachments.limits import MAX_PER_MESSAGE
 from maxd.attachments.message_limits import MessageTooLarge, MessageTooManyPages
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
@@ -59,6 +60,7 @@ from maxd.store.chat_queue import MessageIDConflict, existing_message_run, messa
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
+from maxd.store.skills import SkillStore
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -162,6 +164,8 @@ def _admit_message(
     attachments: AttachmentStore,
     message: MessageInput,
     request_id: str | None,
+    *,
+    literal: bool = False,
 ) -> CreatedRun:
     message_hex = message.message_id.hex if message.message_id else None
     database_path = launcher.settings.database_path
@@ -180,7 +184,11 @@ def _admit_message(
             is not None
         )
         run_id = launcher.interactive(
-            message.conversation_id, message.text, message_hex, message.attachment_ids
+            message.conversation_id,
+            message.text,
+            message_hex,
+            message.attachment_ids,
+            literal=literal,
         )
     except EngineClosing:
         raise HTTPException(status_code=503, detail="engine is stopping") from None
@@ -268,6 +276,26 @@ def _register_message_route(
         return _revised_message(launcher, conversation_id, message_id, None)
 
 
+def _register_literal_message_route(
+    protected: APIRouter, launcher: RunLauncher, attachments: AttachmentStore
+) -> None:
+    @protected.put(
+        "/v1/conversations/{conversation_id}/literal-messages/{message_id}", status_code=201
+    )
+    async def put_literal_message(
+        conversation_id: str, message_id: UUID4, body: MessageText, request: Request
+    ) -> CreatedRun:
+        # Distinct route: a rollback to an engine without the slash envelope
+        # refuses instead of falling through to that engine's text endpoint.
+        return _admit_message(
+            launcher,
+            attachments,
+            MessageInput(conversation_id, body.text, message_id, ()),
+            request_id_of(request.headers.get("x-max-request-id")),
+            literal=True,
+        )
+
+
 def _register_run_stop_routes(
     protected: APIRouter, launcher: RunLauncher, run_store: RunStore
 ) -> None:
@@ -300,7 +328,7 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
-def _version_router(settings: Settings, *, teach_enabled: bool) -> APIRouter:
+def _version_router(settings: Settings, *, teach_enabled: bool, skills_enabled: bool) -> APIRouter:
     # Version discovery stays reachable for an older app (so it can be
     # told to update), but still device-authenticated as before.
     versioned = APIRouter(dependencies=[Depends(require_device_token)])
@@ -314,9 +342,11 @@ def _version_router(settings: Settings, *, teach_enabled: bool) -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
-            features=[*VERSION_FEATURES, TEACH_FEATURE]
-            if teach_enabled
-            else list(VERSION_FEATURES),
+            features=[
+                *VERSION_FEATURES,
+                *([TEACH_FEATURE] if teach_enabled else []),
+                *(["skills"] if skills_enabled else []),
+            ],
             attachment_limits=attachment_limits(),
         )
 
@@ -339,11 +369,16 @@ def register_routes(
     protected = APIRouter(
         dependencies=[Depends(require_device_token), Depends(require_api_version)]
     )
-    versioned = _version_router(settings, teach_enabled=parts.teach_enabled)
+    versioned = _version_router(
+        settings,
+        teach_enabled=parts.teach_enabled,
+        skills_enabled=parts.launcher.skills_enabled,
+    )
     register_browser_teach(protected, app.router, parts.teach, parts.teach_enabled)
     attachments = parts.attachments
 
     resume_supported = provider_supports_resume(settings.provider)
+    skills = SkillStore(settings.database_path) if parts.launcher.skills_enabled else None
     register_conversations(
         protected,
         parts.conversation_store,
@@ -351,8 +386,12 @@ def register_routes(
         attachments,
         chat_deleted=parts.chat_deleted,
         resume_supported=resume_supported,
+        pending_skills=skills.pending_references if skills is not None else None,
     )
     _register_message_route(protected, parts.launcher, attachments)
+    if skills is not None:
+        register_skills(protected, parts.launcher)
+        _register_literal_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_run_resume(protected, parts.launcher)
@@ -373,7 +412,7 @@ def register_routes(
     register_activity(protected, ActivityStore(settings.database_path, resume_supported))
     register_feed(protected, settings.database_path)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
-    register_memory(protected, parts.files)
+    register_memory(protected, parts.files, parts.memory_writer)
     register_permissions(protected)
     register_policy(protected, PolicyStore(settings.database_path), parts.approval_broker)
     register_push_token(protected, parts.token_store)
