@@ -75,7 +75,7 @@ struct IOSAppRoot: View {
     private func connect(_ client: MaxClient, _ token: String) {
         push.clearQueuedDecisions()
         forgetChatHistory()
-        sessions = .make(client: client)
+        sessions = .make(client: client, retainingChat: nil)
         connection = .connected(client, token)
     }
 
