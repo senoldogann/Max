@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Skills are not available on this connection." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skills are not available on this connection."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu bağlantıda beceriler kullanılamıyor."
+          }
+        }
+      }
+    },
     "%@ will be deleted." : {
       "localizations" : {
         "en" : {

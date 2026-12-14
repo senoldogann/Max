@@ -176,6 +176,15 @@ public struct MessageItemOut: Codable, Equatable, Sendable {
     }
 }
 
+/// A pending review reference, intentionally without its instructions or digest.
+public struct SkillProposalReferenceOut: Codable, Equatable, Sendable {
+    public var proposalID: String
+
+    enum CodingKeys: String, CodingKey {
+        case proposalID = "proposal_id"
+    }
+}
+
 public struct MessageOut: Codable, Equatable, Sendable {
     public var id: String
     public var conversationID: String
@@ -189,6 +198,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// The typed items envelope. Both are absent on a plain text message.
     public var itemsSchema: Int?
     public var items: [MessageItemOut]?
+    public var skillProposal: SkillProposalReferenceOut?
 
     public init(
         id: String,
@@ -218,6 +228,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case runState = "run_state"
         case itemsSchema = "items_schema"
         case items
+        case skillProposal = "skill_proposal"
     }
 }
 
@@ -289,6 +300,10 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The installed engine's build id; absent from older engines and null in a development checkout.
     public var engineBuild: String?
     public var chatQueue: Bool?
+    /// A missing feature list never implies support on an older engine.
+    public var features: [String]?
+
+    public var supportsSkills: Bool { features?.contains("skills") == true }
     /// Whether this Mac can send pushes: nil from an older engine, which
     /// never said, so the phone keeps asking as before.
     public var pushAvailable: Bool?
@@ -303,6 +318,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineVersion = "engine_version"
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
+        case features
         case pushAvailable = "push_available"
     }
 }

@@ -37,6 +37,7 @@ public struct OpenedConversation: Equatable, Sendable {
     public let messages: [MessageOut]
     /// Nil when maxd sent no mode, or the mode could not be read.
     public let approvalMode: ApprovalMode?
+    let origin: ConversationOrigin?
 }
 
 /// What a cold start's one round found: the engine's version, and the
@@ -83,7 +84,7 @@ private func fetchMainChat(
         messages = try await calls.messages(main.id)
     }
     return OpenedConversation(
-        id: main.id, messages: messages, approvalMode: conversationApprovalMode(main)
+        id: main.id, messages: messages, approvalMode: conversationApprovalMode(main), origin: main.origin
     )
 }
 
@@ -113,13 +114,14 @@ public func fetchConversationOpening(
     case .success(let conversation):
         return ConversationOpening(
             opened: OpenedConversation(
-                id: id, messages: stored, approvalMode: conversationApprovalMode(conversation)
+                id: id, messages: stored, approvalMode: conversationApprovalMode(conversation),
+                origin: conversation.origin
             ),
             modeFailure: nil
         )
     case .failure(let error):
         return ConversationOpening(
-            opened: OpenedConversation(id: id, messages: stored, approvalMode: nil),
+            opened: OpenedConversation(id: id, messages: stored, approvalMode: nil, origin: nil),
             modeFailure: error
         )
     }
