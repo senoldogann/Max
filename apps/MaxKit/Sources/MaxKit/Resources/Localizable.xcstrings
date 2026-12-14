@@ -6885,6 +6885,22 @@
         }
       }
     },
+    "Approve: %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onayla: %@"
+          }
+        }
+      }
+    },
     "Save this schedule to run risky actions without asking" : {
       "localizations" : {
         "en" : {

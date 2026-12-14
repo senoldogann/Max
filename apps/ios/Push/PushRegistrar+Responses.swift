@@ -82,10 +82,10 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
 
     private func respond(actionID: String, kind: PushKind?) async {
         switch (actionID, kind) {
-        case (Self.allowActionID, .approval(let id, _)):
-            await decide(id: id, allow: true)
-        case (Self.denyActionID, .approval(let id, _)):
-            await decide(id: id, allow: false)
+        case (Self.allowActionID, .approval(let id, let summary)):
+            await decide(id: id, allow: true, summary: summary)
+        case (Self.denyActionID, .approval(let id, let summary)):
+            await decide(id: id, allow: false, summary: summary)
         case (UNNotificationDefaultActionIdentifier, .some(let kind)):
             open(pushDestination(for: kind))
         default:
@@ -113,8 +113,8 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// refusal drops the entry and posts that notice, except a 409
     /// (already decided, run ended), which is final and silent: the run
     /// is not waiting on this answer, and any stale notice comes down.
-    private func decide(id: String, allow: Bool) async {
-        let decision = QueuedApprovalDecision(approvalID: id, allow: allow)
+    private func decide(id: String, allow: Bool, summary: String?) async {
+        let decision = QueuedApprovalDecision(approvalID: id, allow: allow, summary: summary)
         do {
             let client = try decisionClient()
             let attempt = try await send(decision, with: client)
@@ -126,7 +126,7 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                 decisionQueue.remove(approvalID: id)
                 await postOrClear(attempt.notice, approvalID: id)
             case .retryLater:
-                decisionQueue.enqueue(decision)
+                enqueue(decision)
                 await postOrClear(attempt.notice, approvalID: id)
             }
         } catch let failure as DeviceProofFailure {
@@ -145,8 +145,16 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             logger.warning(
                 "deciding approval \(id, privacy: .public) from a push failed: \(error.localizedDescription, privacy: .public)"
             )
-            decisionQueue.enqueue(decision)
+            enqueue(decision)
             await postOrClear(approvalDecisionFailureNotice(for: error), approvalID: id)
+        }
+    }
+
+    /// Queues one answer; entries the cap pushes out lose their failure
+    /// notices, since their answers will never be sent.
+    private func enqueue(_ decision: QueuedApprovalDecision) {
+        for droppedID in decisionQueue.enqueue(decision) {
+            removeApprovalDecisionFailureNotice(approvalID: droppedID)
         }
     }
 
@@ -164,19 +172,20 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
 
     /// Sends the queued notification answers through a usable
     /// connection, oldest first, each once: delivered and refused
-    /// entries leave the queue, and the first answer that still cannot
-    /// reach maxd stops the pass with the rest queued (its notice was
-    /// posted when it queued, so a flush does not repost it). A queued
-    /// allow that needs a device proof asks for Face ID here, in the
-    /// foreground connection that called `start`; a failed proof drops
-    /// the entry and posts the failure notice, rather than prompting
-    /// again on every connection. A 409 is final and silent, and takes
-    /// the queued entry's stale notice down.
+    /// entries leave the queue, an entry that still cannot reach maxd
+    /// stays queued without blocking the others (its notice was posted
+    /// when it queued, so a flush does not repost it), and expired
+    /// entries drop unsent with their notices. A queued allow that
+    /// needs a device proof asks for Face ID here, in the foreground
+    /// connection that called `start`, naming what it approves; a
+    /// failed proof drops the entry and posts the failure notice,
+    /// rather than prompting again on every connection. A 409 is final
+    /// and silent, and takes the queued entry's stale notice down.
     func flushQueuedDecisions(client: MaxClient) async {
-        guard !isFlushingQueuedDecisions, !decisionQueue.pending().isEmpty else { return }
+        guard !isFlushingQueuedDecisions else { return }
         isFlushingQueuedDecisions = true
         defer { isFlushingQueuedDecisions = false }
-        await decisionQueue.flush { decision in
+        let expiredIDs = await decisionQueue.flush { decision in
             do {
                 let attempt = try await send(decision, with: client)
                 switch attempt.outcome {
@@ -195,9 +204,18 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
                 await post(.couldNotSend, approvalID: decision.approvalID)
                 return .refused
             } catch {
-                // `send` throws only the proof failure above.
+                // `send` throws only the proof failure above; anything
+                // else is unexpected, so it is logged, the owner keeps a
+                // notice, and the entry stays for the next connection.
+                logger.error(
+                    "flushing queued approval \(decision.approvalID, privacy: .public) failed unexpectedly: \(error.localizedDescription, privacy: .public)"
+                )
+                await post(.couldNotSend, approvalID: decision.approvalID)
                 return .retryLater
             }
+        }
+        for expiredID in expiredIDs {
+            removeApprovalDecisionFailureNotice(approvalID: expiredID)
         }
     }
 
@@ -220,7 +238,7 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             _ = try await flow.deciding(
                 approvalID: decision.approvalID,
                 allow: decision.allow,
-                reason: approvalDecisionReason(),
+                reason: approvalDecisionReason(summary: decision.summary),
                 send: { proof in
                     try await client.decideApproval(
                         id: decision.approvalID, allow: decision.allow, proof: proof

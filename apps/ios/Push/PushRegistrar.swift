@@ -173,6 +173,12 @@ final class PushRegistrar: NSObject {
     /// This iPhone unpaired itself: no more registration, no decisions
     /// through the revoked token, and no queued answer goes out through
     /// a later pairing.
+    /// Pairing finished: answers an earlier pairing queued must not go
+    /// out through the new one, so the queue starts empty.
+    func clearQueuedDecisions() {
+        decisionQueue.clear()
+    }
+
     func stop() {
         client = nil
         isPaired = false

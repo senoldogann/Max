@@ -30,11 +30,8 @@ final class QueuedApprovalDecisionTests: XCTestCase {
         // A new store over the same defaults is the next process.
         let restarted = ApprovalDecisionQueue(defaults: defaults)
         XCTAssertEqual(
-            restarted.pending(),
-            [
-                QueuedApprovalDecision(approvalID: "a1", allow: false),
-                QueuedApprovalDecision(approvalID: "a2", allow: true),
-            ]
+            restarted.pending().map { ($0.approvalID, $0.allow) }.map { "\($0.0):\($0.1)" },
+            ["a1:false", "a2:true"]
         )
     }
 
@@ -45,11 +42,8 @@ final class QueuedApprovalDecisionTests: XCTestCase {
         queue.enqueue(QueuedApprovalDecision(approvalID: "a1", allow: true))
 
         XCTAssertEqual(
-            queue.pending(),
-            [
-                QueuedApprovalDecision(approvalID: "a1", allow: true),
-                QueuedApprovalDecision(approvalID: "a2", allow: false),
-            ]
+            queue.pending().map { "\($0.approvalID):\($0.allow)" },
+            ["a1:true", "a2:false"]
         )
     }
 
@@ -74,7 +68,7 @@ final class QueuedApprovalDecisionTests: XCTestCase {
         XCTAssertEqual(sent, ["a1", "a2"])
     }
 
-    func testFlushKeepsRetryLaterEntryAndTheRestBehindIt() async {
+    func testFlushKeepsRetryLaterEntryWithoutBlockingTheRest() async {
         let queue = ApprovalDecisionQueue(defaults: defaults)
         queue.enqueue(QueuedApprovalDecision(approvalID: "a1", allow: false))
         queue.enqueue(QueuedApprovalDecision(approvalID: "a2", allow: true))
@@ -82,18 +76,16 @@ final class QueuedApprovalDecisionTests: XCTestCase {
         var sent: [String] = []
         await queue.flush { decision in
             sent.append(decision.approvalID)
-            return .retryLater
+            return decision.approvalID == "a1" ? .retryLater : .delivered
         }
-        // The unreachable Mac is asked once, and both answers stay queued
-        // in order for the next connection.
-        XCTAssertEqual(sent, ["a1"])
-        XCTAssertEqual(
-            queue.pending(),
-            [
-                QueuedApprovalDecision(approvalID: "a1", allow: false),
-                QueuedApprovalDecision(approvalID: "a2", allow: true),
-            ]
-        )
+        // One stuck entry does not block the answer behind it: a2 was
+        // still sent and delivered, a1 stays queued for the next
+        // connection.
+        XCTAssertEqual(sent, ["a1", "a2"])
+        XCTAssertEqual(queue.pending().map(\.approvalID), ["a1"])
+
+        await queue.flush { _ in .retryLater }
+        XCTAssertEqual(queue.pending().map(\.approvalID), ["a1"])
 
         await queue.flush { _ in .delivered }
         XCTAssertEqual(queue.pending(), [])
@@ -106,9 +98,12 @@ final class QueuedApprovalDecisionTests: XCTestCase {
         XCTAssertEqual(ApprovalDecisionQueue(defaults: defaults).pending(), [])
     }
 
-    func testUnreadableStoredDataReadsAsEmptyQueue() {
+    func testUnreadableStoredDataReadsAsEmptyQueueAndIsCleared() {
         defaults.set(Data("not json".utf8), forKey: ApprovalDecisionQueue.defaultsKey)
         XCTAssertEqual(ApprovalDecisionQueue(defaults: defaults).pending(), [])
+        // Cleared, so the corrupt data is not re-read (and re-logged) on
+        // every launch.
+        XCTAssertNil(defaults.data(forKey: ApprovalDecisionQueue.defaultsKey))
     }
 
     func testSendOutcomeClassification() {
@@ -145,5 +140,68 @@ final class QueuedApprovalDecisionTests: XCTestCase {
             approvalDecisionSendOutcome(for: MaxClientError.http(statusCode: 403, body: "")),
             .refused
         )
+        // Refusals and answers from a maxd that did answer never queue:
+        // 401, 404, 422 and 503 included.
+        for statusCode in [401, 404, 422, 503] {
+            XCTAssertEqual(
+                approvalDecisionSendOutcome(
+                    for: MaxClientError.http(statusCode: statusCode, body: "")
+                ),
+                .refused,
+                "status \(statusCode)"
+            )
+        }
+        // Could-not-reach queues: tailnet unreachable and a timeout.
+        XCTAssertEqual(
+            approvalDecisionSendOutcome(for: MaxClientError.tailnetUnreachable), .retryLater
+        )
+        XCTAssertEqual(
+            approvalDecisionSendOutcome(for: URLError(.timedOut)), .retryLater
+        )
+    }
+
+    func testExpiredEntriesDropUnsentAndAreReported() async {
+        let queue = ApprovalDecisionQueue(defaults: defaults)
+        let now = Date()
+        queue.enqueue(
+            QueuedApprovalDecision(
+                approvalID: "old", allow: false,
+                queuedAt: now.addingTimeInterval(-ApprovalDecisionQueue.maxAge - 1)
+            ),
+            now: now
+        )
+        queue.enqueue(QueuedApprovalDecision(approvalID: "fresh", allow: true), now: now)
+        // Expired entries are not pending, even before a flush.
+        XCTAssertEqual(queue.pending(now: now).map(\.approvalID), ["fresh"])
+
+        var sent: [String] = []
+        let expired = await queue.flush(now: now) { decision in
+            sent.append(decision.approvalID)
+            return .delivered
+        }
+        XCTAssertEqual(sent, ["fresh"])
+        XCTAssertEqual(expired, ["old"])
+        XCTAssertEqual(queue.pending(now: now), [])
+    }
+
+    func testCapPushesTheOldestOut() {
+        let queue = ApprovalDecisionQueue(defaults: defaults)
+        var dropped: [String] = []
+        for index in 0...ApprovalDecisionQueue.maxCount {
+            dropped += queue.enqueue(
+                QueuedApprovalDecision(approvalID: "a\(index)", allow: false)
+            )
+        }
+        XCTAssertEqual(dropped, ["a0"])
+        XCTAssertEqual(queue.pending().count, ApprovalDecisionQueue.maxCount)
+        XCTAssertEqual(queue.pending().first?.approvalID, "a1")
+    }
+
+    func testEntryWithoutADateReadsAsExpired() throws {
+        // Queued before expiry existed: no queuedAt in the stored JSON.
+        let legacy = Data(#"[{"approvalID":"a1","allow":true}]"#.utf8)
+        defaults.set(legacy, forKey: ApprovalDecisionQueue.defaultsKey)
+        let queue = ApprovalDecisionQueue(defaults: defaults)
+        XCTAssertEqual(queue.pending(), [])
     }
 }
