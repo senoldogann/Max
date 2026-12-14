@@ -1,0 +1,1 @@
++600 task 351: web_search moved from the Claude CLI's built-in WebSearch (whose definition the CLI sent outside this count) to a Max tool, so its gate and taint mark hold; the run sends 44,632, and the tool's schema and one-line description are what replace the built-in.

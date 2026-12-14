@@ -233,12 +233,13 @@ final class HeldRequest: @unchecked Sendable {
         answer(status: 200, body: body)
     }
 
-    func answer(status: Int, body: String) {
+    func answer(status: Int, body: String, headers: [String: String] = [:]) {
         let loader = self.loader
+        let fields = ["Content-Type": "application/json"].merging(headers) { _, rhs in rhs }
         deliver {
             let response = HTTPURLResponse(
                 url: loader.request.url!, statusCode: status, httpVersion: nil,
-                headerFields: ["Content-Type": "application/json"]
+                headerFields: fields
             )!
             loader.client?.urlProtocol(loader, didReceive: response, cacheStoragePolicy: .notAllowed)
             loader.client?.urlProtocol(loader, didLoad: Data(body.utf8))

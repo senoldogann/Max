@@ -70,6 +70,8 @@ EXPECTED_TOOLS = {
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "watch_video",
+    "generate_image",
     "request_secret",
     "shell_run",
     "shell_poll",
