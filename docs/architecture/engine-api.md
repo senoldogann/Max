@@ -262,7 +262,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   has not updated yet simply does not offer the action, and adding such a route needs no API version
   bump; `message_edit` (the message revision routes) and `conversation_change` (the engine serves
   `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) are the
-  first two. An engine that predates
+  first two; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  `live.md`). An engine that predates
   `features` omits it, and every feature then reads as off. The contract gate classes a route added
   to the schema as compatible for both pairs on that rule, and records that it cannot read the app's
   gating.

@@ -88,6 +88,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "conversation_change",
                 "schedule_home_chat",
                 "claude_model_choice",
+                "live_remote_input",
             ],
             "goal_hierarchy": True,
         }
