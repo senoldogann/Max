@@ -15,7 +15,7 @@ from maxd.providers.events import event_to_dict
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
-from maxd.store.drawn_images import claim_drawn
+from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
 
@@ -317,32 +317,15 @@ def finish_chat_message(
         if changed.rowcount != 1:
             logger.info("chat_completion_already_terminal", extra={"run_id": run.id})
             return False
-        if reply:
-            folded, turkish = search_keys(reply)
-            message_id = uuid4().hex
-            db.execute(
-                "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr, items_json, items_schema, tool_digest)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    message_id,
-                    run.conversation_id,
-                    reply,
-                    now,
-                    run.id,
-                    folded,
-                    turkish,
-                    items_json,
-                    items_schema,
-                    tool_digest,
-                ),
-            )
-            # The pictures this run drew arrive with its reply (task 331).
-            claim_drawn(db, run.id, message_id)
-        db.execute(
-            "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
-            (run.id, data["type"], json.dumps(data), now),
+        insert_reply(
+            db,
+            run.id,
+            run.conversation_id,
+            reply,
+            now,
+            ReplyItems(items_json, items_schema, tool_digest),
         )
+        insert_terminal_event(db, run.id, data, now)
     # The chat's own end: the one line this run gets, as on every other path,
     # and before the notify, as in try_end_run.
     write_run_end(run.id, event, run.created_at, now)

@@ -3,11 +3,16 @@
 import asyncio
 import json
 import sqlite3
+import threading
+from collections.abc import Callable
 from pathlib import Path
+
+import pytest
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.taint_sources import taints_conversation
+from maxd.agent.tools import watch_video
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.agent.tools.watch_video import NO_CAPTIONS, WatchVideoTools
@@ -121,3 +126,34 @@ def test_captions_taint_the_conversation_and_a_drawing_does_not() -> None:
     assert taints_conversation("browser_look")
     assert not taints_conversation("generate_image")
     assert not taints_conversation("memory_recall")
+
+
+def test_captions_and_the_watch_page_are_parsed_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Found in review-526-r1: parse_vtt ran on the event loop, so a hostile caption
+    file froze every chat and the API until its regex finished."""
+    threads: list[str] = []
+
+    def recording(parse: Callable[..., object], name: str) -> Callable[..., object]:
+        def wrapper(*args: object) -> object:
+            threads.append(f"{name}:{threading.current_thread() is threading.main_thread()}")
+            return parse(*args)
+
+        return wrapper
+
+    monkeypatch.setattr(watch_video, "parse_vtt", recording(watch_video.parse_vtt, "vtt"))
+    monkeypatch.setattr(
+        watch_video,
+        "youtube_caption_tracks",
+        recording(watch_video.youtube_caption_tracks, "tracks"),
+    )
+    pages = _Pages(
+        {
+            _WATCH: ("text/html", _player([{"baseUrl": _TIMEDTEXT, "languageCode": "en"}])),
+            f"{_TIMEDTEXT}&fmt=vtt": ("text/vtt", _VTT),
+        }
+    )
+    result = _watch(WatchVideoTools(FullAutoGate(), pages), {"url": _WATCH})
+    assert not result.is_error, result.text
+    assert threads == ["tracks:False", "vtt:False"]

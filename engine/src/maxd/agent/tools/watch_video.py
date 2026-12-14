@@ -15,6 +15,7 @@ The result is untrusted text, so it taints the conversation once taint
 lands (see :mod:`maxd.agent.taint_sources`).
 """
 
+import asyncio
 from typing import Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -154,19 +155,37 @@ class WatchVideoTools:
         """
         video_id = youtube_video_id(url)
         page = await self._get(youtube_watch_url(video_id) if video_id else url)
-        text = _text(page)
-        if text is None:
-            raise _NoCaptions
-        if looks_like_vtt(text):
-            return page.url, _cues(text), None
-        tracks = youtube_caption_tracks(text) if video_id else page_caption_tracks(text, page.url)
-        track = pick_track(tracks, language)
-        if track is None:
-            raise _NoCaptions
-        caption = _text(await self._get(track.url))
-        if caption is None or not looks_like_vtt(caption):
-            raise _NoCaptions
-        return page.url, _cues(caption), track
+        # Decoding and parsing up to MAX_BYTES of hostile text runs off the
+        # event loop, as web_fetch reads big pages (review-526-r1).
+        found = await asyncio.to_thread(_read_page, page, video_id is not None, language)
+        if isinstance(found, CaptionTrack):
+            caption = await self._get(found.url)
+            return page.url, await asyncio.to_thread(_read_caption, caption), found
+        return page.url, found, None
+
+
+def _read_page(
+    page: Fetched, youtube: bool, language: str | None
+) -> CaptionTrack | tuple[Cue, ...]:
+    """The page's own cues when it is a WebVTT file, else the caption track to read."""
+    text = _text(page)
+    if text is None:
+        raise _NoCaptions
+    if looks_like_vtt(text):
+        return _cues(text)
+    tracks = youtube_caption_tracks(text) if youtube else page_caption_tracks(text, page.url)
+    track = pick_track(tracks, language)
+    if track is None:
+        raise _NoCaptions
+    return track
+
+
+def _read_caption(caption: Fetched) -> tuple[Cue, ...]:
+    """The cues of a fetched caption file."""
+    text = _text(caption)
+    if text is None or not looks_like_vtt(text):
+        raise _NoCaptions
+    return _cues(text)
 
 
 def _cues(text: str) -> tuple[Cue, ...]:

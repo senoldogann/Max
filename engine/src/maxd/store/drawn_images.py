@@ -4,9 +4,10 @@
 row naming the run that drew it, unclaimed, and the file under the same
 ``attachments/<id>`` as an upload. The run's reply claims every row its run
 drew (:func:`claim_drawn`) inside the transaction that writes the reply, so
-the picture arrives with the reply or not at all. A run that ends with no
-reply leaves its rows unclaimed, and the attachment sweep removes them after
-a day, as it does an upload no message claimed.
+the picture arrives with the reply or not at all. A run that drew pictures
+gets a reply whatever its text, even when it fails or is stopped
+(:mod:`maxd.store.run_reply`), so the owner always sees them. The attachment
+sweep never takes a drawn row while its run is in flight.
 
 A device can never claim a drawn row (``unclaimed_rows`` reads only rows no
 run drew), so a picture cannot move into another message.
@@ -18,9 +19,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
+from typing import cast
 from uuid import uuid4
 
-from maxd.attachments.limits import MAX_PER_MESSAGE, MAX_STORED_BYTES
+from maxd.attachments.limits import MAX_MESSAGE_BYTES, MAX_PER_MESSAGE, MAX_STORED_BYTES
 from maxd.store.attachment_files import publish_bytes
 from maxd.store.attachments import AttachmentCapacity, ConversationMissing
 from maxd.store.db import connect_existing
@@ -31,6 +33,10 @@ DRAWN_NAME = "drawing.png"
 
 class DrawnLimit(Exception):
     """The run already drew as many pictures as one reply carries."""
+
+
+class DrawnBytesLimit(Exception):
+    """The picture would take the run's pictures past one message's byte total."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,7 +66,8 @@ class DrawnImageStore:
 
         Raises :class:`ConversationMissing` when the chat is gone,
         :class:`DrawnLimit` when the run already drew as many pictures as a
-        message carries, and :class:`AttachmentCapacity` when the
+        message carries, :class:`DrawnBytesLimit` when this one would take
+        them past a message's byte total, and :class:`AttachmentCapacity` when the
         attachments are full.
         """
         key = str(uuid4())
@@ -91,11 +98,19 @@ def _insert(
         is None
     ):
         raise ConversationMissing
-    drawn = int(
-        db.execute("SELECT COUNT(*) FROM attachments WHERE run_id = ?", (run_id,)).fetchone()[0]
+    drawn, drawn_bytes = cast(
+        "tuple[int, int]",
+        db.execute(
+            "SELECT COUNT(*), COALESCE(SUM(byte_size), 0) FROM attachments WHERE run_id = ?",
+            (run_id,),
+        ).fetchone(),
     )
     if drawn >= MAX_PER_MESSAGE:
         raise DrawnLimit
+    # The reply carries every picture its run drew, so they share one
+    # message's byte total, as uploads do (review-526-r1).
+    if drawn_bytes + len(picture.data) > MAX_MESSAGE_BYTES:
+        raise DrawnBytesLimit
     stored = int(db.execute("SELECT COALESCE(SUM(byte_size), 0) FROM attachments").fetchone()[0])
     if stored + len(picture.data) > MAX_STORED_BYTES:
         raise AttachmentCapacity(stored, MAX_STORED_BYTES)
@@ -122,4 +137,14 @@ def claim_drawn(db: sqlite3.Connection, run_id: str, message_id: str) -> None:
     db.execute(
         "UPDATE attachments SET message_id = ? WHERE run_id = ? AND message_id IS NULL",
         (message_id, run_id),
+    )
+
+
+def drew_unclaimed(db: sqlite3.Connection, run_id: str) -> bool:
+    """Whether the run drew a picture no message has claimed yet."""
+    return (
+        db.execute(
+            "SELECT 1 FROM attachments WHERE run_id = ? AND message_id IS NULL LIMIT 1", (run_id,)
+        ).fetchone()
+        is not None
     )

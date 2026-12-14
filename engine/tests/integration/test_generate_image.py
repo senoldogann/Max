@@ -19,8 +19,15 @@ import pytest
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.registry import JsonObject, ToolResult
+from maxd.attachments.image import image_size
 from maxd.attachments.limits import MAX_PER_MESSAGE
-from maxd.browser.drawing import Drawing, DrawingError, DrawingRenderer, html_document
+from maxd.browser.drawing import (
+    PREVIEW_EDGE,
+    Drawing,
+    DrawingError,
+    DrawingRenderer,
+    html_document,
+)
 from maxd.providers.base import Done
 from maxd.store import ConversationStore, RunStore, connect, initialize_database
 from maxd.store.attachments import AttachmentStore, AttachmentUnavailable, unclaimed_rows
@@ -51,7 +58,7 @@ def _size(png: bytes) -> tuple[int, int]:
 
 
 def _render(drawing: Drawing) -> bytes:
-    return asyncio.run(DrawingRenderer(None).render(drawing))
+    return asyncio.run(DrawingRenderer(None).render(drawing)).png
 
 
 def test_an_svg_renders_to_a_png_of_the_asked_size() -> None:
@@ -152,7 +159,7 @@ def test_a_drawn_png_is_attached_to_the_runs_reply(tmp_path: Path) -> None:
     tool = _tool(database, root)
     result = _draw(tool, run, {"kind": "svg", "code": _RED_SVG, "width": 200, "height": 100})
     assert not result.is_error, result.text
-    assert [image.mime_type for image in result.images] == ["image/png"]
+    assert [image.mime_type for image in result.images] == ["image/jpeg"]
     store = AttachmentStore(database, root)
     assert store.by_message(run.conversation_id) == {}
     with connect(database) as db:
@@ -168,7 +175,27 @@ def test_a_drawn_png_is_attached_to_the_runs_reply(tmp_path: Path) -> None:
     assert [(r.kind, r.name, r.media_type, r.width, r.height) for r in records] == [
         ("image", DRAWN_NAME, "image/png", 200, 100)
     ]
-    assert store.path(records[0].id).read_bytes() == result.images[0].data
+    assert _size(store.path(records[0].id).read_bytes()) == (200, 100)
+    assert image_size(result.images[0].data) == (200, 100)
+
+
+def test_the_model_sees_a_copy_at_most_1568_px_and_the_reply_keeps_the_full_png(
+    tmp_path: Path,
+) -> None:
+    """Found in review-526-r1: the full PNG (up to 2048 px and 5 MiB) went back to the
+    model as its image, past what a provider may take as one image."""
+    database, run = _chat(tmp_path)
+    root = tmp_path / "attachments"
+    result = _draw(
+        _tool(database, root), run, {"kind": "svg", "code": _RED_SVG, "width": 2048, "height": 1024}
+    )
+    assert not result.is_error, result.text
+    (image,) = result.images
+    assert image.mime_type == "image/jpeg"
+    assert image_size(image.data) == (PREVIEW_EDGE, PREVIEW_EDGE // 2)
+    assert finish_chat_message(database, run, Done(), "Wide.")
+    (records,) = AttachmentStore(database, root).by_message(run.conversation_id).values()
+    assert _size(AttachmentStore(database, root).path(records[0].id).read_bytes()) == (2048, 1024)
 
 
 def test_a_run_draws_at_most_one_messages_worth_of_pictures(tmp_path: Path) -> None:

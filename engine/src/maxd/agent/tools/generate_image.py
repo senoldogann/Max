@@ -4,7 +4,7 @@ Drawn mode only. The model writes the picture as SVG, or as HTML that draws
 on a canvas; Max renders it to PNG in an isolated page (no network, no file
 access; see :mod:`maxd.browser.drawing`), stores the PNG as an attachment of
 the run's reply (see :mod:`maxd.store.drawn_images`), and shows the model
-the picture so it can check what it drew. Photo mode needs a paid image
+a copy at most 1568 px on its long side so it can check what it drew. Photo mode needs a paid image
 API and is not built.
 
 A drawing reads nothing from outside the model's own code, so the tool is
@@ -20,12 +20,17 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
-from maxd.attachments.limits import MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, MAX_PER_MESSAGE
-from maxd.browser.drawing import Drawing, DrawingError, DrawingRenderer
+from maxd.attachments.limits import (
+    MAX_IMAGE_BYTES,
+    MAX_IMAGE_EDGE,
+    MAX_MESSAGE_BYTES,
+    MAX_PER_MESSAGE,
+)
+from maxd.browser.drawing import Drawing, DrawingError, DrawingRenderer, Rendered
 from maxd.browser.driver import BrowserConfig
 from maxd.settings import Settings
 from maxd.store.attachments import AttachmentCapacity, ConversationMissing
-from maxd.store.drawn_images import DrawnImageStore, DrawnLimit, DrawnPicture
+from maxd.store.drawn_images import DrawnBytesLimit, DrawnImageStore, DrawnLimit, DrawnPicture
 
 #: The longest drawing code the tool takes.
 MAX_CODE_CHARS = 200_000
@@ -36,7 +41,7 @@ MIN_EDGE = 16
 class Renderer(Protocol):
     """Turns a drawing into PNG bytes: :meth:`DrawingRenderer.render`."""
 
-    async def render(self, drawing: Drawing) -> bytes: ...
+    async def render(self, drawing: Drawing) -> Rendered: ...
 
 
 class _Request(BaseModel):
@@ -96,23 +101,35 @@ class GenerateImage:
             )
         drawing = Drawing(request.kind, request.code, request.width, request.height)
         try:
-            png = await self._renderer.render(drawing)
+            rendered = await self._renderer.render(drawing)
         except DrawingError as error:
             return ToolResult(str(error), True)
-        if len(png) > MAX_IMAGE_BYTES:
+        if len(rendered.png) > MAX_IMAGE_BYTES:
             return ToolResult("That picture is too large as a PNG. Draw it smaller.", True)
-        picture = DrawnPicture(png, request.width, request.height)
+        if refusal := await self._save(
+            run, DrawnPicture(rendered.png, drawing.width, drawing.height)
+        ):
+            return ToolResult(refusal, True)
+        return ToolResult(
+            f"Drew a {request.width} by {request.height} PNG; it is attached to your reply "
+            "in full. A smaller copy follows so you can check it.",
+            False,
+            (ToolImage(rendered.preview, "image/jpeg"),),
+        )
+
+    async def _save(self, run: RunContext, picture: DrawnPicture) -> str | None:
+        """Store the picture for the run's reply; the refusal text when it is not stored."""
         try:
             await asyncio.to_thread(
                 self._store.save, run.run_id, run.conversation_id, picture, self._now()
             )
         except DrawnLimit:
-            return ToolResult(f"A reply carries at most {MAX_PER_MESSAGE} pictures.", True)
+            return f"A reply carries at most {MAX_PER_MESSAGE} pictures."
+        except DrawnBytesLimit:
+            return (
+                f"A reply carries at most {MAX_MESSAGE_BYTES // (1024 * 1024)} MB of pictures, "
+                "and this one would go past it, so it is not attached. Draw it smaller or simpler."
+            )
         except (AttachmentCapacity, ConversationMissing):
-            return ToolResult("The picture could not be saved, so it is not attached.", True)
-        return ToolResult(
-            f"Drew a {request.width} by {request.height} PNG; it is attached to your reply. "
-            "The picture you drew follows.",
-            False,
-            (ToolImage(png, "image/png"),),
-        )
+            return "The picture could not be saved, so it is not attached."
+        return None

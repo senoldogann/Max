@@ -1,6 +1,7 @@
 """Unit tests for the pure captions reader behind watch_video (task 331)."""
 
 import json
+import threading
 
 import pytest
 
@@ -16,6 +17,7 @@ from maxd.web.captions import (
     youtube_caption_tracks,
     youtube_video_id,
 )
+from support.waits import HANG_GUARD_SECONDS
 
 _VTT = """WEBVTT
 Kind: captions
@@ -130,3 +132,31 @@ def test_the_asked_language_wins_then_a_written_track() -> None:
     assert pick_track((automatic_en, written_tr), "en") == automatic_en
     assert pick_track(tracks, None) == written_tr
     assert pick_track((), "en") is None
+
+
+def test_a_tag_scan_stops_at_the_next_open_bracket() -> None:
+    """Found in review-526-r1: ``<[^>]*>`` let one tag run across every ``<`` to the
+    next ``>``, which is quadratic on a line of ``<``. A tag now ends its scan at
+    the next ``<``, so the stray ``<b`` stays text and only ``<c>`` is a tag."""
+    cues = parse_vtt("WEBVTT\n\n00:00.000 --> 00:01.000\na<b<c>d\n")
+    assert cues == (Cue(0.0, "a<bd"),)
+
+
+def test_a_megabyte_line_of_open_brackets_is_read_without_a_hang() -> None:
+    """Found in review-526-r1: a caption line of ``<`` with no ``>`` froze the engine
+    for hours. The read runs in a thread and is waited on under the hang guard."""
+    line = "<" * 1_000_000
+    done: list[tuple[Cue, ...]] = []
+    reader = threading.Thread(
+        target=lambda: done.append(parse_vtt(f"WEBVTT\n\n00:00.000 --> 00:01.000\n{line}\n")),
+        daemon=True,
+    )
+    reader.start()
+    reader.join(HANG_GUARD_SECONDS)
+    assert done == [(Cue(0.0, line),)]
+
+
+def test_deeply_nested_caption_tracks_read_as_no_tracks() -> None:
+    """Found in review-526-r1: 100k ``[`` after ``"captionTracks":`` raised
+    RecursionError out of the tool instead of answering that there are no captions."""
+    assert youtube_caption_tracks('{"captionTracks":' + "[" * 100_000) == ()

@@ -34,7 +34,9 @@ _VIDEO_ID: re.Pattern[str] = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _TIMING: re.Pattern[str] = re.compile(
     r"^\s*((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})\s+-->\s+((?:\d+:)?\d{1,2}:\d{2}[.,]\d{1,3})"
 )
-_TAG: re.Pattern[str] = re.compile(r"<[^>]*>")
+#: A tag inside a cue. ``[^<>]`` stops each try at the next ``<``, so a line of
+#: ``<`` with no ``>`` is read in linear time (review-526-r1; ``[^>]`` was quadratic).
+_TAG: re.Pattern[str] = re.compile(r"<[^<>]*>")
 _CAPTION_KINDS: frozenset[str] = frozenset({"captions", "subtitles"})
 
 
@@ -105,7 +107,8 @@ def youtube_caption_tracks(page: str) -> tuple[CaptionTrack, ...]:
         start += 1
     try:
         found, _ = json.JSONDecoder().raw_decode(page, start)
-    except ValueError:
+    except (ValueError, RecursionError):
+        # Deeply nested brackets exhaust the decoder's recursion: no tracks.
         return ()
     if not isinstance(found, list):
         return ()

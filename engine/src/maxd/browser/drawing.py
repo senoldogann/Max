@@ -22,10 +22,12 @@ import asyncio
 import base64
 import re
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, cast
 
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import Page, Route, async_playwright
+
+from maxd.live.browser_cdp import cdp_call
 
 type DrawingKind = Literal["svg", "html"]
 
@@ -53,6 +55,12 @@ _DRAWN_SVG = (
 _TWO_FRAMES = "() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))"
 
 
+#: The longest edge of the copy the model sees; the owner gets the full PNG.
+PREVIEW_EDGE = 1568
+#: The JPEG quality of the model's copy, as the browser's screenshots use.
+_PREVIEW_QUALITY = 80
+
+
 class DrawingError(Exception):
     """The drawing could not be rendered; the text is the model's answer."""
 
@@ -65,6 +73,19 @@ class Drawing:
     code: str
     width: int
     height: int
+
+
+@dataclass(frozen=True, slots=True)
+class Rendered:
+    """A drawing as the full PNG the reply carries and the JPEG copy the model sees."""
+
+    png: bytes
+    preview: bytes
+
+
+def preview_scale(width: int, height: int) -> float:
+    """How much the model's copy shrinks the picture: its long side at most PREVIEW_EDGE."""
+    return min(1.0, PREVIEW_EDGE / max(width, height))
 
 
 def _with_namespace(svg: str) -> str:
@@ -119,6 +140,37 @@ async def _settle(page: Page, drawing: Drawing) -> None:
     await page.evaluate(_TWO_FRAMES)
 
 
+async def _preview(page: Page, drawing: Drawing) -> bytes:
+    """A JPEG of the page, its long side at most PREVIEW_EDGE (review-526-r1).
+
+    The full PNG can be 2048 px and 5 MiB, past what a provider takes as one
+    image, so the model sees this smaller copy, shot from the same page.
+    """
+    cdp = await page.context.new_cdp_session(page)
+    try:
+        shot = await cdp_call(
+            cdp,
+            "Page.captureScreenshot",
+            {
+                "format": "jpeg",
+                "quality": _PREVIEW_QUALITY,
+                "clip": {
+                    "x": 0,
+                    "y": 0,
+                    "width": drawing.width,
+                    "height": drawing.height,
+                    "scale": preview_scale(drawing.width, drawing.height),
+                },
+            },
+        )
+    finally:
+        await cdp.detach()
+    data = cast(dict[str, object], shot).get("data") if isinstance(shot, dict) else None
+    if not isinstance(data, str):
+        raise DrawingError("The drawing browser could not draw that.")
+    return base64.b64decode(data)
+
+
 class DrawingRenderer:
     """Renders one drawing at a time in a browser started for it."""
 
@@ -126,8 +178,11 @@ class DrawingRenderer:
         self._channel = channel
         self._lock = asyncio.Lock()
 
-    async def render(self, drawing: Drawing) -> bytes:
-        """The drawing as PNG bytes; raises :class:`DrawingError` when it cannot be drawn."""
+    async def render(self, drawing: Drawing) -> Rendered:
+        """The drawing as PNG and as the model's copy.
+
+        Raises :class:`DrawingError` when it cannot be drawn.
+        """
         document = drawing_document(drawing)
         async with self._lock:
             try:
@@ -138,7 +193,7 @@ class DrawingRenderer:
             except PlaywrightError as error:
                 raise DrawingError("The drawing browser could not draw that.") from error
 
-    async def _shoot(self, document: str, drawing: Drawing) -> bytes:
+    async def _shoot(self, document: str, drawing: Drawing) -> Rendered:
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(
                 channel=self._channel,
@@ -160,8 +215,9 @@ class DrawingRenderer:
                 page = await context.new_page()
                 await page.set_content(document, wait_until="load", timeout=_STEP_TIMEOUT_MS)
                 await _settle(page, drawing)
-                return await page.screenshot(
+                png = await page.screenshot(
                     type="png", animations="disabled", timeout=_STEP_TIMEOUT_MS
                 )
+                return Rendered(png, await _preview(page, drawing))
             finally:
                 await browser.close()
