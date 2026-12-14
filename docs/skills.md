@@ -76,6 +76,11 @@ For that explicit choice, use the protected, feature-gated
 original message UUID. An engine without this route must leave the text in the
 outbox for review, not retry it through the ordinary send route.
 
+An edit uses the message-revision route, never the skills picker. A revision
+beginning with a slash stays in the editor: that route also exists on engines
+without the literal-input guarantee. Send the prose as a new message explicitly
+using Send as text instead.
+
 Discover support using the version response's optional features list (Task 453 rule,
 no API version bump): missing or false support is unsupported, not a cue to guess.
 Use distinct protected routes for the catalog, proposal review and an idempotent

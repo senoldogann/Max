@@ -47,13 +47,17 @@ let conversationNotFoundDetail = "conversation not found"
 
 /// Whether a 404's body is maxd's own answer for a missing conversation.
 func isConversationNotFound(_ body: String) -> Bool {
-    struct Answer: Decodable {
-        let detail: String
+    struct Legacy: Decodable { let detail: String }
+    struct Typed: Decodable {
+        struct Detail: Decodable { let code: String }
+        let detail: Detail
     }
-    guard let answer = try? JSONDecoder().decode(Answer.self, from: Data(body.utf8)) else {
-        return false
+    let decoder = JSONDecoder()
+    let data = Data(body.utf8)
+    if let answer = try? decoder.decode(Legacy.self, from: data) {
+        return answer.detail == conversationNotFoundDetail
     }
-    return answer.detail == conversationNotFoundDetail
+    return (try? decoder.decode(Typed.self, from: data))?.detail.code == "conversation_not_found"
 }
 
 /// Whether the answer was a 404 of any kind: from maxd, with any detail,

@@ -137,6 +137,17 @@ public final class ChatSession {
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
+    /// The authenticated version's optional skills feature. Nil until discovered.
+    var engineHasSkills: Bool?
+    public var supportsSkills: Bool { engineHasSkills == true }
+    var conversationAllowsSkills = false
+    var skillCatalog: [SkillSummary]?
+    var skillPin: SkillSummary?
+    var skillReviewSlug: String?
+    var skillIssue: SkillDraftIssue?
+    var skillScope = UUID()
+    @ObservationIgnored var skillCatalogRequest: UUID?
+
     /// Whether the engine reports this Mac can send pushes; nil from an
     /// older engine, which never said. The iPhone asks for notification
     /// permission only when pushes can arrive.
@@ -233,6 +244,7 @@ public final class ChatSession {
         stopSpeaking()
         editingMessageID = nil
         conversationID = nil
+        conversationAllowsSkills = true
         landedOnNewConversation = true
         approvalMode = nil
         approvalModeError = nil
@@ -250,10 +262,12 @@ public final class ChatSession {
 
     /// The text field's write: a change away from the dictated text clears the dictated flag.
     public func setDraft(_ newValue: String) {
+        let previous = draft
         draft = newValue
         if newValue != lastDictatedDraft {
             draftIsDictated = false
         }
+        skillDraftEdited(previous: previous)
         if newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             // The owner emptied the composer: recovered text goes with it.
             acknowledgeRecoveredDraft()
@@ -267,6 +281,7 @@ public final class ChatSession {
         draft = text
         draftIsDictated = dictated
         lastDictatedDraft = dictated ? text : ""
+        markRestoredSkillDraftForReview()
     }
 
     /// Stops reading the reply aloud and drops what was queued.

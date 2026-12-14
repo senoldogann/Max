@@ -63,14 +63,26 @@ public struct ChatScreen: View {
         VStack(spacing: 8) {
             if session.editingMessageID != nil {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
+            } else if SkillSlashDraft(session.draft).isSlashLeading {
+                SkillComposerLane(session: session)
             }
             Composer(
                 text: draftBinding,
                 placeholder: composerPlaceholder,
                 onSend: {
+                    let text = session.draft
+                    let scope = session.skillScope
+                    let pin = session.skillPin
+                    let dictated = session.draftIsDictated
+                    let edit = session.editingMessageID
+                    let isNewSlash = edit == nil && SkillSlashDraft(text).isSlashLeading
                     Task {
-                        await session.send(
-                            spoken: session.draftIsDictated,
+                        guard session.draft == text, session.draftIsDictated == dictated,
+                              session.editingMessageID == edit,
+                              !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
+                        else { return }
+                        await session.sendFromComposer(
+                            spoken: dictated,
                             language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
                         )
                     }
@@ -334,6 +346,10 @@ public struct ChatScreen: View {
             }
             messageBubble(message)
             queuedCaptionLine(for: message)
+            if session.supportsSkills, session.isConnected, !session.isReadOnly,
+               let proposalID = message.skillProposalID {
+                skillProposalCard(proposalID)
+            }
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
             }
@@ -368,6 +384,38 @@ public struct ChatScreen: View {
         case nil:
             EmptyView()
         }
+    }
+
+    private func skillProposalCard(_ proposalID: String) -> some View {
+        let selection = session.selectionGeneration
+        let scope = session.skillScope
+        return SkillProposalCard(
+            proposalID: proposalID,
+            load: { id in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let proposal = try await session.client.skillProposal(id: id)
+                try Task.checkCancellation()
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                return proposal
+            },
+            decide: { id, digest, decision in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let outcome = try await session.client.decideSkillProposal(
+                    id: id, digest: digest, decision: decision
+                )
+                if outcome.status == "approved", canReviewSkill(selection: selection, scope: scope) {
+                    session.invalidateSkillCatalog()
+                }
+                return outcome
+            }
+        )
+        .id(proposalID)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func canReviewSkill(selection: UInt64, scope: UUID) -> Bool {
+        session.selectionGeneration == selection && session.skillScope == scope && session.supportsSkills
+            && session.isConnected && !session.isReadOnly && !session.isDiscarded
     }
 
     /// The question the Mac number keys answer: the newest one still waiting.

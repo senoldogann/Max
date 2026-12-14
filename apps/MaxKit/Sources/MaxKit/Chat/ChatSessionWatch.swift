@@ -41,6 +41,7 @@ extension ChatSession {
     /// would otherwise start a new chat or its watch.
     public func stopWatching() {
         isDiscarded = true
+        invalidateSkillScope()
         watchTask?.cancel()
         watchTask = nil
         acceptsPosts = false
@@ -61,6 +62,7 @@ extension ChatSession {
             let info = try await client.serverInfo()
             if let side = updateSide(compatibility(server: info, client: .current)) {
                 consecutiveFailures = 0
+                updateSkillCapability(false)
                 await applyConnectionSignal(
                     .updateNeeded(side),
                     error: MaxClientError.updateNeeded(body: ""),
@@ -69,6 +71,7 @@ extension ChatSession {
                 return
             }
             engineHasQueue = info.chatQueue == true
+            updateSkillCapability(info.supportsSkills)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
             consecutiveFailures = 0
@@ -116,6 +119,7 @@ extension ChatSession {
         let previous = connectionState
         let next = resolveConnectionTransition(state: previous, signal: signal)
         guard next != previous else { return }
+        if next != .live { invalidateSkillScope() }
         switch next {
         case .live:
             guard await returnLive() else { return }
