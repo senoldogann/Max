@@ -15,7 +15,7 @@ from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 _URL = "https://shop.example/"
 
 
