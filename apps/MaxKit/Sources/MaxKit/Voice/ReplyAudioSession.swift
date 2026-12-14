@@ -75,7 +75,9 @@ protocol ReplyAudioSessionControlling: AnyObject {
                 })
         }
 
-        deinit {
+        // Isolated: the observers are main-actor state, and Swift 6.2 refuses
+        // to read them from a nonisolated deinit (iOS build of #438).
+        isolated deinit {
             for observer in observers {
                 NotificationCenter.default.removeObserver(observer)
             }
