@@ -1,0 +1,93 @@
+"""Claim-time plan for a scheduled run queued in its home chat.
+
+A scheduled slot is stored as a ``queued`` run in the schedule's
+home chat (task 566) and claimed through the chat queue like an
+owner message, so it waits behind an owner run in that chat. What
+differs from an owner claim is decided here, at claim time, not when
+the slot was stored: the schedule's timezone and desktop need are
+read from the schedule as it stands now, and the history is the
+home chat's turns up to this run's own. Split out of
+``run_launch`` so that file does not grow.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+
+from maxd.agent.local_time import system_zone
+from maxd.api.run_execute import RunPlan, StartFailure
+from maxd.desktop.service import DesktopError
+from maxd.providers.base import ChatMessage
+from maxd.store import ConversationStore, Run
+from maxd.store.conversations import Message
+from maxd.store.goals import ScheduleStore
+
+#: Builds the run plan for a history: ``RunLauncher._chat_plan``.
+type ChatPlan = Callable[[Callable[[], str], list[ChatMessage], bool], RunPlan]
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduledClaim:
+    """What a claimed scheduled run spawns with."""
+
+    plan: RunPlan
+    failure: StartFailure | None
+
+
+def history_up_to(messages: list[Message], run_id: str) -> list[Message]:
+    """The chat's turns up to and including ``run_id``'s user turn.
+
+    A waiting message stopped before its turn is history for the
+    owner, not a prompt the provider should execute in a later turn,
+    so unstarted linked user turns are left out; the claimed run's
+    own turn has started and ends the history, so the firing frame
+    marks only it.
+    """
+    history: list[Message] = []
+    for message in messages:
+        if message.run_id is not None and not message.run_started and message.run_id != run_id:
+            continue
+        history.append(message)
+        if message.run_id == run_id and message.role == "user":
+            break
+    return history
+
+
+def scheduled_claim(
+    database_path: Path,
+    run: Run,
+    configured_provider: str,
+    desktop_ready: Callable[[], None],
+    chat_plan: ChatPlan,
+) -> ScheduledClaim:
+    """The plan and start failure for a claimed scheduled run.
+
+    The schedule is read now: its timezone is the zone the run reads
+    the owner's time in, and a desktop schedule whose desktop is not
+    ready fails here, at claim time, with the desktop cause (no
+    failure-streak count, one push per cause). A schedule deleted
+    while its run waited leaves the system zone and no desktop
+    check; the run's prompt, mode and provider were snapshotted on
+    its rows when the slot was stored. A provider that changed while
+    the run waited fails the start, as a queued chat message's does;
+    the slot stays consumed.
+    """
+    schedule = ScheduleStore(database_path).get(run.schedule_id) if run.schedule_id else None
+    failure: StartFailure | None = None
+    if schedule is not None and schedule.needs_desktop:
+        try:
+            desktop_ready()
+        except DesktopError as error:
+            failure = StartFailure(str(error), True)
+    if failure is None and run.provider != configured_provider:
+        failure = StartFailure(
+            f"Scheduled run requires {run.provider}; Max is configured for {configured_provider}.",
+            False,
+        )
+    messages = ConversationStore(database_path).list_messages(run.conversation_id)
+    history = [
+        ChatMessage(message.role, message.text) for message in history_up_to(messages, run.id)
+    ]
+    zone = partial(str, schedule.timezone) if schedule is not None else system_zone
+    return ScheduledClaim(chat_plan(zone, history, True), failure)

@@ -33,7 +33,7 @@ from maxd.store import ConversationStore, RunStore
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "full_auto", None)
+    return RunContext("run-1", "full_auto", None, "fixture-chat")
 
 
 def _options() -> list[dict[str, object]]:
@@ -169,7 +169,7 @@ def test_the_run_stops_at_the_question_and_drops_the_text_after_it(tmp_path: Pat
     settings = Settings(data_dir=tmp_path)
     conversation = ConversationStore(settings.database_path).create_conversation("ask")
     record = RunStore(settings.database_path).create_run(conversation.id)
-    run = RunContext(record.id, "full_auto", None)
+    run = RunContext(record.id, "full_auto", None, record.conversation_id)
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "Pick one")], "system"),
         access=None,

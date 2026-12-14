@@ -95,7 +95,7 @@ def test_browser_failure_logs_action_and_trace_without_typed_values(
         BrowserTools(browser, FullAutoGate())
         .registry()
         .call(
-            RunContext("fixture", "full_auto", None),
+            RunContext("fixture", "full_auto", None, "fixture-chat"),
             "browser_navigate",
             {"url": "https://example.test/"},
         )

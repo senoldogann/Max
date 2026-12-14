@@ -165,7 +165,14 @@ def test_rescheduled_one_off_fires_once_more_at_its_newparse_time(
             assert len(run_ids(settings)) == 2
             for run_id in run_ids(settings):
                 await wait_done(settings, run_id)
-            assert provider.messages == [[ChatMessage(role="user", text="Tell me")]] * 2
+            assert provider.messages == [
+                [ChatMessage(role="user", text="Tell me")],
+                [
+                    ChatMessage(role="user", text="Tell me"),
+                    ChatMessage(role="assistant", text="done"),
+                    ChatMessage(role="user", text="Tell me"),
+                ],
+            ]
             paused_again = await client.patch(url, json={"enabled": False})
             assert paused_again.status_code == 200, paused_again.text
             assert paused_again.json()["last_slot"] == "2026-12-10T10:00:00Z"

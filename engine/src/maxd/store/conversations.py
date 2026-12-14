@@ -281,7 +281,7 @@ class ConversationStore:
                 db.execute(
                     "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
                     " r.status, coalesce(r.chat_started, 0), m.rowid, m.items_json,"
-                    " m.items_schema FROM messages m"
+                    " m.items_schema, m.kind FROM messages m"
                     " LEFT JOIN runs r ON r.id = m.run_id"
                     " WHERE m.conversation_id = ? ORDER BY m.created_at, m.id",
                     (conversation_id,),

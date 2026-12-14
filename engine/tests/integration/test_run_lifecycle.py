@@ -62,7 +62,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             settings.database_path, MessageRun(chat.id, "save twice", "scripted", mode, None)
         )
         assert record is not None
-        run = RunContext(record.id, mode, None)
+        run = RunContext(record.id, mode, None, record.conversation_id)
         tokens = RunTokens()
         token = tokens.mint(run)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
@@ -179,8 +179,11 @@ def test_a_failing_history_build_marks_the_scheduled_run_error(
             raise RuntimeError("history unavailable")
 
         monkeypatch.setattr(ConversationStore, "list_messages", broken_history)
-        with pytest.raises(RuntimeError, match="history unavailable"):
-            launcher.scheduled(DueSlot(schedule, _DUE))
+        # The slot is stored queued and claimed through the chat
+        # queue (task 566), so the failed claim ends the run through
+        # the queue's failed-start path instead of raising here; the
+        # slot stays consumed.
+        launcher.scheduled(DueSlot(schedule, _DUE))
         run_id = _only_run_id(settings)
         run = RunStore(settings.database_path).get_run(run_id)
         assert run is not None and run.status == "error" and run.finished_at is not None

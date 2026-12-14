@@ -20,7 +20,7 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, DesktopService
 from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 def _live() -> bool:

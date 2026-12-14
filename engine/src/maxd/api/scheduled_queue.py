@@ -41,6 +41,15 @@ class ScheduledQueue:
             return
         self._start(due)
 
+    def track(self, run_id: str) -> None:
+        """Count an already-stored scheduled run against the cap.
+
+        A run claimed from its home chat's queue after a restart was
+        stored before the restart; tracking it at claim keeps the
+        accounting (a slot is held from store to end) whole.
+        """
+        self._running.add(run_id)
+
     def ended(self, run_id: str) -> None:
         """Free the run's place, if it held one, and start the next waiting slot."""
         if run_id in self._running:

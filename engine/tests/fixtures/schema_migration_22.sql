@@ -145,7 +145,8 @@ CREATE TABLE messages (
         role TEXT NOT NULL,
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
-    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER);
+    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event'));
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (
@@ -234,7 +235,8 @@ CREATE TABLE schedules (
         enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
         last_slot TEXT,
         created_at TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0
-        CHECK (consecutive_failures >= 0),
+        CHECK (consecutive_failures >= 0), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
             OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)

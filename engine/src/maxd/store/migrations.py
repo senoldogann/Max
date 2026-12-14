@@ -368,4 +368,19 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX conversations_kind_title_kind
         ON conversations(kind, title_kind, created_at, id);
     """,
+    # Migration 22 (task 566): every schedule runs in one home chat.
+    # ``schedules.conversation_id`` points at it; deleting the home
+    # chat nulls the pointer (ON DELETE SET NULL) and the next run
+    # creates a fresh dedicated chat. Existing schedules keep NULL
+    # (no backfill) and get a dedicated home on their next run. A
+    # scheduled run's user turn is stored with kind
+    # 'scheduled_event' so history bounding and the API can tell it
+    # from an owner turn without a join; every other message keeps
+    # NULL. If task 319's migrations land first, this renumbers.
+    """
+    ALTER TABLE schedules ADD COLUMN conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL;
+    ALTER TABLE messages ADD COLUMN kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event');
+    """,
 )

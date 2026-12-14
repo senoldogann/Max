@@ -86,14 +86,21 @@ def existing_message_run(
 
 
 def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
-    """Only the oldest waiting record may claim an idle chat."""
+    """Only the oldest waiting record may claim an idle chat.
+
+    An owner message takes the chat's current approval mode; a
+    scheduled run queued in its home chat keeps the schedule's own
+    mode, whatever the chat's mode is (task 566).
+    """
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = cast(
             "RunRow | None",
             db.execute(
                 "UPDATE runs SET status = 'running', chat_started = 1, approval_mode ="
-                " (SELECT approval_mode FROM conversations WHERE id = runs.conversation_id)"
+                " CASE WHEN schedule_id IS NOT NULL THEN approval_mode"
+                " ELSE (SELECT approval_mode FROM conversations"
+                " WHERE id = runs.conversation_id) END"
                 " WHERE rowid = (SELECT rowid FROM runs WHERE conversation_id = ?"
                 f" AND status = 'queued' AND {_QUEUE_OWNER} ORDER BY rowid LIMIT 1)"
                 " AND NOT EXISTS (SELECT 1 FROM runs AS running"

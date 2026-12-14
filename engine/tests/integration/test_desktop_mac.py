@@ -136,7 +136,7 @@ async def _focus_textedit(tools: ToolRegistry, end: float) -> None:
     """Bring TextEdit forward with the focus step (AX, then Launch Services; task 323)."""
     while monotonic() < end:
         result = await tools.call(
-            RunContext("fixture", "full_auto", None),
+            RunContext("fixture", "full_auto", None, "fixture-chat"),
             "desktop_act",
             {"steps": [{"action": "focus", "app": _BUNDLE}]},
         )
@@ -157,7 +157,9 @@ async def _wait_editor_ref(tools: ToolRegistry, token: str) -> str | None:
     await _focus_textedit(tools, end)
     while monotonic() < end:
         view = await tools.call(
-            RunContext("fixture", "full_auto", None), "desktop_look", {"app": _BUNDLE}
+            RunContext("fixture", "full_auto", None, "fixture-chat"),
+            "desktop_look",
+            {"app": _BUNDLE},
         )
         if not view.is_error:
             for line in view.text.splitlines():
@@ -205,7 +207,7 @@ def test_textedit_look_type_and_read(tmp_path: Path) -> None:
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref(tools, marker)
             result = await tools.call(
-                RunContext("fixture", "full_auto", None),
+                RunContext("fixture", "full_auto", None, "fixture-chat"),
                 "desktop_act",
                 {
                     "steps": [
@@ -255,7 +257,7 @@ def test_textedit_type_into_a_protected_document_is_refused(tmp_path: Path) -> N
             tools = DesktopTools(service, FullAutoGate()).registry()
             ref = await _editor_ref_or_skip(tools, marker)
             result = await tools.call(
-                RunContext("fixture", "full_auto", None),
+                RunContext("fixture", "full_auto", None, "fixture-chat"),
                 "desktop_act",
                 {"steps": [{"action": "type", "ref": ref, "text": "max-test-entered"}]},
             )
@@ -288,7 +290,7 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             opened = await tools.call(
-                RunContext("fixture", "full_auto", None),
+                RunContext("fixture", "full_auto", None, "fixture-chat"),
                 "desktop_act",
                 {"steps": [{"action": "open", "app": _BUNDLE}]},
             )
@@ -300,7 +302,9 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
             seen = ""
             while monotonic() < end:
                 view = await tools.call(
-                    RunContext("fixture", "full_auto", None), "desktop_look", {"app": _BUNDLE}
+                    RunContext("fixture", "full_auto", None, "fixture-chat"),
+                    "desktop_look",
+                    {"app": _BUNDLE},
                 )
                 seen = view.text
                 if not view.is_error:
@@ -330,7 +334,7 @@ def test_open_with_a_wrong_case_bundle_id_starts_textedit(tmp_path: Path) -> Non
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             opened = await tools.call(
-                RunContext("fixture", "full_auto", None),
+                RunContext("fixture", "full_auto", None, "fixture-chat"),
                 "desktop_act",
                 {"steps": [{"action": "open", "app": _BUNDLE.swapcase()}]},
             )
@@ -358,7 +362,7 @@ def test_open_by_a_refused_name_is_refused_and_launches_nothing(tmp_path: Path) 
         try:
             tools = DesktopTools(service, FullAutoGate()).registry()
             result = await tools.call(
-                RunContext("fixture", "full_auto", None),
+                RunContext("fixture", "full_auto", None, "fixture-chat"),
                 "desktop_act",
                 {"steps": [{"action": "open", "app": "Passwords"}]},
             )

@@ -138,7 +138,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
         pending = http.get("/v1/pairing/pending", headers={"Authorization": f"Bearer {local}"})
         assert pending.status_code == 200
         # Run-token MCP transport is a separate trust boundary.
-        run_token = tokens.mint(RunContext("run", "full_auto", None))
+        run_token = tokens.mint(RunContext("run", "full_auto", None, "fixture-chat"))
         mcp_response = http.post(
             MCP_PATH,
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},

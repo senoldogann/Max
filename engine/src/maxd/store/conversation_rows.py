@@ -72,6 +72,9 @@ class Message:
     #: version they were written with. Both null on every plain text message.
     items_json: str | None = None
     items_schema: int | None = None
+    #: ``scheduled_event`` on a scheduled run's user turn (migration
+    #: 22), null on every owner or engine message.
+    kind: str | None = None
 
 
 type ConversationRow = tuple[
@@ -84,12 +87,12 @@ def row_to_conversation(row: ConversationRow) -> Conversation:
 
 
 type MessageRow = tuple[
-    str, str, str, str, str, str | None, str | None, int, int, str | None, int | None
+    str, str, str, str, str, str | None, str | None, int, int, str | None, int | None, str | None
 ]
 
 
 def row_to_message(row: MessageRow) -> Message:
-    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10])
+    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10], row[11])
 
 
 # Per-conversation correlated lookups over the
