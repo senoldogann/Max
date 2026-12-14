@@ -130,6 +130,34 @@ def _tool_category(tool: str) -> CategoryId | None:
     return None
 
 
+def _risks(tool: str, target: ToolTarget) -> tuple[CategoryId, ...]:
+    resolved = classifier_target(tool, target)
+    if tool != "desktop_act":
+        category = _RISK.get(classify(resolved).category)
+        return (category,) if category else ()
+    action = {
+        "drag": "click",
+        "right_click": "click",
+        "double_click": "click",
+        "expect_text": "read",
+    }.get(target.action, target.action)
+    primary = _RISK.get(classify(replace(resolved, action=action)).category)
+    secondary = None
+    if target.desktop_destination is not None:
+        role, label = target.desktop_destination
+        alternate = replace(
+            resolved,
+            action="menu" if target.action == "right_click" else "click",
+            element_role=role,
+            element_name=label,
+        )
+        secondary = _RISK.get(classify(alternate).category)
+    risks: tuple[CategoryId, ...] = tuple(
+        dict.fromkeys(category for category in (secondary, primary) if category is not None)
+    )
+    return risks or (("send",) if target.action == "drag" else ())
+
+
 def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
     """Applicable categories in catalog order, and the most specific one.
 
@@ -138,14 +166,15 @@ def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], 
     ``category`` older readers see.
     """
     own = _tool_category(tool)
-    if tool == "memory_write" and target.name == "soul":
-        # A SOUL.md write changes standing behavior: system settings on top
-        # of memory, so a Block on either refuses it.
-        risk: CategoryId | None = "system_settings"
-    else:
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
-    found = {category for category in (own, risk) if category is not None}
-    return tuple(category for category in CATEGORIES if category in found), risk or own
+    risks: tuple[CategoryId, ...] = (
+        ("system_settings",)
+        if tool == "memory_write" and target.name == "soul"
+        else (_risks(tool, target))
+    )
+    found = {category for category in (own, *risks) if category is not None}
+    return tuple(category for category in CATEGORIES if category in found), (
+        risks[0] if risks else own
+    )
 
 
 def _never_asks(tool: str) -> bool:
@@ -264,8 +293,8 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
-        if risk is None:
+        risks = _risks(tool, target)
+        if not risks:
             return False
         categories, _ = _applicable(tool, target)
         try:
@@ -276,7 +305,7 @@ class ApprovalGate:
             category: effective_result(category, policy.choice_for(category), run.approval_mode)
             for category in categories
         }
-        return results.get(risk) == "ask" and "block" not in results.values()
+        return any(results.get(risk) == "ask" for risk in risks) and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it.

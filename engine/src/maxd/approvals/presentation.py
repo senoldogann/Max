@@ -157,6 +157,12 @@ def _desktop(category: ApprovalCategory, target: ToolTarget, look: bool) -> Appr
             _row("App", f"{name} ({bundle})" if app_step else bundle),
             _row("Action", action),
             _row("Control", "" if app_step else name),
+            _row(
+                "Target",
+                clean_label(target.desktop_destination[1], 100)
+                if target.desktop_destination
+                else "",
+            ),
             _row("Key", clean_label(target.key, 40)),
             _typed_text(target),
             _category(category),
