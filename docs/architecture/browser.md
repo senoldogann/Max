@@ -18,18 +18,22 @@
   remote debugging refuses the switch and the mode stays as it was. In the owner's Chrome Max works only
   in tabs it opened itself (background tabs, one per run): no existing tab is handed to a run, popups are
   adopted only from a run's own tab, and closing detaches — closing only Max's tabs — instead of closing
-  Chrome. Before the secret endpoint path is sent anywhere, its identity is verified: the lock's pid must
-  be a Chrome process for that data directory, and the listener must answer `GET /json/version` as that
-  same Chrome, so a stale lock or a reused port never receives the path. Max never answers a dialog in
+  Chrome. Before the secret endpoint path is sent anywhere, its identity is verified without HTTP: the
+  lock's pid must be a Chrome process for that data directory, and that same pid must be the process
+  listening on the loopback port (`lsof`), so a stale lock or a reused port never receives the path. An
+  HTTP probe cannot verify it: with the `chrome://inspect` switch on, Chrome answers `GET /json/version`
+  and `GET /json/list` with 404. Max never answers a dialog in
   the owner's own tabs: every page in the attached context, including tabs opened after attach, carries a
   non-dismissing dialog handler, so an owner's `confirm()` or `beforeunload` stays the owner's to answer.
   Allow is per connection: leaving owner mode detaches from the owner's Chrome once no run uses it (at
   the last such run's end), and switching to owner mode always verifies the attach, so Chrome asks again.
   A run keeps the session its tab lives in across a mode switch; only new runs take the newly chosen
   Chrome. Downloads work in Max's own Chrome only: in owner mode a download a Max tab starts is cancelled
-  and reported, never landing in the owner's downloads folder, and Max never touches the owner's global
-  download behaviour. Extension tools likewise refuse in owner mode. Every step still goes through the
-  gate, and the gate's site rules apply in both modes.
+  as soon as it starts and reported, and Max never touches the owner's global download behaviour. The
+  cancel races the transfer, so a small file may already have been saved by Chrome to the owner's
+  downloads folder; when the download then reports completed, the report says Chrome saved it there
+  instead of claiming Max kept it out. Extension tools likewise refuse in owner mode. Every step still
+  goes through the gate, and the gate's site rules apply in both modes.
   Reading = `aria_snapshot(mode="ai")` → viewport filter → wrapper
   strip → overlays first → diff → 9,000 character budget, all pure functions. `browser_find` searches the whole page,
   past the viewport and the budget, for matching lines and links (absolute URLs) in the same fence and budget,

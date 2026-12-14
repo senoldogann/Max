@@ -2,7 +2,9 @@
 
 Downloads land in ``<runs_dir>/<run_id>/downloads`` under a safe, unique
 name; progress events cancel one past the cap, and Max never opens one.
-In the owner's Chrome (task 554) a download is cancelled instead."""
+In the owner's Chrome (task 554) a download is cancelled as soon as it
+starts instead; one that finishes before the cancel lands is reported
+as saved by Chrome to the owner's downloads folder."""
 
 import asyncio
 import logging
@@ -24,6 +26,7 @@ from maxd.browser.driver.files_logic import (
     is_safe_run_id,
     over_cap,
     owner_download_refused_notice,
+    owner_download_saved_notice,
     safe_file_name,
     saved_notice,
     still_downloading_notice,
@@ -85,6 +88,10 @@ class RunFiles:
         self._too_large: dict[str, Counter[tuple[Page, str, str]]] = {}
         # Owner-mode downloads refused, so both events refuse once.
         self._refused: dict[str, set[tuple[Page, str, str]]] = {}
+        # Refused downloads Chrome saved anyway (finished before the
+        # cancel landed), already reported, so a late download event
+        # does not report the same download again.
+        self._refused_saved: dict[str, set[tuple[Page, str, str]]] = {}
         self._choosers: dict[str, FileChooser] = {}
         self._naming = asyncio.Lock()
 
@@ -130,7 +137,8 @@ class RunFiles:
                 return
             names[guid] = (url, name)
             if self._owner_mode and page in self._watching.get(run_id, ()):
-                # Refuse before bytes land in the owner's folder (task 554).
+                # Refuse as soon as it starts (task 554); the cancel
+                # races the transfer, and progress reports a lost race.
                 self._refuse_owner_download(run_id, page, url, name)
                 cancel = asyncio.ensure_future(send("Browser.cancelDownload", {"guid": guid}))
                 cancel.add_done_callback(_logged)
@@ -142,7 +150,15 @@ class RunFiles:
             if event.get("state") != "inProgress":
                 key = names.pop(guid, None)
                 if key is not None and self._owner_mode:
-                    self._refused.get(run_id, set()).discard((page, *key))
+                    refused_key = (page, *key)
+                    was_refused = refused_key in self._refused.get(run_id, set())
+                    self._refused.get(run_id, set()).discard(refused_key)
+                    if was_refused and event.get("state") == "completed":
+                        # The cancel lost the race: Chrome saved the
+                        # file in the owner's downloads folder, and
+                        # the notice must say so (task 554 round 2).
+                        self._refused_saved.setdefault(run_id, set()).add(refused_key)
+                        self._note(run_id, owner_download_saved_notice(safe_file_name(key[1])))
                 return
             key = names.get(guid)
             if key is None:
@@ -321,6 +337,7 @@ class RunFiles:
         self._started.pop(run_id, None)
         self._too_large.pop(run_id, None)
         self._refused.pop(run_id, None)
+        self._refused_saved.pop(run_id, None)
         self._choosers.pop(run_id, None)
 
     def clear(self) -> None:
@@ -334,6 +351,8 @@ class RunFiles:
     def _refuse_owner_download(self, run_id: str, page: Page, url: str, name: str) -> None:
         """Count and report one refused owner-mode download, once per download."""
         key = (page, url, name)
+        if key in self._refused_saved.get(run_id, set()):
+            return  # Already reported as saved by Chrome; do not report it again.
         refused = self._refused.setdefault(run_id, set())
         if key in refused:
             return

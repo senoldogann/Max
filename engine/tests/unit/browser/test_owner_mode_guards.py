@@ -148,8 +148,54 @@ def test_owner_mode_download_is_cancelled_and_reported(tmp_path: Path) -> None:
     assert ("Browser.cancelDownload", {"guid": "guid-1"}) in cdp.sent
     assert files.started("run-a") == 1
     assert len(notes) == 1
-    assert "downloads work in Max's own Chrome" in notes[0]
+    # Task 554 round 2: the cancel races the transfer, so the notice
+    # must not promise the file was kept out of the owner's folder.
+    assert "cancelled it as soon as it started" in notes[0]
+    assert "a small file may already have been saved by Chrome" in notes[0]
+    assert "Downloads work in Max's own Chrome" in notes[0]
     assert not (tmp_path / "runs").exists()
+
+
+def test_owner_mode_download_that_finished_first_is_reported_saved(tmp_path: Path) -> None:
+    """Task 554 round 2 review: Browser.cancelDownload is sent after
+    Page.downloadWillBegin, so a small file can finish first and stay
+    in the owner's downloads folder. A later downloadProgress with
+    state=completed for the refused guid must say Chrome saved it
+    there, and a late Playwright download event must not report the
+    same download a second time."""
+    notes: list[str] = []
+    config = BrowserConfig(
+        profile_dir=tmp_path / "profile", runs_dir=tmp_path / "runs", mode="owner"
+    )
+    files = RunFiles(config, lambda run_id, text: notes.append(text))
+    cdp = _FakeCdp()
+    page = _DownloadPage(cdp)
+
+    async def run() -> None:
+        files.watch("run-a", cast(Page, page))
+        await files.track("run-a", cast(Page, page))
+        begin = cdp.handlers["Page.downloadWillBegin"][0]
+        begin(  # type: ignore[operator]
+            {
+                "guid": "guid-1",
+                "url": "https://example.com/report.pdf",
+                "suggestedFilename": "report.pdf",
+            }
+        )
+        progress = cdp.handlers["Page.downloadProgress"][0]
+        progress({"guid": "guid-1", "state": "completed"})  # type: ignore[operator]
+        download = _FakeDownload()
+        for handler in page.handlers["download"]:
+            handler(download)  # type: ignore[operator]
+        await files.finish("run-a", 1.0)
+        assert download.cancelled and download.deleted
+
+    asyncio.run(run())
+    assert files.started("run-a") == 1
+    assert len(notes) == 2
+    assert "cancelled it as soon as it started" in notes[0]
+    assert "saved by Chrome to your downloads folder" in notes[1]
+    assert "report.pdf" in notes[1]
 
 
 def test_extension_tools_refuse_in_owner_mode(tmp_path: Path) -> None:
@@ -190,6 +236,29 @@ def test_navigate_attach_failure_is_a_tool_result(tmp_path: Path) -> None:
 
     async def run() -> None:
         result = await tools.navigate(_RUN, {"url": "https://example.com/"})
+        assert result.is_error
+        assert "Chrome is not running" in result.text
+        await service.close()
+
+    asyncio.run(run())
+
+
+def test_look_attach_failure_is_a_tool_result_through_the_registry(tmp_path: Path) -> None:
+    """Task 554 round 2 review: scheduled replay calls the browser
+    tools' registry directly (no dispatch wrapper), so a look whose
+    attach fails because the owner quit Chrome mid-replay must come
+    back as a failed tool result, not an escaped AttachError."""
+    config = BrowserConfig(
+        profile_dir=tmp_path / "profile",
+        runs_dir=tmp_path / "runs",
+        mode="owner",
+        owner_chrome_dir=tmp_path / "no-chrome",
+    )
+    service = BrowserService(config, None, HANDOFF_KEEP_SECONDS)
+    tools = BrowserTools(service, FullAutoGate())  # type: ignore[arg-type]
+
+    async def run() -> None:
+        result = await tools.registry().call(_RUN, "browser_look", {})
         assert result.is_error
         assert "Chrome is not running" in result.text
         await service.close()

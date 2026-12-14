@@ -28,6 +28,10 @@ class _FakeSession:
         self.starts = 0
         self.closed = False
         self.closed_pages: list[str] = []
+        # Set by a test to hold start() open, like Chrome waiting for
+        # the owner to click Allow.
+        self.start_gate: asyncio.Event | None = None
+        self.start_entered = asyncio.Event()
 
     def generation(self, run_id: str) -> int:
         return 0
@@ -40,6 +44,9 @@ class _FakeSession:
 
     async def start(self) -> None:
         self.starts += 1
+        self.start_entered.set()
+        if self.start_gate is not None:
+            await self.start_gate.wait()
 
     async def close_page(self, run_id: str) -> None:
         self.closed_pages.append(run_id)
@@ -78,9 +85,13 @@ class _FakeFiles:
         return None
 
 
-def _service(tmp_path: Path, made: list[_FakeSession]) -> BrowserService:
+def _service(
+    tmp_path: Path, made: list[_FakeSession], owner_start_gate: asyncio.Event | None = None
+) -> BrowserService:
     def factory(mode: BrowserMode) -> ChromeSession:
         session = _FakeSession(mode)
+        if mode == "owner":
+            session.start_gate = owner_start_gate
         made.append(session)
         return cast(ChromeSession, session)
 
@@ -136,6 +147,41 @@ def test_owner_detach_waits_for_the_last_run(tmp_path: Path) -> None:
         assert await service.session_for("run-a") is cast(ChromeSession, owner)
         await service.close_run("run-a")
         assert owner.closed
+        await service.close()
+
+    asyncio.run(run())
+
+
+def test_run_ending_during_the_allow_wait_does_not_detach_the_fresh_owner(
+    tmp_path: Path,
+) -> None:
+    """Task 554 round 2 review: set_mode(owner) holds the lifecycle
+    while start() waits for the owner to click Allow, and the mode
+    only becomes owner after. An own-mode run ending in that window
+    must not detach the fresh owner session, or set_mode would still
+    answer owner and the next run would make Chrome ask Allow again."""
+    made: list[_FakeSession] = []
+    gate = asyncio.Event()
+    service = _service(tmp_path, made, owner_start_gate=gate)
+
+    async def run() -> None:
+        service.view("run-own")  # bound to Max's own Chrome
+        switching = asyncio.create_task(service.set_mode("owner"))
+        while len(made) < 2:
+            await asyncio.sleep(0)
+        owner = made[-1]
+        await owner.start_entered.wait()
+        ending = asyncio.create_task(service.close_run("run-own"))
+        # Give the ending run every chance to detach early.
+        for _ in range(10):
+            await asyncio.sleep(0)
+        assert not owner.closed
+        gate.set()
+        assert await switching == "owner"
+        await ending
+        assert service.mode == "owner"
+        assert not owner.closed
+        assert owner.starts == 1
         await service.close()
 
     asyncio.run(run())

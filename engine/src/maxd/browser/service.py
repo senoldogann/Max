@@ -100,7 +100,7 @@ class BrowserService:
             self._mode = mode
             logger.info("browser_mode_switched", extra={"mode": mode})
             if mode != MODE_OWNER:
-                await self._detach_owner_if_unused()
+                await self._detach_owner_if_unused_locked()
             return self._mode
 
     def _owner_in_use(self) -> bool:
@@ -118,12 +118,26 @@ class BrowserService:
         )
 
     async def _detach_owner_if_unused(self) -> None:
+        """Detach under the lifecycle lock, for a run that just ended.
+
+        ``set_mode`` holds the lock while the owner session starts (up
+        to the Allow wait) and only then records owner mode, so a run
+        ending in that window must queue behind the switch instead of
+        detaching the fresh session under it (task 554 round 2). No
+        lifecycle holder calls back into a run's end, so this cannot
+        deadlock; the ended run's tab is already closed by then.
+        """
+        async with self._lifecycle:
+            await self._detach_owner_if_unused_locked()
+
+    async def _detach_owner_if_unused_locked(self) -> None:
         """Detach from the owner's Chrome when leaving owner mode (task 554).
 
-        The session is dropped from the pool and closed, which in owner
-        mode closes only Max's tabs (none, when unused) and detaches;
-        the owner's Chrome stays open. The next switch to owner mode
-        attaches afresh, so Chrome asks Allow again.
+        The caller holds ``_lifecycle``. The session is dropped from
+        the pool and closed, which in owner mode closes only Max's
+        tabs (none, when unused) and detaches; the owner's Chrome
+        stays open. The next switch to owner mode attaches afresh, so
+        Chrome asks Allow again.
         """
         if self._mode == MODE_OWNER or self._owner_in_use():
             return

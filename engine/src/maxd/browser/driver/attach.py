@@ -11,21 +11,22 @@ client connects (the connection waits for the answer). The path is a
 capability, since whoever knows it may ask to connect: it is used to build
 the endpoint and is never printed, logged or put into an error
 (``redact_endpoint`` removes it from driver messages). Before the path is
-sent anywhere, the endpoint's identity is verified (task 554): the lock's
-pid must be a Chrome process for this data directory, and the listener
-must answer ``GET /json/version`` as that same Chrome. A stale lock whose
-pid was reused, plus a reused port, must never receive the path.
+sent anywhere, the endpoint's identity is verified without HTTP (task
+554): the lock's pid must be a Chrome process for this data directory,
+and that same pid must be the process listening on the loopback port.
+An HTTP probe cannot do this: with remote debugging switched on at
+``chrome://inspect``, Chrome answers ``GET /json/version`` and
+``GET /json/list`` with 404 (seen on the owner's Chrome 158). A stale
+lock whose pid was reused, plus a reused port, must never receive the
+path.
 """
 
-import http.client
-import json
 import os
 import re
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import cast
-from urllib.parse import urlsplit
 
 from maxd.browser.driver.types import BrowserDriverError
 from maxd.browser.modes import default_owner_chrome_dir
@@ -168,52 +169,58 @@ def is_chrome_for(command: str | None, data_dir: Path) -> bool:
     return Path(match.group(1).strip()).expanduser() == data_dir.expanduser()
 
 
-def _holder_is_chrome(data_dir: Path) -> bool:
-    """Whether the lock's pid is a Chrome process for ``data_dir``."""
+def _chrome_holder_pid(data_dir: Path) -> int | None:
+    """The lock's pid when it is a Chrome process for ``data_dir``."""
     pid = profile_holder_pid(data_dir)
-    return pid is not None and is_chrome_for(_process_command(pid), data_dir)
+    if pid is None or not is_chrome_for(_process_command(pid), data_dir):
+        return None
+    return pid
 
 
-def _version_matches(endpoint: DebugEndpoint) -> bool:
-    """Whether the listener answers ``/json/version`` as this endpoint's Chrome.
+def parse_lsof_listen(text: str) -> tuple[str, ...]:
+    """The listen addresses in ``lsof -F n`` output (its ``n`` lines)."""
+    return tuple(line[1:] for line in text.splitlines() if line.startswith("n") and len(line) > 1)
 
-    The one request sent before the secret path is used names no secret:
-    Chrome answers with its version and the ``webSocketDebuggerUrl`` of
-    the browser, whose host, port and path must be this endpoint's. A
-    listener that is not Chrome, or a Chrome on another data directory
-    whose port was reused, fails here and never sees the path.
+
+def is_loopback_listener(addresses: Iterable[str], port: int) -> bool:
+    """Whether one of ``addresses`` listens for loopback connections on ``port``.
+
+    ``lsof -n`` prints ``127.0.0.1:<port>`` for Chrome's debugging
+    listener; ``*:<port>`` covers loopback too. An address on another
+    interface, or another port, is not the endpoint the port file names.
     """
-    connection = http.client.HTTPConnection(_LOOPBACK, endpoint.port, timeout=_CONNECT_TIMEOUT_S)
+    return any(address in (f"{_LOOPBACK}:{port}", f"*:{port}") for address in addresses)
+
+
+def _listen_addresses(pid: int, port: int) -> tuple[str, ...]:
+    """The TCP listen addresses ``pid`` holds on ``port``, via ``lsof``.
+
+    The thin adapter over the pure decision above. ``lsof`` ships with
+    macOS, where the owner's Chrome runs. No match, a missing ``lsof``
+    or a timeout all read as no listener, so the check fails closed
+    and the secret path is never sent on a guess.
+    """
     try:
-        connection.request("GET", "/json/version")
-        response = connection.getresponse()
-        body = response.read(65_536)
-    except (OSError, http.client.HTTPException):
-        return False
-    finally:
-        connection.close()
-    if response.status != 200:
-        return False
-    try:
-        parsed: object = json.loads(body)
-    except ValueError:
-        return False
-    if not isinstance(parsed, dict):
-        return False
-    version = cast(dict[str, object], parsed)
-    browser = version.get("Browser")
-    socket_url = version.get("webSocketDebuggerUrl")
-    if not isinstance(browser, str) or not isinstance(socket_url, str):
-        return False
-    if not browser.startswith(("Chrome/", "Chromium/", "HeadlessChrome/")):
-        return False
-    parts = urlsplit(socket_url)
-    return (
-        parts.scheme == "ws"
-        and parts.hostname in (_LOOPBACK, "localhost")
-        and parts.port == endpoint.port
-        and parts.path == endpoint.path
-    )
+        done = subprocess.run(
+            ["lsof", "-nP", "-a", "-p", str(pid), f"-iTCP:{port}", "-sTCP:LISTEN", "-F", "n"],
+            capture_output=True,
+            text=True,
+            timeout=_CONNECT_TIMEOUT_S,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return ()
+    return parse_lsof_listen(done.stdout)
+
+
+def _listener_is_holder(pid: int, endpoint: DebugEndpoint) -> bool:
+    """Whether ``pid`` itself listens on the endpoint's loopback port.
+
+    Checked without HTTP, before the secret path is sent anywhere: a
+    reused port listened on by another process, or a stale port file
+    whose Chrome stopped listening, fails here.
+    """
+    return is_loopback_listener(_listen_addresses(pid, endpoint.port), endpoint.port)
 
 
 @dataclass(frozen=True, slots=True)
@@ -231,7 +238,8 @@ def inspect_chrome(data_dir: Path) -> ChromeState:
     A port file left behind by a Chrome that is not running, or that
     stopped listening, counts for nothing.
     """
-    if not _holder_is_chrome(data_dir):
+    pid = _chrome_holder_pid(data_dir)
+    if pid is None:
         return ChromeState(running=False, remote_debugging=False, port=None)
     port_file = data_dir / _PORT_FILE
     try:
@@ -243,14 +251,15 @@ def inspect_chrome(data_dir: Path) -> ChromeState:
             f"the DevToolsActivePort file of Chrome could not be read ({port_file}: {error})"
         ) from error
     endpoint = parse_port_file(text, port_file)
-    if not _version_matches(endpoint):
+    if not _listener_is_holder(pid, endpoint):
         return ChromeState(running=True, remote_debugging=False, port=None)
     return ChromeState(running=True, remote_debugging=True, port=endpoint.port)
 
 
 def read_debug_endpoint(data_dir: Path) -> DebugEndpoint:
     """Where the Chrome on ``data_dir`` listens; raises with what to do."""
-    if not _holder_is_chrome(data_dir):
+    pid = _chrome_holder_pid(data_dir)
+    if pid is None:
         raise AttachError(CHROME_NOT_RUNNING)
     port_file = data_dir / _PORT_FILE
     try:
@@ -262,6 +271,6 @@ def read_debug_endpoint(data_dir: Path) -> DebugEndpoint:
             f"the DevToolsActivePort file of Chrome could not be read ({port_file}: {error})"
         ) from error
     endpoint = parse_port_file(text, port_file)
-    if not _version_matches(endpoint):
+    if not _listener_is_holder(pid, endpoint):
         raise AttachError(_NOT_ALLOWED)
     return endpoint

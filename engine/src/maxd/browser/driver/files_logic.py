@@ -110,14 +110,26 @@ def chooser_notice(multiple: bool) -> str:
 
 
 def owner_download_refused_notice(name: str) -> str:
-    """A download a run's tab started in the owner's Chrome, cancelled (task 554).
+    """A download a run's tab started in the owner's Chrome, refused (task 554).
 
     Owner mode never touches the owner's global download behaviour, so a
     download Max's tab starts there is refused instead of landing in the
-    owner's downloads folder, outside the run folder and its cap.
+    owner's downloads folder, outside the run folder and its cap. The
+    cancel is sent when the download begins, so it races the transfer:
+    the notice says so instead of promising nothing was saved (task 554
+    round 2). ``owner_download_saved_notice`` reports the lost race.
     """
     return (
-        f'The page started a download, "{name}". Max cancelled it: downloads work '
-        "in Max's own Chrome, not in the owner's Chrome. Switch the browser mode "
-        "to Max's Chrome to download it."
+        f'The page started a download, "{name}". Max cancelled it as soon as it '
+        "started; a small file may already have been saved by Chrome to your "
+        "downloads folder. Downloads work in Max's own Chrome, not in the "
+        "owner's Chrome. Switch the browser mode to Max's Chrome to download it."
+    )
+
+
+def owner_download_saved_notice(name: str) -> str:
+    """A refused owner-mode download that finished before the cancel landed."""
+    return (
+        f'The download of "{name}" finished before Max could cancel it: it was '
+        "saved by Chrome to your downloads folder. Max did not open it."
     )
