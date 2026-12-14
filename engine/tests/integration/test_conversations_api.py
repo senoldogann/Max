@@ -179,11 +179,10 @@ def test_origin_is_scheduled_only_for_a_scheduled_slots_conversation(
         chat.id: "chat",
         scheduled_run.conversation_id: "scheduled",
     }
-    # A scheduled conversation has no stored title: the list shows the
-    # schedule's prompt, and the apps show their localized fallback when
-    # there is no prompt left.
+    # A dedicated home chat is titled with the schedule's prompt
+    # (task 566: schedules have no name field).
     scheduled_row = next(row for row in rows if row["id"] == scheduled_run.conversation_id)
-    assert scheduled_row["title"] is None
+    assert scheduled_row["title"] == "Summarize"
     assert scheduled_row["display_title"] == "Summarize"
     # The store reads the same origin back for one conversation.
     assert store.get_conversation(chat.id) is not None

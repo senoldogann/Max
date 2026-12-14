@@ -35,7 +35,9 @@ final class PendingChatMigrationTests: XCTestCase {
         let legacy = store.pendingDirectory.appendingPathComponent(legacyScope, isDirectory: true)
         try PendingChatStore(directory: legacy).save(post)
 
-        let session = ChatSession(client: client, speaker: MigrationSilentSpeaker(), cacheStore: store)
+        let session = ChatSession(
+            client: client, speaker: MigrationSilentSpeaker(), cacheStore: store, lastReached: nil
+        )
         await session.loadPendingPosts()
 
         XCTAssertEqual(session.posts, [post])

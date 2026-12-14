@@ -24,8 +24,8 @@ public func hexPushToken(_ token: Data) -> String {
 ///
 /// The keys are the contract with maxd's push builder (task 85), fixed by
 /// the lead in the post office decision on payload keys: every payload carries `kind`
-/// (`approval`, `run_finished`, `run_blocked`, `run_failed` or
-/// `schedule_disabled`) at the top level, next to
+/// (`approval`, `secret_request`, `run_finished`, `run_blocked`,
+/// `run_failed` or `schedule_disabled`) at the top level, next to
 /// `aps`; an approval also carries a string `approval_id` and `summary`,
 /// and its `aps.category` is `APPROVAL` (Allow and Deny) or
 /// `APPROVAL_DENY_ONLY` (Deny only, for an approval whose categories the
@@ -40,6 +40,9 @@ public func hexPushToken(_ token: Data) -> String {
 /// the engine side is a one-file change.
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
+    /// A secret card waits in a chat; tapping opens that chat. The
+    /// payload names the site that asked and never carries a value.
+    case secretRequest(conversationID: String?)
     /// A scheduled run finished; tapping it opens its chat.
     case runFinished(conversationID: String)
     /// A run blocked on a used-up usage window: the reset second is nil
@@ -74,6 +77,8 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return .scheduleDisabled
     case "approval":
         return approvalKind(userInfo: userInfo)
+    case "secret_request":
+        return .secretRequest(conversationID: userInfo["conversation_id"] as? String)
     default:
         return nil
     }

@@ -12,6 +12,7 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_logging import JsonFormatter
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from support.gates import FullAutoGate
@@ -35,7 +36,10 @@ def _fake_run_with(
 
     async def collect() -> list[StreamEvent]:
         return [
-            event async for event in provider.stream([ChatMessage("user", "hello")], "", connection)
+            event
+            async for event in provider.stream(
+                [ChatMessage("user", "hello")], "", connection, CLI_DEFAULT
+            )
         ]
 
     return asyncio.run(collect())
@@ -95,7 +99,7 @@ def test_browser_failure_logs_action_and_trace_without_typed_values(
         BrowserTools(browser, FullAutoGate())
         .registry()
         .call(
-            RunContext("fixture", "full_auto", None),
+            RunContext("fixture", "full_auto", None, "fixture-chat"),
             "browser_navigate",
             {"url": "https://example.test/"},
         )

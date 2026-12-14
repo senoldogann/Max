@@ -16,6 +16,16 @@ public protocol ReplySpeaking: AnyObject {
     func stop()
 }
 
+/// The synthesizer `ReplySpeaker` drives, so its tests can record the
+/// utterances instead of hearing them.
+@MainActor
+protocol ReplySynthesizing: AnyObject {
+    /// An utterance finished or was cancelled, by identity.
+    var onUtteranceFinished: (@MainActor (ObjectIdentifier) -> Void)? { get set }
+    func speak(_ utterance: AVSpeechUtterance)
+    func stopSpeaking()
+}
+
 /// Speaks reply sentences with `AVSpeechSynthesizer`, sentence by sentence as
 /// they stream in.
 ///
@@ -23,31 +33,65 @@ public protocol ReplySpeaking: AnyObject {
 /// installed. Otherwise the language's default voice, with a warning logged
 /// once per language naming where the better voice is downloaded. The
 /// fallback is never silent.
+///
+/// On iOS the first sentence takes the app's audio session over as
+/// playback (`.playback` / `.spokenAudio`) before it speaks: dictation
+/// leaves the shared session in the record category, which cannot play,
+/// and the default category is muted by the silent switch, while the
+/// owner explicitly asked to hear the reply. The session is handed back
+/// when speaking ends or stops. An interruption or a lost output route
+/// stops the speech and drops what was queued; nothing resumes on its
+/// own, and sentences arriving while interrupted are dropped.
 @MainActor
 public final class ReplySpeaker: NSObject, ReplySpeaking {
     public private(set) var isSpeaking = false
     public var onSpeakingChanged: (@MainActor (Bool) -> Void)?
 
-    private let synthesizer = AVSpeechSynthesizer()
+    private let synthesizer: any ReplySynthesizing
+    private let audioSession: any ReplyAudioSessionControlling
     private let logger = Logger(subsystem: "dev.senoldogan.max", category: "ReplySpeaker")
     /// Utterances handed to the synthesizer and not finished or cancelled yet.
     private var activeUtterances: Set<ObjectIdentifier> = []
     private var voicesByLanguage: [String: AVSpeechSynthesisVoice] = [:]
     private var warnedLanguages: Set<String> = []
+    /// Whether this speaker holds the playback audio session.
+    private var holdsAudioSession = false
+    /// Speech is held back: an interruption or a lost route stopped it,
+    /// and sentences arriving meanwhile are dropped, not queued.
+    private var isHeldBack = false
 
-    public override init() {
+    public override convenience init() {
+        self.init(
+            synthesizer: SystemReplySynthesizer(), audioSession: SystemReplyAudioSession())
+    }
+
+    init(synthesizer: any ReplySynthesizing, audioSession: any ReplyAudioSessionControlling) {
+        self.synthesizer = synthesizer
+        self.audioSession = audioSession
         super.init()
-        synthesizer.delegate = self
-        #if os(iOS)
-        // Dictation leaves the app's audio session in the record category, which
-        // cannot play; the synthesizer manages a playback session of its own.
-        synthesizer.usesApplicationAudioSession = false
-        #endif
+        synthesizer.onUtteranceFinished = { [weak self] utteranceID in
+            self?.finished(utteranceID)
+        }
+        audioSession.onInterruptionBegan = { [weak self] in
+            self?.holdBack()
+        }
+        audioSession.onInterruptionEnded = { [weak self] in
+            self?.isHeldBack = false
+        }
+        audioSession.onRouteLost = { [weak self] in
+            self?.holdBack()
+        }
+        audioSession.onRouteAvailable = { [weak self] in
+            self?.isHeldBack = false
+        }
     }
 
     public func enqueue(_ sentence: String, language: String) {
         let text = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !isHeldBack else { return }
+        if activeUtterances.isEmpty {
+            activateAudioSession()
+        }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = voice(for: language)
         activeUtterances.insert(ObjectIdentifier(utterance))
@@ -56,9 +100,45 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
     }
 
     public func stop() {
+        // An explicit stop (a new reply, leaving the chat) also releases
+        // the hold-back, so the next reply can speak.
+        isHeldBack = false
+        stopSpeaking()
+    }
+
+    /// An interruption or a lost route: stop now, drop the queue, and
+    /// hold back sentences that arrive until it clears.
+    private func holdBack() {
+        stopSpeaking()
+        isHeldBack = true
+    }
+
+    private func stopSpeaking() {
         activeUtterances.removeAll()
-        synthesizer.stopSpeaking(at: .immediate)
+        synthesizer.stopSpeaking()
+        releaseAudioSession()
         updateSpeaking()
+    }
+
+    /// Takes the audio session over as playback before the first
+    /// sentence. A failure is logged and speaking still tries: the
+    /// synthesizer may yet be heard, and silence must not be silent.
+    private func activateAudioSession() {
+        guard !holdsAudioSession else { return }
+        do {
+            try audioSession.activatePlayback()
+            holdsAudioSession = true
+        } catch {
+            logger.error(
+                "Could not activate the playback audio session: \(error.localizedDescription, privacy: .public)"
+            )
+        }
+    }
+
+    private func releaseAudioSession() {
+        guard holdsAudioSession else { return }
+        holdsAudioSession = false
+        audioSession.deactivatePlayback()
     }
 
     /// The best installed voice for the language: premium over enhanced over
@@ -96,6 +176,9 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
 
     private func finished(_ utteranceID: ObjectIdentifier) {
         activeUtterances.remove(utteranceID)
+        if activeUtterances.isEmpty {
+            releaseAudioSession()
+        }
         updateSpeaking()
     }
 
@@ -107,18 +190,45 @@ public final class ReplySpeaker: NSObject, ReplySpeaking {
     }
 }
 
-extension ReplySpeaker: AVSpeechSynthesizerDelegate {
-    public nonisolated func speechSynthesizer(
+/// The live synthesizer. It uses the application's audio session, which
+/// `ReplySpeaker` sets to playback before the first sentence; letting the
+/// synthesizer manage its own session left the reply muted by the silent
+/// switch after dictation.
+@MainActor
+final class SystemReplySynthesizer: NSObject, ReplySynthesizing {
+    var onUtteranceFinished: (@MainActor (ObjectIdentifier) -> Void)?
+
+    private let synthesizer = AVSpeechSynthesizer()
+
+    override init() {
+        super.init()
+        synthesizer.delegate = self
+        #if os(iOS)
+            synthesizer.usesApplicationAudioSession = true
+        #endif
+    }
+
+    func speak(_ utterance: AVSpeechUtterance) {
+        synthesizer.speak(utterance)
+    }
+
+    func stopSpeaking() {
+        synthesizer.stopSpeaking(at: .immediate)
+    }
+}
+
+extension SystemReplySynthesizer: AVSpeechSynthesizerDelegate {
+    nonisolated func speechSynthesizer(
         _ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance
     ) {
         let utteranceID = ObjectIdentifier(utterance)
-        Task { @MainActor in self.finished(utteranceID) }
+        Task { @MainActor in self.onUtteranceFinished?(utteranceID) }
     }
 
-    public nonisolated func speechSynthesizer(
+    nonisolated func speechSynthesizer(
         _ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance
     ) {
         let utteranceID = ObjectIdentifier(utterance)
-        Task { @MainActor in self.finished(utteranceID) }
+        Task { @MainActor in self.onUtteranceFinished?(utteranceID) }
     }
 }

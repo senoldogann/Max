@@ -13,6 +13,7 @@ from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
 from maxd.notify.notifier import PushNotifier
 from maxd.notify.sender import PushOptions
+from maxd.run_watchers import RunWatchers
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -52,7 +53,7 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         devices.set_push_token(tablet, DEVICE_B, "production")
         schedules = ScheduleStore(settings.database_path)
         sender = RecordingSender("sent")
-        notifier = PushNotifier(sender, devices, schedules, APPROVAL_SECONDS)
+        notifier = PushNotifier(sender, devices, schedules, APPROVAL_SECONDS, RunWatchers())
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
         broker.notify = notifier
         run_tokens = RunTokens()

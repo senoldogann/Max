@@ -2,13 +2,20 @@ import Foundation
 import XCTest
 @testable import MaxKit
 
-/// The read-only history line: why the chat is read-only and when it was
-/// saved. Each sentence starts with a capital in English and Turkish, so
-/// the saved time is never the first word of a sentence.
+/// The read-only history line: why the chat is read-only, what is behind
+/// the Mac's silence when the phone can name it, and when the history on
+/// screen was saved. Each sentence starts with a capital in English and
+/// Turkish, so the saved time is never the first word of a sentence.
 final class ChatOfflineNoticeTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let calendar = Calendar(identifier: .gregorian)
+    private let english = Locale(identifier: "en")
+    private let turkish = Locale(identifier: "tr")
 
     func testEnglishSentencesStartWithACapital() {
-        let notice = chatOfflineNotice(savedText: "just now", locale: Locale(identifier: "en"))
+        let notice = chatOfflineNotice(
+            cause: nil, savedAt: now, now: now, calendar: calendar, locale: english
+        )
 
         XCTAssertEqual(notice, "Can’t reach Max on your Mac. Showing the chat saved just now.")
         assertEverySentenceStartsUppercase(notice)
@@ -18,7 +25,9 @@ final class ChatOfflineNoticeTests: XCTestCase {
     /// used to read "… ulaşılamıyor. şimdi kaydedilen sohbet gösteriliyor."
     /// The sentence now opens with a capital, in Turkish's own casing.
     func testTurkishSentencesStartWithACapital() {
-        let notice = chatOfflineNotice(savedText: "şimdi", locale: Locale(identifier: "tr"))
+        let notice = chatOfflineNotice(
+            cause: nil, savedAt: now, now: now, calendar: calendar, locale: turkish
+        )
 
         XCTAssertEqual(
             notice,
@@ -30,7 +39,10 @@ final class ChatOfflineNoticeTests: XCTestCase {
     /// A sentence that opens with a number keeps the case of the word after
     /// it: "5 Dk önce kaydedilen…" would read wrong.
     func testASentenceThatStartsWithANumberKeepsItsNextWord() {
-        let notice = chatOfflineNotice(savedText: "5 dk önce", locale: Locale(identifier: "tr"))
+        let notice = chatOfflineNotice(
+            cause: nil, savedAt: now.addingTimeInterval(-5 * 60), now: now, calendar: calendar,
+            locale: turkish
+        )
 
         XCTAssertEqual(
             notice,
@@ -41,10 +53,39 @@ final class ChatOfflineNoticeTests: XCTestCase {
     /// Turkish has letter pairs that a locale-free uppercase gets wrong:
     /// "ş" is the only one here, and the line keeps it.
     func testTheTurkishCapitalKeepsTheLetter() {
-        let notice = chatOfflineNotice(savedText: "şimdi", locale: Locale(identifier: "tr"))
+        let notice = chatOfflineNotice(
+            cause: nil, savedAt: now, now: now, calendar: calendar, locale: turkish
+        )
 
         XCTAssertTrue(notice.contains(". Şimdi "), notice)
         XCTAssertFalse(notice.contains(". simdi "), notice)
+    }
+
+    /// A phone that lost a Mac it had just reached says why, and still says
+    /// when the history on screen was saved.
+    func testTheLineNamesTheCauseWhenThePhoneHasOne() {
+        let notice = chatOfflineNotice(
+            cause: .macAsleep(lastSeenAt: now.addingTimeInterval(-5 * 60)),
+            savedAt: now, now: now, calendar: calendar, locale: english
+        )
+
+        XCTAssertEqual(
+            notice,
+            "Can’t reach Max on your Mac. It was last seen 5 min ago and has gone quiet, so your Mac is probably asleep. Wake it, then try again. Showing the chat saved just now."
+        )
+        assertEverySentenceStartsUppercase(notice)
+    }
+
+    func testTheTurkishLineNamesTheCauseToo() {
+        let notice = chatOfflineNotice(
+            cause: .tailscaleOff, savedAt: now, now: now, calendar: calendar, locale: turkish
+        )
+
+        XCTAssertEqual(
+            notice,
+            "Mac’teki Max’e ulaşılamıyor. Bu iPhone’da Tailscale kapalı. Tailscale’i aç, sonra tekrar dene. Şimdi kaydedilen sohbet gösteriliyor."
+        )
+        assertEverySentenceStartsUppercase(notice)
     }
 
     private func assertEverySentenceStartsUppercase(
