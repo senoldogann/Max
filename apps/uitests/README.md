@@ -28,7 +28,9 @@ mutate engine state:
    the short `30`. A slow runner can show the card near the end of a short
    window, and the click then lands after expiry (task 114); the expire
    test keeps the short window, so a long one there fails it instead of
-   hiding an expiry regression.
+   hiding an expiry regression. The Mac act window also runs the menu bar
+   status test (task 446), which needs one waiting approval to see the
+   needs-you state.
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
