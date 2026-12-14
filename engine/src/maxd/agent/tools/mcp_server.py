@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import logging
 from time import perf_counter
 from typing import cast
 
@@ -20,6 +22,10 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.browser.service import BrowserService
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
+from maxd.tool_step_targets import TOOL_STEP_TOOLS, call_step
+from maxd.tool_steps import call_outcome, clear_step_refusal, take_step_refusal, utc_now_iso
+
+_LOG = logging.getLogger(__name__)
 
 MCP_PATH = "/mcp"
 MEMORY_MCP_PATH = "/mcp/memory-tidy"
@@ -43,6 +49,48 @@ def _sink_step(
             None,
         )
     )
+
+
+def _record_step(
+    run: RunContext,
+    registry: ToolRegistry,
+    name: str,
+    arguments: dict[str, object],
+    result: ToolResult,
+    started_at: str,
+    started: float,
+    cancelled: bool,
+) -> None:
+    """Persist this call's ``tool_step`` run event (task 548).
+
+    A name the registry does not know records nothing: it is the model's
+    word, not a tool, and the closed kind table has no kind for it. The
+    diagnostics line above still counts it as ``external``.
+    """
+    refusal = take_step_refusal()
+    if name not in TOOL_STEP_TOOLS or name not in {spec.name for spec in registry.specs}:
+        return
+    outcome, reason = (
+        ("stopped", "cancelled") if cancelled else call_outcome(result.is_error, refusal)
+    )
+    step = call_step(
+        name,
+        arguments,
+        outcome=outcome,
+        reason=reason,
+        started_at=started_at,
+        duration_ms=round((perf_counter() - started) * 1000),
+    )
+    if step is None:
+        return
+    try:
+        run.activity.record_step(step)
+    except Exception as error:
+        # The step is an account of the call, never a reason to fail it.
+        _LOG.warning(
+            "tool_step_record_failed",
+            extra={"run_id": run.run_id, "error": type(error).__name__},
+        )
 
 
 class LocalMcp:
@@ -75,16 +123,23 @@ class LocalMcp:
             # still running in the same model step (the drawn-too-early rule).
             alongside = run.activity.begin()
             started = perf_counter()
+            started_at = utc_now_iso()
+            clear_step_refusal()
             result = ToolResult("", True)
+            cancelled = False
             try:
                 result = (
                     ToolResult("draw it from the results", True)
                     if name in ITEM_TOOLS and alongside
                     else await registry.call(run, name, cast(JsonObject, arguments))
                 )
+            except asyncio.CancelledError:
+                cancelled = True
+                raise
             finally:
                 run.activity.end()
                 _sink_step(run.run_id, registry, name, result, started)
+                _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
             content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
             content.extend(
                 types.ImageContent(

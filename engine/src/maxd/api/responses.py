@@ -23,6 +23,7 @@ from maxd.rich_items import MessageItem
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
+from maxd.tool_steps import ToolStepKind, ToolStepOutcome, ToolStepReason
 
 
 class ConversationOut(BaseModel):
@@ -219,6 +220,40 @@ class ApprovalResolvedEvent(BaseModel):
     status: ApprovalResolution
 
 
+class ToolStepCountsEvent(BaseModel):
+    """How much a step touched, where the call itself said so."""
+
+    results: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    files: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    tabs: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    items: int | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ToolStepEventOut(BaseModel):
+    """One tool call a run made, as an account plus technical details.
+
+    ``target`` names a site's host, an app or a file, never content: no
+    typed value, query or page text rides in a step. ``kind``,
+    ``outcome`` and ``reason`` are closed sets the apps read openly, so
+    a newer engine's value decodes as unknown there; an older app skips
+    the whole event type, which is how this member joins the union
+    without an API version bump.
+    """
+
+    type: Literal["tool_step"]
+    call_id: str
+    agent: int
+    depth: int
+    kind: ToolStepKind
+    tool: str
+    target: str | None
+    outcome: ToolStepOutcome
+    reason: ToolStepReason | None
+    counts: ToolStepCountsEvent
+    started_at: str
+    duration_ms: int | None
+
+
 class StartedEvent(BaseModel):
     type: Literal["started"]
 
@@ -231,6 +266,7 @@ RunEventOut = Annotated[
     | ErrorEvent
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
+    | ToolStepEventOut
     | StartedEvent,
     Field(discriminator="type"),
 ]

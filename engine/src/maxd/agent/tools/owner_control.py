@@ -34,6 +34,7 @@ from maxd.live.handoff import (
     owner_refusal,
     stale_view_refusal,
 )
+from maxd.tool_steps import note_step_refusal
 
 #: Tools that send input to a page or an app: refused while the owner holds control.
 INPUT_TOOLS = frozenset(
@@ -92,6 +93,7 @@ def _guarded(name: str, handler: Handler, control: OwnerControl) -> Handler:
     async def guarded(run: RunContext, arguments: JsonObject) -> ToolResult:
         before = control.get(run.run_id)
         if refused := tool_refusal(before, name):
+            note_step_refusal("owner_control")
             return ToolResult(refused, True)
         result = await handler(run, arguments)
         surface = VIEWS.get(name)
@@ -129,12 +131,14 @@ class OwnerControlGate:
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         # Before the gate, so the owner is not asked about an action that cannot run.
         if refused := self._refusal(run, tool):
+            note_step_refusal("owner_control")
             return GateDecision(False, refused)
         decision = await self._gate.check(run, tool, target)
         if tool not in INPUT_TOOLS or not decision.allowed:
             return decision
         # The owner may have taken control while the gate waited on an approval.
         if refused := self._refusal(run, tool):
+            note_step_refusal("owner_control")
             return GateDecision(False, refused)
         return replace(
             decision, live=_both(decision.live, lambda: self._refusal(run, tool) is None)

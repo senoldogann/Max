@@ -3,7 +3,7 @@ import Foundation
 /// One run event payload, decoded on its `type` field.
 ///
 /// The wire names are `text_delta`, `tool_call`, `usage`, `done`, `error`,
-/// `approval_requested` and `approval_resolved`. An unknown event type
+/// `approval_requested`, `approval_resolved` and `tool_step`. An unknown event type
 /// throws, so the stream can skip it; an unknown approval category or
 /// resolution decodes as `.unknown` instead of failing.
 public enum RunEvent: Equatable, Sendable {
@@ -15,6 +15,7 @@ public enum RunEvent: Equatable, Sendable {
     case error(code: RunErrorCode, message: String, detail: RunErrorDetail?)
     case approvalRequested(ApprovalRequestedEvent)
     case approvalResolved(id: String, status: ApprovalResolution)
+    case toolStep(ToolStep)
 }
 
 extension RunEvent {
@@ -22,7 +23,7 @@ extension RunEvent {
     public var isTerminal: Bool {
         switch self {
         case .done, .error: return true
-        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
+        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved, .toolStep: return false
         }
     }
 }
@@ -127,6 +128,8 @@ extension RunEvent: Decodable {
             let id = try container.decode(String.self, forKey: .approvalID)
             let raw = try container.decode(String.self, forKey: .status)
             self = .approvalResolved(id: id, status: ApprovalResolution(rawValue: raw))
+        case "tool_step":
+            self = .toolStep(try ToolStep(from: decoder))
         default:
             throw RunEventDecodingError.unknownType(type)
         }

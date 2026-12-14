@@ -29,6 +29,7 @@ from maxd.approvals.types import (
     title_key_of,
 )
 from maxd.json_types import JsonObject, JsonValue
+from maxd.tool_steps import ToolStepEvent, tool_step_from_dict, tool_step_to_dict
 
 ErrorCode = Literal[
     "auth",
@@ -122,7 +123,7 @@ class Error:
 
 
 StreamEvent = TextDelta | ToolCall | Usage | Done | Error
-RunEvent = StreamEvent | ApprovalRequested | ApprovalResolved
+RunEvent = StreamEvent | ApprovalRequested | ApprovalResolved | ToolStepEvent
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,6 +227,8 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             }
         case ApprovalResolved(approval_id=key, status=status):
             return {"type": "approval_resolved", "approval_id": key, "status": status}
+        case ToolStepEvent() as step:
+            return tool_step_to_dict(step)
 
 
 def _require_string(data: JsonObject, key: str) -> str:
@@ -348,5 +351,7 @@ def event_from_dict(data: JsonObject) -> RunEvent:
             return ApprovalResolved(
                 _require_string(data, "approval_id"), resolution_of(data.get("status"))
             )
+        case "tool_step":
+            return tool_step_from_dict(data)
         case _:
             raise ValueError(f"unknown event type {event_type!r}")

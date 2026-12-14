@@ -37,6 +37,7 @@ from maxd.providers.base import (
     RunEvent,
     StreamEvent,
     TextDelta,
+    ToolCall,
     event_to_dict,
 )
 from maxd.rich_items import MessageItem, stored_reply
@@ -46,6 +47,7 @@ from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
+from maxd.tool_steps import ToolStepEvent, utc_now_iso, web_search_step
 
 if TYPE_CHECKING:
     from maxd.notify.notifier import PushNotifier
@@ -221,6 +223,11 @@ async def _stream_run(
                 if kept is None:
                     continue
                 await persist_event(store, run.run_id, kept)
+                if isinstance(kept, ToolCall) and kept.name == "web_search":
+                    # The CLI's own search never reaches the MCP server, so
+                    # its step is built here from the stream's tool call:
+                    # outcome unknown, no duration, never the query.
+                    await persist_event(store, run.run_id, web_search_step(kept.id, utc_now_iso()))
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"
@@ -297,6 +304,28 @@ def record_schedule_outcome(
         return None
 
 
+def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], None]:
+    """Persist a run's tool steps as they finish, in call order.
+
+    The write is synchronous, like the approval store's: a step lands
+    before the tool result returns to the model, so it can never race
+    the terminal event and be dropped after it. A store failure is
+    logged and never fails the call the step accounts for.
+    """
+    store = RunStore(database_path)
+
+    def record(step: ToolStepEvent) -> None:
+        try:
+            store.append_event(run_id, step)
+        except Exception as error:
+            logger.warning(
+                "tool_step_persist_failed",
+                extra={"run_id": run_id, "error": type(error).__name__},
+            )
+
+    return record
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -309,6 +338,7 @@ async def execute_run(
     finalize: FinalizeRun,
 ) -> None:
     run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    run.activity.step_sink = _step_sink(settings.database_path, record.id)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
