@@ -4618,12 +4618,16 @@
                     },
                     {
                       "$ref": "#/components/schemas/QuestionItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PageItem"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "type",
                     "mapping": {
                       "cards": "#/components/schemas/CardsItem",
+                      "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }
                   }
@@ -4684,6 +4688,49 @@
         ],
         "title": "MessageText",
         "description": "Body of the idempotent message PUT.\n\nUnknown fields are refused here too: this route carries no attachments, so\na client asking to send one must fail loudly rather than have the engine\nanswer without the file (docs/composer-attachments.md, \"Data\")."
+      },
+      "PageItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "page",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "html": {
+            "type": "string",
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Html"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "html"
+        ],
+        "title": "PageItem",
+        "description": "One entry of the stored array: a workspace page shown whole (task 559).\n\n``html`` is the page with the files it names written in and its sandbox\npolicy at the top; the app shows it in a sandboxed web view that loads\nnothing else. It is built by ``present_page``, never from page text."
       },
       "PairingCodeOut": {
         "properties": {

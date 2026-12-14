@@ -8,11 +8,8 @@ from typing import cast
 from maxd.agent.run_context import RunActivity, RunContext
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.registry import JsonObject, ToolResult
-from maxd.api.run_execute import (
-    RunPlan,
-    _stream_run,  # pyright: ignore[reportPrivateUsage]
-    keep_event,
-)
+from maxd.api.run_execute import RunPlan, keep_event
+from maxd.api.run_stream import stream_run
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
@@ -190,7 +187,7 @@ def test_the_run_stops_at_the_question_and_drops_the_text_after_it(tmp_path: Pat
         keep=keep_event,
         choice=settings.claude_choice,
     )
-    outcome = asyncio.run(_stream_run(settings, _QuestioningProvider(run), run, plan, None))
+    outcome = asyncio.run(stream_run(settings, _QuestioningProvider(run), run, plan, None))
 
     assert isinstance(outcome.event, Done)
     assert outcome.reply == "Before the question."
