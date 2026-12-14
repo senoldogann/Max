@@ -229,8 +229,8 @@ class VaultTools:
             url, issued.role, issued.name, entry.label, entry.username_hint, args.field
         )
         decision = await self._gate.check(run, "fill_secret", target)
-        if denied := decision.refusal("Max did not allow this fill."):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result("Max did not allow this fill."):
+            return denied
         if decision.live is None:
             # A fill without a live check cannot re-check a Stop or
             # a Block before the secret is sent, so it fails closed
@@ -281,7 +281,11 @@ class VaultTools:
         if not outcome.ok:
             if outcome.code is None or outcome.code not in FILL_REFUSALS:
                 return ToolResult(FILL_REFUSALS["fill_failed"], True)
-            return ToolResult(FILL_REFUSALS[outcome.code], True)
+            # A fill stopped before the secret was sent by a Block or
+            # an owner take-over records its refusal (task 387).
+            return ToolResult(
+                FILL_REFUSALS[outcome.code], True, refusal=decision.dispatch_refusal()
+            )
         if outcome.length is None:
             return ToolResult(FILL_REFUSALS["fill_failed"], True)
         await self._record_fill(run, args.ref, host, issued.role, outcome.length)

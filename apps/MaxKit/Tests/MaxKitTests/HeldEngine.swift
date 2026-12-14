@@ -265,6 +265,13 @@ final class HeldRequest: @unchecked Sendable {
         deliver { loader.client?.urlProtocol(loader, didLoad: Data(chunk.utf8)) }
     }
 
+    /// Ends an open event stream cleanly, as maxd does after a terminal
+    /// event.
+    func finish() {
+        let loader = self.loader
+        deliver { loader.client?.urlProtocolDidFinishLoading(loader) }
+    }
+
     func fail(_ code: URLError.Code) {
         let loader = self.loader
         deliver {

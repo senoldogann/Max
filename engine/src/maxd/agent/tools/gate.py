@@ -6,8 +6,10 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from maxd.agent.run_context import RunContext
+from maxd.agent.tools.registry import ToolResult
 from maxd.memory.diff import LineChange, LineCounts
 from maxd.shell.classify import ShellKind, primary_kind
+from maxd.step_refused import StepRefusal
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +86,19 @@ class GateDecision:
     allowed: bool
     reason: str = ""
     live: Callable[[], bool] | None = field(default=None, repr=False, compare=False)
+    #: Why this decision refused the step before any card, when it did
+    #: (task 387). ``None`` when the refusal is one the resolved card
+    #: already accounts for (the owner denied it or did not answer),
+    #: when another card is already waiting, or when the run ended.
+    step_refusal: StepRefusal | None = None
+    #: Why ``live`` last refused, when it refused for a reason that
+    #: records an event: a Block or an unreadable policy landing
+    #: mid-dispatch, or the owner taking control. ``None`` while the
+    #: step may still run and when the run simply ended, so a handler
+    #: whose dispatch was stopped can attach the refusal to its result.
+    live_refusal: Callable[[], StepRefusal | None] | None = field(
+        default=None, repr=False, compare=False
+    )
 
     def refusal(self, fallback: str) -> str | None:
         if not self.allowed:
@@ -91,6 +106,34 @@ class GateDecision:
         if self.live is not None and not self.live():
             return "This run has ended. The action was not taken."
         return None
+
+    def refused_result(self, fallback: str) -> ToolResult | None:
+        """The refused tool result, carrying the typed refusal, or ``None``.
+
+        The refusal rides on the result, not only on this decision, so
+        the registry wrapper that records ``step_refused`` events sees
+        every refused result pass (task 387). A step ``live`` refused
+        mid-dispatch carries ``live_refusal``'s answer; a run that
+        simply ended carries none and records no event.
+        """
+        text = self.refusal(fallback)
+        if text is None:
+            return None
+        refusal = self.step_refusal
+        if refusal is None and self.allowed and self.live_refusal is not None:
+            refusal = self.live_refusal()
+        return ToolResult(text, True, refusal=refusal)
+
+    def dispatch_refusal(self) -> StepRefusal | None:
+        """Why ``live`` stopped this dispatch, for the handler's error result.
+
+        A driver that converts a stopped step into its own error text
+        (the desktop and browser drivers do) loses the typed refusal;
+        the handler attaches this instead, so a Block or an owner
+        take-over mid-dispatch still records its event (task 387). A
+        run that simply ended returns ``None``.
+        """
+        return self.live_refusal() if self.live_refusal is not None else None
 
 
 async def refusal_off_loop(decision: GateDecision, fallback: str) -> str | None:
@@ -104,6 +147,14 @@ async def refusal_off_loop(decision: GateDecision, fallback: str) -> str | None:
     if not decision.allowed or decision.live is None:
         return decision.refusal(fallback)
     return await asyncio.to_thread(decision.refusal, fallback)
+
+
+async def refused_result_off_loop(decision: GateDecision, fallback: str) -> ToolResult | None:
+    """``decision.refused_result`` with its database read off the event loop,
+    the way :func:`refusal_off_loop` reads ``decision.refusal``."""
+    if not decision.allowed or decision.live is None:
+        return decision.refused_result(fallback)
+    return await asyncio.to_thread(decision.refused_result, fallback)
 
 
 class Gate(Protocol):

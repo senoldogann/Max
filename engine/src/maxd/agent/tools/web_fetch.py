@@ -151,8 +151,8 @@ class WebFetchTools:
         except ValidationError:
             return ToolResult("Give web_fetch an address and mode text or extract.", True)
         decision = await self._gate.check(run, "web_fetch", ToolTarget(request.url, "look"))
-        if refusal := decision.refusal("Web access denied."):
-            return ToolResult(refusal, True)
+        if refusal := decision.refused_result("Web access denied."):
+            return refusal
         try:
             fetched = await self._fetcher.get(request.url)
         except FetchError as error:

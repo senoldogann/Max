@@ -30,6 +30,7 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
+from maxd.agent.tools.refusal_recording import recording_refusals
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
@@ -68,12 +69,14 @@ from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
+from maxd.step_refused import StepRefused
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
+from maxd.store.runs import RunStore
 from maxd.store.secret_requests import SecretRequestStore
 from maxd.vault.debug_guard import debug_enables_password_logging
 
@@ -166,13 +169,24 @@ def tool_registry(
     opens is the one the device routes settle; without one (the eval
     harness) the tool still renders, over an unavailable vault seam.
     The daemon passes its shell tools too, so shutdown kills their jobs.
+
+    The whole registry sits inside the refusal-recording wrapper
+    (task 387): a step refused before any card records one
+    ``step_refused`` run event, in its own transaction, before the
+    refusal returns to the model. The sink appends through the run
+    store, which writes nothing once the run is terminal.
     """
     secrets = secret_broker or SecretBroker(
         SecretRequestStore(settings.database_path),
         APPROVAL_TIMEOUT_SECONDS,
         UnavailableSecretVault(),
     )
-    return (
+    runs = RunStore(settings.database_path)
+
+    def record_refusal(run_id: str, event: StepRefused) -> None:
+        runs.append_event(run_id, event)
+
+    return recording_refusals(
         controlled_tools(
             browser,
             desktop,
@@ -208,7 +222,8 @@ def tool_registry(
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
-        .combined(RequestSecret(secrets).registry())
+        .combined(RequestSecret(secrets).registry()),
+        record_refusal,
     )
 
 
