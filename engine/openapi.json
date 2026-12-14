@@ -618,6 +618,9 @@
                       "$ref": "#/components/schemas/ApprovalResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/VaultFillEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/ToolStepEventOut"
                     },
                     {
@@ -640,6 +643,7 @@
                       "error": "#/components/schemas/ErrorEvent",
                       "approval_requested": "#/components/schemas/ApprovalRequestedEvent",
                       "approval_resolved": "#/components/schemas/ApprovalResolvedEvent",
+                      "vault_fill": "#/components/schemas/VaultFillEvent",
                       "tool_step": "#/components/schemas/ToolStepEventOut",
                       "secret_requested": "#/components/schemas/SecretRequestedEvent",
                       "secret_resolved": "#/components/schemas/SecretResolvedEvent",
@@ -1296,6 +1300,60 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ScheduleOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schedules/hold": {
+      "get": {
+        "summary": "Get Scheduler Hold",
+        "operationId": "get_scheduler_hold_v1_schedules_hold_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulerHoldOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Set Scheduler Hold",
+        "operationId": "set_scheduler_hold_v1_schedules_hold_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SchedulerHoldIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchedulerHoldOut"
                 }
               }
             }
@@ -5564,6 +5622,49 @@
         "type": "object",
         "title": "SchedulePatch"
       },
+      "SchedulerHoldIn": {
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "paused"
+        ],
+        "title": "SchedulerHoldIn",
+        "description": "The hold body: whether every schedule is paused at once."
+      },
+      "SchedulerHoldOut": {
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "title": "Paused"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "paused",
+          "updated_at"
+        ],
+        "title": "SchedulerHoldOut",
+        "description": "The scheduler-wide hold, as read and as written back.\n\n``updated_at`` is null until the hold is first set, so a fresh store\nreads as not paused instead of as left unchanged by someone."
+      },
       "SecretKind": {
         "type": "string",
         "enum": [
@@ -6336,6 +6437,46 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VaultFillEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "vault_fill",
+            "title": "Type"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "field_role": {
+            "type": "string",
+            "title": "Field Role"
+          },
+          "length": {
+            "type": "integer",
+            "title": "Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "ref",
+          "kind",
+          "host",
+          "field_role",
+          "length"
+        ],
+        "title": "VaultFillEvent",
+        "description": "A saved password was filled into a field; the trail records the\nlength, never the value."
       },
       "VersionOut": {
         "properties": {

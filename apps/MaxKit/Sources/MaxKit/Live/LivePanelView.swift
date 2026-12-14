@@ -98,6 +98,10 @@ public struct LivePanelView: View {
 /// Hosts the model's `AVSampleBufferDisplayLayer` on either platform.
 struct DesktopDisplayLayerView {
     let layer: AVSampleBufferDisplayLayer
+    /// The stream's width over its height, for a layout that only proposes a
+    /// width: the phone sizes the frame from this instead of assuming 16:10,
+    /// which a 16:9 Mac display does not fill.
+    let aspectRatio: CGFloat
 }
 
 #if os(macOS)
@@ -110,6 +114,13 @@ extension DesktopDisplayLayerView: NSViewRepresentable {
 
     func updateNSView(_ view: DesktopHostView, context: Context) {
         view.displayLayer = layer
+        view.attachIfNeeded()
+    }
+
+    /// Hands the layer back when this host goes away, so the next host, the
+    /// card's or the full-screen viewer's, can take it without a stale owner.
+    static func dismantleNSView(_ view: DesktopHostView, coordinator: ()) {
+        view.displayLayer = nil
     }
 }
 
@@ -117,15 +128,35 @@ extension DesktopDisplayLayerView: NSViewRepresentable {
 final class DesktopHostView: NSView {
     var displayLayer: AVSampleBufferDisplayLayer? {
         didSet {
-            wantsLayer = true
-            layer = displayLayer
-            needsLayout = true
+            // SwiftUI updates a representable on every layout pass: only a
+            // real change of owner re-parents the layer.
+            guard oldValue !== displayLayer else { return }
+            // The layer may already belong to another host by now: the card
+            // takes it back before the viewer's host is dismantled. Only a
+            // layer that is still ours is removed.
+            if let oldValue, oldValue.superlayer === layer {
+                oldValue.removeFromSuperlayer()
+            }
+            attachIfNeeded()
         }
+    }
+
+    /// Takes the layer back when another host took it, so a card re-rendered
+    /// while the viewer closes does not stay black.
+    func attachIfNeeded() {
+        wantsLayer = true
+        guard let displayLayer, let layer, displayLayer.superlayer !== layer else { return }
+        layer.addSublayer(displayLayer)
+        needsLayout = true
     }
 
     override func layout() {
         super.layout()
+        // A plain sublayer animates a frame change; a resize must not glide.
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         displayLayer?.frame = bounds
+        CATransaction.commit()
     }
 }
 #else
@@ -138,13 +169,25 @@ extension DesktopDisplayLayerView: UIViewRepresentable {
 
     func updateUIView(_ view: DesktopHostView, context: Context) {
         view.displayLayer = layer
+        view.attachIfNeeded()
     }
 
     func sizeThatFits(
         _ proposal: ProposedViewSize, uiView: DesktopHostView, context: Context
     ) -> CGSize? {
-        guard let width = proposal.width else { return nil }
-        return CGSize(width: width, height: width * 10 / 16)
+        // A layout that already proposed a height, as the full-screen viewer
+        // does, has decided the size: only a width-only proposal needs an
+        // aspect ratio here.
+        guard let width = proposal.width, proposal.height == nil, aspectRatio > 0 else {
+            return nil
+        }
+        return CGSize(width: width, height: width / aspectRatio)
+    }
+
+    /// Hands the layer back when this host goes away, so the next host, the
+    /// card's or the full-screen viewer's, can take it without a stale owner.
+    static func dismantleUIView(_ view: DesktopHostView, coordinator: ()) {
+        view.displayLayer = nil
     }
 }
 
@@ -152,17 +195,33 @@ extension DesktopDisplayLayerView: UIViewRepresentable {
 final class DesktopHostView: UIView {
     var displayLayer: AVSampleBufferDisplayLayer? {
         didSet {
-            oldValue?.removeFromSuperlayer()
-            if let displayLayer {
-                layer.addSublayer(displayLayer)
+            // SwiftUI updates a representable on every layout pass: only a
+            // real change of owner re-parents the layer.
+            guard oldValue !== displayLayer else { return }
+            // The layer may already belong to another host by now: the card
+            // takes it back before the viewer's host is dismantled. Only a
+            // layer that is still ours is removed.
+            if let oldValue, oldValue.superlayer === layer {
+                oldValue.removeFromSuperlayer()
             }
-            setNeedsLayout()
+            attachIfNeeded()
         }
+    }
+
+    /// Takes the layer back when another host took it, so a card re-rendered
+    /// while the viewer closes does not stay black.
+    func attachIfNeeded() {
+        guard let displayLayer, displayLayer.superlayer !== layer else { return }
+        layer.addSublayer(displayLayer)
+        setNeedsLayout()
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         displayLayer?.frame = bounds
+        CATransaction.commit()
     }
 }
 #endif

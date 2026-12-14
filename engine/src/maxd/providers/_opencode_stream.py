@@ -2,7 +2,12 @@
 
 import json
 from dataclasses import dataclass, field
+from math import isfinite
 from typing import cast
+
+MAX_TOOL_CALLS = 8
+MAX_ARGUMENT_BYTES = 256 * 1024
+MAX_EVENT_BYTES = 1024 * 1024
 
 
 class InvalidGoStream(ValueError):
@@ -35,7 +40,6 @@ class _Fragments:
     id: str = ""
     name: str = ""
     parts: list[str] = field(default_factory=list)
-    size: int = 0
 
 
 def _object(value: object) -> dict[str, object]:
@@ -60,9 +64,39 @@ def _reject_json_constant(_token: str) -> None:
     raise ValueError("Non-finite JSON value")
 
 
+def _finite_float(value: str) -> float:
+    parsed = float(value)
+    if not isfinite(parsed):
+        raise ValueError("Non-finite JSON value")
+    return parsed
+
+
+def _unique_pairs(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def _byte_size(value: str) -> int:
+    try:
+        return len(value.encode("utf-8"))
+    except UnicodeError:
+        raise InvalidGoStream("Provider stream contains invalid Unicode") from None
+
+
 def _decode(raw: str) -> dict[str, object]:
     try:
-        return _object(json.loads(raw, parse_constant=_reject_json_constant))
+        return _object(
+            json.loads(
+                raw,
+                parse_constant=_reject_json_constant,
+                parse_float=_finite_float,
+                object_pairs_hook=_unique_pairs,
+            )
+        )
     except (ValueError, RecursionError):
         raise InvalidGoStream("Invalid JSON in the provider stream") from None
 
@@ -71,7 +105,7 @@ def _identity(before: str, value: object) -> str:
     if value is None:
         return before
     after = _string(value)
-    if before and after != before:
+    if not after or _byte_size(after) > 256 or (before and after != before):
         raise InvalidGoStream("Tool identity changed mid-stream")
     return after
 
@@ -83,6 +117,7 @@ class GoStream:
         self.done = False
         self._data: list[str] = []
         self._data_size = 0
+        self._argument_bytes = 0
         self._calls: dict[int, _Fragments] = {}
         self._reason: str | None = None
         self._usage: dict[str, object] | None = None
@@ -92,8 +127,8 @@ class GoStream:
             return ()
         if line.startswith("data:"):
             value = line[5:].removeprefix(" ")
-            self._data_size += len(value) + 1
-            if self._data_size > 1_048_576:
+            self._data_size += _byte_size(value) + 1
+            if self._data_size > MAX_EVENT_BYTES:
                 raise InvalidGoStream("Provider event is too large")
             self._data.append(value)
         if line or not self._data:
@@ -120,9 +155,12 @@ class GoStream:
         if len(choices) != 1 or self._reason is not None:
             raise InvalidGoStream("Unexpected completion choice in the provider stream")
         choice = _object(choices[0])
-        if choice.get("index", 0) != 0:
+        index = choice.get("index", 0)
+        if type(index) is not int or index != 0:
             raise InvalidGoStream("Unexpected completion choice index")
         delta = _object(choice.get("delta", {}))
+        if delta.get("function_call") is not None:
+            raise InvalidGoStream("Unsupported function call in the provider stream")
         for tool in _array(delta.get("tool_calls", [])):
             self._tool_delta(_object(tool))
         if (reason := choice.get("finish_reason")) is not None:
@@ -132,16 +170,19 @@ class GoStream:
 
     def _tool_delta(self, tool: dict[str, object]) -> None:
         index = tool.get("index")
-        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < 128:
+        if not isinstance(index, int) or isinstance(index, bool) or not 0 <= index < MAX_TOOL_CALLS:
             raise InvalidGoStream("Invalid tool index")
+        kind = tool.get("type")
+        if kind is not None and kind != "function":
+            raise InvalidGoStream("Unsupported tool call type")
         call = self._calls.setdefault(index, _Fragments())
         call.id = _identity(call.id, tool.get("id"))
         function = _object(tool.get("function", {}))
         call.name = _identity(call.name, function.get("name"))
         if (arguments := function.get("arguments")) is not None:
             part = _string(arguments)
-            call.size += len(part)
-            if call.size > 1_048_576:
+            self._argument_bytes += _byte_size(part)
+            if self._argument_bytes > MAX_ARGUMENT_BYTES:
                 raise InvalidGoStream("Tool arguments are too large")
             if part:
                 call.parts.append(part)
@@ -151,8 +192,10 @@ class GoStream:
             raise InvalidGoStream("Provider omitted the finish reason")
         tools: list[GoEvent] = []
         seen: set[str] = set()
-        if self._reason == "tool_calls" and not self._calls:
-            raise InvalidGoStream("Provider finished without a tool call")
+        if (self._reason == "tool_calls") != bool(self._calls):
+            raise InvalidGoStream("Tool calls disagree with the provider finish reason")
+        if set(self._calls) != set(range(len(self._calls))):
+            raise InvalidGoStream("Provider skipped a tool index")
         if self._reason == "tool_calls":
             for _, call in sorted(self._calls.items()):
                 if not call.id or not call.name or call.id in seen:
