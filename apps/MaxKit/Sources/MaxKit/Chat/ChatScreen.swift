@@ -59,14 +59,19 @@ public struct ChatScreen: View {
     /// The composer area's top edge in global coordinates, reported by
     /// `composerArea`, so the mini player floats above it.
     @State var composerTopY: CGFloat = .infinity
+    /// Whether an empty chat centres the mascot above its prompt. The
+    /// iPhone always does; the Mac stands it down while the inspector
+    /// header shows the large mascot instead (task 537).
+    private let showsEmptyChatMascot: Bool
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession) {
+    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
         self.session = session
+        self.showsEmptyChatMascot = showsEmptyChatMascot
     }
 
     public var body: some View {
@@ -121,8 +126,11 @@ public struct ChatScreen: View {
                 transcriptContent
             }
             .overlay {
-                if showsChatEmptyState(session.transcript) && !session.isReadOnly {
-                    ChatEmptyState(isLoading: session.isLoading)
+                if session.showsEmptyChat {
+                    ChatEmptyState(
+                        isLoading: session.isLoading,
+                        mascotSession: showsEmptyChatMascot ? session : nil
+                    )
                 }
             }
             // Inside the composer bar's safe area, so it floats just above the
