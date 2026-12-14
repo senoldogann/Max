@@ -28,6 +28,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.desktop.service import DesktopService
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.recovery import recover_interrupted_runs
 from maxd.schedules.due import DueSlot
@@ -148,7 +149,11 @@ def test_finish_existing_run_rolls_back_reply_and_status_on_a_crash_point(
 
 class _IdleProvider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield Done()
 

@@ -361,7 +361,7 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
 
 Settings is a `Settings` scene with a
 sidebar of sections — Devices, Permissions, Appearance and Dictation first, matching the iOS Settings list,
-then the Mac-only Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
+then the Mac-only Claude, Reports and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
 The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt
 circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's

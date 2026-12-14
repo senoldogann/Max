@@ -21,6 +21,7 @@ from pydantic import (
 from pydantic.config import JsonDict
 from pydantic_core import PydanticCustomError
 
+from maxd.model_choice import MAX_MODEL_LENGTH, Effort, valid_model
 from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
@@ -33,6 +34,12 @@ type ProviderName = Literal["claude-subscription", "claude-api", "opencode-go"]
 def _one_line(value: str) -> str:
     if len(value.splitlines()) > 1:
         raise ValueError("Use one line.")
+    return value
+
+
+def _model_name(value: str) -> str:
+    if not valid_model(value):
+        raise ValueError("Use a model name or alias such as sonnet, opus or haiku.")
     return value
 
 
@@ -56,6 +63,13 @@ SPEC_WHITESPACE = (
 Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8192)]
 Cron = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Zone = Annotated[str, StringConstraints(min_length=1, max_length=100)]
+#: A Claude model for one schedule: an alias or a full name, empty for the
+#: CLI's own choice. Absent means the settings' model.
+ModelName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=MAX_MODEL_LENGTH),
+    AfterValidator(_model_name),
+]
 
 
 class _Model(BaseModel):
@@ -106,7 +120,9 @@ def _server_fills_zone(schema: JsonDict) -> None:
     _ = schema.pop("default", None)
 
 
-class ScheduleSpec(_Model):
+class ScheduleInput(_Model):
+    """The stable fields shared by a create request and a stored schedule."""
+
     goal_id: Line | None = None
     prompt: Prompt
     kind: ScheduleKind
@@ -182,6 +198,22 @@ class ScheduleSpec(_Model):
                     "ScheduleSpec", "cron", "One-off schedules do not use cron.", self.cron
                 )
         return self
+
+
+class ScheduleSpec(ScheduleInput):
+    """The stored schedule, including its optional Claude choices."""
+
+    #: The Claude model and effort this schedule's runs use. Absent follows the
+    #: settings; an empty model and ``default`` effort ask the CLI for its own.
+    model: ModelName | None = None
+    effort: Effort | None = None
+
+
+class ScheduleClaudeChoice(_Model):
+    """Replace both overrides; null follows the engine settings."""
+
+    model: ModelName | None
+    effort: Effort | None
 
 
 class ProofBody(_Model):
@@ -274,7 +306,7 @@ def schedule_edit_proof_target(schedule_id: str, spec: ScheduleSpec) -> str:
     return f"schedule:{schedule_id}:{hashlib.sha256(canonical.encode()).hexdigest()}"
 
 
-class ScheduleCreate(ScheduleSpec):
+class ScheduleCreate(ScheduleInput):
     """The create body: a Full Auto schedule carries a device proof.
 
     Creating in ``full_auto`` is a loosening (``docs/device-proof.md``
