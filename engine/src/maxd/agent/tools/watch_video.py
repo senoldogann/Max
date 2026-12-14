@@ -130,8 +130,8 @@ class WatchVideoTools:
         except ValidationError:
             return ToolResult("Give watch_video a video address.", True)
         decision = await self._gate.check(run, "watch_video", ToolTarget(request.url, "look"))
-        if refusal := decision.refusal("Web access denied."):
-            return ToolResult(refusal, True)
+        if refused := decision.refused_result("Web access denied."):
+            return refused
         try:
             page_url, cues, track = await self._captions(request.url, request.language)
         except FetchError as error:

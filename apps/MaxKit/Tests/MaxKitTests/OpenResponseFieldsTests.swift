@@ -57,6 +57,15 @@ final class OpenResponseFieldsTests: XCTestCase {
         ]
         if field == "actions" {
             row[field] = ["a_value_from_the_future"]
+        } else if field == "refusal_reason" || field == "refusal_title_key" {
+            var refusal: [String: Any] = [
+                "reason": "blocked_by_policy",
+                "title_key": "generic",
+                "title_args": [String: Any](),
+            ]
+            refusal[field == "refusal_reason" ? "reason" : "title_key"] =
+                "a_value_from_the_future"
+            row["refusal"] = refusal
         } else if field == "error_detail" {
             row[field] = ["kind": "a_value_from_the_future"]
         } else {
@@ -73,6 +82,8 @@ final class OpenResponseFieldsTests: XCTestCase {
         case "engine_title_kind": return item.engineTitleKind?.isUnknown == true
         case "actions": return item.actions.first?.isUnknown == true
         case "error_detail": return item.errorDetail?.kind == "a_value_from_the_future"
+        case "refusal_reason": return item.refusal?.reason.isUnknown == true
+        case "refusal_title_key": return item.refusal?.titleKey.isUnknown == true
         default: return false
         }
     }
@@ -157,6 +168,35 @@ final class OpenResponseFieldsTests: XCTestCase {
         }
     }
 
+    /// One step refused event with `field` set to an unknown value;
+    /// the other fields hold known values, so only the listed field
+    /// is from the future. The row is the run event itself: a refusal
+    /// whose reason, category or title kind this build does not know
+    /// must still decode, with the field read openly.
+    private func stepRefusedRow(_ field: String) throws -> Bool {
+        var row: [String: Any] = [
+            "type": "step_refused",
+            "tool": "browser_act",
+            "reason": "blocked_by_policy",
+            "categories": ["payment"],
+            "title_key": "generic",
+            "title_args": [String: Any](),
+        ]
+        if field == "categories" {
+            row[field] = ["a_value_from_the_future"]
+        } else {
+            row[field] = "a_value_from_the_future"
+        }
+        let data = try JSONSerialization.data(withJSONObject: row)
+        let decoded = try JSONDecoder().decode(RunEvent.self, from: data)
+        guard case .stepRefused(let event) = decoded else { return false }
+        switch field {
+        case "reason": return event.refusal.reason.isUnknown
+        case "categories": return event.refusal.categories.first?.isUnknown == true
+        case "title_key": return event.refusal.titleKey.isUnknown
+        default: return false
+        }
+    }
 
     /// Decode a one-row list of the listed route's model with an
     /// unknown value in the listed field; true when the row is there
@@ -267,6 +307,16 @@ final class OpenResponseFieldsTests: XCTestCase {
             return try toolStepRow("outcome")
         case "GET /v1/runs/{run_id}/events response 200<tool_step>.reason":
             return try toolStepRow("reason")
+        case "GET /v1/runs/{run_id}/events response 200<step_refused>.reason":
+            return try stepRefusedRow("reason")
+        case "GET /v1/runs/{run_id}/events response 200<step_refused>.categories[]":
+            return try stepRefusedRow("categories")
+        case "GET /v1/runs/{run_id}/events response 200<step_refused>.title_key":
+            return try stepRefusedRow("title_key")
+        case "GET /v1/activity response 200[].refusal.reason":
+            return try activityRow("refusal_reason")
+        case "GET /v1/activity response 200[].refusal.title_key":
+            return try activityRow("refusal_title_key")
         case "GET /v1/conversations/{conversation_id}/messages response 200[].kind":
             let decoded = try rows(
                 MessageOut.self,

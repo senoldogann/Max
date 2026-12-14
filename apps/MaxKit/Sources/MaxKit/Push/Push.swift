@@ -180,9 +180,12 @@ public enum PushDestination: Equatable, Sendable {
     /// tapped after the owner updated would drop every session on a
     /// phone and Mac that match.
     case approvalsAfterVersionGate
-    /// The profile sheet on its Soul and Memory segment, where the
-    /// changed SOUL.md reloads.
-    case soulAndMemory
+    /// The profile sheet on its Soul and Memory segment, with the named
+    /// file open in the shared viewer once it reloads (task 276). A
+    /// `soul_changed` push carries no text, so the screen shows the file
+    /// the run left instead of keeping the change behind a second tap.
+    /// The Mac inspector shows the same file for the same destination.
+    case soulAndMemory(showing: MemoryDocumentFile)
 }
 
 /// The destination a tapped notification of this kind opens.
@@ -201,6 +204,6 @@ public func pushDestination(for kind: PushKind) -> PushDestination {
     case .approvalDecisionUpdateNeeded:
         return .approvalsAfterVersionGate
     case .soulChanged:
-        return .soulAndMemory
+        return .soulAndMemory(showing: .soul)
     }
 }

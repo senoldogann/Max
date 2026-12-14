@@ -849,6 +849,9 @@
                       "$ref": "#/components/schemas/ToolStepEventOut"
                     },
                     {
+                      "$ref": "#/components/schemas/StepRefusedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/SecretRequestedEvent"
                     },
                     {
@@ -870,6 +873,7 @@
                       "approval_resolved": "#/components/schemas/ApprovalResolvedEvent",
                       "vault_fill": "#/components/schemas/VaultFillEvent",
                       "tool_step": "#/components/schemas/ToolStepEventOut",
+                      "step_refused": "#/components/schemas/StepRefusedEvent",
                       "secret_requested": "#/components/schemas/SecretRequestedEvent",
                       "secret_resolved": "#/components/schemas/SecretResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
@@ -3137,6 +3141,16 @@
             "type": "boolean",
             "title": "Can Resume",
             "default": false
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ActivityRefusalOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -3161,6 +3175,35 @@
         ],
         "title": "ActivityItemOut",
         "description": "One activity timeline row: what Max did in a run, or is doing.\n\n``approval_id`` names the approval a waiting or running run asked for\nand has not had answered, so the apps can open it; every other row\ncarries ``None``.\n\n``state`` says what the row is: ``waiting`` while the approval is\npending, ``running`` while the run is still in flight (only with\n``include_running=true``), then ``finished``, ``failed`` or\n``interrupted`` once the run ends.\n``approval_summary`` carries the raw approval summary without the\nEnglish prefix in ``detail``, so the apps can format their own\nlocalized prefix around it; every other row carries ``None``.\n``detail`` keeps the English sentence for older clients.\n\n``title_kind`` says what ``title`` is: the run's prompt, or one of\nthe engine's own fallbacks (``scheduled`` and ``chat`` when no prompt\nis left, ``restarted`` when a restart cut the run short,\n``memory_tidy`` for the memory tidy run). The apps format the\nfallbacks from their catalog; ``title`` keeps the English text for\nolder clients.\n\n``actions`` says what Max did, one kind per kind of tool the run used,\nin the order it used them; the apps localize the kinds, so no raw tool\nid reaches the screen. It is empty for a waiting, failed or\ninterrupted row. ``detail`` keeps the raw tool ids for older clients.\n\n``conversation_title`` is the side chat's own title and\n``is_main_chat`` says the run belongs to the owner's main chat, so a\nrow named by what was asked can still say which chat it came from.\nOlder clients ignore both keys."
+      },
+      "ActivityRefusalOut": {
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/RefusalReason"
+          },
+          "title_key": {
+            "$ref": "#/components/schemas/ApprovalTitleKey",
+            "default": "generic"
+          },
+          "title_args": {
+            "$ref": "#/components/schemas/ApprovalTitleArgsOut",
+            "default": {
+              "site": "",
+              "app": "",
+              "control": "",
+              "goal": "",
+              "file": "",
+              "entry": "",
+              "username": ""
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "reason"
+        ],
+        "title": "ActivityRefusalOut",
+        "description": "The last step refused before any card in a run (task 387).\n\n``reason`` is the closed refusal kind; ``title_key`` and\n``title_args`` name the step the way its approval card would have,\nso the apps word it in the owner's language. No page text, path or\ntyped value rides here. Additive: older clients ignore the field."
       },
       "ApprovalCategory": {
         "type": "string",
@@ -3368,7 +3411,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3436,7 +3481,9 @@
               "app": "",
               "control": "",
               "goal": "",
-              "file": ""
+              "file": "",
+              "entry": "",
+              "username": ""
             }
           },
           "icon": {
@@ -3528,6 +3575,16 @@
             "type": "string",
             "title": "File",
             "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
+            "default": ""
           }
         },
         "type": "object",
@@ -3559,6 +3616,16 @@
           "file": {
             "type": "string",
             "title": "File",
+            "default": ""
+          },
+          "entry": {
+            "type": "string",
+            "title": "Entry",
+            "default": ""
+          },
+          "username": {
+            "type": "string",
+            "title": "Username",
             "default": ""
           }
         },
@@ -5572,6 +5639,16 @@
         "title": "QuestionOption",
         "description": "One answer of a question. ``id`` is the number the owner taps."
       },
+      "RefusalReason": {
+        "type": "string",
+        "enum": [
+          "blocked_by_policy",
+          "policy_unreadable",
+          "owner_control",
+          "hard_denied",
+          "unshowable"
+        ]
+      },
       "RenameDeviceBody": {
         "properties": {
           "name": {
@@ -6584,6 +6661,54 @@
           "type"
         ],
         "title": "StartedEvent"
+      },
+      "StepRefusedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "step_refused",
+            "title": "Type"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RefusalReason"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalCategory"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "title_key": {
+            "$ref": "#/components/schemas/ApprovalTitleKey",
+            "default": "generic"
+          },
+          "title_args": {
+            "$ref": "#/components/schemas/ApprovalTitleArgsEvent",
+            "default": {
+              "site": "",
+              "app": "",
+              "control": "",
+              "goal": "",
+              "file": "",
+              "entry": "",
+              "username": ""
+            }
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "tool",
+          "reason",
+          "categories"
+        ],
+        "title": "StepRefusedEvent",
+        "description": "One step refused before any approval card (task 387).\n\n``reason`` is a closed set the apps read openly, so a newer\nengine's value decodes as unknown there; an older app skips the\nwhole event type, which is how this member joins the union\nwithout an API version bump. Categories and card keys only: no\npage text, path or typed value rides in it."
       },
       "StoppedRunsOut": {
         "properties": {

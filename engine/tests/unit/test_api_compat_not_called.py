@@ -82,8 +82,11 @@ def test_not_called_routes_reads_the_table() -> None:
         _ = _g.not_called_routes('NOT_CALLED: dict = {("post", "/v1/x"): "r"}\n')
 
 
-def test_heads_table_names_the_resume_route() -> None:
-    assert "POST /v1/runs/{run_id}/resume" in _b.not_called()
+def test_the_resume_route_moved_from_not_called_to_guarded() -> None:
+    """Task 346: the app calls the resume route now, behind ``run_resume``."""
+    route = "POST /v1/runs/{run_id}/resume"
+    assert route not in _b.not_called()
+    assert _b.guarded_routes()[route] == "run_resume"
 
 
 def test_an_added_route_no_app_calls_is_compatible_for_both_pairs() -> None:

@@ -25,10 +25,14 @@ from pydantic import BaseModel, ValidationError
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
-from maxd.agent.tools.memory_card import tainted_write_refusal, untainted_write_refusal
+from maxd.agent.tools.memory_card import (
+    scheduled_result,
+    tainted_write_refusal,
+    unshowable_result,
+    untainted_write_refusal,
+)
 from maxd.agent.tools.memory_edit import (
     MAX_CONTENT_BYTES,
-    SCHEDULED_REFUSAL,
     AppendRequest,
     EditRequest,
     WriteRequest,
@@ -144,7 +148,7 @@ class MemoryTools:
 
     async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return scheduled_result("memory_write")
         request = parse_write(arguments)
         if isinstance(request, ToolResult):
             return request
@@ -157,20 +161,21 @@ class MemoryTools:
             return changed_result("soul", current)
         change = await asyncio.to_thread(line_change, previous, request.content)
         # Tainted, the owner approves the diff itself, so a change the
-        # card cannot show whole is refused before the gate (task 319).
+        # card cannot show whole is refused before the gate (task 319),
+        # and recorded as unshowable (task 387).
         refusal = (
             await asyncio.to_thread(tainted_write_refusal, previous, request.content, change)
             if run.taint.is_set()
             else untainted_write_refusal("soul", change)
         )
         if refusal is not None:
-            return ToolResult(refusal, True)
+            return unshowable_result("memory_write", refusal)
         target = ToolTarget("", "memory_write", name="soul", text=request.content, change=change)
         decision = await self._gate.check(run, "memory_write", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 keep = partial(self._keep_copy, run.run_id, "soul")
                 try:
                     written = await asyncio.to_thread(
@@ -196,7 +201,7 @@ class MemoryTools:
 
     async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return scheduled_result("memory_edit")
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -240,7 +245,7 @@ class MemoryTools:
             refusal := await asyncio.to_thread(tainted_write_refusal, text, dry.text, change)
         ):
             # The owner approves the diff itself (task 319).
-            return ToolResult(refusal, True)
+            return unshowable_result("memory_edit", refusal)
         target = ToolTarget(
             "",
             "memory_edit",
@@ -252,8 +257,8 @@ class MemoryTools:
         decision = await self._gate.check(run, "memory_edit", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 # The base is checked here, after the gate: an owner save
                 # during the Ask wait drops the op as stale_base.
                 outcome = await asyncio.to_thread(
@@ -282,7 +287,7 @@ class MemoryTools:
 
     async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
-            return ToolResult(SCHEDULED_REFUSAL, True)
+            return scheduled_result("memory_append")
         try:
             request = AppendRequest.model_validate(arguments)
         except ValidationError:
@@ -290,7 +295,7 @@ class MemoryTools:
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if run.taint.is_set() and not stored_text_fits_card(request.text):
-            return ToolResult(TAINTED_CARD_REFUSAL, True)
+            return unshowable_result("memory_append", TAINTED_CARD_REFUSAL)
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -325,8 +330,8 @@ class MemoryTools:
         decision = await self._gate.check(run, "memory_append", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
                 outcome = await asyncio.to_thread(
                     lambda: self._writer.apply(
                         (op,), actor="chat", owner_messages=messages, copy_keys=None
