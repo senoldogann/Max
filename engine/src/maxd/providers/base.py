@@ -84,6 +84,8 @@ class ToolCall:
     ``agent`` says which agent made the call: 0 is the main agent, and
     1, 2, ... are sub-agents in the order they started (task 547);
     ``depth`` is how deeply that agent is nested (0 for the main one).
+    ``agent_type`` is the ``subagent_type`` the stream gave that agent, absent for the
+    main agent and for a stream that never named it (found in review 529 r2).
     """
 
     id: str
@@ -91,6 +93,7 @@ class ToolCall:
     arguments_json: str | None = None
     agent: int = 0
     depth: int = 0
+    agent_type: str | None = None
 
 
 RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]

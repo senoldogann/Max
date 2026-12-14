@@ -50,6 +50,16 @@ class _Spend:
     last_asked_tool: bool = True
 
 
+def agent_type(value: object) -> str | None:
+    """A stream's ``subagent_type``, normalised for Max's comparison, or ``None``.
+
+    The CLI matches case-insensitively, so ``Max-Worker`` runs as ``max-worker``; the
+    lower-case form is what Max records and checks. Any other spelling stays itself and
+    therefore fails closed (found in review 529 r2).
+    """
+    return value.strip().lower() if isinstance(value, str) and value.strip() else None
+
+
 @dataclass(slots=True)
 class AgentTracker:
     """The agents one run started, keyed by the id of the call that started each."""
@@ -57,16 +67,21 @@ class AgentTracker:
     _by_call: dict[str, AgentRef] = field(default_factory=dict[str, AgentRef])
     _spend: dict[int, _Spend] = field(default_factory=dict[int, _Spend])
     _finished: dict[int, tuple[int, int]] = field(default_factory=dict[int, tuple[int, int]])
+    #: The ``subagent_type`` each agent ran as, from its start or its first line. A
+    #: missing one stays missing, so Max refuses its calls instead of guessing.
+    _types: dict[int, str] = field(default_factory=dict[int, str])
     #: Numbers the messages that carry no id, so each counts once and never shares a key.
     _unnamed: int = 0
 
-    def start(self, call_id: str, starter: AgentRef) -> AgentRef:
+    def start(self, call_id: str, starter: AgentRef, kind: str | None = None) -> AgentRef:
         """Number the sub-agent the ``Agent`` call ``call_id`` starts; a repeat keeps its ref.
 
-        Past ``MAX_AGENTS`` a new call is the last agent again (found in review 529 r1).
+        ``kind`` is the type the stream names for it, when it does. Past ``MAX_AGENTS`` a
+        new call is the last agent again (found in review 529 r1).
         """
         known = self._by_call.get(call_id)
         if known is not None:
+            self._note_type(known.index, kind)
             return known
         if len(self._spend) >= MAX_AGENTS:
             agent = next(ref for ref in self._by_call.values() if ref.index == MAX_AGENTS)
@@ -74,7 +89,24 @@ class AgentTracker:
             agent = AgentRef(len(self._spend) + 1, starter.depth + 1)
             self._spend[agent.index] = _Spend()
         self._by_call[call_id] = agent
+        self._note_type(agent.index, kind)
         return agent
+
+    def _note_type(self, index: int, kind: str | None) -> None:
+        """Remember the type the stream named for an agent, first one wins.
+
+        A conflicting later type (the ``MAX_AGENTS`` fold aliasing a new agent onto
+        an old index) blanks it: Max then refuses that index's calls instead of
+        trusting the earlier type (found in review 529 r2).
+        """
+        if kind is None:
+            return
+        known = self._types.get(index)
+        self._types[index] = kind if known is None or known == kind else ""
+
+    def type_of(self, index: int) -> str | None:
+        """The type agent ``index`` ran as, once the stream named it."""
+        return self._types.get(index)
 
     def source(self, line: JsonObject) -> AgentRef:
         """The agent that wrote ``line``: the main one unless a parent call is named.
@@ -82,13 +114,14 @@ class AgentTracker:
         A parent the tracker never saw start (a line out of order) still counts as a
         sub-agent of the main one, never as the main agent: its text must stay out of the
         reply either way. So does a parent that is not a non-empty string (found in review
-        529 r1): only a missing or null one is the main agent.
+        529 r1): only a missing or null one is the main agent. A line's
+        ``subagent_type`` is that agent's type (found in review 529 r2).
         """
         parent = line.get("parent_tool_use_id")
         if parent is None:
             return MAIN_AGENT
         key = parent if isinstance(parent, str) and parent else _UNKNOWN_PARENT
-        return self.start(key, MAIN_AGENT)
+        return self.start(key, MAIN_AGENT, agent_type(line.get("subagent_type")))
 
     def note_message(self, agent: AgentRef, line: JsonObject) -> None:
         """Count one sub-agent ``assistant`` line's message usage, once per message id."""

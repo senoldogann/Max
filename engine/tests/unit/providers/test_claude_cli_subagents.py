@@ -11,6 +11,7 @@ from pathlib import Path
 
 from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import Done, McpConnection, ProviderEvent, TextDelta, ToolCall, Usage
+from maxd.providers.claude_cli.agents import MAX_AGENTS, AgentRef, AgentTracker
 from maxd.providers.claude_cli.parse import SUBAGENT_TOOL, ReplyStream, build_command
 from maxd.providers.claude_cli.provider import built_in_tools, child_env
 
@@ -67,6 +68,9 @@ def test_the_recorded_sub_agent_call_is_agent_one_and_only_the_main_reply_stream
         ("subagent", 0, 0),
         ("browser_navigate", 1, 1),
     ]
+    # The recording predates max-worker: its type is still read, so Max's own layer
+    # refuses it instead of trusting the CLI's deny-list (review 529 r2).
+    assert calls[1].agent_type == "general-purpose"
     assert json.loads(calls[1].arguments_json or "{}") == {"url": "https://example.com/"}
     reply = "".join(event.text for event in events if isinstance(event, TextDelta))
     assert reply == _MAIN_REPLY
@@ -163,6 +167,79 @@ def test_a_sub_agent_cut_off_before_reporting_still_counts_in_the_total() -> Non
             _assistant([_use("a", "Agent")]),
             _assistant([_use("a-1", "mcp__max__goal_list")], "a", "ma", usage),
             _done(),
+        ]
+    )
+    [total] = [event for event in events if isinstance(event, Usage)]
+    assert (total.agent, total.input_tokens, total.output_tokens) == (None, 50, 9)
+
+
+def test_a_sub_agents_stream_type_travels_on_its_calls() -> None:
+    """Found in review 529 r2: a future or renamed CLI type runs on its own prompt with
+    Max's tools, so Max records the type from the start and from every sub-agent line."""
+    events = _events(
+        [
+            _assistant([_use("a", "Agent", {"subagent_type": "Max-Worker"})]),
+            _assistant([_use("a-1", "mcp__max__goal_list")], "a", "ma"),
+            _assistant([_use("b", "Agent", {"subagent_type": "Researcher"})]),
+            _assistant([_use("b-1", "mcp__max__goal_list")], "b", "mb"),
+        ]
+    )
+    calls = [(e.name, e.agent, e.agent_type) for e in events if isinstance(e, ToolCall)]
+    assert calls == [
+        ("subagent", 0, None),
+        ("goal_list", 1, "max-worker"),
+        ("subagent", 0, None),
+        ("goal_list", 2, "researcher"),
+    ]
+
+
+def test_a_sub_agent_line_names_its_type_when_the_start_did_not() -> None:
+    """Found in review 529 r2: a stream may name a sub-agent only from its lines, so the
+    type must also come from the first line, not just the starting call's input."""
+    line = _line(
+        {
+            "type": "assistant",
+            "parent_tool_use_id": "a",
+            "subagent_type": "MAX-WORKER",
+            "message": {"id": "ma", "content": [_use("a-1", "mcp__max__goal_list")]},
+        }
+    )
+    [call] = [event for event in _events([line]) if isinstance(event, ToolCall)]
+    assert (call.agent, call.agent_type) == (1, "max-worker")
+
+
+def test_a_type_conflict_from_the_agent_fold_fails_closed() -> None:
+    """Found in review 529 r2: past ``MAX_AGENTS`` a new start aliases onto the last
+    agent's index; if that start names a different type, the index's type is blanked
+    so Max refuses its calls instead of letting it ride on ``max-worker``."""
+    tracker = AgentTracker()
+    for number in range(1, MAX_AGENTS + 1):
+        tracker.start(f"call-{number}", AgentRef(0, 0), "max-worker")
+    tracker.start("call-overflow", AgentRef(0, 0), "researcher")
+    assert tracker.type_of(MAX_AGENTS) == ""
+
+
+def test_an_empty_model_usage_falls_back_to_the_stream_totals() -> None:
+    """Found in review 529 r2: ``"modelUsage": {}`` summed to zero, so a run with a
+    sub-agent reported no usage instead of the stream totals it had counted."""
+    events = _events(
+        [
+            _assistant([_use("a", "Agent")]),
+            _assistant(
+                [_use("a-1", "mcp__max__goal_list")],
+                "a",
+                "ma",
+                {"input_tokens": 40, "output_tokens": 4},
+            ),
+            _line(
+                {
+                    "type": "result",
+                    "is_error": False,
+                    "result": "",
+                    "usage": {"input_tokens": 10, "output_tokens": 5},
+                    "modelUsage": {},
+                }
+            ),
         ]
     )
     [total] = [event for event in events if isinstance(event, Usage)]

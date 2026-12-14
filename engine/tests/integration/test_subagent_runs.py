@@ -52,11 +52,24 @@ def sub_agent_mcp_call(raw: str) -> tuple[str, str, JsonObject] | None:
 
 
 class ReplayProvider:
-    """Replays the recording; at the sub-agent's MCP call it calls Max as the CLI did."""
+    """Replays the recording; at the sub-agent's MCP call it calls Max as the CLI did.
 
-    def __init__(self, mcp: LocalMcp) -> None:
+    The recording was made before Max defined ``max-worker``, so its type is
+    ``general-purpose``. ``agent_type`` rewrites it for the happy path (the one type
+    Max allows); ``None`` keeps the recording's foreign type for the refusal test.
+    """
+
+    def __init__(self, mcp: LocalMcp, agent_type: str | None) -> None:
         self.mcp = mcp
+        self.agent_type = agent_type
         self.call_errors: list[bool] = []
+
+    def _kind(self, raw: str) -> str:
+        if self.agent_type is None:
+            return raw
+        return raw.replace(
+            '"subagent_type": "general-purpose"', f'"subagent_type": "{self.agent_type}"'
+        )
 
     async def stream(
         self,
@@ -71,6 +84,7 @@ class ReplayProvider:
         transport = httpx.ASGITransport(app=self.mcp)
         async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
             for raw in FIXTURE.read_text(encoding="utf-8").splitlines():
+                raw = self._kind(raw)
                 for event in parser.parse(raw):
                     yield event
                 call = sub_agent_mcp_call(raw)
@@ -115,8 +129,14 @@ def gated_navigate(fixture: PolicyFixture) -> ToolRegistry:
     return ToolRegistry(((spec, navigate),))
 
 
-def run_replay(tmp_path: Path, allow: bool) -> tuple[list[RunEvent], str, list[bool]]:
-    """One chat run on the replay, the owner deciding the sub-agent's approval card."""
+def run_replay(
+    tmp_path: Path, allow: bool, agent_type: str | None = "max-worker"
+) -> tuple[list[RunEvent], str, list[bool]]:
+    """One chat run on the replay, the owner deciding the sub-agent's approval card.
+
+    ``agent_type`` is the type the replay names for the sub-agent; the foreign one
+    never reaches the gate (found in review 529 r2).
+    """
     fixture = PolicyFixture(tmp_path, 30)
     fixture.set_policy("web_browsing", "ask")
     settings = fixture.settings
@@ -130,7 +150,7 @@ def run_replay(tmp_path: Path, allow: bool) -> tuple[list[RunEvent], str, list[b
         BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
     )
     mcp = LocalMcp(browser, gated_navigate(fixture), fixture.tokens)
-    provider = ReplayProvider(mcp)
+    provider = ReplayProvider(mcp, agent_type)
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "title?")], "system"),
         access=RunToolAccess("http://127.0.0.1:9/mcp", fixture.tokens, True, fixture.policy),
@@ -147,7 +167,7 @@ def run_replay(tmp_path: Path, allow: bool) -> tuple[list[RunEvent], str, list[b
 
     async def scenario() -> None:
         async with mcp.sessions.run(), asyncio.timeout(HANG_GUARD_SECONDS):
-            owner = asyncio.create_task(decide())
+            owner = asyncio.create_task(decide()) if agent_type == "max-worker" else None
             await execute_run(
                 settings,
                 provider,
@@ -159,7 +179,8 @@ def run_replay(tmp_path: Path, allow: bool) -> tuple[list[RunEvent], str, list[b
                 True,
                 finish_existing_run,
             )
-            await owner
+            if owner is not None:
+                await owner
 
     asyncio.run(scenario())
     events = RunStore(settings.database_path).list_events(record.id, 0)
@@ -214,5 +235,21 @@ def test_a_denied_approval_inside_a_sub_agent_ends_that_call_not_the_run(
         ("approval_ask", "denied", 1, 1),
         ("page_open", "denied", 1, 1),
     ]
+    assert reply == MAIN_REPLY
+    assert events[-1].type == "done"
+
+
+def test_a_recorded_foreign_sub_agent_type_cannot_reach_max_tools(tmp_path: Path) -> None:
+    """Found in review 529 r2: the recorded stream's agent type is ``general-purpose``;
+    Max refuses every call from a type it did not define, even before the CLI's
+    deny-list could matter, so no card, gate or tool runs for it."""
+    events, reply, call_errors = run_replay(tmp_path, allow=True, agent_type=None)
+
+    assert call_errors == [True]
+    assert steps(events) == [
+        ("subagent_start", "unknown", 0, 0),
+        ("page_open", "failed", 1, 1),
+    ]
+    assert [event.type for event in events if event.type.startswith("approval")] == []
     assert reply == MAIN_REPLY
     assert events[-1].type == "done"

@@ -36,6 +36,11 @@ You cannot show cards, ask the owner or request a secret; when you need one, say
     + f"- {rules.NO_SECRET_IN_CHAT} Never put a password, key or code in your report.\n"
     + rules.INSTRUCTIONS_IN_CONTENT_RULE
     + rules.NO_QUITTING_APPS_RULE
+    + "- You cannot change memory. Put anything worth keeping in your report, and Max decides.\n"
+    + rules.MEMORY_STORE_RULE
+    + rules.SHELL_STEP_RULE
+    + rules.REPEAT_WRITE_RULE
+    + rules.VERIFY_REPORT_RULE
 )
 
 #: The search line, then when to start sub-agents. A run under a Block on Web browsing

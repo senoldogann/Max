@@ -58,7 +58,9 @@ def model_usage_tokens(line: JsonObject) -> tuple[int, int] | None:
     so it is exact where the ``assistant`` lines' snapshots undercount output (found in
     review 529 r1)."""
     models = json_object(line.get("modelUsage"))
-    if models is None:
+    # An empty dict is as good as none: returning (0, 0) would make a run with
+    # sub-agents report zero usage instead of its stream totals (review 529 r2).
+    if not models:
         return None
     input_tokens = output_tokens = 0
     for value in models.values():
