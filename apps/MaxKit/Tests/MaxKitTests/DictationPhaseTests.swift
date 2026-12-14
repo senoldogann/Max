@@ -57,7 +57,7 @@ final class DictationPhaseTests: XCTestCase {
     func testRecordingShowsVoiceLive() async {
         let capturing = FakeDictationCapturing()
         let session = makeSession(capturing: capturing)
-        session.isConnected = true
+        session.connection = .live
         XCTAssertEqual(session.avatarState, .idle)
 
         let tapToStart = Task { await session.toggleDictation() }

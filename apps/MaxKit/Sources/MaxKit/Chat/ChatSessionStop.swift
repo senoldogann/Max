@@ -26,12 +26,14 @@ extension ChatSession {
     /// the engine is retried with backoff; one the engine answers as already
     /// finished or unknown is done, since nothing is left to stop. Any other
     /// failure shows under the transcript of the chat that was stopped
-    /// whenever that chat is open when the failure arrives, and is logged
-    /// otherwise.
+    /// whenever that chat and run are open when the failure arrives, and
+    /// is logged otherwise. The in-flight stop names its run (task 430):
+    /// a second tap on the same run sends no second stop, and another
+    /// run's stop is never blocked by it.
     public func stopCurrentRun() async {
-        guard let runID = runningRunID, !isStoppingRun else { return }
-        isStoppingRun = true
-        defer { isStoppingRun = false }
+        guard let runID = runningRunID, stoppingRunID != runID else { return }
+        stoppingRunID = runID
+        defer { if stoppingRunID == runID { stoppingRunID = nil } }
         let stoppedConversationID = conversationID
         do {
             try await stopWithRetry(runID: runID)
@@ -39,9 +41,10 @@ extension ChatSession {
             if isConnectionError(error) {
                 await applyConnectionSignal(.unreachable, error: error, saveCache: true)
             } else if !isFinishedRun(error) {
-                // The owner opened another chat while the stop was retried:
-                // the failure belongs to the chat that was stopped.
-                guard conversationID == stoppedConversationID else {
+                // The owner opened another chat, or another run started,
+                // while the stop was retried: the failure belongs to the
+                // run that was stopped, not to what is open now.
+                guard conversationID == stoppedConversationID, runningRunID == runID else {
                     dropStaleLoad("stop", failure: error)
                     return
                 }
