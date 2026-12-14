@@ -132,7 +132,8 @@ final class DictationPhaseTests: XCTestCase {
             client: client,
             speaker: MutedSpeaker(),
             cacheStore: nil,
-            dictation: Dictation(capturing: capturing)
+            dictation: Dictation(capturing: capturing),
+            lastReached: nil
         )
     }
 }
