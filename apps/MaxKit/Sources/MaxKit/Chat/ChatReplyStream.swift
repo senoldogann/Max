@@ -52,7 +52,8 @@ func streaming(
     case .usage:
         // Token counts change nothing on screen and complete no segment.
         return ChatStreamStep(transcript: transcript, pending: pending)
-    case .started, .textDelta, .toolCall, .approvalRequested, .approvalResolved, .done, .error:
+    case .started, .textDelta, .toolCall, .approvalRequested, .approvalResolved,
+        .secretRequested, .secretResolved, .done, .error:
         break
     }
     let flushed = publishingPendingReply(pending, in: transcript)

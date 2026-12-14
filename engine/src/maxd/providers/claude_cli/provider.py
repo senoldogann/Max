@@ -15,6 +15,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, suppress
 from pathlib import Path
 
+from maxd.model_choice import ModelChoice
 from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, ProviderEvent
 from maxd.providers.claude_cli.parse import (
@@ -162,7 +163,11 @@ class ClaudeSubscriptionProvider:
         return version
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[ProviderEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
         prompt: str = build_prompt(messages)
@@ -183,7 +188,11 @@ class ClaudeSubscriptionProvider:
         prompt_file = _write_system_prompt_file(self._cwd, system_prompt)
         try:
             command = build_command(
-                self._executable, prompt_file, mcp.url if mcp else None, _built_in_tools(mcp)
+                self._executable,
+                prompt_file,
+                mcp.url if mcp else None,
+                _built_in_tools(mcp),
+                choice,
             )
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -194,7 +203,16 @@ class ClaudeSubscriptionProvider:
                 env=_child_env(mcp),
                 limit=_LINE_LIMIT_BYTES,
             )
-            logger.info("claude_run_started", extra={"pid": process.pid, "turns": len(messages)})
+            # The model and effort are the owner's choice, never a value guessed here.
+            logger.info(
+                "claude_run_started",
+                extra={
+                    "pid": process.pid,
+                    "turns": len(messages),
+                    "model": choice.model,
+                    "effort": choice.effort,
+                },
+            )
             try:
                 async with aclosing(self._events(process, prompt, mcp)) as events:
                     async for event in events:

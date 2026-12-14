@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response
-from pydantic import AwareDatetime, BaseModel, ValidationError
+from pydantic import AwareDatetime, BaseModel
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.idea_generation import IdeaGeneration
@@ -15,6 +15,7 @@ from maxd.api.run_launch import RunLauncher
 from maxd.engine_closing import EngineClosing
 from maxd.ideas.models import StoredIdea
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
+from maxd.ideas.store import IdeaStoreError
 from maxd.schedules.models import ProviderName as ScheduleProviderName
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import ProviderName as EngineProviderName
@@ -81,7 +82,7 @@ async def _off_loop[T](operation: Callable[[], T]) -> T:
     """Run one idea-file operation on a worker thread; its fsync never blocks the loop."""
     try:
         return await asyncio.to_thread(operation)
-    except (OSError, ValidationError):
+    except (OSError, IdeaStoreError):
         raise HTTPException(503, detail="Ideas are unavailable.") from None
 
 
@@ -171,7 +172,7 @@ def register_ideas(
             run_id = await ideas.refresh(ideas.clock.now())
         except EngineClosing:
             raise HTTPException(503, detail="engine is stopping") from None
-        except (OSError, ValidationError):
+        except (OSError, IdeaStoreError):
             raise HTTPException(503, detail="Ideas are unavailable.") from None
         except LocalTimeUnavailable as error:
             raise HTTPException(503, detail=str(error)) from None

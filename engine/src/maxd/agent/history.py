@@ -109,7 +109,7 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
     return "\n".join(lines)
 
 
-def _render(turn: HistoryTurn) -> ChatMessage:
+def render_turn(turn: HistoryTurn) -> ChatMessage:
     """One turn as the provider receives it, its tool record attached."""
     if turn.digest:
         return ChatMessage(turn.role, f"{turn.text}\n\n{_DIGEST_HEADER}\n{turn.digest}")
@@ -179,7 +179,7 @@ def build_history(
     if covered < 0:
         summary, summary_through = None, None
     remaining = list(turns[covered + 1 :])
-    rendered = [_render(turn) for turn in remaining]
+    rendered = [render_turn(turn) for turn in remaining]
 
     def total() -> int:
         head = len(_summary_message(summary).text) if summary else 0

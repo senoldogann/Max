@@ -12,15 +12,22 @@ struct ScheduleEditorSheet: View {
     let session: SchedulesSession
     /// The schedule being edited, or nil for a new one.
     let schedule: Schedule?
+    /// Opens the schedule's home chat (task 567); nil where the host
+    /// has no chat to open.
+    let onOpenChat: ((String) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ScheduleDraft
     @State private var saving = false
     @FocusState private var promptFocused: Bool
 
-    init(session: SchedulesSession, schedule: Schedule?) {
+    init(
+        session: SchedulesSession, schedule: Schedule?,
+        onOpenChat: ((String) -> Void)?
+    ) {
         self.session = session
         self.schedule = schedule
+        self.onOpenChat = onOpenChat
         let start: ScheduleDraft
         if let schedule {
             start = .editing(schedule, now: .now, calendar: .current)
@@ -45,6 +52,7 @@ struct ScheduleEditorSheet: View {
                         .accessibilityAddTraits(.isHeader)
                     promptCard
                     ScheduleTimingCard(draft: $draft, timeZone: timeZone)
+                    openChatButton
                     notes
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -100,6 +108,34 @@ struct ScheduleEditorSheet: View {
                 }
                 .disabled(!canSave)
             }
+        }
+    }
+
+    /// "Open chat" for the schedule's home chat, where its runs land
+    /// (task 567). Only a stored schedule on an engine with home
+    /// chats has one; a deleted home or an older engine offers none,
+    /// as today.
+    @ViewBuilder
+    private var openChatButton: some View {
+        if let conversationID = schedule?.conversationID,
+            session.engineHasScheduleHomeChat, let onOpenChat
+        {
+            Button {
+                onOpenChat(conversationID)
+            } label: {
+                HStack(spacing: 8) {
+                    MaxIcon.chat.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                    Text(localized("Open chat"))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(MaxSecondaryCapsuleStyle())
+            .accessibilityIdentifier("schedule-open-chat")
         }
     }
 

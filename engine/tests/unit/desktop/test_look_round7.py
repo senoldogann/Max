@@ -6,15 +6,9 @@ item group, a pressable row, a pressable text), so lists and tables whose
 items support ``AXPress`` fell to a full view. A pressable node now acts
 only when it holds no data, like any other holder of controls.
 
-The ``test_known_limit_…`` tests pin shapes the rule does not cover yet:
-a control of the changed item keeps its ref and is not printed. They pass
-today by design and show today's exact result, so task 396 (withdraw
-every ref the diff does not print) changes them on purpose.
+Task 396 withdraws the unprinted refs in the ``test_known_limit_…`` fixtures
+without increasing their diff sizes. The true window toolbar guard is unchanged.
 
-The eighth re-check measured how wide two of those limits are: a
-pressable "Delete" that shows text (a text button, a pressable group
-holding its own text) is carried like an item's own pressable text, and
-only bars directly in the window count toward the window's one bar.
 """
 
 from collections.abc import Callable
@@ -23,6 +17,7 @@ import pytest
 
 from maxd.desktop.view import AxNode, DesktopView, Presentation, present
 from maxd.desktop.view.nodes import INTERACTIVE_ROLES, ViewNode
+from support.desktop_refs import assert_act_refused
 from unit.desktop.test_look import view_of
 
 _ITEMS: int = 20
@@ -215,7 +210,7 @@ def test_known_limit_an_item_whose_text_is_itself_pressable() -> None:
     """Finding 1 (p1): in a pruned list whose items are two pressable
     texts, a pressable text is data, not an acting sibling, so the changed
     text prints alone and the item's second text keeps its ref unprinted.
-    Task 396 will withdraw that ref."""
+    Task 396 withdraws that ref."""
     shown, view = _look_twice(_pressable_texts)
 
     assert len(view.nodes) == 42
@@ -223,8 +218,9 @@ def test_known_limit_an_item_whose_text_is_itself_pressable() -> None:
     assert len(shown.text.splitlines()) == 2, shown.text
     assert "Invoice 99" in shown.text
     second: str = next(f"a{node.ref}" for node in view.nodes if node.key == _base(0) + 2)
-    assert second in shown.issued
+    assert second not in shown.issued
     assert f"[{second}]" not in shown.text
+    assert_act_refused(_pressable_texts("Invoice 0"), _pressable_texts("Invoice 99"), (second,))
 
 
 def _text_button(index: int) -> AxNode:
@@ -279,16 +275,19 @@ def test_known_limit_a_pressable_delete_that_shows_text(
     plain text and a pressable "Delete" that shows text (a web text
     button, or a pressable group holding its own text), that Delete is
     data, not an acting sibling, so the changed text prints alone and the
-    item's Delete keeps its ref unprinted. Task 396 will withdraw that
-    ref."""
-    shown, view = _look_twice(_items_with(delete))
+    item's unprinted Delete is withdrawn by task 396."""
+    build = _items_with(delete)
+    shown, view = _look_twice(build)
 
     assert len(view.nodes) == nodes
     assert shown.kind == "diff"
     assert len(shown.text.splitlines()) == 2, shown.text
     assert "Invoice 99" in shown.text
     kept: str = next(f"a{node.ref}" for node in view.nodes if node.key == _base(0) + 10)
-    assert _unshown(shown, view, range(_base(0), _base(1))) == (kept,)
+    assert kept not in shown.issued
+    assert f"[{kept}]" not in shown.text
+    assert not _unshown(shown, view, range(_base(0), _base(1)))
+    assert_act_refused(build("Invoice 0"), build("Invoice 99"), (kept,))
 
 
 def _hover_toolbar(first: str) -> AxNode:
@@ -327,8 +326,7 @@ def test_known_limit_an_item_toolbar_that_is_the_only_bar_at_window_level() -> N
     """Finding 2 (f): message 0's hover toolbar, pruned up to the window
     beside 20 labelled messages, is the window's only bar, so it is taken
     to act on the selection; the changed message prints alone and the
-    toolbar's Delete and Reply keep their refs unprinted. Task 396 will
-    withdraw those refs."""
+    toolbar's unprinted Delete and Reply are withdrawn by task 396."""
     shown, view = _look_twice(_hover_toolbar)
 
     assert len(view.nodes) == 44
@@ -339,7 +337,8 @@ def test_known_limit_an_item_toolbar_that_is_the_only_bar_at_window_level() -> N
         f"a{node.ref}" for node in view.nodes if node.key in (_base(0) + 10, _base(0) + 11)
     )
     assert len(controls) == 2
-    assert all(ref in shown.issued and f"[{ref}]" not in shown.text for ref in controls)
+    assert all(ref not in shown.issued and f"[{ref}]" not in shown.text for ref in controls)
+    assert_act_refused(_hover_toolbar("Invoice 0"), _hover_toolbar("Invoice 99"), controls)
 
 
 def _toolbar_and_nested_tab_group(first: str) -> AxNode:

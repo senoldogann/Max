@@ -242,7 +242,7 @@ def test_expanding_a_region_with_dense_sub_regions_returns_its_skeleton() -> Non
     assert expanded.expandable > shown.expandable
 
 
-def test_a_repeat_look_returns_a_marked_diff_and_keeps_unchanged_refs() -> None:
+def test_a_repeat_look_withdraws_unprinted_refs_in_a_changed_region() -> None:
     view, refs = dense()
     first: Presentation = present(view, None, False, frozenset(), frozenset())
     expanded: Presentation | None = expand_presentation(
@@ -275,9 +275,11 @@ def test_a_repeat_look_returns_a_marked_diff_and_keeps_unchanged_refs() -> None:
     assert shown.text.startswith("# changed since your previous look: 2 new/changed lines")
     assert '"Inbox (3)"' in shown.text
     assert "Sender 42" not in shown.text
-    # Refs issued by the expansion whose lines did not change stay actable;
-    # the changed line is actable from the diff itself.
-    assert expanded.issued <= shown.issued
+    # The selection-independent toolbar and other pane survive, but the
+    # untouched rows of the changed sidebar stay withdrawn until printed.
+    assert first.issued - {region_ref(first, "Mailboxes")} <= shown.issued
+    assert expanded.issued - shown.issued == shown.withdrawn
+    assert shown.withdrawn
     assert shown.expandable == expanded.expandable
 
 

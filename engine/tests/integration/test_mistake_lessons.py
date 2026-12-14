@@ -13,6 +13,7 @@ from maxd.agent.prompt import base_system_prompt, build_system_prompt
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, ProviderEvent, TextDelta, ToolCall
 from maxd.providers.scripted import ScriptedProvider, load_script
 from support.policy_fixture import PolicyFixture
@@ -70,7 +71,7 @@ def test_a_correction_saves_one_lesson_inside_the_memory_fence(tmp_path: Path) -
     provider = ScriptedProvider(load_script(_script(tmp_path)), fixture.gate, fixture.tokens)
 
     async def scenario() -> tuple[list[ProviderEvent], list[ToolResult]]:
-        events = [event async for event in provider.stream(_CORRECTION, system, None)]
+        events = [event async for event in provider.stream(_CORRECTION, system, None, CLI_DEFAULT)]
         results: list[ToolResult] = []
         for event in events:
             if isinstance(event, ToolCall):

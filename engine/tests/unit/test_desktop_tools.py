@@ -20,7 +20,7 @@ from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 class Driver:
@@ -67,6 +67,11 @@ class Driver:
         if self.restore_error is not None:
             raise self.restore_error
         return self.restore_to
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]

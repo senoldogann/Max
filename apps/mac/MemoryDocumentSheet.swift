@@ -6,11 +6,7 @@ import SwiftUI
 /// MaxKit, shared with the iOS profile segment.
 struct MemoryDocumentSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var session: MemoryDocumentSession
-
-    init(file: MemoryDocumentFile, client: MaxClient) {
-        _session = State(initialValue: MemoryDocumentSession(file: file, client: client))
-    }
+    let session: MemoryDocumentSession
 
     var body: some View {
         MemoryDocumentEditor(session: session) { dismiss() }

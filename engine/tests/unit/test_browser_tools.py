@@ -16,7 +16,7 @@ from maxd.browser.view import BrowserView
 from maxd.memory import MemoryFiles
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 _CLOSED = "Target page, context or browser has been closed"
 
 

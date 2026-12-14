@@ -25,6 +25,7 @@ from maxd.api.text_job import TextJobInvalid
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -92,11 +93,14 @@ class RunPlan:
     queued, so a queued chat reads the files and the clock at its turn.
     ``prompt_version`` is the system prompt version a run built on Max's own
     prompt records then; a run on its own prompt (tidy, ideas) has none.
+    ``choice`` is the model and effort this run asks for: the settings value,
+    or the schedule's own override.
     """
 
     prompt: Callable[[], ProviderPrompt]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
+    choice: ModelChoice
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
     #: A chat or scheduled run stores a digest of its tool calls and their
@@ -226,7 +230,7 @@ async def stream_run(
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
-    events = provider.stream(prompt.history, prompt.system, mcp)
+    events = provider.stream(prompt.history, prompt.system, mcp, plan.choice)
     cleanup = (
         aclosing(cast(AsyncGenerator[ProviderEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)

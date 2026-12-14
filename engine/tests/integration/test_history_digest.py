@@ -15,6 +15,7 @@ import httpx
 
 from maxd.agent.history import HISTORY_BUDGET_CHARS
 from maxd.api import create_app
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -41,8 +42,13 @@ class ToolFactProvider:
         self.histories: list[list[ChatMessage]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[ProviderEvent]:
+        del choice
         self.histories.append(messages)
         asked = owner_text(messages[-1])
         if asked == "find the gate code":

@@ -21,7 +21,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from support.gates import FullAutoGate
 
-RUN = RunContext("fixture", "full_auto", None)
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 PAGE = """<!doctype html><title>Upload</title>
@@ -54,6 +54,11 @@ class _NoDesktop:
 
     def restore_focus(self) -> str | None:
         return None
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]

@@ -13,5 +13,10 @@
 			</array>
 		</dict>
 	</array>
+	<key>NSUserActivityTypes</key>
+	<array>
+		<string>dev.senoldogan.max.chat</string>
+		<string>dev.senoldogan.max.screen</string>
+	</array>
 </dict>
 </plist>

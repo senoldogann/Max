@@ -1,0 +1,36 @@
+{
+  "name": "browser_extract",
+  "description": "Read records out of the current page by a CSS spec: 'records' picks the rows (empty for the whole page) and 'fields' maps each name to a CSS selector, or 'selector@attribute'. A password, one-time-code or card field is never read.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "records": {
+        "default": "",
+        "maxLength": 200,
+        "title": "Records",
+        "type": "string"
+      },
+      "fields": {
+        "additionalProperties": {
+          "type": "string"
+        },
+        "maxProperties": 20,
+        "minProperties": 1,
+        "title": "Fields",
+        "type": "object"
+      },
+      "limit": {
+        "default": 20,
+        "maximum": 50,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "fields"
+    ],
+    "title": "_Extract",
+    "type": "object"
+  }
+}

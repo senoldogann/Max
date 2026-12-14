@@ -42,7 +42,41 @@
         func testWindowContentKeepsTheOfflineLineToTheFloor() {
             let wrapped = size(of: offlineLine.windowContent(floor), in: .zero).height
             XCTAssertEqual(wrapped, floor)
-            XCTAssertGreaterThan(size(of: offlineLine, in: .zero).height, wrapped)
+            // Since the row caps its sentence at two lines (task 570), the
+            // offline line alone no longer outgrows the floor at zero width;
+            // before the cap it did, and pushed the composer below the window.
+            XCTAssertLessThanOrEqual(size(of: offlineLine, in: .zero).height, wrapped)
+        }
+
+        /// The offline row itself, measured at zero width, stays the height
+        /// it has in the window: its sentence is capped at the two lines it
+        /// takes at the column's width, so it cannot wrap a word per line
+        /// into the detail column's minimum height. Found by the Mac UI
+        /// tests on CI run 49242818033 (PR #432): patch 771 capped the
+        /// window content's own report and the frames did not move, so the
+        /// inflated minimum height reaches the split view through the bar's
+        /// children, not through that report.
+        func testOfflineRowKeepsItsHeightAtZeroWidth() {
+            let row = ChatOfflineRow(
+                notice: "Max is not reachable. You are reading the history saved now.",
+                isRetrying: false,
+                onRetry: {}
+            )
+            XCTAssertLessThanOrEqual(size(of: row, in: .zero).height, 64)
+        }
+
+        /// The empty composer with the long offline placeholder, measured
+        /// at zero width, stays one line tall for the same reason: the
+        /// placeholder is one line while the draft is empty, so it cannot
+        /// wrap into the field's five lines in a minimum-size measurement
+        /// (CI run 49242818033, PR #432).
+        func testEmptyComposerKeepsItsHeightAtZeroWidth() {
+            let composer = Composer(
+                text: .constant(""),
+                placeholder: localized("Offline. Sends when Max is back."),
+                onSend: {}, onMic: {}, onStop: nil, dictation: .idle
+            )
+            XCTAssertLessThanOrEqual(size(of: composer, in: .zero).height, 56)
         }
 
         func testWindowContentFillsTheWindow() {
@@ -55,6 +89,47 @@
             let infinite = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
             XCTAssertEqual(size(of: bounded.windowContent(floor), in: infinite), CGSize(width: 700, height: 500))
             XCTAssertEqual(size(of: bounded, in: infinite), CGSize(width: 700, height: 500))
+        }
+
+        /// A zero width with no height asked for is the same minimum
+        /// measurement as the zero proposal, so it gets the floor too, not
+        /// the height the content fitted wrapped at zero width. Found by
+        /// the Mac UI tests `testOfflineHistoryStaysWritable` and
+        /// `testOfflineLiveNoticesKilledMaxd` on CI run 49207931776
+        /// (PR #432): the window stayed 674 pt tall, its content laid out
+        /// about 180 pt taller, and the offline composer field sat at
+        /// y 842, below the window, so it could not be clicked.
+        func testWindowContentKeepsAZeroWidthMeasurementToTheFloor() {
+            let fitted = CGSize(width: 700, height: 854)
+            let reported = MaxWindowContent.reportedSize(
+                proposal: ProposedViewSize(width: 0, height: nil), fitted: fitted, minHeight: floor
+            )
+            XCTAssertEqual(reported, CGSize(width: 700, height: floor))
+        }
+
+        /// The other proposals keep their answers: a finite height fills
+        /// it, the ideal and maximum proposals keep the fitted size.
+        func testWindowContentReportedSizeForTheOtherProposals() {
+            let fitted = CGSize(width: 700, height: 854)
+            XCTAssertEqual(
+                MaxWindowContent.reportedSize(
+                    proposal: ProposedViewSize(width: 1024, height: 674), fitted: fitted, minHeight: floor
+                ),
+                CGSize(width: 700, height: 674)
+            )
+            XCTAssertEqual(
+                MaxWindowContent.reportedSize(
+                    proposal: ProposedViewSize(width: nil, height: nil), fitted: fitted, minHeight: floor
+                ),
+                fitted
+            )
+            XCTAssertEqual(
+                MaxWindowContent.reportedSize(
+                    proposal: ProposedViewSize(width: .infinity, height: .infinity),
+                    fitted: fitted, minHeight: floor
+                ),
+                fitted
+            )
         }
 
         /// An unspecified proposal (the window's ideal size) gets what the

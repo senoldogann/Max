@@ -19,10 +19,12 @@ from maxd.api.run_stream import owner_prompt as owner_prompt
 from maxd.api.run_stream import persist_event as persist_event
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
+from maxd.ideas.store import IdeaStoreError
 from maxd.providers.base import Done, Error, Provider
 from maxd.rich_items import stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
+from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
@@ -107,8 +109,9 @@ async def execute_run(
     notify: "PushNotifier | None",
     owner_visible: bool,
     finalize: FinalizeRun,
+    secret_broker: SecretBroker | None = None,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = RunOutcome(Error("unavailable", reason), "")
@@ -136,6 +139,8 @@ async def execute_run(
             outcome = RunOutcome(Error("transient", "provider failed"), "")
         finally:
             broker.end_run(run.run_id)
+            if secret_broker is not None:
+                secret_broker.end_run(run.run_id)
     desktop_failure = failure is not None and failure.desktop
     outcome, finalized, schedule_failures = await _commit_shielded(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
@@ -253,7 +258,7 @@ async def _finish_private_reply(
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run_id})
         return RunOutcome(Error("malformed", str(error)), "")
-    except OSError as error:
+    except (OSError, IdeaStoreError) as error:
         logger.error(
             "text_job_commit_failed",
             extra={"run_id": run_id, "error": type(error).__name__},

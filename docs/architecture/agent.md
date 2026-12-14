@@ -69,7 +69,7 @@
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
-  calls and short results are stored as a digest with its assistant message (migration 22) and
+  calls and short results are stored as a digest with its assistant message (migration 26) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the
   prompt names as data, not instructions. The digest is engine-internal: the API never sends it,
   and private runs (memory tidy, text jobs) never store one, because their tool results can hold
@@ -84,7 +84,9 @@
   permission policy (see [Permissions](../permissions.md)). The gate reads the policy on
   every check: an explicit Ask or Block applies in every mode, Full Auto included,
   while Inherit follows the mode. Block refuses without asking; Ask pauses for a
-  decision.
+  decision. Each check, and the per-step `live` re-check inside a multi-step act,
+  reads the policy and the run state in one statement on one connection, off the
+  event loop, so a locked database waits in a thread instead of holding the loop.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text

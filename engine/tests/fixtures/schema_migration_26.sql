@@ -7,6 +7,10 @@ CREATE INDEX approvals_run_status ON approvals(run_id, status);
 -- index approvals_status_created on approvals
 CREATE INDEX approvals_status_created ON approvals(status, created_at);
 
+-- index conversations_kind_title_kind on conversations
+CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+
 -- index messages_conversation_created on messages
 CREATE INDEX messages_conversation_created
         ON messages(conversation_id, created_at, id);
@@ -40,6 +44,14 @@ CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
 -- index schedules_goal_id on schedules
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
 
+-- index secret_request_once_pending on secret_requests
+CREATE UNIQUE INDEX secret_request_once_pending
+        ON secret_requests(run_id) WHERE status = 'pending';
+
+-- index secret_requests_status_created on secret_requests
+CREATE INDEX secret_requests_status_created
+        ON secret_requests(status, created_at);
+
 -- index sqlite_autoindex_approvals_1 on approvals
 -- (implicit);
 
@@ -65,6 +77,9 @@ CREATE INDEX schedules_goal_id ON schedules(goal_id);
 -- (implicit);
 
 -- index sqlite_autoindex_schedules_1 on schedules
+-- (implicit);
+
+-- index sqlite_autoindex_secret_requests_1 on secret_requests
 -- (implicit);
 
 -- index sqlite_autoindex_vault_entries_1 on vault_entries
@@ -110,7 +125,8 @@ CREATE TABLE conversations (
         created_at TEXT NOT NULL
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
-        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, history_summary TEXT, history_summary_through TEXT);
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT);
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -140,7 +156,8 @@ CREATE TABLE messages (
         role TEXT NOT NULL,
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
-    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, tool_digest TEXT);
+    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT);
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (
@@ -229,11 +246,33 @@ CREATE TABLE schedules (
         enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
         last_slot TEXT,
         created_at TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0
-        CHECK (consecutive_failures >= 0),
+        CHECK (consecutive_failures >= 0), model TEXT
+        CHECK (model IS NULL OR length(model) <= 100), effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
             OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)
         )
+    );
+
+-- table secret_requests on secret_requests
+CREATE TABLE secret_requests (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        label TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        site TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('password', 'api_key', 'code')),
+        status TEXT NOT NULL
+            CHECK (status IN ('pending', 'saved', 'cancelled', 'expired')),
+        entry_ref TEXT,
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id),
+        decided_credential_kind TEXT
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof')),
+        CHECK ((status = 'saved') = (entry_ref IS NOT NULL))
     );
 
 -- table sqlite_sequence on sqlite_sequence

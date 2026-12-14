@@ -33,6 +33,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalRequest
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -41,6 +42,7 @@ from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, Run, RunStore, connect
 from maxd.store.activity import ActivityStore
 from maxd.store.approvals import ApprovalStore
+from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
@@ -75,7 +77,11 @@ class _FakeProvider:
         return ToolResult("sent in fixture", False)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)
@@ -124,6 +130,10 @@ def _seed_scheduled_run(settings: Settings, prompt: str = "Check the inbox") -> 
         ),
     )
     assert record is not None
+    # Stored queued in its home chat (task 566); claim it so the run
+    # is running, as a claimed scheduled run is.
+    claimed = claim_next_chat_message(settings.database_path, record.conversation_id)
+    assert claimed is not None and claimed.id == record.id
     return record.id
 
 

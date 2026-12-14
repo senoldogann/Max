@@ -13,7 +13,11 @@ No file I/O of an upload path runs on the event loop: resolving, stating,
 re-spelling and reading all run on one dedicated single-worker executor
 under a named timeout, because a macOS privacy (TCC) dialog can block the
 syscall until the owner answers. One worker means at most one thread can
-be stuck that way; a call queued behind it times out the same way.
+be stuck that way. A call that times out leaves its worker in the syscall
+until it returns (task 383): that stuck call is remembered and counted in
+the log, later uploads are refused naming it instead of queueing behind
+it for another generic timeout, and the refusal ends by itself when the
+stuck call returns. No thread is killed and no other path reads the file.
 """
 
 import asyncio
@@ -23,10 +27,13 @@ import mimetypes
 import os
 import stat
 import sys
+import threading
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future as ConcurrentFuture
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
+from typing import cast
 
 from playwright.async_api import FilePayload
 
@@ -59,8 +66,51 @@ TIMED_OUT = (
     "browser_upload again."
 )
 
+#: What the model is told when an earlier upload call is still stuck in its
+#: syscall after timing out, so this call was not even started (task 383).
+STUCK = (
+    "Max cannot upload yet: an earlier upload file check or read is still "
+    "stuck, most likely waiting for the owner to allow access on the Mac. "
+    "Uploads work again once that earlier call returns; ask the owner to "
+    "check the Mac, then call browser_upload again."
+)
+
 #: The one thread every upload file check and read runs on (see module doc).
 _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="max-upload-file")
+
+#: Upload calls that timed out while their worker is still in its syscall,
+#: by the future that finishes when the worker finally returns (task 383).
+#: Module level, like the executor: a new adapter must not queue behind a
+#: stuck call it does not know about. Counts only, never paths, in the log.
+_STUCK: set[ConcurrentFuture[object]] = set()
+_STUCK_LOCK = threading.Lock()
+
+
+def stuck_upload_calls() -> int:
+    """How many timed-out upload calls still hold the one worker."""
+    with _STUCK_LOCK:
+        _STUCK.difference_update({call for call in _STUCK if call.done()})
+        return len(_STUCK)
+
+
+def _remember_stuck[T](call: ConcurrentFuture[T]) -> int:
+    """Count ``call`` as stuck until it returns; the count after adding it."""
+    if call.done():
+        return stuck_upload_calls()
+    with _STUCK_LOCK:
+        _STUCK.add(cast(ConcurrentFuture[object], call))
+        count = len(_STUCK)
+    call.add_done_callback(_stuck_returned)
+    return count
+
+
+def _stuck_returned[T](call: ConcurrentFuture[T]) -> None:
+    with _STUCK_LOCK:
+        _STUCK.discard(cast(ConcurrentFuture[object], call))
+        count = len(_STUCK)
+    if count == 0:
+        _LOG.info("upload_file_stuck_cleared", extra={"stuck_count": 0})
+
 
 type _ReadWork = Callable[[Sequence[NamedFile], int], list[FilePayload] | str]
 
@@ -291,10 +341,29 @@ class UploadFiles:
         return plan
 
     async def _off_loop[T](self, work: Callable[[], T], timeout_s: float) -> T | str:
-        loop = asyncio.get_running_loop()
+        stuck = stuck_upload_calls()
+        if stuck:
+            # Refuse at once, naming the stuck earlier call, instead of
+            # queueing behind it for another generic timeout (task 383).
+            _LOG.warning("upload_file_stuck_refused", extra={"stuck_count": stuck})
+            return STUCK
+        # The concurrent future, not the loop's wrapper: it is done when
+        # the worker returns even if this loop has since closed, which is
+        # what clears the stuck state (task 383).
+        call = _EXECUTOR.submit(work)
         try:
-            return await asyncio.wait_for(loop.run_in_executor(_EXECUTOR, work), timeout_s)
+            return await asyncio.wait_for(asyncio.shield(asyncio.wrap_future(call)), timeout_s)
         except TimeoutError as error:
-            # The error type only: never a path, a name or file contents.
-            _LOG.warning("upload_file_check_timed_out", extra={"error": type(error).__name__})
+            # The worker stays in its syscall; remember it so later calls
+            # are refused by name until it returns. The error type and the
+            # stuck count only: never a path, a name or file contents.
+            count = _remember_stuck(call)
+            _LOG.warning(
+                "upload_file_check_timed_out",
+                extra={"error": type(error).__name__, "stuck_count": count},
+            )
             return TIMED_OUT
+        except asyncio.CancelledError:
+            # A cancelled caller leaves the same stuck worker behind.
+            _remember_stuck(call)
+            raise
