@@ -1929,6 +1929,22 @@
         }
       }
     },
+    "Couldn’t load Soul and Memory" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load Soul and Memory"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh ve Hafıza yüklenemedi"
+          }
+        }
+      }
+    },
     "Couldn’t load the new version. Your draft is still here." : {
       "localizations" : {
         "en" : {
@@ -4101,6 +4117,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hafta sonu"
+          }
+        }
+      }
+    },
+    "What Max knows" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What Max knows"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in bildikleri"
           }
         }
       }
@@ -8643,6 +8675,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max bu dosyayı değiştirdi. Tekrar dene."
+          }
+        }
+      }
+    },
+    "Who Max is" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Who Max is"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max kimdir"
           }
         }
       }
