@@ -5,7 +5,7 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Engine, Reports and Setup, follow after a separator.
+/// Mac-only built sections, Engine, Claude, Reports and Setup, follow after a separator.
 /// Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
@@ -93,6 +93,11 @@ struct MacSettingsView: View {
         case .engine:
             connected { client, token in
                 MacEngineSettingsPane(client: client)
+                    .id(token)
+            }
+        case .claude:
+            connected { client, token in
+                MacClaudeSettingsPane(client: client)
                     .id(token)
             }
         case .about:
