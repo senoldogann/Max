@@ -68,6 +68,9 @@ class _Driver:
         self.applied.append("restore_focus")
         return None
 
+    def prepare_app(self, snapshot: Snapshot, step: Step) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
+
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Send", ()),

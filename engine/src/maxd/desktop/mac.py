@@ -20,7 +20,7 @@ from maxd.desktop.apps import (
     refusal_message,
     same_bundle,
 )
-from maxd.desktop.ax import AX, Walk, app_element, attribute, read_node, set_timeout
+from maxd.desktop.ax import AX, Walk, app_element, attribute, set_timeout
 from maxd.desktop.focus import (
     bring_forward_needed,
     max_pids,
@@ -29,6 +29,7 @@ from maxd.desktop.focus import (
     targets_max,
 )
 from maxd.desktop.front import FrontmostApp, RunningAppClass, WindowList
+from maxd.desktop.guard import guard_control, require_no_secure_focus
 from maxd.desktop.input import Step
 from maxd.desktop.launch import (
     Apps,
@@ -37,7 +38,8 @@ from maxd.desktop.launch import (
     WorkspaceClass,
     activate,
 )
-from maxd.desktop.native_input import Events, click, keyboard, scroll
+from maxd.desktop.menus import choose_menu_item, select_option
+from maxd.desktop.native_input import Events, click, keyboard, scroll, send_chord
 from maxd.desktop.opening import open_resolved
 from maxd.desktop.protected import (
     PROTECTED_INPUT_DENIED,
@@ -53,8 +55,10 @@ from maxd.desktop.service import (
     PreparedControl,
     ResolvedApp,
     Snapshot,
+    whole_app_identity,
 )
 from maxd.desktop.view import AxNode, label_of
+from maxd.desktop.windows import read_tree, settle
 
 _LOG = logging.getLogger(__name__)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
@@ -63,8 +67,6 @@ _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{1,199}\Z")
 FOCUS_SETTLE_SECONDS = 1.0
 #: How long an open step's app may take to come to the front once it runs.
 OPEN_SETTLE_SECONDS = 5.0
-_MODAL_ROLES = frozenset({"AXSheet", "AXDialog"})
-_MODAL_SUBROLES = frozenset({"AXDialog", "AXSystemDialog", "AXFloatingWindow"})
 _NOT_RUNNING = "This Mac app is not running. Open it with an open step first."
 
 
@@ -82,6 +84,8 @@ class MacDriver:
         # The app the owner had in front, and the app this driver
         # activated, while a focus step's batch runs (task 138).
         self._restore_to: tuple[AppInfo, str] | None = None
+        # Apps asked once to build their accessibility tree (Electron).
+        self._woken: set[int] = set()
 
     def _interfaces(self) -> tuple[AX, Events, DisplayAPI, Apps, Front]:
         if self._native is None:
@@ -157,16 +161,24 @@ class MacDriver:
         if app is not None and not same_bundle(bundle, app):
             raise DesktopError("This Mac app is no longer available. Look again.")
         root = app_element(ax, pid)
-        window = attribute(ax, root, "AXFocusedWindow") or attribute(ax, root, "AXMainWindow")
-        if window is None:
-            raise DesktopError("No accessible window is open in this Mac app.")
+        self._wake(ax, root, pid)
         walk = Walk(ax, self._keys if pid == self._pid else {}, self._next_key)
-        node = walk.branch(window, 0)
-        if node is None:
-            raise DesktopError("The Mac app did not return an accessible window.")
+        node = read_tree(ax, root, walk)
         self._pid, self._keys, self._elements = pid, walk.keys, walk.elements
         self._next_key = walk.next_key
         return Snapshot(bundle, pid, node, walk.truncated)
+
+    def _wake(self, ax: AX, root: object, pid: int) -> None:
+        """On the first look at an app, ask Electron to build its accessibility tree.
+
+        Electron builds it lazily, on AXManualAccessibility; other apps
+        refuse the attribute, and only an app that took it is waited on.
+        """
+        if pid in self._woken:
+            return
+        self._woken.add(pid)
+        if ax.AXUIElementSetAttributeValue(root, "AXManualAccessibility", True) == 0:
+            settle(ax, pid)
 
     def _live_front(self, frontmost: Front) -> AppInfo:
         """The live front app; fails closed when none can be read."""
@@ -309,38 +321,6 @@ class MacDriver:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         return running
 
-    def _guard(self, ax: AX, root: object, element: object, expected: AxNode) -> AxNode:
-        focused = attribute(ax, root, "AXFocusedUIElement")
-        if focused is not None and attribute(ax, focused, "AXSubrole") == "AXSecureTextField":
-            raise DesktopError(
-                "Mac desktop control is unavailable while a secure field is focused."
-            )
-        window = attribute(ax, root, "AXFocusedWindow")
-        if window is None or attribute(ax, window, "AXSubrole") in _MODAL_SUBROLES:
-            raise DesktopError("Handle the Mac dialog yourself before continuing.")
-        here: object | None = element
-        for _ in range(25):
-            if here is None:
-                break
-            if (
-                attribute(ax, here, "AXRole") in _MODAL_ROLES
-                or attribute(ax, here, "AXSubrole") in _MODAL_SUBROLES
-            ):
-                raise DesktopError("Handle the Mac dialog yourself before continuing.")
-            if here == window:
-                break
-            here = attribute(ax, here, "AXParent")
-        if here != window:
-            raise DesktopError("This Mac control is no longer in the focused window.")
-        node = read_node(ax, element, expected.key, False)
-        if (
-            node.secure()
-            or not node.enabled
-            or (node.subrole, node.frame) != (expected.subrole, expected.frame)
-        ):
-            raise DesktopError(DESKTOP_TARGET_CHANGED)
-        return node
-
     def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
         ax, events, _, apps, frontmost = self._interfaces()
         # Max may not drive itself. The target app may sit behind other
@@ -357,7 +337,7 @@ class MacDriver:
             raise DesktopError("This Mac control is no longer available. Look again.")
         element, expected = found
         root = app_element(ax, snapshot.pid)
-        node = self._guard(ax, root, element, expected)
+        node = guard_control(ax, root, element, expected)
 
         def perform() -> None:
             # Right before native input, whatever was approved earlier:
@@ -371,7 +351,39 @@ class MacDriver:
                 click(ax, events, snapshot.pid, element, node)
             elif step.action == "scroll" and step.delta is not None:
                 scroll(ax, events, snapshot.pid, element, node, step.delta)
+            elif step.action == "select" and step.option is not None:
+                select_option(ax, element, node, step.option)
             else:
                 keyboard(ax, events, snapshot.pid, root, element, node, step)
+            settle(ax, snapshot.pid)
 
         return PreparedControl(ActionIdentity(bundle, node.role, label_of(node), ()), perform)
+
+    def prepare_app(self, snapshot: Snapshot, step: Step) -> PreparedControl:
+        """A menu or key_combo step on the looked-at app, under prepare's checks."""
+        ax, events, _, apps, frontmost = self._interfaces()
+        front = self._live_front(frontmost)
+        current = self._target_app(apps, frontmost, snapshot)
+        bundle = self._bundle(current)
+        self._require_not_max(front, current)
+        if app_refused(bundle):
+            raise DesktopError(PROTECTED_INPUT_DENIED)
+        root = app_element(ax, snapshot.pid)
+        require_no_secure_focus(ax, root)
+
+        def perform() -> None:
+            owner = self._live_front(frontmost)
+            self._require_not_max(owner, current)
+            self._require_not_protected(ax, root, bundle)
+            require_no_secure_focus(ax, root)
+            if bring_forward_needed(owner.bundle_id, bundle, MAX_BUNDLE_IDS):
+                self._bring_forward(apps, frontmost, owner, current)
+            if step.action == "menu" and step.path is not None:
+                choose_menu_item(ax, root, step.path)
+            elif step.action == "key_combo" and step.key is not None:
+                send_chord(events, snapshot.pid, step.key)
+            else:
+                raise DesktopError("This desktop step needs a reference.")
+            settle(ax, snapshot.pid)
+
+        return PreparedControl(whole_app_identity(bundle, step), perform)

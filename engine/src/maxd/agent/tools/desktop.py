@@ -52,7 +52,10 @@ class DesktopTools:
                         "desktop_act",
                         "Act on Mac refs from desktop_look. Batch up to 25 steps. "
                         "open starts an app by bundle ID or name; focus brings a running one "
-                        "forward. Send a risky step, open or focus on its own. Max itself, "
+                        'forward. menu presses a menu bar path such as ["File", "Save As…"]; '
+                        "key_combo sends a shortcut such as cmd+s to the app; select picks an "
+                        "option in a popup ref. Click a dialog's button to answer it. "
+                        "Send a risky step, open or focus on its own. Max itself, "
                         "password managers and system agents are refused.",
                         _Act,
                     ),
@@ -92,16 +95,7 @@ class DesktopTools:
             return ToolResult("The desktop could not be read.", True)
 
     def _tool_target(self, target: Target, step: Step) -> ToolTarget:
-        node = target.node
-        return ToolTarget(
-            "",
-            step.action,
-            node.role if node else None,
-            node.label if node else target.name,
-            app_bundle_id=target.app,
-            key=step.key,
-            text=step.text,
-        )
+        return gate_target(target, step)
 
     def _restore_failed(self, focused: str | None, error: Exception) -> str:
         """Say that the restore failed in the step text; never fail the call."""
@@ -208,6 +202,32 @@ class DesktopTools:
         except Exception as error:
             return _failed(error, 0, None)
         return await self._apply(targets, steps, decisions)
+
+
+def gate_target(target: Target, step: Step) -> ToolTarget:
+    """What the gate classifies and the approval card shows for one step.
+
+    A key_combo is a key press on the app as a whole, so the classifier's
+    rules for Return and Cmd+R apply to it unchanged; a menu step is a
+    press on its last menu item; a select names the option it picks.
+    """
+    node = target.node
+    if step.action == "key_combo":
+        return ToolTarget("", "press", app_bundle_id=target.app, key=step.key)
+    if step.action == "menu" and step.path is not None:
+        return ToolTarget("", "menu", "AXMenuItem", step.path[-1], app_bundle_id=target.app)
+    name = node.label if node else target.name
+    if step.action == "select" and step.option is not None:
+        name = f"{name}: {step.option}" if name else step.option
+    return ToolTarget(
+        "",
+        step.action,
+        node.role if node else None,
+        name,
+        app_bundle_id=target.app,
+        key=step.key,
+        text=step.text,
+    )
 
 
 def focus_note(focused: str | None, restored: str | None) -> str | None:
