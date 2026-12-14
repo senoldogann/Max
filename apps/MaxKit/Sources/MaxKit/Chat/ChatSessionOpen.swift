@@ -48,6 +48,7 @@ extension ChatSession {
                 return round.server
             }
             engineHasQueue = info.chatQueue == true
+            enginePushAvailable = info.pushAvailable
         }
         guard applies(ticket) else {
             dropStaleLoad("start", failure: staleStartFailure(round))

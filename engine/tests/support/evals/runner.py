@@ -171,6 +171,7 @@ def _append_child_env(mcp: McpConnection | None) -> dict[str, str]:
     env = {key: value for key, value in os.environ.items() if key not in hidden}
     env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
     if mcp is not None:
+        env["ENABLE_TOOL_SEARCH"] = "true"
         env[MCP_TOKEN_ENV] = mcp.token
         env["MCP_TOOL_TIMEOUT"] = str(MCP_WAIT_MS)
         bypass = ",".join(["127.0.0.1", env.get("NO_PROXY", "")]).strip(",")

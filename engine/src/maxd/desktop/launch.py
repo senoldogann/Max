@@ -14,7 +14,6 @@ its Info.plist, and ``choose_installed`` decides.
 import logging
 import plistlib
 import subprocess
-import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -35,7 +34,6 @@ from maxd.desktop.apps import (
     launch_arguments,
     launch_with_retry,
     parse_lsappinfo,
-    same_bundle,
     wait_until,
 )
 from maxd.desktop.ax import AX, app_element, attribute
@@ -155,17 +153,15 @@ class LaunchServices:
         return parse_lsappinfo(done.stdout)
 
     def installed(self, selector: str) -> tuple[InstalledApp, ...]:
-        """Every installed copy ``selector`` names, launching nothing."""
+        """Every installed copy ``selector`` names, launching nothing.
+
+        A selector shaped like a bundle ID with no copy is tried as a name
+        too: ``draw.io`` is an app name with a dot in it.
+        """
         if is_bundle_id(selector):
-            urls = self._workspace.sharedWorkspace().URLsForApplicationsWithBundleIdentifier_(
-                selector
-            )
-            paths = [path for path in (url.path() for url in urls or ()) if path]
-            found = [installed_at(path) for path in paths]
-            _log_unreadable(
-                [path for path, app in zip(paths, found, strict=True) if app is None], self._home
-            )
-            return tuple(app for app in found if app is not None)
+            by_id = self._by_bundle_id(selector)
+            if by_id:
+                return by_id
         found = self._named(selector)
         if found:
             return found
@@ -175,6 +171,15 @@ class LaunchServices:
         if path and app is None:
             _log_unreadable([path], self._home)
         return (app,) if app is not None else ()
+
+    def _by_bundle_id(self, bundle_id: str) -> tuple[InstalledApp, ...]:
+        urls = self._workspace.sharedWorkspace().URLsForApplicationsWithBundleIdentifier_(bundle_id)
+        paths = [path for path in (url.path() for url in urls or ()) if path]
+        found = [installed_at(path) for path in paths]
+        _log_unreadable(
+            [path for path, app in zip(paths, found, strict=True) if app is None], self._home
+        )
+        return tuple(app for app in found if app is not None)
 
     def _named(self, name: str) -> tuple[InstalledApp, ...]:
         """Installed apps in the allowed folders whose name matches ``name``.
@@ -205,8 +210,13 @@ class LaunchServices:
         _log_unreadable(unreadable, self._home)
         return tuple(matches)
 
-    def launch(self, path: str, background: bool, bundle_id: str) -> None:
-        """``open [-g] <path>`` for the exact resolved bundle, retried while it quits."""
+    def launch(
+        self, path: str, background: bool, bundle_id: str, sleep: Callable[[float], None]
+    ) -> None:
+        """``open [-g] <path>`` for the exact resolved bundle, retried while it quits.
+
+        ``sleep`` waits between attempts; a run's stop check rides in it.
+        """
         arguments = launch_arguments(path, background)
 
         def run_open() -> OpenResult:
@@ -225,7 +235,7 @@ class LaunchServices:
                 )
             return OpenResult(done.returncode, done.stderr)
 
-        launch_with_retry(run_open, time.sleep, LAUNCH_ATTEMPTS, LAUNCH_RETRY_SECONDS)
+        launch_with_retry(run_open, sleep, LAUNCH_ATTEMPTS, LAUNCH_RETRY_SECONDS)
 
     def raise_app(self, pid: int) -> None:
         """Set AXFrontmost and raise the main window; the caller verifies the result.
@@ -241,6 +251,13 @@ class LaunchServices:
             return
         if window is not None:
             self._ax.AXUIElementPerformAction(window, "AXRaise")
+
+    def ax_frontmost(self, pid: int) -> bool:
+        """Whether accessibility reports the app with ``pid`` as frontmost."""
+        try:
+            return attribute(self._ax, app_element(self._ax, pid), "AXFrontmost") is True
+        except DesktopError:
+            return False
 
 
 def _bundles_in(folder: Path) -> list[Path]:
@@ -267,8 +284,11 @@ class Apps(Protocol):
 
     def running(self) -> Sequence[AppInfo]: ...
     def installed(self, selector: str) -> Sequence[InstalledApp]: ...
-    def launch(self, path: str, background: bool, bundle_id: str) -> None: ...
+    def launch(
+        self, path: str, background: bool, bundle_id: str, sleep: Callable[[float], None]
+    ) -> None: ...
     def raise_app(self, pid: int) -> None: ...
+    def ax_frontmost(self, pid: int) -> bool: ...
 
 
 class Front(Protocol):
@@ -276,6 +296,7 @@ class Front(Protocol):
 
     def front_pid(self) -> int | None: ...
     def frontmost_app(self) -> AppInfo | None: ...
+    def has_window(self, pid: int) -> bool: ...
 
 
 def activate(
@@ -292,7 +313,8 @@ def activate(
     The Launch Services fallback reopens the app's exact bundle path, and
     only while its pid is still running: an app that quit meanwhile is
     never relaunched, and a different copy is never opened instead.
-    Polls with a deadline on the desktop worker thread, never the event loop.
+    Polls with a deadline on the desktop worker thread, never the event
+    loop; ``sleep`` carries the run's stop check between polls.
     """
 
     def wait(done: Callable[[], bool], timeout_s: float) -> bool:
@@ -314,10 +336,15 @@ def activate(
                 "root": allowed_root_name(current.path, home),
             },
         )
-        apps.launch(current.path, False, app.bundle_id or "")
+        apps.launch(current.path, False, app.bundle_id or "", sleep)
         return True
 
-    effects = Activation(frontmost.front_pid, lambda: apps.raise_app(app.pid), reopen, wait)
+    def windowless_front() -> bool:
+        return not frontmost.has_window(app.pid) and apps.ax_frontmost(app.pid)
+
+    effects = Activation(
+        frontmost.front_pid, lambda: apps.raise_app(app.pid), reopen, wait, windowless_front
+    )
     return bring_to_front(app.pid, effects, settle_s)
 
 
@@ -344,39 +371,3 @@ def wait_running(
 def still_running(apps: Apps, pid: int) -> bool:
     """Whether ``pid`` is still listed: a crashed launch fails at once."""
     return is_running(apps.running(), pid)
-
-
-def give_focus_back(
-    apps: Apps,
-    frontmost: Front,
-    owner: AppInfo | None,
-    bundle: str,
-    settle_s: float,
-    clock: Callable[[], float],
-    sleep: Callable[[float], None],
-    home: Path,
-) -> str | None:
-    """After a failed open, put the owner's front app back; a note if not.
-
-    Only when the app that failed to open is the one in front now (it
-    stole focus while starting): an owner who moved on by hand keeps
-    their choice. A previous app that quit meanwhile is left closed,
-    never relaunched.
-    """
-    if owner is None:
-        return None
-    front = frontmost.frontmost_app()
-    if front is None or front.pid == owner.pid:
-        return None
-    if not same_bundle(front.bundle_id, bundle):
-        return None
-    if not is_running(apps.running(), owner.pid):
-        _LOG.warning(
-            "desktop_restore_skipped",
-            extra={"pid": owner.pid, "bundle_id": owner.bundle_id, "reason": "not_running"},
-        )
-        return " The app you had in front is no longer running, so it was left closed."
-    if activate(apps, frontmost, owner, settle_s, clock, sleep, home):
-        return None
-    _LOG.warning("desktop_restore_failed", extra={"pid": owner.pid, "bundle_id": owner.bundle_id})
-    return " The app you had in front could not be brought back."

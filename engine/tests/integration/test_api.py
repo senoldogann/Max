@@ -86,6 +86,8 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "features": ["attachments"],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),
+            # No APNs settings in this test, so no pushes from this Mac.
+            "push_available": False,
         }
     finally:
         client.close()

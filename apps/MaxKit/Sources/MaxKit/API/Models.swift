@@ -255,6 +255,17 @@ public enum ChatRunState: OpenEnum, Hashable {
         if case .unknown = self { return true }
         return false
     }
+
+    /// Whether a reply for this run may still be coming, so the chat follows
+    /// its run. A state from a newer engine counts like `.running`: it can
+    /// name a run that is still going, and the stream ends on `done` or
+    /// `error` either way.
+    public var isUnfinished: Bool {
+        switch self {
+        case .queued, .running, .unknown: return true
+        case .done, .error: return false
+        }
+    }
 }
 
 public struct CreatedRun: Codable, Equatable, Sendable {
@@ -278,6 +289,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The installed engine's build id; absent from older engines and null in a development checkout.
     public var engineBuild: String?
     public var chatQueue: Bool?
+    /// Whether this Mac can send pushes: nil from an older engine, which
+    /// never said, so the phone keeps asking as before.
+    public var pushAvailable: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -289,6 +303,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineVersion = "engine_version"
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
+        case pushAvailable = "push_available"
     }
 }
 
