@@ -182,14 +182,14 @@ public actor MaxClient {
 
     /// The engine settings the Mac's Claude section edits. The route exists on
     /// the Mac listener only, so the phone never calls it.
-    public func engineSettings() async throws -> EngineSettings {
+    public func claudeSettings() async throws -> EngineSettings {
         let out: EngineSettingsOut = try await perform(.get, path: "v1/settings")
         return out.settings
     }
 
     /// Saves the Claude model and effort; the engine restarts to apply them.
     /// maxd answers 422 for a model or effort its schema refuses.
-    public func saveEngineSettings(_ settings: EngineSettings) async throws {
+    public func saveClaudeSettings(_ settings: EngineSettings) async throws {
         try await performVoid(
             .put,
             path: "v1/settings/claude",
@@ -233,6 +233,12 @@ public actor MaxClient {
     /// before it has a message. maxd answers 404 for an unknown id.
     public func conversation(id: String) async throws -> ConversationOut {
         try await perform(.get, path: "v1/conversations/\(id)")
+    }
+
+    /// One conversation's change token, for the watch's live-update poll.
+    /// maxd answers 404 when the chat no longer exists.
+    public func conversationChange(id: String) async throws -> ConversationChangeOut {
+        try await perform(.get, path: "v1/conversations/\(id)/change")
     }
 
     public func messages(conversationID: String) async throws -> [MessageOut] {

@@ -13,6 +13,18 @@ public enum LiveControlMessage: Sendable, Equatable {
     /// it must never name a sequence the host has not sent or go backwards.
     case desktopAck(sequence: UInt64)
     case stop
+    /// Take control of one run for the owner. With
+    /// `finishStep` the owner finishes the current step themselves in
+    /// the live view; handing back lets the run continue from the page
+    /// as they left it. The engine answers who holds the run now.
+    case takeControl(runID: String, finishStep: Bool)
+    /// Hand one run back to the agent.
+    case handBack(runID: String)
+    /// One batch of the owner's pointer, wheel and key events for a
+    /// held run's page, at most `liveInputBatchLimit` events. Accepted
+    /// only from the connection that holds the run, behind the
+    /// `live_remote_input` feature; success is silent.
+    case input(runID: String, events: [LiveInputEvent])
 
     /// The message as the JSON text the engine parses. Keys are sorted so
     /// the encoding is exact and testable.
@@ -29,6 +41,14 @@ public enum LiveControlMessage: Sendable, Equatable {
             fields = ["desktop_ack": NSNumber(value: sequence)]
         case .stop:
             fields = ["stop": true]
+        case .takeControl(let runID, let finishStep):
+            fields = finishStep
+                ? ["control": "owner", "run_id": runID, "finish_step": true]
+                : ["control": "owner", "run_id": runID]
+        case .handBack(let runID):
+            fields = ["control": "agent", "run_id": runID]
+        case .input(let runID, let events):
+            fields = ["input": events.map(\.fields), "run_id": runID]
         }
         let data = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
         guard let text = String(data: data, encoding: .utf8) else {

@@ -92,8 +92,8 @@ def test_a_claim_error_in_the_done_callback_still_starts_the_next_message(
         claims = FlakyClaim(monkeypatch, frozenset({3}))
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             provider.release("first")
@@ -121,8 +121,8 @@ def test_resume_queue_continues_after_one_chat_fails(
         one = conversations.create_conversation("one")
         two = conversations.create_conversation("two")
         # Durable queued messages as a restart finds them: accepted, never claimed.
-        a = accept_chat_message(settings.database_path, one.id, "a", settings.provider, None)
-        b = accept_chat_message(settings.database_path, two.id, "b", settings.provider, None)
+        a = accept_chat_message(settings.database_path, one.id, "a", settings.provider, None, ())
+        b = accept_chat_message(settings.database_path, two.id, "b", settings.provider, None, ())
         assert a is not None and b is not None
         launcher = stop_launcher(settings, provider, stop_limits(60, 60), None)
         # The chat resume_queue visits first fails twice, so on the base the
@@ -154,8 +154,8 @@ def test_a_stop_whose_advance_fails_still_reports_stopped(
         claims = FlakyClaim(monkeypatch, frozenset({3}))
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             assert await launcher.stop(first) == "stopped"
@@ -199,8 +199,8 @@ def test_an_advance_that_keeps_failing_gives_up_once_the_schedule_is_used(
         logger.addHandler(retried)
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             provider.release("first")
@@ -233,8 +233,8 @@ def test_close_cancels_a_pending_advance_retry(tmp_path: Path, monkeypatch: Monk
         _ = FlakyClaim(monkeypatch, frozenset({3}))
         try:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None and second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             provider.release("first")
@@ -262,7 +262,7 @@ def test_stop_all_drops_the_pending_retry_of_a_chat_it_could_not_stop(
         launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         waiting = accept_chat_message(
-            settings.database_path, chat.id, "waiting", settings.provider, None
+            settings.database_path, chat.id, "waiting", settings.provider, None, ()
         )
         assert waiting is not None
         _ = FlakyClaim(monkeypatch, frozenset({1}))
@@ -301,7 +301,7 @@ def test_a_defect_in_the_advance_is_raised_not_retried(
         launcher = stop_launcher(settings, provider, _limits((3600.0,), 2), None)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
         waiting = accept_chat_message(
-            settings.database_path, chat.id, "waiting", settings.provider, None
+            settings.database_path, chat.id, "waiting", settings.provider, None, ()
         )
         assert waiting is not None
 

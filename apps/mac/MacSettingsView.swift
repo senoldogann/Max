@@ -5,7 +5,7 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Claude, Reports and Setup, follow after a separator.
+/// Mac-only built sections, Engine, Quick ask, Claude, Reports and Setup, follow after a separator.
 /// Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
@@ -20,6 +20,8 @@ struct MacSettingsView: View {
     /// The shared problem-report center, for the Reports pane's counts
     /// and its button into the report window.
     let reportCenter: MacReportCenter
+    /// The app's quick-ask shortcut, which the Quick ask pane changes.
+    let quickAsk: QuickAskController
 
     @Environment(\.openWindow) private var openWindow
     @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
@@ -102,7 +104,7 @@ struct MacSettingsView: View {
         case .devices:
             connected { client, token in
                 Form {
-                    MacDevicesSection(client: client)
+                    MacDevicesSection(client: client, showEngineSettings: { selection = .engine })
                         .id(token)
                 }
                 .formStyle(.grouped)
@@ -117,6 +119,11 @@ struct MacSettingsView: View {
         case .privacy:
             connected { client, token in
                 PrivacyScreen(client: client, surface: .mac, onErased: {})
+                    .id(token)
+            }
+        case .engine:
+            connected { client, token in
+                MacEngineSettingsPane(client: client)
                     .id(token)
             }
         case .claude:
@@ -136,6 +143,8 @@ struct MacSettingsView: View {
             dictationPane
         case .reports:
             MacReportsPane(center: reportCenter)
+        case .quickAsk:
+            QuickAskSettingsPane(controller: quickAsk)
         case .setup:
             setupPane
         }
@@ -225,8 +234,8 @@ struct MacSettingsView: View {
 }
 
 /// One sidebar section. Devices, Permissions, Appearance, Dictation, About and
-/// Privacy mirror the iOS catalog, in its order; Claude, Reports and Setup exist
-/// only on the Mac.
+/// Privacy mirror the iOS catalog, in its order; Engine, Quick ask, Claude, Reports
+/// and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
@@ -235,6 +244,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     case claude
     case about
     case dictation
+    case engine
+    case quickAsk
     case reports
     case setup
 
@@ -248,14 +259,14 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     }
 
     /// The sections whose screens only the Mac has, after the mirrored ones.
-    static var macOnly: [MacSettingsPane] { [.claude, .reports, .setup] }
+    static var macOnly: [MacSettingsPane] { [.engine, .quickAsk, .claude, .reports, .setup] }
 
     /// The iOS Settings row this section mirrors, when it has one.
     var catalogItem: SettingsItem? {
         switch self {
         case .devices, .permissions, .appearance, .dictation, .about, .privacy:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .claude, .reports, .setup:
+        case .engine, .quickAsk, .claude, .reports, .setup:
             nil
         }
     }
@@ -265,6 +276,10 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.title
         }
         switch self {
+        case .engine:
+            return String(localized: "Engine")
+        case .quickAsk:
+            return String(localized: "Quick ask")
         case .claude:
             return String(localized: "Claude")
         case .reports:
@@ -281,6 +296,10 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.icon
         }
         switch self {
+        case .engine:
+            return .plug
+        case .quickAsk:
+            return .chat
         case .claude:
             return .zap
         case .reports:
