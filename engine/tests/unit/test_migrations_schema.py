@@ -11,7 +11,7 @@ from pathlib import Path
 
 from maxd.store import db, migrations
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema_migration_30.sql"
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema_migration_31.sql"
 
 
 def _schema_dump(connection: sqlite3.Connection) -> str:
@@ -30,18 +30,18 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
     with sqlite3.connect(":memory:") as connection:
         db.migrate(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        assert version == len(migrations.MIGRATIONS) == 30
+        assert version == len(migrations.MIGRATIONS) == 31
         assert _schema_dump(connection) == FIXTURE.read_text()
 
 
-def test_no_placeholder_migrations_and_taint_follows_migration_28() -> None:
+def test_no_placeholder_migrations_and_taint_follows_migration_29() -> None:
     # Postoffice msg 3786: no reserved numbers, no placeholder
-    # migrations. Main's real migrations 27 (attachments) and 28
-    # (history) are followed directly by this PR's taint (29) and
-    # run_commands (30).
+    # migrations. Main's real migration 29 (the scheduler hold) is
+    # followed directly by this PR's taint (30) and run_commands (31).
     assert all(sql.strip() != "SELECT 1;" for sql in migrations.MIGRATIONS)
     assert "parent_id" in migrations.MIGRATIONS[25]
     assert "attachments" in migrations.MIGRATIONS[26]
     assert "tool_digest" in migrations.MIGRATIONS[27]
-    assert "tainted" in migrations.MIGRATIONS[28]
-    assert "run_commands" in migrations.MIGRATIONS[29]
+    assert "scheduler_state" in migrations.MIGRATIONS[28]
+    assert "tainted" in migrations.MIGRATIONS[29]
+    assert "run_commands" in migrations.MIGRATIONS[30]

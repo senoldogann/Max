@@ -34,7 +34,7 @@ A conversation is **tainted** once untrusted text has entered it.
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
 
-**Built.** `conversations.tainted` (migration 29, 0 or 1) is the stored flag; it never clears. The migration
+**Built.** `conversations.tainted` (migration 30, 0 or 1) is the stored flag; it never clears. The migration
 taints existing conversations whose stored tool calls name a source. Every registered tool is classified
 trusted, untrusted or conditional in `maxd.agent.taint.TOOL_TRUST`; an unknown tool counts as untrusted, and a test walks
 the registry `main.py` builds so a new tool cannot land unclassified. Max's own tools mark through a registry
@@ -101,7 +101,7 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 30); no tool
+The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 31); no tool
 resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
 (`maxd.store.policy.gate_result`); Block still refuses.
 

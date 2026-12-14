@@ -55,6 +55,12 @@ public enum PolicyCategoryID: Hashable, Sendable {
         }
     }
 
+    /// Whether the engine sent a category this build does not know yet.
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
+
     /// Ask Risky inherits Ask for these five; the other three inherit Allow.
     public var isRisky: Bool {
         switch self {

@@ -93,6 +93,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_home_chat",
                 "claude_model_choice",
                 "live_remote_input",
+                "scheduler_hold",
             ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),
@@ -133,7 +134,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
             assert refused.json()["detail"]["api_version"] == 3
         # A newer app names the Mac as the side to update (task 365);
         # an unparseable value keeps the app-too-old sentence.
-        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "5"})
+        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "4"})
         assert newer.status_code == 426
         assert "Update Max on the Mac" in newer.json()["detail"]["error"]
         garbage = http.get("/v1/conversations", headers={**auth, "X-Max-API": "four"})

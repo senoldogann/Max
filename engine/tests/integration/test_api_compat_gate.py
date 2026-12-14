@@ -241,8 +241,25 @@ def test_a_planted_unclassifiable_difference_fails_even_with_a_bump() -> None:
     )
 
 
+def _before_goal_hierarchy(baseline: JsonObject) -> JsonObject:
+    """``baseline`` as an engine before subgoals: no ``parent_id`` on the goal
+    schemas and no ``goal_hierarchy`` capability. The goal tests plant the
+    addition against this, so they hold whichever stable tag is newest, also
+    one cut after subgoals shipped."""
+    older = copy.deepcopy(baseline)
+    for name in ("GoalOut", "GoalPatch", "GoalSpec"):
+        component = _component(older, name)
+        _ = _properties(component).pop("parent_id", None)
+        required = component.get("required")
+        if isinstance(required, list) and "parent_id" in required:
+            required.remove("parent_id")
+    _ = _properties(_component(older, "VersionOut")).pop("goal_hierarchy", None)
+    return older
+
+
 def test_goal_parent_addition_remains_breaking_without_advertised_capability() -> None:
-    baseline, baseline_api, _ = _planted()
+    planted, baseline_api, _ = _planted()
+    baseline = _before_goal_hierarchy(planted)
     parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
     head = _obj(parsed)
     _ = _properties(_component(head, "VersionOut")).pop("goal_hierarchy")
@@ -252,7 +269,8 @@ def test_goal_parent_addition_remains_breaking_without_advertised_capability() -
 
 
 def test_goal_capability_does_not_exempt_other_request_fields() -> None:
-    baseline, baseline_api, _ = _planted()
+    planted, baseline_api, _ = _planted()
+    baseline = _before_goal_hierarchy(planted)
     parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
     head = _obj(parsed)
     _properties(_component(head, "GoalSpec"))["unrelated"] = {"type": "string"}

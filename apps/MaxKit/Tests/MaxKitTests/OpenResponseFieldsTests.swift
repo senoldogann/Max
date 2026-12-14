@@ -57,6 +57,8 @@ final class OpenResponseFieldsTests: XCTestCase {
         ]
         if field == "actions" {
             row[field] = ["a_value_from_the_future"]
+        } else if field == "error_detail" {
+            row[field] = ["kind": "a_value_from_the_future"]
         } else {
             row[field] = "a_value_from_the_future"
         }
@@ -70,11 +72,27 @@ final class OpenResponseFieldsTests: XCTestCase {
         case "state": return item.state.isUnknown
         case "engine_title_kind": return item.engineTitleKind?.isUnknown == true
         case "actions": return item.actions.first?.isUnknown == true
+        case "error_detail": return item.errorDetail?.kind == "a_value_from_the_future"
         default: return false
         }
     }
 
     private func approvalRow(_ field: String) throws -> Bool {
+        let data = try JSONSerialization.data(withJSONObject: [approvalObject(field)])
+        let decoded = try JSONDecoder().decode([Approval].self, from: data)
+        guard decoded.count == 1, let approval = decoded.first else { return false }
+        return approvalFieldIsUnknown(approval, field)
+    }
+
+    /// The decision route answers one approval object, not a list;
+    /// the same fields must read openly there.
+    private func approvalDecisionRow(_ field: String) throws -> Bool {
+        let data = try JSONSerialization.data(withJSONObject: approvalObject(field))
+        let approval = try JSONDecoder().decode(Approval.self, from: data)
+        return approvalFieldIsUnknown(approval, field)
+    }
+
+    private func approvalObject(_ field: String) -> [String: Any] {
         var row: [String: Any] = [
             "id": "approval-1",
             "run_id": "run-1",
@@ -84,6 +102,8 @@ final class OpenResponseFieldsTests: XCTestCase {
             "summary": "Send a file",
             "status": "pending",
             "created_at": "2026-12-12T10:00:00+00:00",
+            "title_key": "generic",
+            "icon": "generic",
         ]
         switch field {
         case "categories":
@@ -91,43 +111,16 @@ final class OpenResponseFieldsTests: XCTestCase {
         default:
             row[field] = "a_value_from_the_future"
         }
-        let data = try JSONSerialization.data(withJSONObject: [row])
-        let decoded = try JSONDecoder().decode([Approval].self, from: data)
-        guard decoded.count == 1, let approval = decoded.first else { return false }
-        switch field {
-        case "status": return approval.status.isUnknown
-        case "categories": return approval.categories.first?.isUnknown == true
-        case "category": return approval.category.isUnknown
-        case "title_key": return approval.titleKey?.isUnknown == true
-        default: return false
-        }
+        return row
     }
 
-    /// One run-event card with `field` set to an unknown value; `category`
-    /// stays known except in its own case, so only the listed field is
-    /// from the future (the single category is what `categories` falls
-    /// back to).
-    private func runEventCard(_ field: String) throws -> Bool {
-        var event: [String: Any] = [
-            "type": "approval_requested",
-            "approval_id": "approval-1",
-            "category": "send",
-            "categories": ["send"],
-            "summary": "Send a file",
-        ]
+    private func approvalFieldIsUnknown(_ approval: Approval, _ field: String) -> Bool {
         switch field {
-        case "categories":
-            event[field] = ["a_value_from_the_future"]
-        default:
-            event[field] = "a_value_from_the_future"
-        }
-        let data = try JSONSerialization.data(withJSONObject: event)
-        let decoded = try JSONDecoder().decode(RunEvent.self, from: data)
-        guard case let .approvalRequested(card) = decoded else { return false }
-        switch field {
-        case "category": return card.category.isUnknown
-        case "categories": return card.categories.first?.isUnknown == true
-        case "title_key": return card.titleKey?.isUnknown == true
+        case "status": return approval.status.isUnknown
+        case "category": return approval.category.isUnknown
+        case "categories": return approval.categories.first?.isUnknown == true
+        case "title_key": return approval.titleKey?.isUnknown == true
+        case "icon": return approval.icon?.isUnknown == true
         default: return false
         }
     }
@@ -164,21 +157,6 @@ final class OpenResponseFieldsTests: XCTestCase {
         }
     }
 
-    /// One policy row with an unknown category id: the row must still list,
-    /// under its raw id, so a newer engine's category never drops the others.
-    private func policyRow() throws -> Bool {
-        let decoded = try JSONDecoder().decode(
-            PermissionPolicy.self,
-            from: Data(
-                """
-                {"revision": 1, "categories": [{"id": "a_value_from_the_future",
-                  "choice": "inherit",
-                  "effective": {"ask_risky": "ask", "full_auto": "allow"}}]}
-                """.utf8
-            )
-        )
-        return decoded.categories.first?.id == PolicyCategoryID.unknown("a_value_from_the_future")
-    }
 
     /// Decode a one-row list of the listed route's model with an
     /// unknown value in the listed field; true when the row is there
@@ -205,12 +183,54 @@ final class OpenResponseFieldsTests: XCTestCase {
             return try approvalRow("category")
         case "GET /v1/approvals response 200[].title_key":
             return try approvalRow("title_key")
+        case "GET /v1/approvals response 200[].icon":
+            return try approvalRow("icon")
         case "POST /v1/approvals/{approval_id}/decision response 200.category":
-            return try approvalRow("category")
+            return try approvalDecisionRow("category")
         case "POST /v1/approvals/{approval_id}/decision response 200.categories[]":
-            return try approvalRow("categories")
+            return try approvalDecisionRow("categories")
         case "POST /v1/approvals/{approval_id}/decision response 200.title_key":
-            return try approvalRow("title_key")
+            return try approvalDecisionRow("title_key")
+        case "POST /v1/approvals/{approval_id}/decision response 200.icon":
+            return try approvalDecisionRow("icon")
+        case "GET /v1/policy response 200.categories[].id":
+            return try policyRow()
+        case "PATCH /v1/policy/categories/{category_id} response 200.categories[].id":
+            return try policyRow()
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.category":
+            return try approvalRequestedRow("category")
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.categories[]":
+            return try approvalRequestedRow("categories")
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_key":
+            return try approvalRequestedRow("title_key")
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.icon":
+            return try approvalRequestedRow("icon")
+        case "GET /v1/activity response 200[].error_detail.kind":
+            return try activityRow("error_detail")
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.code":
+            return try messageFailureRow("code")
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.error_detail.kind":
+            return try messageFailureRow("error_detail")
+        case "GET /v1/feed response 200[].error_detail.kind":
+            let decoded = try rows(
+                FeedItem.self,
+                """
+                [{"id":"feed-1","schedule_id":"schedule-1","title":"Morning summary",\
+                "title_kind":"prompt","summary":"It failed","status":"failed",\
+                "finished_at":"2026-12-14T08:30:00Z","conversation_id":"home-1",\
+                "error_detail":{"kind":"a_value_from_the_future"}}]
+                """
+            )
+            return decoded.count == 1
+                && decoded.first?.errorDetail?.kind == "a_value_from_the_future"
+        case "GET /v1/runs/{run_id}/events response 200<error>.code":
+            return try errorEventRow("code")
+        case "GET /v1/runs/{run_id}/events response 200<error>.error_detail.kind":
+            return try errorEventRow("error_detail")
+        case "GET /v1/memory/{file} response 200.file":
+            return try memoryDocumentRow()
+        case "PUT /v1/memory/{file} response 200.file":
+            return try memoryDocumentRow()
         case "GET /v1/goals response 200[].status":
             let decoded = try rows(
                 Goal.self,
@@ -231,10 +251,6 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.kind.isUnknown == true
-        case "GET /v1/policy response 200.categories[].id":
-            return try policyRow()
-        case "PATCH /v1/policy/categories/{category_id} response 200.categories[].id":
-            return try policyRow()
         case "GET /v1/runs/active response 200[].status":
             let decoded = try rows(
                 ActiveRun.self,
@@ -245,12 +261,6 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.status?.isUnknown == true
-        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.category":
-            return try runEventCard("category")
-        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.categories[]":
-            return try runEventCard("categories")
-        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_key":
-            return try runEventCard("title_key")
         case "GET /v1/runs/{run_id}/events response 200<tool_step>.kind":
             return try toolStepRow("kind")
         case "GET /v1/runs/{run_id}/events response 200<tool_step>.outcome":
