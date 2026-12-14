@@ -9,6 +9,8 @@ from datetime import datetime
 
 import httpx
 
+from maxd.model_choice import ModelChoice
+
 from ._opencode_http import GoFailure, QuotaWindow, stream_go
 from ._opencode_stream import GoDone, GoEvent, GoText, GoTool
 from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, Usage
@@ -52,8 +54,15 @@ class OpenCodeGo:
             raise ValueError("Go tools require Max's public-read run plan.")
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
+        # This provider's model is the configured one; it never takes another
+        # from a run, so a schedule's Claude model cannot change it silently.
+        del choice
         async with aclosing(self._wire(go_history(messages, system_prompt), ())) as wire:
             async for event in wire:
                 match event:

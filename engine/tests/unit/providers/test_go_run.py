@@ -156,7 +156,7 @@ class GoRunTests(IsolatedAsyncioTestCase):
             provider = OpenCodeGo(
                 client, Secrets({"MAX_OPENCODE_GO_KEY": "fake-key"}, None), "fake", ()
             )
-            run = RunContext("test-run", "ask_risky", None)
+            run = RunContext("test-run", "ask_risky", None, "test-chat")
             prompt = ProviderPrompt(
                 [ChatMessage("user", "What grows in the garden?")], "Read public text."
             )

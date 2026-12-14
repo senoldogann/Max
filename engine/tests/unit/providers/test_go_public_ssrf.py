@@ -125,7 +125,7 @@ class GoPublicSsrfTests(IsolatedAsyncioTestCase):
         registry: ToolRegistry = WebFetchTools.on_this_mac(FullAutoGate()).registry()
         access = go_run.GoToolAccess()
         tools = go_run.GoTools(access, registry)
-        run = RunContext("ssrf-run", "full_auto", None)
+        run = RunContext("ssrf-run", "full_auto", None, "ssrf-chat")
         prompt = ProviderPrompt([ChatMessage("user", "Read this page.")], "Read public pages.")
         async with httpx.AsyncClient(transport=httpx.MockTransport(intercept)) as client:
             provider = OpenCodeGo(

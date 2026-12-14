@@ -100,7 +100,9 @@ async def _start(
     gate = ApprovalGate(broker, access, policy)
     tools = GoTools(access, WebFetchTools(gate, garden, _no_pdf).registry())
     wire = GardenWire()
-    plan = RunPlan(PublicGoPrompt(GARDEN_QUERY, with_tools=True), tools, keep_event)
+    plan = RunPlan(
+        PublicGoPrompt(GARDEN_QUERY, with_tools=True), tools, keep_event, settings.claude_choice
+    )
     if scope == "private":
         plan = replace(plan, finish_private_reply=lambda: "private job")
     if scope == "wrong_provider":

@@ -76,7 +76,7 @@ class GoTaintSeamTests(IsolatedAsyncioTestCase):
         tools = WebFetchTools(FullAutoGate(), _Counting(), _no_pdf)  # pyright: ignore[reportArgumentType]
         access = go_run.GoToolAccess()
         go = go_run.GoTools(access, tools.registry().wrapped(mark))
-        run = RunContext("seam-run", "full_auto", None)
+        run = RunContext("seam-run", "full_auto", None, "seam-chat")
         prompt = ProviderPrompt([ChatMessage("user", "Read it.")], "Read public pages.")
         async with httpx.AsyncClient(transport=httpx.MockTransport(intercept)) as client:
             provider = OpenCodeGo(

@@ -17,6 +17,7 @@ from maxd.api.run_limits import RUN_LIMITS
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
@@ -35,7 +36,11 @@ class _Recorder:
         self.prompts: list[str] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.prompts.append(system_prompt)
         yield Done()

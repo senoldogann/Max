@@ -9,7 +9,7 @@ from maxd.diagnostics.lines import ToolStep
 
 #: Tools that draw something for the owner. They must run alone in a model
 #: step, so a card never shows results another running tool has not returned.
-ITEM_TOOLS = frozenset({"present_items", "ask_owner"})
+ITEM_TOOLS = frozenset({"present_items", "ask_owner", "request_secret"})
 
 
 def _sink_step(
