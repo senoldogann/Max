@@ -120,6 +120,12 @@ def profile_holder_pid(data_dir: Path) -> int | None:
     return pid
 
 
+#: Absolute paths, so a user-writable PATH entry cannot stand in for them;
+#: both ship with macOS, where the owner's Chrome runs (review 413 r3).
+_PS = "/bin/ps"
+_LSOF = "/usr/sbin/lsof"
+
+
 def _process_command(pid: int) -> str | None:
     """The command line of ``pid``, or ``None`` when it cannot be read.
 
@@ -135,7 +141,7 @@ def _process_command(pid: int) -> str | None:
         return raw.replace(b"\0", b" ").decode("utf-8", "replace").strip()
     try:
         done = subprocess.run(
-            ["ps", "-p", str(pid), "-o", "command="],
+            [_PS, "-ww", "-p", str(pid), "-o", "command="],
             capture_output=True,
             text=True,
             timeout=_CONNECT_TIMEOUT_S,
@@ -202,7 +208,7 @@ def _listen_addresses(pid: int, port: int) -> tuple[str, ...]:
     """
     try:
         done = subprocess.run(
-            ["lsof", "-nP", "-a", "-p", str(pid), f"-iTCP:{port}", "-sTCP:LISTEN", "-F", "n"],
+            [_LSOF, "-nP", "-a", "-p", str(pid), f"-iTCP:{port}", "-sTCP:LISTEN", "-F", "n"],
             capture_output=True,
             text=True,
             timeout=_CONNECT_TIMEOUT_S,
