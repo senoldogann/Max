@@ -122,6 +122,8 @@ struct ChatOfflineRow: View {
 /// quiet prompt in a new chat, centered in the space above the composer.
 struct ChatEmptyState: View {
     let isLoading: Bool
+    /// The Mac's mascot above the prompt; nil everywhere else.
+    let mascot: AnyView?
 
     var body: some View {
         Group {
@@ -129,8 +131,13 @@ struct ChatEmptyState: View {
                 ProgressView()
                     .accessibilityLabel(Text(localized("Loading the chat")))
             } else {
-                MaxTheme.text(localized("What shall we do today?"), style: .rowSubtitle)
-                    .multilineTextAlignment(.center)
+                VStack(spacing: MaxTheme.Spacing.screenMargin) {
+                    if let mascot {
+                        mascot
+                    }
+                    MaxTheme.text(localized("What shall we do today?"), style: .rowSubtitle)
+                        .multilineTextAlignment(.center)
+                }
             }
         }
         .padding(MaxTheme.Spacing.screenMargin)

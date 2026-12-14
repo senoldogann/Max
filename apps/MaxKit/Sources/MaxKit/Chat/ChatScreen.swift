@@ -32,12 +32,29 @@ public struct ChatScreen: View {
     @State private var poppedReplyIDs: Set<UUID> = []
     /// The full browser sheet, on the same shared model as the live card.
     @State private var showingBrowserSheet = false
+    /// The Mac's mascot and the chat place it goes in; nil on the iPhone.
+    /// The inspector's place belongs to the caller, which owns that panel.
+    private let mascot: AnyView?
+    private let mascotPlacement: ChatMascotPlacement?
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     @FocusState private var composerFocused: Bool
     public init(session: ChatSession) {
         self.session = session
+        mascot = nil
+        mascotPlacement = nil
+    }
+
+    /// The Mac chat with Max's mascot in it: above the quiet prompt of an
+    /// empty chat, or as the transcript's first row once there is something
+    /// to read; both nil while the inspector holds it. One initializer, not
+    /// two views, so opening the panel never rebuilds the transcript and its
+    /// scroll state (task 537).
+    public init(session: ChatSession, mascot: AnyView?, mascotPlacement: ChatMascotPlacement?) {
+        self.session = session
+        self.mascot = mascot
+        self.mascotPlacement = mascotPlacement
     }
 
     public var body: some View {
@@ -185,8 +202,11 @@ public struct ChatScreen: View {
                 transcriptContent
             }
             .overlay {
-                if showsChatEmptyState(session.transcript) && !session.isReadOnly {
-                    ChatEmptyState(isLoading: session.isLoading)
+                if session.showsEmptyChat {
+                    ChatEmptyState(
+                        isLoading: session.isLoading,
+                        mascot: mascotPlacement == .emptyChat ? mascot : nil
+                    )
                 }
             }
             // Inside the composer bar's safe area, so it floats just above the
@@ -254,11 +274,24 @@ public struct ChatScreen: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             VStack(spacing: 0) {
+                mascotHeader
                 timelineStack
                     .padding(MaxTheme.Spacing.screenMargin)
                     .readableColumn()
                 ChatTranscriptEndMarker()
             }
+        }
+    }
+
+    /// The mascot as the transcript's first row: it scrolls with the
+    /// messages and never sits over them, so a long chat simply leaves it at
+    /// its beginning.
+    @ViewBuilder
+    private var mascotHeader: some View {
+        if mascotPlacement == .transcriptTop, let mascot {
+            mascot
+                .padding(.top, MaxTheme.Spacing.screenMargin)
+                .readableColumn()
         }
     }
 

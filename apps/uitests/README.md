@@ -202,6 +202,10 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, which
   pins the mode for that launch over the stored settings, and reaches the
   composer. It does not screenshot-verify the palette.
+- `MaxMacMascotUITests` — the one mascot (`mascot-inspector`,
+  `mascot-chat-empty`, `mascot-chat-transcript`) moves between the open
+  inspector and the chat column, never showing twice, in light and dark
+  mode, with screenshots attached (task 537).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line
