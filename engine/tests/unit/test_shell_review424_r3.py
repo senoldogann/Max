@@ -63,7 +63,7 @@ def test_kill_and_wait_is_bounded_when_a_descendant_holds_stdout(
     """review-424-r3 N2: process.wait() does not return while a detached
     descendant holds stdout, so a timeout_s=2 run returned after 12.35 s;
     the reap is bounded and reports the descendant may remain."""
-    monkeypatch.setattr(runner_module, "kill_tree", lambda pid: False)  # type: ignore[arg-type]
+    monkeypatch.setattr(runner_module, "kill_tree", lambda pid, reaped=False: False)  # type: ignore[arg-type]
     monkeypatch.setattr(runner_module, "_KILL_WAIT_SECONDS", 0.05)
 
     class HeldProcess:

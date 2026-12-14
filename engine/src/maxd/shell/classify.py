@@ -34,6 +34,7 @@ from maxd.shell.patterns import (
     is_send,
     redirect_writes,
 )
+from maxd.shell.substitution import substitutions
 
 __all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
 
@@ -132,7 +133,7 @@ _DENIED_LONG_FLAGS: dict[str, tuple[str, ...]] = {
     "rg": ("--pre", "--pre-glob", "--search-zip", "--hostname-bin"),
     "fd": ("--exec", "--exec-batch"),
     "sort": ("--output", "--compress-program", "--files0-from"),
-    "yq": ("--inplace", "--split-exp"),
+    "yq": ("--inplace", "--in-place", "--split-exp"),
     "tail": ("--follow",),
     "base64": ("--output",),
     "xxd": ("--revert",),
@@ -388,6 +389,8 @@ def _classify(command: str, depth: int, seen: frozenset[str]) -> ShellVerdict:
         find_open = (name == "find" or (find_open and segment[0].startswith("-"))) and any(
             word in arguments or word in segment for word in ("-exec", "-execdir", "-ok", "-okdir")
         )
+    for body in substitutions(command):  # "$(rm f)" too (review-424-r6)
+        kinds |= _nested_kinds(body, depth, seen)
     kinds.discard("safe")  # safe is whole-line only (review-424-r5)
     if "refused" in kinds:
         return _verdict(frozenset({"refused"}))

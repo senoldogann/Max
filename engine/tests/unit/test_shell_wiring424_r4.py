@@ -105,7 +105,7 @@ def test_the_detached_job_log_carries_the_job_id_as_a_field(
 ) -> None:
     """review-424-r4 F10: the detached-descendant warning puts the job
     id in log ``extra``, never interpolated into the message."""
-    monkeypatch.setattr(runner_module, "kill_tree", lambda pid: True)  # type: ignore[arg-type]
+    monkeypatch.setattr(runner_module, "kill_tree", lambda pid, reaped=False: True)  # type: ignore[arg-type]
 
     class HeldProcess:
         pid = 424242

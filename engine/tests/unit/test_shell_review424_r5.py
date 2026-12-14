@@ -168,7 +168,7 @@ _SETSID_CHILD = (
 )
 
 
-def _runner(tmp_path: Path) -> ShellRunner:
+def fake_helper_runner(tmp_path: Path) -> ShellRunner:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
     helper = tmp_path / "fake-helper"
@@ -191,7 +191,7 @@ def _child_pid(output: str) -> int:
     raise AssertionError(f"no child pid in output: {output!r}")
 
 
-async def _setsid_job(runner: ShellRunner, tmp_path: Path) -> tuple[str, int]:
+async def setsid_job(runner: ShellRunner, tmp_path: Path) -> tuple[str, int]:
     """Background job, shell exited, setsid child holding stdout."""
     outcome = await runner.run(
         command=f"{_SETSID_CHILD} & echo shell-done",
@@ -217,7 +217,7 @@ async def _setsid_job(runner: ShellRunner, tmp_path: Path) -> tuple[str, int]:
     raise AssertionError("setsid child never printed its pid")
 
 
-def _assert_dead(pid: int) -> None:
+def assert_dead(pid: int) -> None:
     deadline = time.monotonic() + HANG_GUARD_SECONDS
     while time.monotonic() < deadline:
         try:
@@ -233,19 +233,20 @@ def test_a_setsid_orphan_holding_stdout_stays_live_and_reported(
     tmp_path: Path, path: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     """review-424-r5 3: poll/kill/kill_owner/close report the orphan."""
-    runner = _runner(tmp_path)
+    runner = fake_helper_runner(tmp_path)
 
     async def scenario() -> int:
-        job_id, child = await _setsid_job(runner, tmp_path)
+        job_id, child = await setsid_job(runner, tmp_path)
         try:
             polled = await runner.poll(job_id, "chat")
             assert polled is not None and polled.running
             if path == "kill":
                 killed = await runner.kill(job_id, "chat")
                 assert killed is not None and killed.detached_may_remain
-                # Still live while the reader is active, and latched.
+                # Finished by the kill since review-424-r6 (it frees the
+                # running slot), and still reported.
                 polled = await runner.poll(job_id, "chat")
-                assert polled is not None and polled.running and polled.detached_may_remain
+                assert polled is not None and not polled.running and polled.detached_may_remain
             elif path == "kill_owner":
                 await runner.kill_owner("chat")
             else:
@@ -260,12 +261,12 @@ def test_a_setsid_orphan_holding_stdout_stays_live_and_reported(
         child = asyncio.run(scenario())
     if path != "kill":
         assert any("detached" in record.getMessage() for record in caplog.records)
-    _assert_dead(child)
+    assert_dead(child)
 
 
 def test_a_setsid_child_is_killed_while_its_shell_lives(tmp_path: Path) -> None:
     """review-424-r5 3: tree kill names a setsid child via parentage."""
-    runner = _runner(tmp_path)
+    runner = fake_helper_runner(tmp_path)
 
     async def scenario() -> int:
         outcome = await runner.run(
@@ -296,13 +297,13 @@ def test_a_setsid_child_is_killed_while_its_shell_lives(tmp_path: Path) -> None:
                 with contextlib.suppress(ProcessLookupError):
                     os.kill(child, 9)
 
-    _assert_dead(asyncio.run(scenario()))
+    assert_dead(asyncio.run(scenario()))
 
 
 def test_a_synchronous_run_reports_a_setsid_orphan(tmp_path: Path) -> None:
     """review-424-r5 3: a synchronous run leaving a setsid child
     holding stdout reports a detached descendant, not a clean finish."""
-    runner = _runner(tmp_path)
+    runner = fake_helper_runner(tmp_path)
 
     async def scenario() -> int:
         outcome = await runner.run(
@@ -324,7 +325,7 @@ def test_a_synchronous_run_reports_a_setsid_orphan(tmp_path: Path) -> None:
     finally:
         with contextlib.suppress(ProcessLookupError):
             os.kill(child, 9)
-    _assert_dead(child)
+    assert_dead(child)
 
 
 def test_a_legacy_event_without_detail_kind_derives_it() -> None:

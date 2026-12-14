@@ -22,7 +22,6 @@ as untrusted data. ``live()`` is re-checked right before the spawn.
 """
 
 import asyncio
-import contextlib
 import logging
 import os
 import time
@@ -33,10 +32,14 @@ from secrets import token_hex
 from maxd.shell.env_filter import child_env, mask_secrets, secret_values
 from maxd.shell.job import Job as _Job
 from maxd.shell.job import ShellOutcome
+from maxd.shell.job import needs_kill as _needs_kill
 from maxd.shell.job import pump as _pump
 from maxd.shell.job import running as _running
+from maxd.shell.job import stop_tasks as _stop_tasks
+from maxd.shell.job import wait_reaped as _wait_reaped
+from maxd.shell.job import watch_group as _watch_group
 from maxd.shell.output import OutputWindow
-from maxd.shell.process_tree import group_alive, kill_group, kill_tree
+from maxd.shell.process_tree import kill_group, kill_tree
 from maxd.shell.sandbox import SANDBOX_EXEC, sandbox_profile
 from maxd.shell.sandbox import ssh_private_keys as ssh_private_keys
 
@@ -62,19 +65,6 @@ class ShellUnavailableError(RuntimeError):
 
 class ShellRefusedError(RuntimeError):
     """The run ended before the spawn; the command was not taken."""
-
-
-async def _wait_reaped(process: asyncio.subprocess.Process, seconds: float) -> bool:
-    """Whether the leader exited within ``seconds``; read from
-    ``returncode``, since ``process.wait()`` also waits for pipe EOF,
-    which a descendant holding stdout prevents (r3, r5)."""
-    deadline = time.monotonic() + seconds
-    while process.returncode is None:
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return False
-        await asyncio.sleep(min(0.02, remaining))
-    return True
 
 
 class ShellRunner:
@@ -215,13 +205,16 @@ class ShellRunner:
             raise ShellUnavailableError("The shell is unavailable: the command has no output pipe.")
         window = OutputWindow()
         reader = asyncio.create_task(_pump(process.stdout, window))
-        return _Job(token_hex(8), process, window, reader, time.monotonic(), owner=owner)
+        job = _Job(token_hex(8), process, window, reader, time.monotonic(), owner=owner)
+        job.watcher = asyncio.create_task(_watch_group(job))
+        return job
 
     async def _finish(
         self, job: _Job, timed_out: bool, detached_may_remain: bool = False
     ) -> ShellOutcome:
-        with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(asyncio.shield(job.reader), _DRAIN_GRACE_SECONDS)
+        # asyncio.wait: a reader the kill cancelled is done, not
+        # an error to re-raise (review-424-r6).
+        await asyncio.wait({job.reader}, timeout=_DRAIN_GRACE_SECONDS)
         if job.finished_at is None:
             job.finished_at = time.monotonic()
         # A reader still active after the drain grace: something
@@ -239,18 +232,13 @@ class ShellRunner:
             detached_may_remain=detached,
         )
 
-    def _needs_kill(self, job: _Job) -> bool:
-        """Whether anything of a job may still be alive: leader, group
-        member, or descendant holding stdout. When none is, the tree
-        kill is skipped, so a reaped pgid is never signalled (r5)."""
-        if job.process.returncode is None or not job.reader.done():
-            return True
-        return not job.group_gone and group_alive(job.process.pid)
-
     async def _kill_and_wait(self, job: _Job) -> bool:
         """Kill a job's tree off the event loop and reap it; True when
         a detached descendant may remain (review-424-r2)."""
-        may_remain = await asyncio.to_thread(kill_tree, job.process.pid)
+        # A reaped leader's pid may be reused: never follow its
+        # parentage (review-424-r6).
+        reaped = job.process.returncode is not None
+        may_remain = await asyncio.to_thread(kill_tree, job.process.pid, reaped)
         if not await _wait_reaped(job.process, _KILL_WAIT_SECONDS):
             return True
         if not may_remain:
@@ -273,21 +261,17 @@ class ShellRunner:
     async def _kill_jobs(self, jobs: list[_Job]) -> None:
         # Every job checked; finished jobs never signalled (r5).
         reader_active = {job.job_id: not job.reader.done() for job in jobs}
-        live = [job for job in jobs if self._needs_kill(job)]
-        if live:
-            results = await asyncio.gather(
-                *(self._kill_and_wait(job) for job in live),
-                return_exceptions=True,
-            )
-            for job, result in zip(live, results, strict=True):
-                if result is True or reader_active[job.job_id]:
-                    logger.warning(
-                        "shell_job_detached_may_remain",
-                        extra={"job_id": job.job_id},
-                    )
+        live = [job for job in jobs if _needs_kill(job)]
+        results = await asyncio.gather(
+            *(self._kill_and_wait(job) for job in live), return_exceptions=True
+        )
+        may_remain = {job.job_id for job, result in zip(live, results, strict=True) if result}
         for job in jobs:
-            job.reader.cancel()
-        await asyncio.gather(*(job.reader for job in jobs), return_exceptions=True)
+            # An orphan holding stdout is reported even when nothing
+            # could be named to signal (review-424-r6).
+            if job.job_id in may_remain or reader_active[job.job_id]:
+                logger.warning("shell_job_detached_may_remain", extra={"job_id": job.job_id})
+        await _stop_tasks(jobs)
 
     async def run(
         self,
@@ -322,7 +306,7 @@ class ShellRunner:
             if not await _wait_reaped(job.process, timeout):
                 # Leader, group and reader all done: nothing to
                 # signal (review-424-r5).
-                needs_kill = self._needs_kill(job)
+                needs_kill = _needs_kill(job)
                 if needs_kill:
                     await self._kill_and_wait(job)
                 # An orphaned descendant cannot be verified dead, so
@@ -330,9 +314,8 @@ class ShellRunner:
                 return await self._finish(job, timed_out=True, detached_may_remain=needs_kill)
             # Drain grace: the reader finishing proves nothing
             # detached still holds stdout (review-424-r5).
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.shield(job.reader), _DRAIN_GRACE_SECONDS)
-            if self._needs_kill(job):
+            await asyncio.wait({job.reader}, timeout=_DRAIN_GRACE_SECONDS)
+            if _needs_kill(job):
                 # A synchronous run leaves no untracked job behind:
                 # a child in the group or holding stdout is killed
                 # where it can be named, and the outcome says a
@@ -344,21 +327,20 @@ class ShellRunner:
             # Shielded so the kill and reap finish despite the
             # cancel; a possible survivor is reported (r2). Nothing
             # alive, nothing signalled (r5).
-            if self._needs_kill(job):
-                may_remain = await asyncio.shield(self._kill_and_wait(job))
-                if may_remain or not job.reader.done():
-                    logger.warning("shell command cancelled: a detached descendant may still run")
+            may_remain = _needs_kill(job) and await asyncio.shield(self._kill_and_wait(job))
+            if may_remain or not job.reader.done():
+                logger.warning("shell command cancelled: a detached descendant may still run")
             raise
         finally:
-            job.reader.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await job.reader
+            await asyncio.shield(_stop_tasks([job]))
 
     def _remember(self, job: _Job) -> None:
         self._jobs[job.job_id] = job
         finished = [known for known in self._jobs.values() if not _running(known)]
         for old in finished[: max(0, len(self._jobs) - _MAX_JOBS)]:
             old.reader.cancel()
+            if old.watcher is not None:
+                old.watcher.cancel()
             del self._jobs[old.job_id]
 
     async def poll(self, job_id: str, owner: str) -> ShellOutcome | None:
@@ -391,8 +373,14 @@ class ShellRunner:
         # through a possibly reused pid/pgid.
         was_running = _running(job)
         reader_active = not job.reader.done()
-        may_remain = await self._kill_and_wait(job) if self._needs_kill(job) else False
+        may_remain = await self._kill_and_wait(job) if _needs_kill(job) else False
         # An orphaned descendant cannot be verified dead, so a kill
         # of a live job or an active reader says so.
         detached = was_running or reader_active or may_remain
-        return await self._finish(job, timed_out=False, detached_may_remain=detached)
+        outcome = await self._finish(job, timed_out=False, detached_may_remain=detached)
+        # A descendant that left the group and holds stdout cannot be
+        # named, so the kill stops reading it: the job finishes,
+        # reported, and frees its running slot (review-424-r6).
+        job.reader.cancel()
+        await asyncio.gather(job.reader, return_exceptions=True)
+        return outcome

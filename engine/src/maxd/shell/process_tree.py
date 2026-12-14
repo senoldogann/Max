@@ -54,7 +54,9 @@ def _snapshot() -> list[tuple[int, int, int]] | None:
     return rows
 
 
-def _targets(root: int, rows: list[tuple[int, int, int]]) -> tuple[tuple[int, ...], bool]:
+def _targets(
+    root: int, rows: list[tuple[int, int, int]], parentage: bool, group: bool
+) -> tuple[tuple[int, ...], bool]:
     """What to kill with ``root`` in one snapshot, and whether the
     snapshot still shows a member of ``root``'s process group.
 
@@ -65,24 +67,27 @@ def _targets(root: int, rows: list[tuple[int, int, int]]) -> tuple[tuple[int, ..
     orphaned it, review-424-r4). ``root`` itself is left to the
     group kill. The group-member answer gates every ``killpg``:
     with the leader reaped and the group empty, the pgid may have
-    been reused by an unrelated group (review-424-r5).
+    been reused by an unrelated group (review-424-r5). ``parentage``
+    is False once the leader is reaped (its pid may name a stranger
+    that is present in the snapshot), and ``group`` is False once the
+    group was seen empty (its pgid may lead a stranger's group, r6).
     """
     children: dict[int, list[int]] = {}
-    group: list[int] = []
+    members: list[int] = []
     group_has_member = False
-    root_present = any(pid == root for pid, _parent, _pgid in rows)
+    root_present = parentage and any(pid == root for pid, _parent, _pgid in rows)
     for pid, parent, pgid in rows:
         children.setdefault(parent, []).append(pid)
-        if pgid == root:
+        if group and pgid == root:
             group_has_member = True
             if pid != root:
-                group.append(pid)
+                members.append(pid)
     found: list[int] = []
     # Descendants by parentage count only while root itself is in
     # the snapshot: a dead root's pid may be reused, and its new
     # owner's children are strangers (review-424-r5). Group members
     # are still named after the leader exited (r4).
-    queue = (list(children.get(root, ())) if root_present else []) + group
+    queue = (list(children.get(root, ())) if root_present else []) + members
     while queue:
         pid = queue.pop()
         if pid == root or pid in found:
@@ -119,7 +124,7 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def kill_tree(pid: int) -> bool:
+def kill_tree(pid: int, leader_reaped: bool = False) -> bool:
     """Kill ``pid``'s whole tree; True when a detached descendant may remain.
 
     The group kill alone misses a child that called ``setsid``
@@ -136,23 +141,30 @@ def kill_tree(pid: int) -> bool:
     may remain; this answers only whether a named target survived or
     the snapshot could not be read. Blocking; async callers run it in
     a thread.
+
+    ``leader_reaped`` says the caller saw the leader reaped while its
+    group was still non-empty: the group is still the job's own, but
+    the leader's pid may be reused, so its parentage is not followed.
+    Parentage is followed only in the first snapshot (the group kill
+    takes the leader with it), and once a snapshot shows the group
+    empty its pgid is never read or signalled again (review-424-r6).
     """
     rows = _snapshot()
     if rows is None:
         # Nothing can be verified, so nothing is signalled: the
         # group may already be a reused pgid (review-424-r5).
         return True
-    targets, group_has_member = _targets(pid, rows)
+    targets, group_open = _targets(pid, rows, parentage=not leader_reaped, group=True)
     for target in targets:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.kill(target, signal.SIGSTOP)
-    if group_has_member:
+    if group_open:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(pid, signal.SIGSTOP)
     for target in targets:
         with contextlib.suppress(ProcessLookupError, PermissionError):
             os.kill(target, signal.SIGKILL)
-    if group_has_member:
+    if group_open:
         kill_group(pid)
     deadline = time.monotonic() + 1.0
     while time.monotonic() < deadline:
@@ -167,14 +179,14 @@ def kill_tree(pid: int) -> bool:
         rows = _snapshot()
         if rows is None:
             return True
-        remaining, group_has_member = _targets(pid, rows)
+        remaining, group_open = _targets(pid, rows, parentage=False, group=group_open)
         if not remaining:
             return False
         targets = remaining
         for target in targets:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.kill(target, signal.SIGKILL)
-        if group_has_member:
+        if group_open:
             kill_group(pid)
         time.sleep(0.02)
     return True

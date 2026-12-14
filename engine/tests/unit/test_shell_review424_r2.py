@@ -205,7 +205,7 @@ def test_cancel_kills_off_the_loop_waits_and_reports(
     real_kill_tree = runner_module.kill_tree
     calls: list[tuple[int, bool]] = []
 
-    def reporting_kill_tree(pid: int) -> bool:
+    def reporting_kill_tree(pid: int, leader_reaped: bool = False) -> bool:
         # A thread with no running loop proves the kill left the loop.
         try:
             asyncio.get_running_loop()
@@ -213,7 +213,7 @@ def test_cancel_kills_off_the_loop_waits_and_reports(
             calls.append((pid, True))
         else:
             calls.append((pid, False))
-        real_kill_tree(pid)
+        real_kill_tree(pid, leader_reaped)
         return True
 
     monkeypatch.setattr(runner_module, "kill_tree", reporting_kill_tree)
