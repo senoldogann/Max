@@ -22,6 +22,13 @@ public final class SchedulesSession {
     /// The editor sheet's own error, kept apart from the list's `failure`
     /// so a refused create or edit does not stay on the list after Cancel.
     public private(set) var sheetFailure: String?
+    /// Whether the engine lists `schedule_home_chat` (task 567), from
+    /// the last load's version check; false until one answers, so the
+    /// editor offers no home chat against an older engine.
+    public private(set) var engineHasScheduleHomeChat = false
+    /// The version check answered once; a reload does not ask again.
+    /// A failed check leaves it false, so the next load retries.
+    private var versionChecked = false
 
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
@@ -43,7 +50,13 @@ public final class SchedulesSession {
         isLoading = true
         failure = nil
         do {
-            schedules = try await client.listSchedules()
+            async let listed = client.listSchedules()
+            async let info: VersionOut? = versionChecked ? nil : try? await client.serverInfo()
+            schedules = try await listed
+            if let info = await info {
+                engineHasScheduleHomeChat = info.supports(.scheduleHomeChat)
+                versionChecked = true
+            }
             loadedAt = .now
         } catch {
             failure = scheduleErrorMessage(for: error)

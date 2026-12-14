@@ -18,7 +18,8 @@ class StaleLoadTestCase: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         let store = ChatCacheStore(directory: directory)
         let session = ChatSession(
-            client: engine.client, speaker: StaleLoadSilentSpeaker(), cacheStore: store
+            client: engine.client, speaker: StaleLoadSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         // No watch polls: each test drives the connection signals itself.
         session.setForegroundActive(false)

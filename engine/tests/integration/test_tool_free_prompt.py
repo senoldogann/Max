@@ -12,6 +12,7 @@ from maxd.api.run_limits import RUN_LIMITS
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.schedules.scheduler import SystemClock
 from maxd.settings import Settings
@@ -30,7 +31,11 @@ class _Recorder:
         self.prompts: list[str] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.prompts.append(system_prompt)
         yield Done()
@@ -56,7 +61,7 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
             disabled_keep_awake(),
         )
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None
+        assert launcher.interactive(chat.id, "Remember that I like tea.", None, ()) is not None
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not provider.prompts or launcher.tasks:
                 await asyncio.sleep(0.01)

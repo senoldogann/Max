@@ -5,28 +5,17 @@ import UIKit
 import UserNotifications
 import os
 
-/// Where tapping a push takes the owner.
-enum PushDestination {
-    /// The profile sheet on its Approvals segment.
-    case approvals
-    /// The Feed tab.
-    case feed
-    /// The profile sheet on its Activity segment.
-    case activity
-    /// The profile sheet on its Schedules segment.
-    case schedules
-}
-
 /// Push registration and notification answers for the iOS app.
 ///
-/// Owned by the app delegate, so the category and the notification delegate
-/// exist before launch finishes and a tap that cold-launches Max is heard.
-/// Permission is asked once, in context: after a paired connection the root
-/// view shows a short explanation row, and only its button raises the
-/// system prompt. Registration then sends the hex token to maxd, and again
-/// whenever iOS hands over a new one. The APPROVAL category's Allow and
-/// Deny actions decide the approval in the background; tapping the body
-/// asks the root view to open the matching screen.
+/// Owned by the app delegate, so the categories and the notification
+/// delegate exist before launch finishes and a tap that cold-launches Max
+/// is heard. Permission is asked once, in context: after a paired
+/// connection the root view shows a short explanation row, and only its
+/// button raises the system prompt. Every usable connection calls `start`,
+/// which sends the hex token to maxd; it goes again whenever iOS hands over
+/// a new one. The APPROVAL category's Allow and Deny actions decide the
+/// approval in the background (`PushRegistrar+Responses.swift`); tapping
+/// the body asks the root view to open the matching screen.
 @MainActor
 @Observable
 final class PushRegistrar: NSObject {
@@ -41,26 +30,30 @@ final class PushRegistrar: NSObject {
     private(set) var navigationCount = 0
 
     private var pendingDestination: PushDestination?
-    private var client: MaxClient?
+    /// The live connection's client, set by `start`. Internal, not
+    /// private: the response handling in its own file decides through it.
+    var client: MaxClient?
     private var isPaired = false
     /// The newest token iOS gave us that maxd has not accepted yet.
     private var pendingHexToken: String?
-    /// Decisions tapped before the first connection, as when a push
-    /// outlives the app and its Allow relaunches Max; sent on `start`.
-    private var queuedDecisions: [(id: String, allow: Bool)] = []
 
     private let defaults: UserDefaults
-    private let logger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
+    let logger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
 
     /// The category maxd puts in `aps.category` for an approval push.
-    private static let categoryID = "APPROVAL"
-    private static let allowActionID = "APPROVAL_ALLOW"
-    private static let denyActionID = "APPROVAL_DENY"
+    static let categoryID = "APPROVAL"
+    static let allowActionID = "APPROVAL_ALLOW"
+    static let denyActionID = "APPROVAL_DENY"
+    /// The category of the local notification saying an Allow or Deny from
+    /// a notification did not reach maxd.
+    static let failedCategoryID = "APPROVAL_FAILED"
     /// The categories maxd puts in `aps.category` for a finished and a
     /// blocked run. Neither has actions: their placeholder hides the
     /// reply and the usage message on the lock screen.
-    private static let finishedCategoryID = "RUN_FINISHED"
-    private static let blockedCategoryID = "RUN_BLOCKED"
+    static let finishedCategoryID = "RUN_FINISHED"
+    static let blockedCategoryID = "RUN_BLOCKED"
+    /// The table with the push strings the app writes itself.
+    static let table = "PushMessages"
     /// Set once the owner has answered the explanation row either way, so
     /// it never nags. The system's own answer stands after that.
     private static let askedKey = "pushPermissionAsked"
@@ -70,8 +63,16 @@ final class PushRegistrar: NSObject {
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
+        center.setNotificationCategories(Self.categories())
+    }
+
+    /// The approval category with its Allow and Deny actions, and the
+    /// category of the failure notice. With previews hidden on the lock
+    /// screen, each shows its fixed title and a placeholder instead of the
+    /// body, which carries what Max wants to do.
+    private static func categories() -> Set<UNNotificationCategory> {
         let allow = UNNotificationAction(
-            identifier: Self.allowActionID,
+            identifier: allowActionID,
             title: String(localized: "Allow"),
             // Allow opens Max: with an enrolled proof key, maxd asks for
             // Face ID before it allows (docs/device-proof.md section 4),
@@ -79,18 +80,26 @@ final class PushRegistrar: NSObject {
             options: [.authenticationRequired, .foreground]
         )
         let deny = UNNotificationAction(
-            identifier: Self.denyActionID,
+            identifier: denyActionID,
             title: String(localized: "Deny"),
             options: [.destructive, .authenticationRequired]
         )
-        let category = UNNotificationCategory(
-            identifier: Self.categoryID,
+        let approval = UNNotificationCategory(
+            identifier: categoryID,
             actions: [allow, deny],
             intentIdentifiers: [],
-            options: []
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
+        )
+        let failed = UNNotificationCategory(
+            identifier: failedCategoryID,
+            actions: [],
+            intentIdentifiers: [],
+            hiddenPreviewsBodyPlaceholder: String(localized: "An answer that didn’t reach your Mac", table: table),
+            options: [.hiddenPreviewsShowTitle]
         )
         let finishedCategory = UNNotificationCategory(
-            identifier: Self.finishedCategoryID,
+            identifier: finishedCategoryID,
             actions: [],
             intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: String(
@@ -99,7 +108,7 @@ final class PushRegistrar: NSObject {
             options: []
         )
         let blockedCategory = UNNotificationCategory(
-            identifier: Self.blockedCategoryID,
+            identifier: blockedCategoryID,
             actions: [],
             intentIdentifiers: [],
             hiddenPreviewsBodyPlaceholder: String(
@@ -107,25 +116,19 @@ final class PushRegistrar: NSObject {
             ),
             options: []
         )
-        center.setNotificationCategories([category, finishedCategory, blockedCategory])
+        return [approval, failed, finishedCategory, blockedCategory]
     }
 
-    /// The connection to decide approvals and store the token through.
-    /// Only a paired connection asks for permission or registers: the
-    /// Simulator's local connection can still answer a simulated push.
+    /// The usable connection to decide approvals and store the token
+    /// through, on launch and on every reconnect. Only a paired connection
+    /// asks for permission or registers: the Simulator's local connection
+    /// can still answer a simulated push.
     /// `pushAvailable` is what the engine reported about this Mac: false
     /// means pushes are off there, so the row says so instead of asking;
     /// nil means an older engine that never said, so asking stays as before.
     func start(client: MaxClient, isPaired: Bool, pushAvailable: Bool?) async {
         self.client = client
         self.isPaired = isPaired
-        if !queuedDecisions.isEmpty {
-            let queued = queuedDecisions
-            queuedDecisions = []
-            for decision in queued {
-                await decide(id: decision.id, allow: decision.allow)
-            }
-        }
         guard isPaired else {
             showsExplanation = false
             showsPushUnavailable = false
@@ -154,7 +157,6 @@ final class PushRegistrar: NSObject {
         showsExplanation = false
         showsPushUnavailable = false
         pendingHexToken = nil
-        queuedDecisions = []
         UIApplication.shared.unregisterForRemoteNotifications()
     }
 
@@ -205,10 +207,21 @@ final class PushRegistrar: NSObject {
         )
     }
 
+    /// The destination a tapped push asked for, still waiting to be
+    /// consumed: the hooks peek so a tap that must wait for the first
+    /// connect stays queued instead of being taken and dropped.
+    var waitingDestination: PushDestination? { pendingDestination }
+
     /// The destination a tapped push asked for, once.
     func consumeDestination() -> PushDestination? {
         defer { pendingDestination = nil }
         return pendingDestination
+    }
+
+    /// A tap on the notification body: ask the root view for its screen.
+    func open(_ destination: PushDestination) {
+        pendingDestination = destination
+        navigationCount += 1
     }
 
     private var isDebugBuild: Bool {
@@ -236,104 +249,5 @@ final class PushRegistrar: NSObject {
                 "storing the push token failed: \(error.localizedDescription)"
             )
         }
-    }
-
-    /// Sends a decision made from a notification's Allow or Deny action.
-    /// A 409 (already decided, run ended) is final; anything else is
-    /// logged, never retried blindly against a possibly decided approval.
-    /// An allow from a device with a proof key asks for Face ID when maxd
-    /// answers 403 `needs_device_proof`; a deny never does. A failed or
-    /// cancelled proof, or a 403 `needs_device_key` (this phone has no key
-    /// while another device has one), leaves the approval pending and opens
-    /// Approvals, where allowing again shows the hint.
-    private func decide(id: String, allow: Bool) async {
-        guard let client else {
-            queuedDecisions.append((id: id, allow: allow))
-            return
-        }
-        let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
-        do {
-            _ = try await flow.deciding(
-                approvalID: id,
-                allow: allow,
-                reason: approvalDecisionReason(),
-                send: { [client] proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
-                }
-            )
-        } catch let failure as DeviceProofFailure {
-            // The approval stays pending: Face ID was cancelled or the key
-            // is unusable. Open Approvals so the owner can decide there.
-            logger.warning(
-                "allowing approval \(id) from a push needs a proof that failed: \(String(describing: failure))"
-            )
-            open(.approvals)
-        } catch {
-            logger.warning(
-                "deciding approval \(id) from a push failed: \(error.localizedDescription)"
-            )
-        }
-    }
-
-    /// A tap on the notification body: ask the root view for its screen.
-    private func open(_ destination: PushDestination) {
-        pendingDestination = destination
-        navigationCount += 1
-    }
-}
-
-extension PushRegistrar: UNUserNotificationCenterDelegate {
-    /// A push that arrives in the foreground still banners: an approval
-    /// waiting on the owner is worth interrupting for.
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification,
-        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
-    ) {
-        completionHandler([.banner, .list, .sound])
-    }
-
-    nonisolated func userNotificationCenter(
-        _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        let actionID = response.actionIdentifier
-        let userInfo = response.notification.request.content.userInfo
-        var payload: [String: Any] = [:]
-        for (key, value) in userInfo {
-            if let key = key as? String {
-                payload[key] = value
-            }
-        }
-        let kind = pushKind(userInfo: payload)
-        Task { @MainActor in
-            switch actionID {
-            case Self.allowActionID:
-                if case .approval(let id, _) = kind {
-                    await self.decide(id: id, allow: true)
-                }
-            case Self.denyActionID:
-                if case .approval(let id, _) = kind {
-                    await self.decide(id: id, allow: false)
-                }
-            case UNNotificationDefaultActionIdentifier:
-                switch kind {
-                case .approval:
-                    self.open(.approvals)
-                case .runFinished:
-                    self.open(.feed)
-                case .runBlocked, .runFailed:
-                    self.open(.activity)
-                case .scheduleDisabled:
-                    self.open(.schedules)
-                case nil:
-                    break
-                }
-            default:
-                break
-            }
-        }
-        completionHandler()
     }
 }

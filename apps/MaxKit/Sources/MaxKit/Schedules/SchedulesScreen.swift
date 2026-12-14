@@ -15,19 +15,30 @@ public struct SchedulesScreen: View {
 
     @Bindable private var session: SchedulesSession
     private let title: Title
+    /// Opens one conversation in Chat: a schedule editor's "Open chat"
+    /// for its home chat (task 567). Nil where the host has no chat to
+    /// open, and the editor then offers none.
+    private let onOpenConversation: ((String) -> Void)?
     @State private var editor: ScheduleEditorTarget?
     @State private var deletingSchedule: Schedule?
 
-    public init(session: SchedulesSession) {
+    public init(
+        session: SchedulesSession, onOpenConversation: ((String) -> Void)? = nil
+    ) {
         self.session = session
         self.title = .shown
+        self.onOpenConversation = onOpenConversation
     }
 
     /// The screen without its large "Schedules" title, for a host that
     /// already names the segment; it starts right under the host's own bar.
-    public init(embeddedSession session: SchedulesSession) {
+    public init(
+        embeddedSession session: SchedulesSession,
+        onOpenConversation: ((String) -> Void)? = nil
+    ) {
         self.session = session
         self.title = .embedded
+        self.onOpenConversation = onOpenConversation
     }
 
     public var body: some View {
@@ -64,7 +75,15 @@ public struct SchedulesScreen: View {
         // (task 304). An unchanged session still loads once.
         .task(id: ObjectIdentifier(session)) { await session.loadIfStale(now: .now) }
         .sheet(item: $editor, onDismiss: session.clearSheetFailure) { target in
-            ScheduleEditorSheet(session: session, schedule: target.schedule)
+            ScheduleEditorSheet(
+                session: session, schedule: target.schedule,
+                onOpenChat: onOpenConversation.map { open in
+                    { conversationID in
+                        editor = nil
+                        open(conversationID)
+                    }
+                }
+            )
         }
         .confirmationDialog(
             Text(localized("Delete this schedule?")),

@@ -1,4 +1,4 @@
-"""Scheduled runs fire, finish and record their outcome in their own chat."""
+"""Scheduled runs fire, finish and record their outcome in their home chat."""
 
 import asyncio
 import json
@@ -67,19 +67,27 @@ def test_cron_fires_once_per_slot_even_across_app_restart(
             assert len(ids) == 2
             for run_id in ids:
                 await wait_done(settings, run_id)
-            assert provider.messages == [[ChatMessage(role="user", text="Summarize")]] * 2
-            # The provider prompt carried the firing frame (task 228).
-            assert all(
-                SCHEDULED_FIRING_FRAME in turn.text
-                for turns in provider.raw_messages
-                for turn in turns
-            )
+            # Both slots append to the one home chat, and the second
+            # run sees the first turn (task 566).
+            assert provider.messages == [
+                [ChatMessage(role="user", text="Summarize")],
+                [
+                    ChatMessage(role="user", text="Summarize"),
+                    ChatMessage(role="assistant", text="done"),
+                    ChatMessage(role="user", text="Summarize"),
+                ],
+            ]
+            # The provider prompt carried the firing frame (task 228)
+            # on the newest turn only, never on an earlier one.
+            for turns in provider.raw_messages:
+                assert SCHEDULED_FIRING_FRAME in turns[-1].text
+                assert all(SCHEDULED_FIRING_FRAME not in turn.text for turn in turns[:-1])
             store = RunStore(settings.database_path)
             runs = [store.get_run(run_id) for run_id in ids]
             assert all(
                 run and run.schedule_id == schedule_id and run.status == "done" for run in runs
             )
-            assert len({run.conversation_id for run in runs if run}) == 2
+            assert len({run.conversation_id for run in runs if run}) == 1
         schedule = ScheduleStore(settings.database_path).get(schedule_id)
         assert schedule is not None and schedule.last_slot == parse_time("2026-12-13T09:00:00Z")
         # The firing frame reached the provider only, never the transcript.

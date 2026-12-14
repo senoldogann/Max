@@ -1,0 +1,384 @@
+-- index approval_once_pending on approvals
+CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
+
+-- index approvals_run_status on approvals
+CREATE INDEX approvals_run_status ON approvals(run_id, status);
+
+-- index approvals_status_created on approvals
+CREATE INDEX approvals_status_created ON approvals(status, created_at);
+
+-- index attachment_admissions_device_window on attachment_admissions
+CREATE INDEX attachment_admissions_device_window
+        ON attachment_admissions(device_id, received_at);
+
+-- index attachment_admissions_expiry on attachment_admissions
+CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
+
+-- index attachments_conversation on attachments
+CREATE INDEX attachments_conversation ON attachments(conversation_id);
+
+-- index attachments_message on attachments
+CREATE INDEX attachments_message ON attachments(message_id);
+
+-- index attachments_unclaimed_created on attachments
+CREATE INDEX attachments_unclaimed_created
+        ON attachments(created_at) WHERE message_id IS NULL;
+
+-- index conversations_kind_title_kind on conversations
+CREATE INDEX conversations_kind_title_kind
+        ON conversations(kind, title_kind, created_at, id);
+
+-- index goals_parent_id on goals
+CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index messages_conversation_created on messages
+CREATE INDEX messages_conversation_created
+        ON messages(conversation_id, created_at, id);
+
+-- index messages_run_role on messages
+CREATE UNIQUE INDEX messages_run_role ON messages(run_id, role) WHERE run_id IS NOT NULL;
+
+-- index policy_challenges_device_expires on policy_challenges
+CREATE INDEX policy_challenges_device_expires
+        ON policy_challenges(device_id, expires_at);
+
+-- index problem_report_admissions_device_window on problem_report_admissions
+CREATE INDEX problem_report_admissions_device_window
+        ON problem_report_admissions(device_id, received_at);
+
+-- index problem_report_admissions_expiry on problem_report_admissions
+CREATE INDEX problem_report_admissions_expiry ON problem_report_admissions(received_at);
+
+-- index problem_reports_status_received on problem_reports
+CREATE INDEX problem_reports_status_received ON problem_reports(status, received_at);
+
+-- index run_events_run_id on run_events
+CREATE INDEX run_events_run_id ON run_events(run_id, id);
+
+-- index runs_conversation_created on runs
+CREATE INDEX runs_conversation_created ON runs(conversation_id, created_at);
+
+-- index runs_status_conversation on runs
+CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
+
+-- index schedules_goal_id on schedules
+CREATE INDEX schedules_goal_id ON schedules(goal_id);
+
+-- index secret_request_once_pending on secret_requests
+CREATE UNIQUE INDEX secret_request_once_pending
+        ON secret_requests(run_id) WHERE status = 'pending';
+
+-- index secret_requests_status_created on secret_requests
+CREATE INDEX secret_requests_status_created
+        ON secret_requests(status, created_at);
+
+-- index sqlite_autoindex_approvals_1 on approvals
+-- (implicit);
+
+-- index sqlite_autoindex_attachments_1 on attachments
+-- (implicit);
+
+-- index sqlite_autoindex_conversations_1 on conversations
+-- (implicit);
+
+-- index sqlite_autoindex_devices_1 on devices
+-- (implicit);
+
+-- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_messages_1 on messages
+-- (implicit);
+
+-- index sqlite_autoindex_policy_challenges_1 on policy_challenges
+-- (implicit);
+
+-- index sqlite_autoindex_problem_reports_1 on problem_reports
+-- (implicit);
+
+-- index sqlite_autoindex_runs_1 on runs
+-- (implicit);
+
+-- index sqlite_autoindex_schedules_1 on schedules
+-- (implicit);
+
+-- index sqlite_autoindex_secret_requests_1 on secret_requests
+-- (implicit);
+
+-- index sqlite_autoindex_vault_entries_1 on vault_entries
+-- (implicit);
+
+-- index sqlite_autoindex_vault_entries_2 on vault_entries
+-- (implicit);
+
+-- index vault_entries_host_kind on vault_entries
+CREATE INDEX vault_entries_host_kind ON vault_entries(host, kind);
+
+-- index vault_entries_password_login on vault_entries
+CREATE UNIQUE INDEX vault_entries_password_login
+        ON vault_entries(host, COALESCE(username_hint, ''))
+        WHERE kind = 'password';
+
+-- table approvals on approvals
+CREATE TABLE "approvals" (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        tool TEXT NOT NULL,
+        category TEXT NOT NULL CHECK (category IN (
+            'web_browsing', 'desktop_control', 'memory', 'payment', 'send',
+            'delete', 'system_settings'
+        )),
+        categories_json TEXT NOT NULL CHECK (
+            json_type(categories_json) = 'array'
+            AND json_array_length(categories_json) >= 1
+        ),
+        summary TEXT NOT NULL,
+        target_json TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending', 'allowed', 'denied', 'expired')),
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id)
+    , decided_credential_kind TEXT
+        CHECK (decided_credential_kind IN ('bearer', 'device_proof')));
+
+-- table attachment_admissions on attachment_admissions
+CREATE TABLE attachment_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+
+-- table attachments on attachments
+CREATE TABLE attachments (
+        id TEXT PRIMARY KEY NOT NULL,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        message_id TEXT REFERENCES messages(id),
+        kind TEXT NOT NULL CHECK (kind IN ('image', 'pdf', 'text')),
+        name TEXT NOT NULL,
+        media_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL CHECK (byte_size BETWEEN 1 AND 20971520),
+        sha256 TEXT NOT NULL,
+        width INTEGER CHECK (width IS NULL OR width > 0),
+        height INTEGER CHECK (height IS NULL OR height > 0),
+        page_count INTEGER CHECK (page_count IS NULL OR page_count > 0),
+        created_at TEXT NOT NULL,
+        CHECK ((kind = 'image') = (width IS NOT NULL)),
+        CHECK ((kind = 'image') = (height IS NOT NULL)),
+        CHECK ((kind = 'pdf') = (page_count IS NOT NULL))
+    );
+
+-- table conversations on conversations
+CREATE TABLE conversations (
+        id TEXT PRIMARY KEY,
+        title TEXT,
+        created_at TEXT NOT NULL
+    , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
+        CHECK (kind IN ('chat', 'schedule', 'engine')));
+
+-- table devices on devices
+CREATE TABLE devices (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        revoked_at TEXT
+    , kind TEXT NOT NULL DEFAULT 'local'
+        CHECK (kind IN ('local', 'paired')), pending_until REAL, tailscale_login TEXT, push_token TEXT, push_environment TEXT, name_set_by_owner INTEGER NOT NULL DEFAULT 0
+        CHECK (name_set_by_owner IN (0, 1)), proof_public_key TEXT);
+
+-- table goals on goals
+CREATE TABLE goals (
+        id TEXT PRIMARY KEY NOT NULL,
+        title TEXT NOT NULL,
+        category TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('tracking', 'active', 'done')),
+        progress_note TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
+        CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
+        CHECK (previous_status IN ('tracking', 'active')));
+
+-- table messages on messages
+CREATE TABLE messages (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
+        CHECK (kind IS NULL OR kind = 'scheduled_event'));
+
+-- table permission_policy on permission_policy
+CREATE TABLE permission_policy (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        revision INTEGER NOT NULL CHECK (revision >= 1),
+        "web_browsing" TEXT NOT NULL
+            CHECK ("web_browsing" IN ('inherit', 'allow', 'ask', 'block')),
+        "desktop_control" TEXT NOT NULL
+            CHECK ("desktop_control" IN ('inherit', 'allow', 'ask', 'block')),
+        "memory" TEXT NOT NULL
+            CHECK ("memory" IN ('inherit', 'allow', 'ask', 'block')),
+        "payment" TEXT NOT NULL
+            CHECK ("payment" IN ('inherit', 'allow', 'ask', 'block')),
+        "send" TEXT NOT NULL
+            CHECK ("send" IN ('inherit', 'allow', 'ask', 'block')),
+        "delete" TEXT NOT NULL
+            CHECK ("delete" IN ('inherit', 'allow', 'ask', 'block')),
+        "system_settings" TEXT NOT NULL
+            CHECK ("system_settings" IN ('inherit', 'allow', 'ask', 'block'))
+    );
+
+-- table policy_challenges on policy_challenges
+CREATE TABLE policy_challenges (
+        challenge_id TEXT PRIMARY KEY NOT NULL,
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        nonce TEXT NOT NULL,
+        expires_at REAL NOT NULL,
+        consumed_at REAL
+    );
+
+-- table problem_report_admissions on problem_report_admissions
+CREATE TABLE problem_report_admissions (
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        received_at REAL NOT NULL
+    );
+
+-- table problem_reports on problem_reports
+CREATE TABLE problem_reports (
+        id TEXT PRIMARY KEY NOT NULL,
+        platform TEXT NOT NULL CHECK (platform IN ('ios', 'macos')),
+        body_json TEXT NOT NULL,
+        device_id INTEGER NOT NULL REFERENCES devices(id),
+        engine_version TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        body_sha256 TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('open', 'closed')),
+        closed_by TEXT CHECK (length(closed_by) <= 512),
+        closed_at TEXT,
+        screenshot_bytes INTEGER NOT NULL CHECK (screenshot_bytes BETWEEN 0 AND 4194304),
+        has_screenshot INTEGER NOT NULL CHECK (has_screenshot = (screenshot_bytes > 0)),
+        CHECK (status = 'open' OR has_screenshot = 0)
+    );
+
+-- table run_events on run_events
+CREATE TABLE run_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        type TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+
+-- table runs on runs
+CREATE TABLE runs (
+        id TEXT PRIMARY KEY,
+        conversation_id TEXT NOT NULL REFERENCES conversations(id),
+        status TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        finished_at TEXT
+    , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
+        CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1), steered_into TEXT REFERENCES runs(id));
+
+-- table scheduler_state on scheduler_state
+CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
+
+-- table schedules on schedules
+CREATE TABLE schedules (
+        id TEXT PRIMARY KEY NOT NULL,
+        goal_id TEXT REFERENCES goals(id) ON DELETE RESTRICT,
+        prompt TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('cron', 'once')),
+        cron TEXT,
+        run_at TEXT,
+        timezone TEXT NOT NULL,
+        needs_desktop INTEGER NOT NULL CHECK (needs_desktop IN (0, 1)),
+        approval_mode TEXT NOT NULL CHECK (approval_mode IN ('full_auto', 'ask_risky')),
+        provider TEXT NOT NULL
+            CHECK (provider IN ('claude-subscription', 'claude-api', 'opencode-go')),
+        enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+        last_slot TEXT,
+        created_at TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0
+        CHECK (consecutive_failures >= 0), model TEXT
+        CHECK (model IS NULL OR length(model) <= 100), effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
+        REFERENCES conversations(id) ON DELETE SET NULL,
+        CHECK (
+            (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)
+            OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)
+        )
+    );
+
+-- table secret_requests on secret_requests
+CREATE TABLE secret_requests (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id),
+        label TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        site TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('password', 'api_key', 'code')),
+        status TEXT NOT NULL
+            CHECK (status IN ('pending', 'saved', 'cancelled', 'expired')),
+        entry_ref TEXT,
+        created_at TEXT NOT NULL,
+        decided_at TEXT,
+        decided_by_device INTEGER REFERENCES devices(id),
+        decided_credential_kind TEXT
+            CHECK (decided_credential_kind IN ('bearer', 'device_proof')),
+        CHECK ((status = 'saved') = (entry_ref IS NOT NULL))
+    );
+
+-- table sqlite_sequence on sqlite_sequence
+CREATE TABLE sqlite_sequence(name,seq);
+
+-- table vault_entries on vault_entries
+CREATE TABLE vault_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL
+            CHECK (kind IN ('password', 'card', 'address', 'personal_info')),
+        label TEXT NOT NULL,
+        host TEXT,
+        username_hint TEXT,
+        card_brand TEXT,
+        card_last4 TEXT,
+        source TEXT NOT NULL CHECK (source IN ('chrome', 'owner')),
+        keychain_account TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_used_at TEXT,
+        CHECK (id <> keychain_account),
+        CHECK (
+            (kind = 'password' AND host IS NOT NULL)
+            OR (kind <> 'password' AND host IS NULL)
+        ),
+        CHECK (
+            host IS NULL
+            OR (
+                host = lower(host)
+                AND host NOT GLOB '*[^a-z0-9.-]*'
+                AND substr(host, 1, 1) <> '.'
+                AND substr(host, -1) <> '.'
+                AND length(host) BETWEEN 1 AND 253
+            )
+        ),
+        CHECK (username_hint IS NULL OR kind = 'password'),
+        CHECK (
+            card_brand IS NULL
+            OR card_brand IN (
+                'visa', 'mastercard', 'amex', 'discover', 'jcb',
+                'diners', 'unionpay', 'maestro', 'mir', 'troy'
+            )
+        ),
+        CHECK (
+            (kind = 'card' AND card_last4 IS NOT NULL)
+            OR (kind <> 'card' AND card_brand IS NULL AND card_last4 IS NULL)
+        ),
+        CHECK (
+            card_last4 IS NULL
+            OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
+        )
+    );

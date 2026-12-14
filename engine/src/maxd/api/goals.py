@@ -10,28 +10,33 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, ValidationError
 
 from maxd.agent.local_time import LocalTimeUnavailable
-from maxd.api.auth import require_device_token
+from maxd.api.auth import require_api_version, require_device_token, require_local_device
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
     GoalSpec,
+    ScheduleClaudeChoice,
     ScheduleCreate,
     ScheduleOut,
     SchedulePatch,
     SchedulerHoldIn,
     SchedulerHoldOut,
+    ScheduleSpec,
     schedule_blocked,
 )
 from maxd.schedules.scheduler import Clock
 from maxd.settings import ProviderName as EngineProviderName
 from maxd.store.device_proof import DeviceProof, DeviceProofError
+from maxd.store.goal_tree import GoalHasChildrenError, InvalidGoalParentError
 from maxd.store.goals import (
     GoalInUseError,
     GoalStore,
     ScheduleStore,
     TooManyEnabledSchedulesError,
     UnknownGoalError,
+    UnsupportedScheduleModelError,
 )
+from maxd.store.tokens import Device
 
 _LOG = logging.getLogger(__name__)
 
@@ -45,6 +50,10 @@ def _get[T](record: T | None, what: str) -> T:
 def _write[T](operation: Callable[[], T]) -> T:
     try:
         return operation()
+    except InvalidGoalParentError as error:
+        raise RequestValidationError(
+            [{"type": "value_error", "loc": ("body", "parent_id"), "msg": str(error)}]
+        ) from None
     except UnknownGoalError:
         raise RequestValidationError(
             [{"type": "value_error", "loc": ("body", "goal_id"), "msg": "Goal not found."}]
@@ -77,7 +86,7 @@ def register_goals(router: APIRouter, store: GoalStore) -> None:
 
     @router.post("/v1/goals", status_code=201)
     def create_goal(body: GoalSpec) -> GoalOut:
-        return store.create(body)
+        return _write(lambda: store.create(body))
 
     @router.get("/v1/goals/{goal_id}")
     def get_goal(goal_id: str) -> GoalOut:
@@ -92,6 +101,10 @@ def register_goals(router: APIRouter, store: GoalStore) -> None:
         try:
             if not store.delete(goal_id):
                 raise HTTPException(404, detail="Goal not found")
+        except GoalHasChildrenError:
+            raise HTTPException(
+                409, detail="Detach or remove this goal's subgoals first."
+            ) from None
         except GoalInUseError:
             raise HTTPException(
                 409, detail="Unlink or remove this goal's schedules first."
@@ -234,7 +247,12 @@ def register_schedules(
         )
         try:
             created = await _change(
-                changed, lambda: store.create_with_proof(spec, proof, clock.now())
+                changed,
+                lambda: store.create_with_proof(
+                    ScheduleSpec.model_validate(spec.model_dump(exclude={"proof"})),
+                    proof,
+                    clock.now(),
+                ),
             )
         except DeviceProofError as error:
             # Every proof failure answers the same 403; the reason goes
@@ -273,3 +291,27 @@ def register_schedules(
         if not await _change(changed, lambda: store.delete(schedule_id)):
             raise HTTPException(404, detail="Schedule not found")
         return Response(status_code=204)
+
+
+def register_local_claude_schedule(
+    router: APIRouter,
+    store: ScheduleStore,
+    changed: asyncio.Event,
+    configured: EngineProviderName,
+) -> None:
+    """Expose the optional model write on the local Mac listener only."""
+
+    @router.put(
+        "/v1/schedules/{schedule_id}/claude",
+        dependencies=[Depends(require_api_version)],
+    )
+    async def put_schedule_choice(
+        schedule_id: str,
+        body: ScheduleClaudeChoice,
+        _local: Annotated[Device, Depends(require_local_device)],
+    ) -> ScheduleOut:
+        try:
+            record = await _change(changed, lambda: store.set_claude_choice(schedule_id, body))
+        except UnsupportedScheduleModelError:
+            raise HTTPException(409, detail="This schedule does not use Claude.") from None
+        return _out(_get(record, "Schedule"), configured)

@@ -14,6 +14,7 @@ from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
     GoalSpec,
+    ScheduleClaudeChoice,
     ScheduleOut,
     SchedulePatch,
     SchedulerHoldOut,
@@ -23,6 +24,8 @@ from maxd.schedules.models import (
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES, MAX_ENABLED_SCHEDULES
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.goal_tree import GoalHasChildrenError, validate_parent
+from maxd.store.schedule_home import home_for_new_schedule
 from maxd.store.schedule_proof import prove_patch
 
 _LOG = logging.getLogger(__name__)
@@ -36,6 +39,10 @@ class GoalInUseError(Exception):
 
 class UnknownGoalError(Exception):
     """A schedule referenced a goal that does not exist."""
+
+
+class UnsupportedScheduleModelError(Exception):
+    """This schedule uses a different provider."""
 
 
 class TooManyEnabledSchedulesError(Exception):
@@ -106,11 +113,17 @@ class GoalStore:
             return _goal(db.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone())
 
     def create(self, spec: GoalSpec) -> GoalOut:
-        args = spec.model_dump(mode="json") | {"id": uuid4().hex, "created_at": _now()}
+        goal_id = uuid4().hex
+        parent_id = spec.parent_id
+        args = spec.model_dump(mode="json") | {"id": goal_id, "created_at": _now()}
         with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            validate_parent(db, goal_id, parent_id)
             row = db.execute(
-                """INSERT INTO goals(id, title, category, status, progress_note, created_at)
-                   VALUES (:id, :title, :category, :status, :progress_note, :created_at)
+                """INSERT INTO goals(
+                       id, title, category, status, progress_note, created_at, parent_id
+                   )
+                   VALUES (:id, :title, :category, :status, :progress_note, :created_at, :parent_id)
                    RETURNING *""",
                 args,
             ).fetchone()
@@ -124,11 +137,18 @@ class GoalStore:
                 return None
             before = prior.model_dump(include=set(GoalSpec.model_fields))
             spec = GoalSpec.model_validate(before | patch.model_dump(exclude_unset=True))
-            args = spec.model_dump(mode="json") | {"id": goal_id}
+            if "parent_id" in patch.model_fields_set:
+                validate_parent(db, goal_id, spec.parent_id)
+            previous = prior.status if prior.status != "done" else prior.previous_status
+            args = spec.model_dump(mode="json") | {
+                "id": goal_id,
+                "previous": previous if spec.status == "done" else None,
+            }
             return _goal(
                 db.execute(
                     """UPDATE goals SET title=:title, category=:category,
-                   status=:status, progress_note=:progress_note WHERE id=:id RETURNING *""",
+                   status=:status, progress_note=:progress_note, parent_id=:parent_id,
+                   previous_status=:previous WHERE id=:id RETURNING *""",
                     args,
                 ).fetchone()
             )
@@ -142,6 +162,9 @@ class GoalStore:
 
     def delete(self, goal_id: str) -> bool:
         with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM goals WHERE parent_id=? LIMIT 1", (goal_id,)).fetchone():
+                raise GoalHasChildrenError
             try:
                 return db.execute("DELETE FROM goals WHERE id=?", (goal_id,)).rowcount == 1
             except sqlite3.IntegrityError as error:
@@ -204,6 +227,7 @@ def _apply_patch(
             """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
                cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
                approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
+               model=:model, effort=:effort,
                last_slot=CASE WHEN :clear_slot THEN NULL ELSE :kept_slot END,
                consecutive_failures=CASE WHEN :reset_failures THEN 0
                    ELSE consecutive_failures END
@@ -217,25 +241,36 @@ def _apply_patch(
     return schedule_from_row(row)
 
 
-def _insert_schedule(db: sqlite3.Connection, spec: ScheduleSpec) -> ScheduleOut:
-    """Insert one validated schedule; the proof never reaches the row.
+def _insert_schedule(
+    db: sqlite3.Connection, spec: ScheduleSpec, calling_chat_id: str | None
+) -> ScheduleOut:
+    """Insert one validated schedule and its home chat; the proof never reaches the row.
 
-    The caller holds ``BEGIN IMMEDIATE``, so the enabled cap cannot race.
+    The caller holds ``BEGIN IMMEDIATE``, so the enabled cap cannot race
+    and the home chat commits with the schedule, even one that starts
+    switched off, so it is there when the owner switches it on.
     """
     if spec.enabled:
         _require_enabled_room(db)
+    created_at = _now()
+    home_id = home_for_new_schedule(
+        db, spec.kind, spec.prompt, spec.approval_mode, calling_chat_id, created_at
+    )
     args = spec.model_dump(mode="json", exclude={"proof"}) | {
         "id": uuid4().hex,
-        "created_at": _now(),
+        "created_at": created_at,
+        "conversation_id": home_id,
     }
     try:
         row = db.execute(
             """INSERT INTO schedules (
                 id, goal_id, prompt, kind, cron, run_at, timezone, needs_desktop,
-                approval_mode, provider, enabled, created_at
+                approval_mode, provider, enabled, model, effort, created_at,
+                conversation_id
             ) VALUES (
                 :id, :goal_id, :prompt, :kind, :cron, :run_at, :timezone, :needs_desktop,
-                :approval_mode, :provider, :enabled, :created_at
+                :approval_mode, :provider, :enabled, :model, :effort, :created_at,
+                :conversation_id
             ) RETURNING *""",
             args,
         ).fetchone()
@@ -270,12 +305,28 @@ class ScheduleStore:
         """Create from inside the engine, where no device bearer is involved.
 
         The device route uses ``create_with_proof``: a bearer alone
-        must not create a Full Auto schedule (task 215).
+        must not create a Full Auto schedule (task 215). No owner chat
+        called this (Settings, an idea, an engine job), so the
+        schedule gets a dedicated home chat.
         """
         spec.require_future_run_at(now)
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
-            return _insert_schedule(db, spec)
+            return _insert_schedule(db, spec, None)
+
+    def create_from_chat(
+        self, spec: ScheduleSpec, now: datetime, calling_chat_id: str | None
+    ) -> ScheduleOut:
+        """Create for a run in ``calling_chat_id`` (the schedule_create tool).
+
+        A one-off an owner run creates homes in that chat; the caller
+        passes None for a scheduled run, and a non-owner calling chat
+        (an engine job's) never becomes a home. See ``schedules.home``.
+        """
+        spec.require_future_run_at(now)
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            return _insert_schedule(db, spec, calling_chat_id)
 
     def create_with_proof(
         self, spec: ScheduleSpec, proof: DeviceProof | None, now: datetime
@@ -307,7 +358,7 @@ class ScheduleStore:
                     "none",
                     "schedule_create",
                 )
-            return _insert_schedule(db, spec)
+            return _insert_schedule(db, spec, None)
 
     def patch(self, schedule_id: str, patch: SchedulePatch, now: datetime) -> ScheduleOut | None:
         """Apply a schedule patch; a loosening needs the proof method.
@@ -339,6 +390,24 @@ class ScheduleStore:
                 return None
             spec = prove_patch(db, schedule_id, prior, patch, proof)
             return _apply_patch(db, schedule_id, patch, prior, spec, now)
+
+    def set_claude_choice(
+        self, schedule_id: str, choice: ScheduleClaudeChoice
+    ) -> ScheduleOut | None:
+        """Pin a Claude choice without changing the schedule, slot or approval mode."""
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
+            schedule = _valid_schedule(row)
+            if schedule is None:
+                return None
+            if schedule.provider not in ("claude-subscription", "claude-api"):
+                raise UnsupportedScheduleModelError
+            row = db.execute(
+                "UPDATE schedules SET model=?, effort=? WHERE id=? RETURNING *",
+                (choice.model, choice.effort, schedule_id),
+            ).fetchone()
+            return schedule_from_row(row)
 
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:

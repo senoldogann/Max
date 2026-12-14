@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
 from maxd.providers.base import ChatMessage, Done, Error, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import build_command, build_prompt, parse_stream_line
 from maxd.providers.claude_cli.parse import ReplyStream, format_cli_version, parse_cli_version
@@ -175,7 +176,12 @@ def test_the_prompt_carries_earlier_turns_as_an_escaped_transcript() -> None:
 
 def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), None, ()
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        None,
+        (),
+        CLI_DEFAULT,
+        False,
     )
     assert command[:2] == ["/opt/homebrew/bin/claude", "-p"]
     assert command[command.index("--tools") + 1] == ""
@@ -185,6 +191,30 @@ def test_the_command_disables_built_in_tools_and_owner_settings() -> None:
     assert "--system-prompt" not in command
     assert "--strict-mcp-config" in command
     assert "--no-session-persistence" in command
+
+
+def test_the_run_asks_the_cli_for_the_model_and_effort_it_was_given() -> None:
+    command = build_command(
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        None,
+        (),
+        ModelChoice("sonnet", "high"),
+    )
+    assert command[command.index("--model") + 1] == "sonnet"
+    assert command[command.index("--effort") + 1] == "high"
+
+
+def test_the_cli_keeps_its_own_model_and_effort_when_the_owner_left_them_alone() -> None:
+    command = build_command(
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        None,
+        (),
+        CLI_DEFAULT,
+    )
+    assert "--model" not in command
+    assert "--effort" not in command
 
 
 def test_only_top_level_assistant_tool_blocks_are_exposed() -> None:
@@ -240,7 +270,12 @@ def test_a_tool_search_lookup_is_not_an_owner_facing_step() -> None:
 def test_local_mcp_config_allows_only_max_and_uses_an_environment_reference() -> None:
     url = "http://127.0.0.1:8770/mcp"
     command = build_command(
-        Path("/opt/homebrew/bin/claude"), Path("/data/.system-prompt-1.txt"), url, ()
+        Path("/opt/homebrew/bin/claude"),
+        Path("/data/.system-prompt-1.txt"),
+        url,
+        (),
+        CLI_DEFAULT,
+        False,
     )
     # ToolSearch rides along so rarely used MCP definitions stay deferred
     # (task 343); leaving it out of --tools would load them all upfront.
@@ -281,6 +316,8 @@ def test_web_search_is_both_available_and_allowed(
         Path("/data/.system-prompt-1.txt"),
         mcp_url,
         ("WebSearch",),
+        CLI_DEFAULT,
+        False,
     )
     assert command[command.index("--tools") + 1] == tools
     assert command[command.index("--allowedTools") + 1] == allowed

@@ -1,7 +1,9 @@
 """Cutting a chat back to one turn and recording the run that answers it.
 
 Editing an owner message or asking for another answer rewrites the chat
-from that turn: every later message is deleted, the cut runs stay in
+from that turn: every later message is deleted with the attachments it
+claimed (their rows in the same transaction, their files unlinked after
+the commit, as deleting the whole conversation does), the cut runs stay in
 ``runs`` with their events (Activity keeps the record of what Max did),
 and one fresh queued run answers the kept turn. Providers receive the
 stored history on every run and keep no session between them, so the cut
@@ -9,6 +11,25 @@ is the whole of the provider-side reset; nothing else has to be reset.
 
 The cut and the new run share one ``BEGIN IMMEDIATE`` transaction, so a
 send accepted meanwhile either refuses this revision or lands after it.
+
+Turns are cut in transcript order, not insert order (task 566): a
+scheduled turn queued behind a running owner question is inserted
+before that question's reply but placed after it, so a reply resolves
+its owner message through their shared ``run_id`` and the cut takes
+every later turn with it. A scheduled turn and its reply cannot be
+revised at all: asking them again would relaunch the schedule's prompt
+as an owner run, with the chat's model and effort instead of its own.
+That holds for a legacy prompt stored before the link existed (version
+22, in its own scheduled conversation): it is recognised by the Feed's
+narrow match, a scheduled run in the same conversation at the prompt's
+exact ``created_at``, while a genuine owner follow-up in that
+conversation stays revisable.
+
+Asking a reply again carries every owner message that steered into
+the old run (task 340) into the new one, in order: their
+``steered_into`` moves with the turn, so the provider is asked the
+question and the corrections together and the new answer lands after
+them, not before them.
 """
 
 import logging
@@ -25,9 +46,14 @@ from maxd.store.db import connect, initialize_database
 
 logger = logging.getLogger(__name__)
 
-#: The row a revision keeps or deletes: its rowid in the chat's insert order,
-#: its wire id and its role.
-type _TargetRow = tuple[int, str, str]
+#: The row a revision targets: its rowid in the chat's insert order, its
+#: wire id, role, the run it belongs to, its kind, and that run's
+#: schedule when the turn is a scheduled one.
+type _TargetRow = tuple[int, str, str, str | None, str | None, str | None]
+
+#: One transcript row, for placing turns as ``list_messages`` places them:
+#: rowid, wire id, role, created-at, run id and the run it steered into.
+type _TranscriptRow = tuple[int, str, str, str, str | None, str | None]
 
 
 class ChatBusy(Exception):
@@ -44,6 +70,7 @@ class NotRevisable(Exception):
 
 def revise_message(
     path: Path,
+    attachments_root: Path,
     conversation_id: str,
     message_id: str,
     text: str | None,
@@ -72,8 +99,8 @@ def revise_message(
         target = _target(db, conversation_id, message_id)
         if target is None:
             raise MessageNotFound(message_id)
-        owner_id, cut_from = _cut(db, conversation_id, target, text)
-        _delete_from(db, conversation_id, cut_from)
+        owner_id, cut_ids, carry_from = _cut(db, conversation_id, target, text)
+        attachment_ids = _delete(db, cut_ids)
         if text is not None:
             _replace_text(db, message_id, text)
         run_id = uuid4().hex
@@ -83,6 +110,18 @@ def revise_message(
             (run_id, conversation_id, datetime.now(UTC).isoformat(), mode, provider),
         )
         db.execute("UPDATE messages SET run_id = ? WHERE id = ?", (run_id, owner_id))
+        if carry_from is not None:
+            # The steered corrections answered with this turn move to
+            # the new run; only ones whose message survived the cut.
+            db.execute(
+                "UPDATE runs SET steered_into = ? WHERE steered_into = ?"
+                " AND conversation_id = ?"
+                " AND EXISTS (SELECT 1 FROM messages"
+                " WHERE messages.run_id = runs.id AND messages.role = 'user')",
+                (run_id, carry_from, conversation_id),
+            )
+    for attachment_id in attachment_ids:
+        (attachments_root / attachment_id).unlink(missing_ok=True)
     logger.info(
         "message_revised",
         extra={
@@ -118,7 +157,9 @@ def _target(db: sqlite3.Connection, conversation_id: str, message_id: str) -> _T
     return cast(
         "_TargetRow | None",
         db.execute(
-            "SELECT rowid, id, role FROM messages WHERE id = ? AND conversation_id = ?",
+            "SELECT m.rowid, m.id, m.role, m.run_id, m.kind, r.schedule_id"
+            " FROM messages m LEFT JOIN runs r ON r.id = m.run_id"
+            " WHERE m.id = ? AND m.conversation_id = ?",
             (message_id, conversation_id),
         ).fetchone(),
     )
@@ -126,26 +167,97 @@ def _target(db: sqlite3.Connection, conversation_id: str, message_id: str) -> _T
 
 def _cut(
     db: sqlite3.Connection, conversation_id: str, target: _TargetRow, text: str | None
-) -> tuple[str, int]:
-    """The owner message the new run belongs to, and the rowid the cut keeps.
+) -> tuple[str, tuple[str, ...], str | None]:
+    """The owner message, the ids the cut deletes, and the old run whose
+    steered messages the new run carries (``None`` when there are none
+    to carry: an edit, or asking the owner message itself again, cuts
+    the corrections with the reply as it always has).
 
-    An owner message is kept, so the cut starts after it; its reply and every
-    later turn go. A reply goes with the turns after it, and the answer is
-    asked again for the owner message it answered.
+    An owner message is kept, so everything after it in transcript order
+    goes: its reply and every later turn, including a scheduled turn
+    that queued behind it and was inserted before its reply. A reply
+    goes with the turns after it, and the answer is asked again for
+    the owner message it answered, resolved through their shared run.
+    Either way the resolved owner message is checked: a scheduled turn,
+    linked or legacy, cannot be revised through any route.
     """
-    rowid, message_id, role = target
+    rowid, message_id, role, run_id, kind, schedule_id = target
+    if kind == "scheduled_event" or schedule_id is not None:
+        raise NotRevisable("a scheduled message cannot be edited or asked again")
     if text is not None and role != "user":
         raise NotRevisable("only your own message can be edited")
+    transcript = _transcript_ids(db, conversation_id)
     if role == "user":
-        return message_id, rowid + 1
-    owner = _owner_before(db, conversation_id, rowid)
+        _refuse_scheduled_owner(db, conversation_id, message_id)
+        return message_id, tuple(transcript[transcript.index(message_id) + 1 :]), None
+    owner = _owner_of_reply(db, conversation_id, rowid, run_id)
     if owner is None:
         raise NotRevisable("there is no message to ask again")
-    return owner, rowid
+    _refuse_scheduled_owner(db, conversation_id, owner)
+    return owner, tuple(transcript[transcript.index(message_id) :]), run_id
+
+
+def _refuse_scheduled_owner(db: sqlite3.Connection, conversation_id: str, owner_id: str) -> None:
+    """Refuse revising a scheduled turn, however it was resolved.
+
+    A linked turn names itself: kind ``scheduled_event``, or a run with
+    a schedule. A legacy prompt (version 22) names neither, so it is
+    matched the narrow way the Feed matches its title: an unlinked,
+    kindless user message in a ``schedule`` conversation whose exact
+    ``created_at`` a scheduled run in that conversation shares. A
+    genuine owner follow-up is linked to its own run and never matches.
+    """
+    row = cast(
+        "tuple[str | None, str | None, str, str | None, str] | None",
+        db.execute(
+            "SELECT m.kind, m.run_id, m.created_at, r.schedule_id, c.kind"
+            " FROM messages m"
+            " LEFT JOIN runs r ON r.id = m.run_id"
+            " JOIN conversations c ON c.id = m.conversation_id"
+            " WHERE m.id = ? AND m.conversation_id = ?",
+            (owner_id, conversation_id),
+        ).fetchone(),
+    )
+    if row is None:
+        raise NotRevisable("there is no message to ask again")
+    kind, run_id, created_at, schedule_id, conversation_kind = row
+    if kind == "scheduled_event" or schedule_id is not None:
+        raise NotRevisable("a scheduled message cannot be edited or asked again")
+    if conversation_kind != "schedule" or kind is not None or run_id is not None:
+        return
+    legacy = db.execute(
+        "SELECT 1 FROM runs WHERE conversation_id = ? AND schedule_id IS NOT NULL"
+        " AND created_at = ?",
+        (conversation_id, created_at),
+    ).fetchone()
+    if legacy is not None:
+        raise NotRevisable("a scheduled message cannot be edited or asked again")
+
+
+def _owner_of_reply(
+    db: sqlite3.Connection, conversation_id: str, rowid: int, run_id: str | None
+) -> str | None:
+    """The owner message a reply answered.
+
+    A linked reply names its run, and that run's user message is the
+    turn, wherever other turns were inserted around it. Only an
+    unlinked reply (stored before replies carried their run) falls
+    back to the nearest owner message above it in insert order.
+    """
+    if run_id is None:
+        return _owner_before(db, conversation_id, rowid)
+    row = cast(
+        "tuple[str] | None",
+        db.execute(
+            "SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' AND run_id = ?",
+            (conversation_id, run_id),
+        ).fetchone(),
+    )
+    return None if row is None else row[0]
 
 
 def _owner_before(db: sqlite3.Connection, conversation_id: str, rowid: int) -> str | None:
-    """The nearest owner message above ``rowid``, the turn a reply answered."""
+    """The nearest owner message above ``rowid``, for an unlinked reply."""
     row = cast(
         "tuple[str] | None",
         db.execute(
@@ -157,11 +269,58 @@ def _owner_before(db: sqlite3.Connection, conversation_id: str, rowid: int) -> s
     return None if row is None else row[0]
 
 
-def _delete_from(db: sqlite3.Connection, conversation_id: str, cut_from: int) -> None:
-    db.execute(
-        "DELETE FROM messages WHERE conversation_id = ? AND rowid >= ?",
-        (conversation_id, cut_from),
+def _transcript_ids(db: sqlite3.Connection, conversation_id: str) -> list[str]:
+    """The chat's message ids in transcript order.
+
+    The placement ``ConversationStore.list_messages`` shows the owner:
+    unlinked messages first in creation order, then each linked turn
+    by its owner message's row, a steered message between the turn it
+    joined and that turn's reply. The cut follows this order, so a
+    turn inserted early but placed late is cut with the later turns.
+    """
+    rows = cast(
+        "list[_TranscriptRow]",
+        db.execute(
+            "SELECT m.rowid, m.id, m.role, m.created_at, m.run_id, r.steered_into"
+            " FROM messages m LEFT JOIN runs r ON r.id = m.run_id"
+            " WHERE m.conversation_id = ? ORDER BY m.created_at, m.id",
+            (conversation_id,),
+        ).fetchall(),
     )
+    owner_row = {row[4]: row[0] for row in rows if row[2] == "user" and row[4] is not None}
+
+    def placement(row: _TranscriptRow) -> tuple[int, str, str, int, int]:
+        if row[5] is not None and row[5] in owner_row:
+            return (1, "", "", owner_row[row[5]], 1)
+        owner = owner_row.get(row[4]) if row[4] is not None else None
+        if owner is None:
+            return (0, row[3], row[1], 0, 0)
+        return (1, "", "", owner, 2 if row[2] != "user" else 0)
+
+    return [row[1] for row in sorted(rows, key=placement)]
+
+
+def _delete(db: sqlite3.Connection, message_ids: tuple[str, ...]) -> list[str]:
+    """Delete the cut messages and their attachment rows; return the
+    attachment ids whose files the caller unlinks after the commit.
+
+    Attachment rows reference their message, so they go first, in the
+    same transaction (the #375 review, t3 message 3740: leaving them
+    failed every edit or ask-again above an attached message on the
+    foreign key).
+    """
+    if not message_ids:
+        return []
+    placeholders = ", ".join("?" for _ in message_ids)
+    rows = cast(
+        "list[tuple[str]]",
+        db.execute(
+            f"SELECT id FROM attachments WHERE message_id IN ({placeholders})", message_ids
+        ).fetchall(),
+    )
+    db.execute(f"DELETE FROM attachments WHERE message_id IN ({placeholders})", message_ids)
+    db.execute(f"DELETE FROM messages WHERE id IN ({placeholders})", message_ids)
+    return [row[0] for row in rows]
 
 
 def _replace_text(db: sqlite3.Connection, message_id: str, text: str) -> None:

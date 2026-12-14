@@ -38,6 +38,11 @@ struct MacInspector: View {
                 LivePanelView(browser: live, desktop: desktop, choice: .browser)
                     .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                     .padding(.bottom, MaxTheme.Spacing.screenMargin)
+                    // The inspector's live view controls the run the
+                    // open chat is following, like the chat card does.
+                    .task(id: chatSession.runningRunID) {
+                        chatSession.syncLiveControl(to: live)
+                    }
             }
         case .memory:
             MemoryInspector(client: client)

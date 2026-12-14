@@ -147,6 +147,69 @@ final class GoalTests: XCTestCase {
         XCTAssertEqual(sections[2].goals.map(\.title), ["done-a", "done-b"])
     }
 
+    func testSubgoalsStayWithParentInPreorderEvenWithMixedStatuses() throws {
+        var parent = goal("parent", .done)
+        parent.previousStatus = .tracking
+        var child = goal("child", .active)
+        child.parentID = parent.id
+        var grandchild = goal("grandchild", .done)
+        grandchild.parentID = child.id
+        var orphan = goal("orphan", .active)
+        orphan.parentID = "missing"
+        let sections = goalSections([orphan, grandchild, child, parent])
+        let tracking = try XCTUnwrap(sections.first)
+        XCTAssertEqual(tracking.kind, .tracking)
+        XCTAssertEqual(tracking.goals.map(\.id), ["parent", "child", "grandchild"])
+        XCTAssertEqual(tracking.depths, ["parent": 0, "child": 1, "grandchild": 2])
+        XCTAssertEqual(sections.last?.goals.map(\.id), ["orphan"])
+    }
+
+    func testCycleFromAStoredProjectionStillShowsEachGoalOnce() {
+        var first = goal("first", .active)
+        var second = goal("second", .active)
+        first.parentID = second.id
+        second.parentID = first.id
+        XCTAssertEqual(goalSections([first, second]).last?.goals.map(\.id), ["first", "second"])
+    }
+
+    func testCompletionUsesKnownPreviousStatusAndLegacyFallback() {
+        var tracked = goal("plan", .tracking)
+        XCTAssertEqual(goalToggleStatus(tracked), .done)
+        tracked.status = .done
+        XCTAssertEqual(goalToggleStatus(tracked), .active)
+        tracked.previousStatus = .tracking
+        XCTAssertEqual(goalToggleStatus(tracked), .tracking)
+        tracked.previousStatus = .active
+        XCTAssertEqual(goalToggleStatus(tracked), .active)
+    }
+
+    func testDiscussTextContainsGoalAndProgress() {
+        var plan = goal("Unique goal title", .tracking)
+        plan.progressNote = "My current progress"
+        let draft = goalDiscussionDraft(plan)
+        XCTAssertTrue(draft.contains(plan.title))
+        XCTAssertTrue(draft.contains(plan.progressNote))
+    }
+
+    func testSubgoalWireFieldsRequireCapabilityAndCanDetach() throws {
+        let version = try decode(VersionOut.self, from: #"{"api_version":3,"engine_version":"0.1"}"#)
+        XCTAssertNotEqual(version.goalHierarchy, true)
+        XCTAssertNil(goalCreateSpec(title: "Child", category: "Work", tracking: true,
+                                    parentID: "parent", supportsHierarchy: false))
+        let spec = try XCTUnwrap(goalCreateSpec(
+            title: "Child", category: "Work", tracking: true,
+            parentID: "parent", supportsHierarchy: true
+        ))
+        let data = try JSONEncoder().encode(spec)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+        XCTAssertEqual(object["parent_id"], "parent")
+        let detached = try JSONEncoder().encode(GoalPatch(
+            title: nil, category: nil, status: nil, progressNote: nil, detachFromParent: true
+        ))
+        let detachObject = try XCTUnwrap(JSONSerialization.jsonObject(with: detached) as? [String: Any])
+        XCTAssertTrue(detachObject["parent_id"] is NSNull)
+    }
+
     // MARK: - Editing
 
     func testEditedGoalStatusFollowsTheTrackingToggle() {

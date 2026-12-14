@@ -111,19 +111,36 @@ final class ConnectionStateTests: XCTestCase {
         )
     }
 
-    /// A 426 is the update-needed state, never an HTTP error to retry.
+    /// A 426 is the update-needed state, never an HTTP error to retry,
+    /// and its body names the side: an old engine asks for a Mac update
+    /// (task 390, found by the task 365 design review).
     func testUpdateNeededAttemptIsUnavailableUpdateNeeded() {
         XCTAssertEqual(
-            resolveConnectionAttempt(outcome: .updateNeeded),
+            resolveConnectionAttempt(outcome: .updateNeeded(.app)),
             .unavailableUpdateNeeded(.app)
         )
         XCTAssertEqual(
+            resolveConnectionAttempt(outcome: .updateNeeded(.mac)),
+            .unavailableUpdateNeeded(.mac)
+        )
+        XCTAssertEqual(
             connectionAttemptOutcome(for: MaxClientError.updateNeeded(body: "")),
-            .updateNeeded
+            .updateNeeded(.app)
         )
         XCTAssertEqual(
             connectionAttemptOutcome(for: MaxClientError.http(statusCode: 426, body: "")),
-            .updateNeeded
+            .updateNeeded(.app)
+        )
+        let oldEngine = #"{"detail":{"code":"api_version_mismatch","error":"too old","api_version":2}}"#
+        XCTAssertEqual(
+            connectionAttemptOutcome(for: MaxClientError.updateNeeded(body: oldEngine)),
+            .updateNeeded(.mac)
+        )
+        XCTAssertEqual(
+            connectionAttemptOutcome(
+                for: MaxClientError.http(statusCode: 426, body: oldEngine)
+            ),
+            .updateNeeded(.mac)
         )
     }
 
