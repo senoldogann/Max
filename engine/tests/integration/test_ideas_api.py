@@ -231,8 +231,10 @@ def test_a_corrupt_ideas_file_ends_the_run_as_unsaved_not_malformed(
     with client:
         key = cast(str, client.post("/v1/ideas/refresh").json()["run_id"])
         _finish(client, key, "error")
-        row = client.get("/v1/conversations").json()[0]
-        messages = client.get(f"/v1/conversations/{row['id']}/messages").json()
+        # The ideas chat is an engine chat (task 565): open it from Activity.
+        activity = client.get("/v1/activity?limit=20").json()[0]
+        conversation_id = activity["conversation_id"]
+        messages = client.get(f"/v1/conversations/{conversation_id}/messages").json()
         assert messages[0]["failure"]["code"] == "transient"
         assert messages[0]["failure"]["message"] == "the result could not be saved"
         # The routes still answer 503 for the same corrupt file.
