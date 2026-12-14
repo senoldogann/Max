@@ -71,6 +71,11 @@ class Message:
     #: version they were written with. Both null on every plain text message.
     items_json: str | None = None
     items_schema: int | None = None
+    #: The short record of the tool calls the run that wrote this reply
+    #: made and what they returned (task 338). Null on owner messages and
+    #: on replies whose run called no tool. History building reads it;
+    #: the apps never see it.
+    tool_digest: str | None = None
 
 
 type _ConversationRow = tuple[
@@ -83,12 +88,12 @@ def _row_to_conversation(row: _ConversationRow) -> Conversation:
 
 
 type _MessageRow = tuple[
-    str, str, str, str, str, str | None, str | None, int, int, str | None, int | None
+    str, str, str, str, str, str | None, str | None, int, int, str | None, int | None, str | None
 ]
 
 
 def _row_to_message(row: _MessageRow) -> Message:
-    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10])
+    return Message(*row[:6], row[6], bool(row[7]), row[9], row[10], row[11])
 
 
 # Per-conversation correlated lookups over the
@@ -404,7 +409,7 @@ class ConversationStore:
                 db.execute(
                     "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
                     " r.status, coalesce(r.chat_started, 0), m.rowid, m.items_json,"
-                    " m.items_schema FROM messages m"
+                    " m.items_schema, m.tool_digest FROM messages m"
                     " LEFT JOIN runs r ON r.id = m.run_id"
                     " WHERE m.conversation_id = ? ORDER BY m.created_at, m.id",
                     (conversation_id,),

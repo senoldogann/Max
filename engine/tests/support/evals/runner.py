@@ -34,7 +34,7 @@ from maxd.providers.base import (
     Error,
     McpConnection,
     Provider,
-    StreamEvent,
+    ProviderEvent,
     ToolCall,
 )
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
@@ -131,7 +131,7 @@ class AppendPromptProvider:
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
-    ) -> AsyncIterator[StreamEvent]:
+    ) -> AsyncIterator[ProviderEvent]:
         handle, name = tempfile.mkstemp(dir=self._cwd, prefix="eval-prompt-", suffix=".md")
         prompt_file = Path(name)
         try:
@@ -179,7 +179,7 @@ def _append_child_env(mcp: McpConnection | None) -> dict[str, str]:
 
 async def _append_events(
     process: asyncio.subprocess.Process, prompt: str
-) -> AsyncGenerator[StreamEvent]:
+) -> AsyncGenerator[ProviderEvent]:
     stdin, stdout = process.stdin, process.stdout
     if stdin is None or stdout is None:
         raise RuntimeError("claude subprocess was started without pipes")
@@ -220,10 +220,10 @@ async def _served(listener: socket.socket, mcp: LocalMcp) -> AsyncGenerator[None
         await task
 
 
-async def _first_call(events: AsyncIterator[StreamEvent]) -> tuple[ToolCall, ...]:
+async def _first_call(events: AsyncIterator[ProviderEvent]) -> tuple[ToolCall, ...]:
     """The stream's first tool call, read until it arrives or the run ends."""
-    cleanup: AbstractAsyncContextManager[AsyncIterator[StreamEvent]] = (
-        aclosing(cast(AsyncGenerator[StreamEvent], events))
+    cleanup: AbstractAsyncContextManager[AsyncIterator[ProviderEvent]] = (
+        aclosing(cast(AsyncGenerator[ProviderEvent], events))
         if isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )

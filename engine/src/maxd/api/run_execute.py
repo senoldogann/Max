@@ -4,12 +4,13 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import aclosing, contextmanager, nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
 from typing import TYPE_CHECKING, cast
 
+from maxd.agent.history import ToolUse, digest_tool_uses
 from maxd.agent.local_time import LocalTimeUnavailable, system_locale
 from maxd.agent.prompt import (
     build_system_prompt,
@@ -33,10 +34,13 @@ from maxd.providers.base import (
     ErrorCode,
     McpConnection,
     Provider,
+    ProviderEvent,
     ProviderPrompt,
     RunEvent,
     StreamEvent,
     TextDelta,
+    ToolCall,
+    ToolResult,
     event_to_dict,
 )
 from maxd.rich_items import MessageItem, stored_reply
@@ -103,6 +107,11 @@ class RunPlan:
     keep: Callable[[StreamEvent], StreamEvent | None]
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
+    #: A chat or scheduled run stores a digest of its tool calls and their
+    #: results with the reply (task 338). Private runs (memory tidy, text
+    #: jobs) never do: their tool results can hold memory text or private
+    #: input that must not be recorded.
+    keep_tool_digest: bool = False
 
 
 def owner_prompt(
@@ -142,6 +151,7 @@ class _Outcome:
     event: Done | Error
     reply: str = ""
     items: tuple[MessageItem, ...] = ()
+    digest: str | None = None
 
 
 async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
@@ -175,6 +185,41 @@ async def persist_event(store: RunStore, run_id: str, event: RunEvent) -> None:
         logger.warning("run_event_dropped_after_terminal", extra=dropped)
 
 
+@dataclass(slots=True)
+class _ToolLedger:
+    """A run's tool calls and results, for the reply's digest (task 338).
+
+    The caller consumes the internal ``ToolResult`` events into
+    ``note_result`` (they are never persisted or sent to the apps) and
+    remembers ``ToolCall`` events through ``note_call`` so a result can
+    name its call. A run that keeps no digest (private runs) records
+    nothing.
+    """
+
+    keep: bool
+    calls: dict[str, ToolCall] = field(default_factory=dict)
+    uses: list[ToolUse] = field(default_factory=list)
+
+    def note_call(self, event: ToolCall) -> None:
+        self.calls[event.id] = event
+
+    def note_result(self, event: ToolResult) -> None:
+        if not self.keep:
+            return
+        call = self.calls.pop(event.id, None)
+        self.uses.append(
+            ToolUse(
+                call.name if call is not None else "tool",
+                call.arguments_json if call is not None else None,
+                event.text,
+                event.is_error,
+            )
+        )
+
+    def digest(self) -> str | None:
+        return digest_tool_uses(self.uses) if self.keep else None
+
+
 async def _stream_run(
     settings: Settings,
     provider: Provider,
@@ -184,13 +229,14 @@ async def _stream_run(
 ) -> _Outcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
+    ledger = _ToolLedger(plan.keep_tool_digest)
     prompt = plan.prompt()
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
     events = provider.stream(prompt.history, prompt.system, mcp)
     cleanup = (
-        aclosing(cast(AsyncGenerator[StreamEvent], events))
+        aclosing(cast(AsyncGenerator[ProviderEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
         else nullcontext(events)
     )
@@ -211,12 +257,17 @@ async def _stream_run(
                 if isinstance(event, Done):
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.
-                    return _Outcome(event, "".join(text), run.activity.items())
+                    return _Outcome(event, "".join(text), run.activity.items(), ledger.digest())
                 if isinstance(event, Error):
                     if plan.finish_private_reply is not None:
                         event = Error(event.code, "The provider could not complete this job.")
                     code = event.code
                     return _Outcome(event, "")
+                if isinstance(event, ToolResult):
+                    ledger.note_result(event)
+                    continue
+                if isinstance(event, ToolCall):
+                    ledger.note_call(event)
                 kept = plan.keep(event)
                 if kept is None:
                     continue
@@ -246,7 +297,9 @@ class StartFailure:
     desktop: bool
 
 
-type FinalizeRun = Callable[[Path, Run, Error | Done, str, str | None, int | None], bool]
+type FinalizeRun = Callable[
+    [Path, Run, Error | Done, str, str | None, int | None, str | None], bool
+]
 
 
 def finish_existing_run(
@@ -256,6 +309,7 @@ def finish_existing_run(
     reply: str,
     items_json: str | None = None,
     items_schema: int | None = None,
+    tool_digest: str | None = None,
 ) -> bool:
     """Finish the scheduled/private path in one guarded transaction.
 
@@ -264,7 +318,9 @@ def finish_existing_run(
     crash between them cannot leave a second terminal event for recovery to
     add.
     """
-    return RunStore(path).finish_existing_run(run, event, reply, items_json, items_schema)
+    return RunStore(path).finish_existing_run(
+        run, event, reply, items_json, items_schema, tool_digest
+    )
 
 
 def record_schedule_outcome(
@@ -402,7 +458,14 @@ async def _commit_outcome(
         outcome = await _finish_private_reply(record.id, outcome, finish_private_reply)
     reply, items_json, items_schema = stored_reply(outcome.reply, outcome.items)
     finalized = await asyncio.to_thread(
-        finalize, database_path, record, outcome.event, reply, items_json, items_schema
+        finalize,
+        database_path,
+        record,
+        outcome.event,
+        reply,
+        items_json,
+        items_schema,
+        outcome.digest,
     )
     if not finalized:
         return outcome, False, None

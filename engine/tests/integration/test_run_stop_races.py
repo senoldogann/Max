@@ -83,10 +83,11 @@ def test_stop_during_a_scheduled_finish_still_records_the_outcome(
             reply: str,
             items_json: str | None = None,
             items_schema: int | None = None,
+            tool_digest: str | None = None,
         ) -> bool:
             finish_started.set()
             finish_release.wait(HANG_GUARD_SECONDS)
-            result = original_finish(path, run, event, reply, items_json, items_schema)
+            result = original_finish(path, run, event, reply, items_json, items_schema, tool_digest)
             finish_done.set()
             return result
 

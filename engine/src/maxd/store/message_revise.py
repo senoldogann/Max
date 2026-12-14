@@ -73,6 +73,7 @@ def revise_message(
         if target is None:
             raise MessageNotFound(message_id)
         owner_id, cut_from = _cut(db, conversation_id, target, text)
+        _clear_stale_history_summary(db, conversation_id, cut_from, message_id if text else None)
         _delete_from(db, conversation_id, cut_from)
         if text is not None:
             _replace_text(db, message_id, text)
@@ -170,3 +171,35 @@ def _replace_text(db: sqlite3.Connection, message_id: str, text: str) -> None:
         "UPDATE messages SET text = ?, search_text = ?, search_text_tr = ? WHERE id = ?",
         (text, folded, turkish, message_id),
     )
+
+
+def _clear_stale_history_summary(
+    db: sqlite3.Connection, conversation_id: str, cut_from: int, edited_id: str | None
+) -> None:
+    """Drop the folded history summary when the cut reaches into it (task 338).
+
+    The summary covers every turn up to its watermark message. A cut that
+    deletes the watermark, or an edit of a message the summary already
+    folded, would leave it describing turns that no longer read that way;
+    the next run refolds from the kept turns instead.
+    """
+    row = cast(
+        "tuple[str | None] | None",
+        db.execute(
+            "SELECT history_summary_through FROM conversations WHERE id = ?",
+            (conversation_id,),
+        ).fetchone(),
+    )
+    watermark = None if row is None else row[0]
+    if watermark is None:
+        return
+    kept = db.execute(
+        "SELECT 1 FROM messages WHERE id = ? AND conversation_id = ? AND rowid < ?",
+        (watermark, conversation_id, cut_from),
+    ).fetchone()
+    if kept is None or watermark == edited_id:
+        db.execute(
+            "UPDATE conversations SET history_summary = NULL, history_summary_through = NULL"
+            " WHERE id = ?",
+            (conversation_id,),
+        )

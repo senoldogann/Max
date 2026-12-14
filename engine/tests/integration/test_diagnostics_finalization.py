@@ -157,12 +157,13 @@ def test_a_final_write_failure_ends_failed_not_cancelled(
         reply: str,
         items_json: str | None,
         items_schema: int | None,
+        tool_digest: str | None,
     ) -> bool:
         nonlocal attempts
         attempts += 1
         if attempts == 1:
             raise sqlite3.OperationalError("disk I/O error")
-        return finish(path, run, event, reply, items_json, items_schema)
+        return finish(path, run, event, reply, items_json, items_schema, tool_digest)
 
     monkeypatch.setattr(run_launch, "finish_chat_message", failing_finish)
     provider = HeldProvider(set(), False, False)

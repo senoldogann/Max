@@ -1,0 +1,200 @@
+"""What a later run sees of earlier turns: tool digests and a history budget.
+
+Max is stateless: every run rebuilds the conversation from stored messages
+and the provider CLI keeps no session. Two pure functions keep that rebuild
+faithful and bounded (task 338):
+
+- :func:`digest_tool_uses` turns one run's tool calls and their results into
+  a short record stored with the assistant message, so a fact a tool found
+  in an earlier turn is still there when the owner asks about it later.
+- :func:`build_history` assembles the turns a run receives. While the whole
+  history fits :data:`HISTORY_BUDGET_CHARS` every turn travels verbatim,
+  digest included. Past the budget the oldest turns fold into a summary the
+  caller stores on the conversation (with the id of the last folded
+  message as its watermark); the newest turns stay verbatim. Folding is
+  extractive and deterministic: one short line per folded turn, its tool
+  digest included, no provider call.
+
+The summary is a record of earlier turns, not new instructions; the system
+prompt says so, as it does for the tool record inside an assistant turn.
+"""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from maxd.providers.base import ChatMessage
+
+#: Characters of history one run receives, summary and digests included.
+#: Roughly six thousand tokens: room for a long working chat without the
+#: history crowding out the system prompt and the run's own tool results.
+HISTORY_BUDGET_CHARS = 24_000
+#: Newest turns that stay verbatim while folding can reach the budget
+#: without touching them. A single turn larger than the whole budget is
+#: the one exception: the latest turn always travels whole, because it is
+#: the prompt the run must answer.
+KEEP_NEWEST_TURNS = 12
+#: The stored summary never grows past this; its oldest lines drop first.
+SUMMARY_MAX_CHARS = 6_000
+_DIGEST_MAX_ENTRIES = 8
+_DIGEST_RESULT_CHARS = 240
+_DIGEST_ARGUMENTS_CHARS = 100
+_SUMMARY_TURN_CHARS = 200
+_SUMMARY_DIGEST_CHARS = 300
+_SUMMARY_HEADER = "[Summary of earlier turns in this conversation]"
+_DIGEST_HEADER = "[Tool record from that turn]"
+_OMITTED_SUMMARY_LINE = "[earlier summary lines omitted]"
+
+
+@dataclass(frozen=True, slots=True)
+class ToolUse:
+    """One tool call a run made and the result it got back."""
+
+    name: str
+    arguments_json: str | None
+    result: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryTurn:
+    """One stored message as history building reads it."""
+
+    id: str
+    role: str
+    text: str
+    digest: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryWindow:
+    """The turns one run receives, and the summary state to store.
+
+    ``folded`` says this call folded turns the stored summary did not
+    cover yet, so the caller persists ``summary`` and ``summary_through``.
+    """
+
+    messages: list[ChatMessage]
+    summary: str | None
+    summary_through: str | None
+    folded: bool
+
+
+def _collapse(text: str, limit: int) -> str:
+    """``text`` on one line, cut to ``limit`` characters with an ellipsis."""
+    flat = " ".join(text.split())
+    if len(flat) <= limit:
+        return flat
+    return flat[: limit - 1].rstrip() + "…"
+
+
+def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
+    """A short record of a run's tool calls, or ``None`` when it made none.
+
+    One line per call: the name, its arguments when it had any, and the
+    start of its result, errors marked. Long results and long runs of
+    calls are cut, with the cut named, so the record stays a digest and
+    never a second copy of the tool output.
+    """
+    if not uses:
+        return None
+    lines: list[str] = []
+    for use in uses[:_DIGEST_MAX_ENTRIES]:
+        arguments = _collapse(use.arguments_json or "", _DIGEST_ARGUMENTS_CHARS)
+        call = f"{use.name}({arguments})" if arguments and arguments != "{}" else use.name
+        result = _collapse(use.result, _DIGEST_RESULT_CHARS)
+        outcome = f"error: {result}" if use.is_error else result
+        lines.append(f"- {call} -> {outcome}" if outcome else f"- {call}")
+    if len(uses) > _DIGEST_MAX_ENTRIES:
+        lines.append(f"- ... and {len(uses) - _DIGEST_MAX_ENTRIES} more tool calls")
+    return "\n".join(lines)
+
+
+def _render(turn: HistoryTurn) -> ChatMessage:
+    """One turn as the provider receives it, its tool record attached."""
+    if turn.digest:
+        return ChatMessage(turn.role, f"{turn.text}\n\n{_DIGEST_HEADER}\n{turn.digest}")
+    return ChatMessage(turn.role, turn.text)
+
+
+def _summary_line(turn: HistoryTurn) -> str:
+    """One folded turn as a summary line, its tool record kept short."""
+    line = f"- {turn.role}: {_collapse(turn.text, _SUMMARY_TURN_CHARS)}"
+    if turn.digest:
+        line += f" [tools: {_collapse(turn.digest, _SUMMARY_DIGEST_CHARS)}]"
+    return line
+
+
+def _cap_summary(summary: str) -> str:
+    """``summary`` within its cap, oldest lines dropped behind a marker.
+
+    Lines carrying a tool record are kept ahead of plain turns: a fact a
+    tool found is the part of an old turn a later run most needs, and it
+    is usually shorter than the prose around it.
+    """
+    if len(summary) <= SUMMARY_MAX_CHARS:
+        return summary
+    lines = summary.split("\n")
+    kept: set[int] = set()
+    size = len(_OMITTED_SUMMARY_LINE) + 1
+    for wanted, limit in (("[tools:", SUMMARY_MAX_CHARS // 2), ("", SUMMARY_MAX_CHARS)):
+        for index in range(len(lines) - 1, -1, -1):
+            line = lines[index]
+            if index in kept or wanted not in line:
+                continue
+            if kept and size + len(line) + 1 > limit:
+                continue
+            kept.add(index)
+            size += len(line) + 1
+    return "\n".join([_OMITTED_SUMMARY_LINE, *(lines[index] for index in sorted(kept))])
+
+
+def _summary_message(summary: str) -> ChatMessage:
+    return ChatMessage("user", f"{_SUMMARY_HEADER}\n{summary}")
+
+
+def build_history(
+    turns: Sequence[HistoryTurn],
+    summary: str | None,
+    summary_through: str | None,
+    budget: int = HISTORY_BUDGET_CHARS,
+    keep_newest: int = KEEP_NEWEST_TURNS,
+) -> HistoryWindow:
+    """The history one run receives from the stored ``turns``.
+
+    ``summary`` and ``summary_through`` are the conversation's stored
+    summary and the id of the last message it covers; turns up to that id
+    are already folded and do not travel again. A watermark that names no
+    stored turn (the message is gone) refolds from scratch rather than
+    trusting a summary whose coverage cannot be checked. While the total
+    fits ``budget`` nothing folds. Past it, the oldest uncovered turns
+    fold one by one until it fits, keeping the newest ``keep_newest``
+    verbatim unless they alone pass the budget; the latest turn never
+    folds. The caller stores the returned summary when ``folded``.
+    """
+    covered = -1
+    if summary is not None and summary_through is not None:
+        covered = next(
+            (index for index, turn in enumerate(turns) if turn.id == summary_through), -1
+        )
+    if covered < 0:
+        summary, summary_through = None, None
+    remaining = list(turns[covered + 1 :])
+    rendered = [_render(turn) for turn in remaining]
+
+    def total() -> int:
+        head = len(_summary_message(summary).text) if summary else 0
+        return head + sum(len(message.text) for message in rendered)
+
+    folded = False
+    while total() > budget and len(remaining) > 1:
+        if len(remaining) <= keep_newest and total() <= budget:
+            break
+        turn = remaining.pop(0)
+        rendered.pop(0)
+        line = _summary_line(turn)
+        summary = _cap_summary(f"{summary}\n{line}" if summary else line)
+        summary_through = turn.id
+        folded = True
+    messages = [_summary_message(summary)] if summary else []
+    messages.extend(rendered)
+    return HistoryWindow(messages, summary, summary_through, folded)

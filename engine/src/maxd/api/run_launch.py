@@ -7,6 +7,7 @@ from collections.abc import Callable
 from datetime import datetime
 from functools import partial
 
+from maxd.agent.history import HistoryTurn, build_history
 from maxd.agent.local_time import system_zone
 from maxd.agent.prompt import PROMPT_VERSION, TOOL_FREE_BASE_PROMPT, base_system_prompt
 from maxd.api.chat_advance import ChatAdvances
@@ -41,13 +42,14 @@ from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ScheduleOut
 from maxd.settings import Settings
-from maxd.store import ConversationStore, Run, RunStore
+from maxd.store import ConversationStore, Message, Run, RunStore
 from maxd.store.chat_queue import (
     accept_chat_message,
     claim_next_chat_message,
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
 
@@ -297,12 +299,10 @@ class RunLauncher:
         if run is None:
             return None
         try:
-            history = [
-                ChatMessage(role=item.role, text=item.text)
-                for item in ConversationStore(self.settings.database_path).list_messages(
-                    run.conversation_id
-                )
-            ]
+            history = self._history(
+                run.conversation_id,
+                ConversationStore(self.settings.database_path).list_messages(run.conversation_id),
+            )
             return run.id, self._spawn(
                 run, plan(history), failure, owner_visible, finish_existing_run, kind
             )
@@ -332,7 +332,26 @@ class RunLauncher:
         prompt = partial(
             owner_prompt, self.settings.data_dir, base, self._now, zone, history, scheduled
         )
-        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
+        return RunPlan(
+            prompt, self._access, keep_event, prompt_version=PROMPT_VERSION, keep_tool_digest=True
+        )
+
+    def _history(self, conversation_id: str, messages: list[Message]) -> list[ChatMessage]:
+        """The history a run receives: stored turns with their tool digests,
+        older turns folded into the conversation's stored summary once the
+        budget passes (task 338). A fold is stored before the run starts,
+        so the next run reuses it instead of folding the same turns again.
+        """
+        path = self.settings.database_path
+        turns = [
+            HistoryTurn(message.id, message.role, message.text, message.tool_digest)
+            for message in messages
+        ]
+        summary, through = read_history_summary(path, conversation_id)
+        window = build_history(turns, summary, through)
+        if window.folded:
+            store_history_summary(path, conversation_id, window.summary, window.summary_through)
+        return window.messages
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run on its own conversation and its own tool endpoint.
@@ -466,7 +485,7 @@ class RunLauncher:
         )
 
     def _start_queued_chat(self, run: Run) -> None:
-        history: list[ChatMessage] = []
+        eligible: list[Message] = []
         for message in ConversationStore(self.settings.database_path).list_messages(
             run.conversation_id
         ):
@@ -474,9 +493,10 @@ class RunLauncher:
             # owner, not a prompt the provider should execute in a later turn.
             if message.run_id is not None and not message.run_started:
                 continue
-            history.append(ChatMessage(message.role, message.text))
+            eligible.append(message)
             if message.run_id == run.id and message.role == "user":
                 break
+        history = self._history(run.conversation_id, eligible)
         failure = (
             None
             if run.provider == self.settings.provider

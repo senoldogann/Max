@@ -16,7 +16,7 @@ from contextlib import aclosing, suppress
 from pathlib import Path
 
 from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
-from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent
+from maxd.providers.base import ChatMessage, Done, Error, McpConnection, ProviderEvent
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
@@ -163,7 +163,7 @@ class ClaudeSubscriptionProvider:
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
-    ) -> AsyncIterator[StreamEvent]:
+    ) -> AsyncIterator[ProviderEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
         prompt: str = build_prompt(messages)
         version = await self._version()
@@ -206,7 +206,7 @@ class ClaudeSubscriptionProvider:
 
     async def _events(
         self, process: asyncio.subprocess.Process, prompt: str, mcp: McpConnection | None
-    ) -> AsyncGenerator[StreamEvent]:
+    ) -> AsyncGenerator[ProviderEvent]:
         stdin, stdout, stderr = process.stdin, process.stdout, process.stderr
         if stdin is None or stdout is None or stderr is None:
             raise RuntimeError("claude subprocess was started without pipes")

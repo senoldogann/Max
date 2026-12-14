@@ -110,7 +110,7 @@ CREATE TABLE conversations (
         created_at TEXT NOT NULL
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
-        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT);
+        CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, history_summary TEXT, history_summary_through TEXT);
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -140,7 +140,7 @@ CREATE TABLE messages (
         role TEXT NOT NULL,
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
-    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER);
+    , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, tool_digest TEXT);
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (

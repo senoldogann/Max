@@ -15,7 +15,7 @@ from maxd.providers.base import (
     ChatMessage,
     Done,
     McpConnection,
-    StreamEvent,
+    ProviderEvent,
     TextDelta,
     ToolCall,
     Usage,
@@ -27,12 +27,12 @@ _CLAUDE = shutil.which("claude")
 
 def _run(
     tmp_path: Path, history: list[ChatMessage], mcp: McpConnection | None
-) -> list[StreamEvent]:
+) -> list[ProviderEvent]:
     assert _CLAUDE is not None
     provider = ClaudeSubscriptionProvider(executable=Path(_CLAUDE), cwd=tmp_path)
     prompt = base_system_prompt("claude-subscription")
 
-    async def collect() -> list[StreamEvent]:
+    async def collect() -> list[ProviderEvent]:
         return [event async for event in provider.stream(history, prompt, mcp)]
 
     return asyncio.run(collect())

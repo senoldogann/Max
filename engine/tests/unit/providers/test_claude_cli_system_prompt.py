@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import cast
 
-from maxd.providers.base import ChatMessage, Done, StreamEvent, Usage
+from maxd.providers.base import ChatMessage, Done, ProviderEvent, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 
 _PROMPT = "You are Max. SOUL and MEMORY live here."
@@ -37,7 +37,7 @@ def test_system_prompt_travels_in_a_0600_file_deleted_after_the_run(tmp_path: Pa
     executable.chmod(0o700)
     provider = ClaudeSubscriptionProvider(executable, tmp_path)
 
-    async def collect() -> list[StreamEvent]:
+    async def collect() -> list[ProviderEvent]:
         events = provider.stream([ChatMessage("user", "hi")], _PROMPT, None)
         return [event async for event in events]
 
