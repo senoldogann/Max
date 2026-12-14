@@ -64,6 +64,11 @@ _SIBLINGS: dict[str, JsonObject] = {
     "failure": {"code": "transient", "message": "Synthesised failure.", "error_detail": None},
     "error_detail": {"required_provider": None, "configured_provider": None},
     "blocked": {"kind": "provider_mismatch", "configured_provider": "claude-subscription"},
+    "refusal": {
+        "reason": "blocked_by_policy",
+        "title_key": "generic",
+        "title_args": {"site": "", "app": "", "control": "", "goal": "", "file": ""},
+    },
     "automation": {"bundle_id": "fixture.app"},
     "attachments": {
         "id": "fixture-attachment",
