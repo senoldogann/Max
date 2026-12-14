@@ -34,7 +34,9 @@ enum MacConnection {
     /// being replaced hands over, nil at launch; it prepares the new chat
     /// before its start.
     @MainActor
-    static func connect(handover: ChatSessionHandover?) async -> MacConnection {
+    static func connect(
+        handover: ChatSessionHandover?, recoveringChat: ChatSession?
+    ) async -> MacConnection {
         let engineURL = Self.engineURL
         guard let liveBaseURL = liveWebSocketBaseURL(from: engineURL) else {
             preconditionFailure("no live WebSocket URL for \(engineURL)")
@@ -42,6 +44,11 @@ enum MacConnection {
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
+            if let recoveringChat,
+                let version = recoveringChat.recoveredVersion(for: client, trigger: .engineBack)
+            {
+                return ready(recoveringChat, client: client, token: token, liveBaseURL: liveBaseURL, server: version)
+            }
             return await connect(client: client, token: token, liveBaseURL: liveBaseURL, handover: handover)
         } catch {
             return .unavailable(localEngineProblem(for: error))
@@ -74,6 +81,13 @@ enum MacConnection {
             session.stopWatching()
             return .needsUpdate(side)
         }
+        return ready(session, client: client, token: token, liveBaseURL: liveBaseURL, server: server)
+    }
+
+    @MainActor
+    private static func ready(
+        _ session: ChatSession, client: MaxClient, token: String, liveBaseURL: URL, server: VersionOut
+    ) -> MacConnection {
         // Enroll this Mac's device-proof key once, in the
         // background: silent when a key already exists, when this
         // Mac has no Touch ID, and when the engine is too old to

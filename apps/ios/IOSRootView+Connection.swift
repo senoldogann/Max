@@ -47,6 +47,10 @@ extension IOSRootView {
                 return
             }
         }
+        await restoreConnectedServices(client: client)
+    }
+
+    private func restoreConnectedServices(client: MaxClient) async {
         // The connection is usable: reports leave with this client from
         // now on, and the queued ones flush. This runs on launch and on
         // every reconnect that reaches a usable connection; going
@@ -56,6 +60,7 @@ extension IOSRootView {
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
         await startOwnerNotes(client: client)
+        guard connection.client === client else { return }
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }
@@ -102,19 +107,13 @@ extension IOSRootView {
         openApprovalsIfTapWaits()
     }
 
-    /// One reconnect attempt: a fresh client from the token maxd last
-    /// wrote, fresh sessions, the cold-start probe, and the draft the chat
-    /// it replaced was holding. After a rejection, a candidate token that
-    /// is the very token maxd just rejected stops as unavailable with no new
-    /// session, instead of looping through reconnects maxd keeps
-    /// rejecting. What the replaced chat hands over (its draft, its notice,
-    /// whether the owner was on a new chat) is `ChatSession.handover()`,
-    /// prepared before the new chat starts and finished after. Returns
-    /// whether the attempt ended unavailable, so a
-    /// queued request cannot resurrect the sessions it dropped.
+    /// Starts a fresh connection unless the old chat just recovered on the
+    /// same endpoint and token. Then only the other sessions are rebuilt.
+    /// A rejected token still stops the attempt instead of reconnecting
+    /// with the same credential. A changed client keeps the existing handover.
     private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
-        let handover = chatSession?.handover()
-        chatSession?.stopWatching()
+        var handover: ChatSessionHandover?
+        var retainedClient: MaxClient?
         switch IOSConnection.connect() {
         case .connected(let client, let token):
             guard resolveReconnectCandidate(
@@ -126,17 +125,18 @@ extension IOSRootView {
                 )
                 return true
             }
-            currentToken = token
-            let sessions = IOSSessions.make(client: client)
+            let retained = recoveredChat(for: client, trigger: trigger)
+            if retained != nil {
+                retainedClient = client
+            } else {
+                handover = chatSession?.handover()
+                chatSession?.stopWatching()
+            }
+            let sessions = IOSSessions.make(client: client, retainingChat: retained)
             if let handover {
                 sessions.chat?.prepare(replacing: handover)
             }
-            chatSession = sessions.chat
-            sideChatList = sessions.sideChats
-            goalsSession = sessions.goals
-            feedSession = sessions.feed
-            ideasSession = sessions.ideas
-            connection = .connected(client, token)
+            install(sessions, client: client, token: token)
         case .offline:
             // connect() never returns offline; the chat keeps its session.
             break
@@ -147,10 +147,12 @@ extension IOSRootView {
             becomeUnavailable(reason: reason, transition: transition)
             return true
         }
-        // The same probe as a cold start: a maxd that still fails leaves
-        // the app unavailable with its way back, instead of a chat that
-        // shows the error and never recovers.
-        await connectAndStart()
+        if let retainedClient {
+            await restoreConnectedServices(client: retainedClient)
+        } else {
+            // The replacement still has to do the same probe as a cold start.
+            await connectAndStart()
+        }
         if case .unavailable = connection {
             return true
         }
@@ -162,6 +164,25 @@ extension IOSRootView {
         // close and open the drawer.
         await reloadDrawerIfOpen()
         return false
+    }
+
+    private func recoveredChat(for client: MaxClient, trigger: ReconnectTrigger) -> ChatSession? {
+        guard case .offline(let session, _) = connection, session === chatSession,
+            session.recoveredVersion(for: client, trigger: trigger) != nil
+        else { return nil }
+        return session
+    }
+
+    private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {
+        currentToken = token
+        if sessions.chat !== chatSession {
+            chatSession = sessions.chat
+        }
+        sideChatList = sessions.sideChats
+        goalsSession = sessions.goals
+        feedSession = sessions.feed
+        ideasSession = sessions.ideas
+        connection = .connected(client, token)
     }
 
     /// Moves a live chat that lost maxd to the offline state: the other tabs

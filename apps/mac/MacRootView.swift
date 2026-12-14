@@ -302,7 +302,7 @@ struct MacRootView: View {
     /// chat's `ChatSession.handover()` is read before the connect to
     /// prepare the new chat's start, and again after it to finish, so
     /// text typed while maxd was coming back is kept too.
-    func connect() async {
+    func connect(recoveringChat: ChatSession? = nil) async {
         guard !isConnecting else { return }
         isConnecting = true
         defer {
@@ -313,10 +313,14 @@ struct MacRootView: View {
                 Task { await connect() }
             }
         }
-        let next = await MacConnection.connect(handover: connection.session?.handover())
+        let previous = connection.session
+        let recovery = recoveringChat === previous ? recoveringChat : nil
+        let next = await MacConnection.connect(handover: previous?.handover(), recoveringChat: recovery)
         guard !Task.isCancelled else {
-            // The connect already started this chat; a discarded one must not keep polling.
-            next.session?.stopWatching()
+            // A replacement may already be polling; the retained chat must keep watching.
+            if let replacement = next.session, replacement !== connection.session {
+                replacement.stopWatching()
+            }
             return
         }
         switch next {
@@ -335,16 +339,23 @@ struct MacRootView: View {
         case .starting, .needsUpdate, .unavailable:
             dropSessions()
         }
-        let handover = connection.session?.handover()
-        connection.session?.stopWatching()
-        // The new chat started inside the connect, and its watch runs whether
-        // or not Max is frontmost: its poll is loopback, and the scene phase
-        // here reads background even with the window on screen.
+        finishConnect(next)
+        await reloadSideChats()
+    }
+
+    private func finishConnect(_ next: MacConnection) {
+        let current = connection.session
+        let replacement = next.session
+        if replacement === current {
+            connection = next
+            return
+        }
+        let handover = current?.handover()
+        current?.stopWatching()
         connection = next
         if let handover {
-            next.session?.finish(replacing: handover)
+            replacement?.finish(replacing: handover)
         }
-        await reloadSideChats()
     }
 
     /// Runs the launch check again without overlapping a retry.
