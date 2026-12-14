@@ -13,7 +13,7 @@ from maxd.engine_message_copy import EngineMessageKind, engine_message_kind
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversation_text import display_title, message_preview, search_keys
 
-#: What a conversation is, stored at creation (migration 22): the owner
+#: What a conversation is, stored at creation (migration 23): the owner
 #: started it (``chat``), a schedule owns it (``schedule``), or an engine
 #: job (ideas, memory tidy) runs in it (``engine``). It never changes with
 #: the runs inside: a scheduled run in an owner chat leaves it a chat.

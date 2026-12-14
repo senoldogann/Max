@@ -18,15 +18,18 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.api.run_execute import RunPlan, StartFailure
 from maxd.desktop.service import DesktopError
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage
 from maxd.schedules.history import HistoryTurn, bounded_scheduled_history
-from maxd.schedules.models import ApprovalMode
+from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store import ConversationStore, Run
 from maxd.store.conversations import Message
 from maxd.store.goals import ScheduleStore
 
 #: Builds the run plan for a history: ``RunLauncher._chat_plan``.
-type ChatPlan = Callable[[Callable[[], str], list[ChatMessage], ApprovalMode | None, bool], RunPlan]
+type ChatPlan = Callable[
+    [Callable[[], str], list[ChatMessage], ApprovalMode | None, bool, ModelChoice], RunPlan
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,11 +65,13 @@ def scheduled_claim(
     configured_provider: str,
     desktop_ready: Callable[[], None],
     chat_plan: ChatPlan,
+    choice: Callable[[ScheduleOut | None], ModelChoice],
 ) -> ScheduledClaim:
     """The plan and start failure for a claimed scheduled run.
 
     The schedule is read now: its timezone is the zone the run reads
-    the owner's time in, and a desktop schedule whose desktop is not
+    the owner's time in, its pinned model and effort (``choice``)
+    override the settings, and a desktop schedule whose desktop is not
     ready fails here, at claim time, with the desktop cause (no
     failure-streak count, one push per cause). A schedule deleted
     while its run waited leaves the system zone and no desktop
@@ -99,4 +104,4 @@ def scheduled_claim(
     # chat_mode None: a scheduled run keeps the base prompt, as when
     # the slot spawned directly (task 439); scheduled=True adds the
     # firing frame.
-    return ScheduledClaim(chat_plan(zone, history, None, True), failure)
+    return ScheduledClaim(chat_plan(zone, history, None, True, choice(schedule)), failure)

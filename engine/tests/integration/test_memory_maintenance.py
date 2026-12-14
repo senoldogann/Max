@@ -23,6 +23,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -53,7 +54,11 @@ class WaitingProvider:
         self.finish = asyncio.Event()
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.prompts.append(messages[-1].text)
         self.connections.append(mcp)

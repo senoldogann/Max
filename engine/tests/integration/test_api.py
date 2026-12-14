@@ -21,6 +21,7 @@ from maxd.api import create_app
 from maxd.api.app import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -82,7 +83,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "chat_queue": True,
             # No APNs settings in this test, so no pushes from this Mac.
             "push_available": False,
-            "features": ["message_edit", "schedule_home_chat"],
+            "features": ["message_edit", "schedule_home_chat", "claude_model_choice"],
         }
     finally:
         client.close()
@@ -119,7 +120,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
             assert refused.json()["detail"]["api_version"] == 3
         # A newer app names the Mac as the side to update (task 365);
         # an unparseable value keeps the app-too-old sentence.
-        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "5"})
+        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "4"})
         assert newer.status_code == 426
         assert "Update Max on the Mac" in newer.json()["detail"]["error"]
         garbage = http.get("/v1/conversations", headers={**auth, "X-Max-API": "four"})
@@ -164,6 +165,10 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
 
 class _NullProvider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         yield Done()

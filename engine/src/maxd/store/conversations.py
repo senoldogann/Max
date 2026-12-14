@@ -84,7 +84,7 @@ class ConversationStore:
         passes' history, so reuse changes nothing the model sees. The
         select and the insert share one immediate transaction, so two
         passes starting together still get one conversation. The oldest
-        matching row wins when a store from before migration 22 holds
+        matching row wins when a store from before migration 23 holds
         several; the rest stay readable by id, out of the chat list.
         """
         self.initialize()

@@ -3,7 +3,8 @@
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
   note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
   the desktop. Missed runs while the Mac slept run once on wake, within a late limit: a cron slot more than 12 hours late is dropped and the next slot runs instead, and a one-off more than 7 days late is skipped, with the skip recorded as a `too_late` Activity row. Each run is an ordinary run with the schedule's
-  approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
+  approval mode and provider, and the schedule's own `model` and `effort` when it names them (a schedule
+  left them out follows settings; see [Providers](providers.md)). The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
   records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
   numeric fields in the schedule's IANA timezone: a local minute DST skips runs at the next valid minute
   (every skipped minute of that hour collapses to that one run), and repeated minutes

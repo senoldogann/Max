@@ -357,7 +357,16 @@ MIGRATIONS: tuple[str, ...] = (
     """
     ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
     """,
-    # Migration 22 (task 565): a conversation's kind is stored, set at
+    # Migration 22 (task 341): the Claude model and effort one schedule may
+    # pin for its runs. NULL follows the settings; an empty model and
+    # 'default' ask the CLI for its own choice. Additive only.
+    """
+    ALTER TABLE schedules ADD COLUMN model TEXT
+        CHECK (model IS NULL OR length(model) <= 100);
+    ALTER TABLE schedules ADD COLUMN effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high'));
+    """,
+    # Migration 23 (task 565): a conversation's kind is stored, set at
     # creation, instead of deriving its origin from its runs. Backfill:
     # engine where title_kind names an engine job, schedule where the old
     # derivation (a run with a schedule_id) said scheduled, chat
@@ -375,7 +384,7 @@ MIGRATIONS: tuple[str, ...] = (
     CREATE INDEX conversations_kind_title_kind
         ON conversations(kind, title_kind, created_at, id);
     """,
-    # Migration 23 (task 566): every schedule runs in one home chat.
+    # Migration 24 (task 566): every schedule runs in one home chat.
     # ``schedules.conversation_id`` points at it; deleting the home
     # chat nulls the pointer (ON DELETE SET NULL) and the next run
     # creates a fresh dedicated chat. Existing schedules keep NULL

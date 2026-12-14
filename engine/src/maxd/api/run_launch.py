@@ -41,6 +41,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import KeepAwake
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
+from maxd.model_choice import ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
@@ -381,6 +382,7 @@ class RunLauncher:
         history: list[ChatMessage],
         chat_mode: ApprovalMode | None,
         scheduled: bool,
+        choice: ModelChoice,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
         base = (
@@ -397,7 +399,13 @@ class RunLauncher:
             history,
             scheduled,
         )
-        return RunPlan(prompt, self._access, keep_event, prompt_version=PROMPT_VERSION)
+        return RunPlan(prompt, self._access, keep_event, choice, prompt_version=PROMPT_VERSION)
+
+    def _choice(self, schedule: ScheduleOut | None) -> ModelChoice:
+        """A scheduled run may pin its own model and effort; a chat follows the settings."""
+        if schedule is None:
+            return self.settings.claude_choice
+        return resolve_choice(self.settings.claude_choice, schedule.model, schedule.effort)
 
     def consolidate(self, access: RunToolAccess, snapshot: str) -> asyncio.Task[None]:
         """Start the memory tidy run in the tidy conversation, on its own tool endpoint.
@@ -417,7 +425,10 @@ class RunLauncher:
             message,
             None,
             lambda _history: RunPlan(
-                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT), access, tidy_event
+                partial(ProviderPrompt, tidy_history(snapshot), SYSTEM_PROMPT),
+                access,
+                tidy_event,
+                self.settings.claude_choice,
             ),
             False,
             "tidy",
@@ -442,7 +453,9 @@ class RunLauncher:
         started = self._start(
             message,
             None,
-            lambda _history: RunPlan(job.prompt, None, reply.keep, reply.finish),
+            lambda _history: RunPlan(
+                job.prompt, None, reply.keep, self.settings.claude_choice, reply.finish
+            ),
             False,
             "text_job",
         )
@@ -560,7 +573,9 @@ class RunLauncher:
                 False,
             )
         )
-        plan = self._chat_plan(system_zone, history, run.approval_mode, False)
+        plan = self._chat_plan(
+            system_zone, history, run.approval_mode, False, self.settings.claude_choice
+        )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def _start_claimed_schedule(self, run: Run) -> None:
@@ -579,6 +594,7 @@ class RunLauncher:
             self.settings.provider,
             self._desktop_ready,
             self._chat_plan,
+            self._choice,
         )
         self._scheduled.track(run.id)
         self._spawn(run, claim.plan, claim.failure, True, finish_existing_run, "scheduled")
@@ -657,7 +673,9 @@ class RunLauncher:
         # waits behind an owner run otherwise. A store failure here
         # leaves the slot unconsumed (the claim transaction rolled
         # back), so the next tick retries; a failure after the claim
-        # goes through the chat queue's failed-start ending.
+        # goes through the chat queue's failed-start ending. The
+        # claim reads the schedule as it stands then (timezone,
+        # desktop need, model and effort) in scheduled_claim.
         run = enqueue(self.settings.database_path, message)
         if run is None:
             # Edited or deleted between the scheduler's snapshot and the

@@ -287,6 +287,11 @@ public struct ChatScreen: View {
         }
     }
 
+    /// Whether the message is a reply the owner can copy, share or hear.
+    private func offersReplyActions(_ message: ChatMessage) -> Bool {
+        !message.role.isOwner && !message.text.isEmpty
+    }
+
     /// The bubble, with the message's menu when this message can be revised.
     /// A menu is attached only when it has something in it, so a chat that
     /// cannot revise a message opens no empty menu.
@@ -306,7 +311,7 @@ public struct ChatScreen: View {
             }
         )
         .equatable()
-        if session.canRevise(message) {
+        if session.canRevise(message) || offersReplyActions(message) {
             bubble.contextMenu { messageMenu(message) }
         } else {
             bubble
@@ -317,20 +322,32 @@ public struct ChatScreen: View {
     /// another answer to the turn, from either side of it.
     @ViewBuilder
     private func messageMenu(_ message: ChatMessage) -> some View {
-        if message.role.isOwner {
-            Button {
-                session.beginEditingMessage(message.id)
-            } label: {
-                Text(localized("Edit"))
+        if offersReplyActions(message) {
+            Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text")) }
+            Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown")) }
+            ShareLink(item: message.text) { Text(localized("Share")) }
+            if session.isSpeakingReply {
+                Button { toggleReadAloud(message) } label: { Text(localized("Stop speaking")) }
+            } else {
+                Button { toggleReadAloud(message) } label: { Text(localized("Read Aloud")) }
             }
-            // The message's text goes into the composer, so it waits for an
-            // empty one: a half-typed message is never thrown away.
-            .disabled(!session.canMoveToComposer)
         }
-        Button {
-            Task { await session.askAgain(messageID: message.id) }
-        } label: {
-            Text(localized("Ask again"))
+        if session.canRevise(message) {
+            if message.role.isOwner {
+                Button {
+                    session.beginEditingMessage(message.id)
+                } label: {
+                    Text(localized("Edit"))
+                }
+                // The message's text goes into the composer, so it waits for an
+                // empty one: a half-typed message is never thrown away.
+                .disabled(!session.canMoveToComposer)
+            }
+            Button {
+                Task { await session.askAgain(messageID: message.id) }
+            } label: {
+                Text(localized("Ask again"))
+            }
         }
     }
 
@@ -358,6 +375,20 @@ public struct ChatScreen: View {
                 .disabled(session.isReadOnly || !session.draft.isEmpty)
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
+        }
+    }
+
+    /// The reply menu's speak item: read this reply aloud, or stop what
+    /// is being read. The language is the dictation language, the same
+    /// one a spoken send's reply is read in.
+    private func toggleReadAloud(_ message: ChatMessage) {
+        if session.isSpeakingReply {
+            session.stopSpeaking()
+        } else {
+            session.readAloud(
+                message,
+                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            )
         }
     }
 

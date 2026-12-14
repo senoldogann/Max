@@ -13,7 +13,7 @@ from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
-from maxd.api.goals import register_goals, register_schedules
+from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
@@ -53,7 +53,7 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
 #: is listed, so adding such a route needs no API version bump.
-VERSION_FEATURES: tuple[str, ...] = ("message_edit", "schedule_home_chat")
+VERSION_FEATURES: tuple[str, ...] = ("message_edit", "schedule_home_chat", "claude_model_choice")
 
 
 class MessageText(BaseModel):
@@ -289,5 +289,8 @@ def register_routes(
         surface.include_router(protected)
     register_local_pairing(app.router, parts.pairing, settings.public_url)
     register_settings(app.router, settings, parts.run_store, restart)
+    register_local_claude_schedule(
+        app.router, parts.schedules, parts.schedules_changed, settings.provider
+    )
     register_exchange(app.router, parts.pairing, False)
     register_exchange(tailnet.router, parts.pairing, True)

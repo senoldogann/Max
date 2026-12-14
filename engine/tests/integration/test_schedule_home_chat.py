@@ -21,6 +21,7 @@ from maxd.api.messages import message_responses
 from maxd.api.routes import VERSION_FEATURES
 from maxd.api.run_execute import RunPlan
 from maxd.api.scheduled_launch import scheduled_claim
+from maxd.model_choice import CLI_DEFAULT, ModelChoice, resolve_choice
 from maxd.providers.base import ChatMessage, Done, ProviderPrompt
 from maxd.schedules.due import DueSlot
 from maxd.schedules.home import home_chat_id
@@ -258,12 +259,12 @@ def test_the_tool_result_names_the_home_chat(tmp_path: Path) -> None:
     asyncio.run(scenario())
 
 
-def test_migration_23_adds_the_home_pointer_and_message_kind(
+def test_migration_24_adds_the_home_pointer_and_message_kind(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / "maxd.sqlite3"
     shipped = migrations.MIGRATIONS
-    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:22])
+    monkeypatch.setattr(migrations, "MIGRATIONS", shipped[:23])
     db.initialize_database(path)
     with sqlite3.connect(path) as connection, connection:
         connection.execute(
@@ -350,17 +351,33 @@ def test_the_sixth_run_history_drops_the_first_turn(tmp_path: Path) -> None:
             assert finish_chat_message(chats.database_path, owner, Done(), "noted")
     assert claimed is not None
     seen: list[ChatMessage] = []
+    choices: list[ModelChoice] = []
 
     def plan(
         zone: Callable[[], str],
         history: list[ChatMessage],
         chat_mode: ApprovalMode | None,
         scheduled: bool,
+        choice: ModelChoice,
     ) -> RunPlan:
         seen.extend(history)
-        return RunPlan(lambda: ProviderPrompt(history, ""), None, lambda event: event)
+        choices.append(choice)
+        return RunPlan(lambda: ProviderPrompt(history, ""), None, lambda event: event, choice)
 
-    scheduled_claim(chats.database_path, claimed, "claude-subscription", lambda: None, plan)
+    scheduled_claim(
+        chats.database_path,
+        claimed,
+        "claude-subscription",
+        lambda: None,
+        plan,
+        lambda schedule: resolve_choice(
+            CLI_DEFAULT,
+            schedule.model if schedule is not None else None,
+            schedule.effort if schedule is not None else None,
+        ),
+    )
+    # The claim resolves the schedule's pinned model/effort (none here).
+    assert choices == [CLI_DEFAULT]
     texts = [message.text for message in seen]
     # Five scheduled turns kept (the sixth run's own included); the
     # first brief and its owner note are outside the window.

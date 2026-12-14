@@ -235,7 +235,9 @@ CREATE TABLE schedules (
         enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
         last_slot TEXT,
         created_at TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0
-        CHECK (consecutive_failures >= 0), conversation_id TEXT
+        CHECK (consecutive_failures >= 0), model TEXT
+        CHECK (model IS NULL OR length(model) <= 100), effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high')), conversation_id TEXT
         REFERENCES conversations(id) ON DELETE SET NULL,
         CHECK (
             (kind = 'cron' AND cron IS NOT NULL AND run_at IS NULL)

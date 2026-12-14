@@ -19,6 +19,7 @@ from maxd.ideas.models import ChatIdea
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
@@ -45,7 +46,11 @@ class FakeIdeas:
         self.calls: list[tuple[list[ChatMessage], str, McpConnection | None]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.calls.append((messages, system_prompt, mcp))
         yield TextDelta(self.reply)
@@ -222,7 +227,11 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
 
     class WaitingProvider:
         async def stream(
-            self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+            self,
+            messages: list[ChatMessage],
+            system_prompt: str,
+            mcp: McpConnection | None,
+            choice: ModelChoice,
         ) -> AsyncIterator[StreamEvent]:
             try:
                 entered.set()

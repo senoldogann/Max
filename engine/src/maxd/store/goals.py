@@ -14,6 +14,7 @@ from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
     GoalSpec,
+    ScheduleClaudeChoice,
     ScheduleOut,
     SchedulePatch,
     ScheduleSpec,
@@ -36,6 +37,10 @@ class GoalInUseError(Exception):
 
 class UnknownGoalError(Exception):
     """A schedule referenced a goal that does not exist."""
+
+
+class UnsupportedScheduleModelError(Exception):
+    """This schedule uses a different provider."""
 
 
 class TooManyEnabledSchedulesError(Exception):
@@ -204,6 +209,7 @@ def _apply_patch(
             """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
                cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
                approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
+               model=:model, effort=:effort,
                last_slot=CASE WHEN :clear_slot THEN NULL ELSE :kept_slot END,
                consecutive_failures=CASE WHEN :reset_failures THEN 0
                    ELSE consecutive_failures END
@@ -241,10 +247,12 @@ def _insert_schedule(
         row = db.execute(
             """INSERT INTO schedules (
                 id, goal_id, prompt, kind, cron, run_at, timezone, needs_desktop,
-                approval_mode, provider, enabled, created_at, conversation_id
+                approval_mode, provider, enabled, model, effort, created_at,
+                conversation_id
             ) VALUES (
                 :id, :goal_id, :prompt, :kind, :cron, :run_at, :timezone, :needs_desktop,
-                :approval_mode, :provider, :enabled, :created_at, :conversation_id
+                :approval_mode, :provider, :enabled, :model, :effort, :created_at,
+                :conversation_id
             ) RETURNING *""",
             args,
         ).fetchone()
@@ -364,6 +372,24 @@ class ScheduleStore:
                 return None
             spec = prove_patch(db, schedule_id, prior, patch, proof)
             return _apply_patch(db, schedule_id, patch, prior, spec, now)
+
+    def set_claude_choice(
+        self, schedule_id: str, choice: ScheduleClaudeChoice
+    ) -> ScheduleOut | None:
+        """Pin a Claude choice without changing the schedule, slot or approval mode."""
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
+            schedule = _valid_schedule(row)
+            if schedule is None:
+                return None
+            if schedule.provider not in ("claude-subscription", "claude-api"):
+                raise UnsupportedScheduleModelError
+            row = db.execute(
+                "UPDATE schedules SET model=?, effort=? WHERE id=? RETURNING *",
+                (choice.model, choice.effort, schedule_id),
+            ).fetchone()
+            return schedule_from_row(row)
 
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:
