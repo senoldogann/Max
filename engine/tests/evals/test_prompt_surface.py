@@ -5,6 +5,7 @@ from pathlib import Path
 from maxd.agent.tools.mcp_server import CORE_TOOLS
 from maxd.agent.tools.registry import ToolSpec
 from support.evals.surface import (
+    PROMPT_VERSION_FILE,
     REGENERATE_COMMAND,
     SURFACE_CEILING_CHARS,
     SURFACE_DIR,
@@ -55,7 +56,12 @@ def test_one_file_per_prompt_and_per_tool() -> None:
         ToolSpec("alpha", "First.", {"type": "object"}),
     )
     files = surface_files((PromptPart("run", "Prompt.", True),), specs)
-    assert sorted(files) == ["prompt-run.txt", "tool-alpha.txt", "tool-zeta.txt"]
+    assert sorted(files) == [
+        "prompt-run.txt",
+        PROMPT_VERSION_FILE,
+        "tool-alpha.txt",
+        "tool-zeta.txt",
+    ]
     assert files["prompt-run.txt"] == "Prompt.\n"
 
 

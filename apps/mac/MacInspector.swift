@@ -172,7 +172,7 @@ private struct MacInspectorAvatar: View {
             background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
             onReactionFinished: { state in session.reactionFinished(state) }
         )
-        .accessibilityHidden(true)
+        .accessibilityIdentifier(ChatMascotPlacement.inspector.accessibilityIdentifier)
     }
 }
 

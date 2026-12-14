@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from maxd.agent.prompt import PROMPT_VERSION
+from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.api import app as app_factory
 from maxd.api import create_app
 from maxd.api.run_launch import RunLauncher

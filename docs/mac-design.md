@@ -53,7 +53,7 @@ lights sit in the rail's top area, over the background, as in the reference.
 The rail is 84 pt wide, separated from the content by a hairline (`separator`). From top to
 bottom:
 
-- **Avatar.** Max's round avatar (the appearance setting's size is capped at 48 pt in the rail),
+- **Avatar.** Max's round avatar (the appearance setting's size is capped at 56 pt in the rail),
   centered. Clicking it opens the inspector on its header segment (below). One place per thing
   (the owner's decision, task 262): on the pages where the status pill is not visible (Feed,
   Ideas, Goals, Activity, Schedules) a status dot on its lower-right edge carries connection
@@ -98,8 +98,11 @@ The chat is the home screen and the one the reference leads with.
   is the status line's final home, replacing the sidebar spot `docs/design.md` marked as
   temporary. The Reconnect action lives in this pill's menu when disconnected.
 - **Header.** None on the Mac (the owner's one-place decision, task 262, superseding decision
-  6 below): no large avatar and name pill at the top of the chat; the rail avatar is Max's one
-  identity on the Mac.
+  6 below): no large avatar and name pill at the top of the chat. The rail avatar stays in
+  every state (capped at 56 pt); the large mascot shows in the inspector header while the
+  panel is open and in the middle of an empty chat, above its prompt, while it is closed —
+  bobbing gently, still under Reduce Motion, and gone once a message lands (owner,
+  2026-12-14, task 537).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
 - **Bubbles.** Assistant messages are left-aligned `surfaceMuted` bubbles; owner messages are
