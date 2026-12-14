@@ -32,6 +32,10 @@ class ToolTarget:
     cwd: str | None = None
     shell_kind: ShellKind | None = None
     tainted: bool = False
+    #: The drop zone an upload was dropped on (task 504): its role and
+    #: accessible name, for the card's Control row. Its presence is what
+    #: makes the card read "drop" instead of "upload".
+    drop_target: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

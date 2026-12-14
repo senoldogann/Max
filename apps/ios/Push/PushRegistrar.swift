@@ -29,6 +29,15 @@ final class PushRegistrar: NSObject {
     /// arrived before the root view could hear the bump.
     private(set) var navigationCount = 0
 
+    /// The conversation on screen right now, kept current by the root
+    /// view: a finished-run push about it refreshes the chat instead
+    /// of bannering over it (task 229). Nil when no chat is showing.
+    var visibleConversationID: String?
+    /// Refreshes the open chat, set by the root view with the session
+    /// it runs; called for a push `pushPresentation` answers
+    /// `.refreshOpenChat` for.
+    var onRefreshOpenChat: (() -> Void)?
+
     private var pendingDestination: PushDestination?
     /// The live connection's client, set by `start`. Internal, not
     /// private: the response handling in its own file decides through it.

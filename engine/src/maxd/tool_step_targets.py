@@ -85,6 +85,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # card is one of those cards, and its label, reason and site never
     # enter a step.
     "present_items": None,
+    "present_page": None,
     "ask_owner": None,
     "request_secret": None,
 }

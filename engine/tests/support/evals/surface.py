@@ -59,11 +59,19 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: 41,700 since the attachments branch (task 248, read_attachment) merged
 #: main's browser_action tools: the union sends 41,655, and neither side's
 #: guidance can be cut in a merge without dropping reviewed text.
-#: 44,700 since task 321's three shell tools (with their approval, sudo,
-#: background and no-network rules) joined main's attachments and browser
-#: recipe tools: the run sends 44,650, and cutting it would drop the shell
-#: guidance the review asked for.
-SURFACE_CEILING_CHARS = 44_700
+#: 41,900 since task 504's drop-zone upload (browser_upload's drop flag and
+#: when to use it) joined main's attachments: the run sends 41,883, and the
+#: flag's one-line description is what tells the model a drop zone is not a
+#: file input.
+#: 42,900 since task 559's present_page and ref-mark screenshot guidance
+#: joined main's drop-zone upload: the run sends 42,845, and cutting it would
+#: gut present_page's own description (workspace-only, sandboxed, nothing
+#: loaded from the network or this Mac).
+#: 45,900 since task 321's shell_run, shell_poll and shell_kill joined main's
+#: present_page and drop-zone guidance: the run sends 45,840, and the shell
+#: descriptions carry the review, approval and background-job rules the gate
+#: relies on (what runs without a card, what always asks, who owns a job).
+SURFACE_CEILING_CHARS = 45_900
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

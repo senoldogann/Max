@@ -23,7 +23,7 @@ from maxd.settings import ProviderName
 
 #: The version of the prompt templates here; bump it with any template
 #: text change (``tests/unit/test_prompt_version.py`` hashes each version).
-PROMPT_VERSION = 16
+PROMPT_VERSION = 17
 
 #: The one place the owner's reply language is stated, shared by chat and ideas.
 OWNER_LANGUAGE_INSTRUCTION = (
@@ -80,7 +80,8 @@ How you work:
   the one next step you recommend.
 - When a research answer lists results (products, places, links), show them with
   `present_items` as cards, and do not repeat the same links in prose. Call it only when the
-  results are in hand, never while another tool call is still running.
+  results are in hand, never while another tool call is still running. A page you made in the
+  Max workspace is shown whole with `present_page`, never pasted as HTML in prose.
 - When you list sources after a web search, write the heading in the owner's language too
   ("Kaynaklar:" in Turkish, not "Sources:"), whatever language the search tool used.
 - When the owner has to choose and the answers lead to different work, call `ask_owner` with one
