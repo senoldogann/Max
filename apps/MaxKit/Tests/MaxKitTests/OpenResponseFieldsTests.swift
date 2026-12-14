@@ -151,6 +151,69 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.status?.isUnknown == true
+        case "GET /v1/activity response 200[].error_detail.kind":
+            let decoded = try rows(
+                ActivityItem.self,
+                """
+                [{"id":"r","conversation_id":"c","kind":"interrupted","title":"T",
+                  "icon":"alert","title_kind":"prompt","state":"interrupted","detail":"legacy",
+                  "time":"2026-12-12T10:00:00+00:00","engine_title_kind":"literal",
+                  "error_code":"timed_out",
+                  "error_detail":{"kind":"a_value_from_the_future"}}]
+                """
+            )
+            return decoded.first?.errorDetail?.kind == "a_value_from_the_future"
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.code":
+            let decoded = try rows(
+                MessageOut.self,
+                """
+                [{"id":"0123456789abcdef0123456789abcdef","conversation_id":"c","role":"user",
+                  "text":"Hi","created_at":"2026-12-10T00:00:00Z",
+                  "failure":{"code":"a_value_from_the_future","message":"legacy text"}}]
+                """
+            )
+            return decoded.first?.failure?.code.rawValue == "a_value_from_the_future"
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.error_detail.kind":
+            let decoded = try rows(
+                MessageOut.self,
+                """
+                [{"id":"0123456789abcdef0123456789abcdef","conversation_id":"c","role":"user",
+                  "text":"Hi","created_at":"2026-12-10T00:00:00Z",
+                  "failure":{"code":"timed_out","message":"legacy text",
+                  "error_detail":{"kind":"a_value_from_the_future"}}}]
+                """
+            )
+            return decoded.first?.failure?.errorDetail?.kind == "a_value_from_the_future"
+        case "GET /v1/feed response 200[].error_detail.kind":
+            let decoded = try rows(
+                FeedItem.self,
+                """
+                [{"id":"r","schedule_id":"s","conversation_id":"c","title":"Morning",
+                  "title_kind":"prompt","summary":"legacy text","finished_at":"2026-12-10T00:00:00Z",
+                  "status":"failed","error_code":"timed_out",
+                  "error_detail":{"kind":"a_value_from_the_future"}}]
+                """
+            )
+            return decoded.first?.errorDetail?.kind == "a_value_from_the_future"
+        case "GET /v1/runs/{run_id}/events response 200<error>.code":
+            let event = try JSONDecoder().decode(
+                RunEvent.self,
+                from: Data(
+                    #"{"type":"error","code":"a_value_from_the_future","message":"legacy"}"#.utf8
+                )
+            )
+            guard case .error(let code, _, _) = event else { return false }
+            return code.rawValue == "a_value_from_the_future"
+        case "GET /v1/runs/{run_id}/events response 200<error>.error_detail.kind":
+            let event = try JSONDecoder().decode(
+                RunEvent.self,
+                from: Data(
+                    #"{"type":"error","code":"timed_out","message":"legacy","error_detail":{"kind":"a_value_from_the_future"}}"#
+                        .utf8
+                )
+            )
+            guard case .error(_, _, let detail) = event else { return false }
+            return detail?.kind == "a_value_from_the_future"
         default:
             XCTFail("open-response-fields.json lists \(field) with no row decode check")
             return false

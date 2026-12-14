@@ -42,5 +42,29 @@
   {
     "field": "GET /v1/runs/active response 200[].status",
     "type": "ActiveRun.Status"
+  },
+  {
+    "field": "GET /v1/activity response 200[].error_detail.kind",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].failure.code",
+    "type": "RunErrorCode"
+  },
+  {
+    "field": "GET /v1/conversations/{conversation_id}/messages response 200[].failure.error_detail.kind",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/feed response 200[].error_detail.kind",
+    "type": "String"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<error>.code",
+    "type": "RunErrorCode"
+  },
+  {
+    "field": "GET /v1/runs/{run_id}/events response 200<error>.error_detail.kind",
+    "type": "String"
   }
 ]
