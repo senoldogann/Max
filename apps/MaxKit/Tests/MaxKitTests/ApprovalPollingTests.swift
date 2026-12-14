@@ -80,7 +80,7 @@ final class ApprovalNotificationKindTests: XCTestCase {
             approvalNotificationKind(details: [
                 ApprovalDetail(label: "Command 1/2", value: "rm", kind: "command"),
                 ApprovalDetail(label: "Command 2/2", value: "file", kind: "command"),
-                ApprovalDetail(label: "Folder", value: "/Users/owner"),
+                ApprovalDetail(label: "Folder", value: "/Users/owner", kind: "detail"),
             ]),
             .openOnly
         )
@@ -94,10 +94,34 @@ final class ApprovalNotificationKindTests: XCTestCase {
         XCTAssertEqual(approvalNotificationKind(details: []), .actionable)
         XCTAssertEqual(
             approvalNotificationKind(details: [
-                ApprovalDetail(label: "Site", value: "example.com"),
-                ApprovalDetail(label: "Category", value: "Send"),
+                ApprovalDetail(label: "Site", value: "example.com", kind: "detail"),
+                ApprovalDetail(label: "Category", value: "Send", kind: "detail"),
             ]),
             .actionable
+        )
+    }
+
+    /// review-424-r4: a row whose kind is missing (older engine) or
+    /// unknown (newer engine) fails closed like a command row.
+    func testMissingOrUnknownKindFailsClosed() {
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com")
+            ]),
+            .openOnly
+        )
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com", kind: "command_v2")
+            ]),
+            .openOnly
+        )
+        XCTAssertEqual(
+            approvalNotificationKind(details: [
+                ApprovalDetail(label: "Site", value: "example.com", kind: "detail"),
+                ApprovalDetail(label: "Category", value: "Send"),
+            ]),
+            .openOnly
         )
     }
 }

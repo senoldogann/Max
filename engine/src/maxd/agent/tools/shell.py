@@ -166,7 +166,7 @@ class ShellTools:
             action="shell_run",
             command=args.command,
             cwd=str(cwd),
-            shell_kind=verdict.kind,
+            shell_kinds=verdict.kinds,
             tainted=tainted,
         )
         decision = await self._gate.check(run, "shell_run", target)

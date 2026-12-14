@@ -7,7 +7,7 @@ from typing import Protocol
 
 from maxd.agent.run_context import RunContext
 from maxd.memory.diff import LineChange, LineCounts
-from maxd.shell.classify import ShellKind
+from maxd.shell.classify import ShellKind, primary_kind
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,16 +26,22 @@ class ToolTarget:
     local_network: bool = False
     #: A shell command and the folder it runs in, for the card: the owner
     #: approves the command itself, so unlike typed text it is shown.
-    #: ``shell_kind`` is its classification and ``tainted`` whether the
-    #: conversation carries untrusted text (task 319).
+    #: ``shell_kinds`` is its classification (the union of its segments'
+    #: kinds, review-424-r4) and ``tainted`` whether the conversation
+    #: carries untrusted text (task 319).
     command: str | None = field(default=None, repr=False)
     cwd: str | None = None
-    shell_kind: ShellKind | None = None
+    shell_kinds: frozenset[ShellKind] = frozenset()
     tainted: bool = False
     #: The drop zone an upload was dropped on (task 504): its role and
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+
+    @property
+    def shell_kind(self) -> ShellKind | None:
+        """The primary shell kind, for readers that name only one."""
+        return primary_kind(self.shell_kinds)
 
 
 @dataclass(frozen=True, slots=True)

@@ -32,9 +32,12 @@ public enum ApprovalNotificationKind: Equatable, Sendable {
 /// (review-424-r2). The row kind is the explicit engine field, never
 /// the English label, and missing details fail closed: an approval
 /// whose card cannot be read offers no Allow either (review-424-r3).
+/// Only a card whose rows are all explicitly plain `detail` rows is
+/// actionable: a missing or unknown kind (an older or newer engine)
+/// fails closed too (review-424-r4).
 public func approvalNotificationKind(
     details: [ApprovalDetail]?
 ) -> ApprovalNotificationKind {
     guard let details else { return .openOnly }
-    return details.contains { $0.kind == "command" } ? .openOnly : .actionable
+    return details.allSatisfy { $0.kind == "detail" } ? .actionable : .openOnly
 }

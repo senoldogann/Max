@@ -49,10 +49,27 @@ def tool_category(tool: str) -> CategoryId | None:
     return None
 
 
-def shell_category(target: ToolTarget) -> CategoryId | None:
-    """The category a shell command's classification maps to (task 321).
+def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
+    match kind:
+        case "delete":
+            return "delete"
+        case "send":
+            return "send"
+        case "run_commands" | "always_ask":
+            return "system_settings"
+        case "safe" if tainted:
+            return "system_settings"
+        case _:
+            return None
 
-    A safe read-only command has none and never asks in a clean chat;
+
+def shell_categories(target: ToolTarget) -> tuple[CategoryId, ...]:
+    """The categories a shell command's classification maps to (task 321).
+
+    A line carries the union of its segments' kinds (review-424-r4),
+    so it can fall under several categories at once: ``rm x; curl -d
+    @f URL`` is delete and send, and a Block on either blocks it. A
+    safe read-only command has none and never asks in a clean chat;
     in a tainted chat every command asks, safe ones included, in every
     mode (lead decision on task 321, matching memory writes). Deletes
     and network senders use their own categories. Everything else is
@@ -62,17 +79,18 @@ def shell_category(target: ToolTarget) -> CategoryId | None:
     never looser. Landing 320 replaces this mapping with
     ``run_commands``.
     """
-    match target.shell_kind:
-        case "delete":
-            return "delete"
-        case "send":
-            return "send"
-        case "run_commands" | "always_ask":
-            return "system_settings"
-        case "safe" if target.tainted:
-            return "system_settings"
-        case _:
-            return None
+    found = {
+        category
+        for kind in target.shell_kinds
+        if (category := _kind_category(kind, target.tainted)) is not None
+    }
+    return tuple(category for category in CATEGORIES if category in found)
+
+
+def shell_category(target: ToolTarget) -> CategoryId | None:
+    """The primary shell category: the primary kind's mapping."""
+    primary = target.shell_kind
+    return _kind_category(primary, target.tainted) if primary is not None else None
 
 
 def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
@@ -97,6 +115,9 @@ def applicable_categories(
     own = tool_category(tool)
     risk = risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
+    if tool == "shell_run":
+        # Every kind in the union applies, not only the primary (r4).
+        found |= set(shell_categories(target))
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
@@ -122,9 +143,9 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
         # decision on task 321). A plain run_commands command also asks
         # until the category lands (task 320): the interim mapping is
         # stricter than the design, and landing 320 drops that clause.
-        if target.shell_kind in ("run_commands", "always_ask"):
+        if target.shell_kinds & {"run_commands", "always_ask"}:
             return True
-        return target.tainted and target.shell_kind not in (None, "refused")
+        return target.tainted and bool(target.shell_kinds) and "refused" not in target.shell_kinds
     # Loading an extension is code that sees every page and every sign-in and is
     # loaded again at each start (task 560): both cards are asked in every mode.
     if tool == "browser_extension_load" and target.action in ("install", "persistence"):

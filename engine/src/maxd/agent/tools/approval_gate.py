@@ -30,6 +30,7 @@ from maxd.agent.tools.gate_categories import (
     line_category,
     never_asks,
     risk_category,
+    shell_categories,
 )
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation, presentation_json
@@ -114,8 +115,13 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = risk_category(tool, target)
-        if risk is None:
+        # A shell line's union can ask on a non-primary kind (r4):
+        # delete=Allow with send=Ask still asks.
+        risks = shell_categories(target) if tool == "shell_run" else ()
+        if tool != "shell_run":
+            risk = risk_category(tool, target)
+            risks = (risk,) if risk is not None else ()
+        if not risks:
             return False
         categories, _ = applicable_categories(tool, target)
         try:
@@ -126,7 +132,7 @@ class ApprovalGate:
             category: effective_result(category, policy.choice_for(category), run.approval_mode)
             for category in categories
         }
-        return results.get(risk) == "ask" and "block" not in results.values()
+        return any(results.get(risk) == "ask" for risk in risks) and "block" not in results.values()
 
     async def check(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
         """The gate's answer, and one sink line for it.
@@ -187,7 +193,7 @@ class ApprovalGate:
         if not self.tokens.is_live(run):
             _REASON.set("ended")
             return GateDecision(False, _ENDED)
-        if tool == "shell_run" and target.shell_kind == "refused":
+        if tool == "shell_run" and "refused" in target.shell_kinds:
             # Hard deny, defense in depth: the tool refuses sudo before
             # the gate, and no approval may allow it here either.
             _REASON.set("hard_deny")

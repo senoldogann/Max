@@ -181,7 +181,9 @@ def test_an_unknown_job_is_an_error(tmp_path: Path) -> None:
 
 def test_the_card_shows_the_whole_command() -> None:
     command = "rm " + "x" * 500
-    target = ToolTarget("", "shell_run", command=command, cwd="/Users/owner", shell_kind="delete")
+    target = ToolTarget(
+        "", "shell_run", command=command, cwd="/Users/owner", shell_kinds=frozenset({"delete"})
+    )
     presentation = approval_presentation("shell_run", "delete", target)
     shown = "".join(detail.value for detail in presentation.details if "Command" in detail.label)
     assert shown == command
@@ -211,7 +213,7 @@ def _target(kind: str, tainted: bool) -> ToolTarget:
         "shell_run",
         command="rm file.txt",
         cwd="/Users/owner",
-        shell_kind=kind,  # type: ignore[arg-type]
+        shell_kinds=frozenset({kind}),  # type: ignore[arg-type]
         tainted=tainted,
     )
 

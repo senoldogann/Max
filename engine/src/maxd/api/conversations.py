@@ -1,5 +1,6 @@
 """Device-authenticated conversation routes."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Annotated, Self
@@ -166,8 +167,13 @@ def register_conversations(
         },
     )
     async def delete_conversation(conversation_id: str) -> Response:
-        result = delete_conversation_rows(
-            conversations.database_path, attachments.root, conversation_id
+        # The SQLite delete runs in a thread: on the event loop, write-lock
+        # contention could stall the whole daemon (review-424-r4).
+        result = await asyncio.to_thread(
+            delete_conversation_rows,
+            conversations.database_path,
+            attachments.root,
+            conversation_id,
         )
         if result == "missing":
             raise HTTPException(status_code=404, detail="conversation not found")

@@ -18,8 +18,11 @@ Kinds:
 - ``run_commands``: everything else. The ``run_commands`` permission
   category is task 320; until it lands the gate interim-maps this kind
   (see ``maxd.agent.tools.approval_gate``).
-- ``delete`` / ``send``: delete patterns and network senders, mapped to
-  the existing categories of those names.
+- ``delete`` / ``send``: delete patterns (destructive writes included:
+  ``truncate``, ``sed -i``, ``git reset --hard``, a redirect into a
+  file) and network senders, mapped to the existing categories of
+  those names. A line carries the union of its segments' kinds
+  (review-424-r4), so one kind's Allow cannot wave another through.
 - ``always_ask``: ``osascript``, which can drive other apps; it asks in
   every mode.
 - ``refused``: ``sudo`` (the owner runs it) and an empty command. Refused
@@ -29,17 +32,25 @@ Kinds:
 import re
 import shlex
 from dataclasses import dataclass
-from typing import Literal
 
 from maxd.shell.command_word import command_word as _command_word
+from maxd.shell.patterns import ShellKind, git_kinds, is_delete, is_send, redirect_writes
 
-type ShellKind = Literal["safe", "run_commands", "delete", "send", "always_ask", "refused"]
+__all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
 
 
 @dataclass(frozen=True, slots=True)
 class ShellVerdict:
-    kind: ShellKind
+    """The union of kinds one line carries, and the card's reason."""
+
+    kinds: frozenset[ShellKind]
     reason: str
+
+    @property
+    def kind(self) -> ShellKind:
+        """The primary kind: the most specific of the union."""
+        primary = primary_kind(self.kinds)
+        return primary if primary is not None else "run_commands"
 
 
 #: Read-only commands that may run without asking. Trimmed from Dot's
@@ -147,34 +158,60 @@ _DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
 }
 
 #: Allowlisted commands whose extra positional argument writes a file
-#: (``xxd in out``) or sets state (``hostname name``): the most
-#: positional arguments a safe call may carry.
-_MAX_POSITIONAL: dict[str, int] = {"xxd": 1, "hostname": 0}
+#: (``xxd in out``, ``uniq in out``) or sets state (``hostname name``):
+#: the most positional arguments a safe call may carry.
+_MAX_POSITIONAL: dict[str, int] = {"xxd": 1, "hostname": 0, "uniq": 1}
+#: Flags taking a value, for the positional count above: ``uniq -f 2 in``
+#: carries one positional, not two (review-424-r4).
+_POSITIONAL_VALUE_FLAGS: dict[str, frozenset[str]] = {
+    "uniq": frozenset({"-f", "-s", "-w", "--skip-fields", "--skip-chars", "--check-chars"}),
+    "xxd": frozenset({"-c", "-g", "-l", "-o", "-s"}),
+}
 
 #: Characters that make a line more than one simple command, or expand
 #: something the classification cannot read. A line holding any of them
 #: is never ``safe``.
 _METACHARACTERS = frozenset("$\\;|&<>\n\r`(){}")
 
-_DELETE_COMMANDS = frozenset({"rm", "rmdir", "unlink", "shred", "srm", "trash"})
-_SEND_COMMANDS = frozenset(
-    {
-        "ssh",
-        "nc",
-        "ncat",
-        "netcat",
-        "socat",
-        "scp",
-        "sftp",
-        "ftp",
-        "tftp",
-        "telnet",
-        "mail",
-        "sendmail",
-        "msmtp",
-    }
+#: Segment separators, the zsh stderr pipes and process substitution
+#: included: ``ls |& rm x`` and ``diff <(ls) <(rm x)`` run the ``rm``
+#: (review-424-r4). Backticks separate too, so a command substitution
+#: classifies as what it runs; quoted backticks stay one word.
+_SEPARATORS = frozenset(
+    {";", "|", "&", "&&", "||", "(", ")", "\n", "|&", "&|", ";;", ";&", ";;&", "<(", ">(", "`"}
 )
-_SEPARATORS = frozenset({";", "|", "&", "&&", "||", "(", ")", "\n"})
+
+#: Primary-kind precedence when a line carries several kinds: the most
+#: specific card summary first (review-424-r4).
+_PRIMARY_ORDER: tuple[ShellKind, ...] = (
+    "refused",
+    "delete",
+    "send",
+    "always_ask",
+    "run_commands",
+    "safe",
+)
+_REASONS: dict[ShellKind, str] = {
+    "refused": "sudo is refused; the owner runs it.",
+    "delete": "This deletes or overwrites files.",
+    "send": "This sends data over the network.",
+    "always_ask": "osascript always asks.",
+    "run_commands": "A command outside the read-only allowlist.",
+    "safe": "A simple read-only command.",
+}
+
+
+def primary_kind(kinds: frozenset[ShellKind]) -> ShellKind | None:
+    """The most specific kind in a union, for the card's summary."""
+    for kind in _PRIMARY_ORDER:
+        if kind in kinds:
+            return kind
+    return None
+
+
+def _verdict(kinds: frozenset[ShellKind]) -> ShellVerdict:
+    reason = " ".join(_REASONS[kind] for kind in _PRIMARY_ORDER if kind in kinds)
+    return ShellVerdict(kinds, reason)
 
 
 def _segments(command: str) -> list[list[str]] | None:
@@ -184,7 +221,7 @@ def _segments(command: str) -> list[list[str]] | None:
     caller falls back to a raw scan for the refused and always-ask
     names, and nothing unreadable is ever safe.
     """
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";|&<>()")
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=";|&<>()`")
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
@@ -200,86 +237,16 @@ def _segments(command: str) -> list[list[str]] | None:
     return [segment for segment in segments if segment]
 
 
-#: ``find`` primaries that run a command per match; with ``rm`` after
-#: them the find deletes (review-424-r2).
-_FIND_RUN_PRIMARIES = frozenset({"-exec", "-execdir", "-ok", "-okdir"})
-
-
-#: git global options whose value is the next word; the subcommand
-#: follows them (``git -C repo rm``, review-424-r3).
-_GIT_VALUE_OPTIONS = frozenset(
-    {
-        "-C",
-        "-c",
-        "--git-dir",
-        "--work-tree",
-        "--namespace",
-        "--super-prefix",
-        "--config-env",
-        "--exec-path",
-    }
-)
-
-
-def _git_subcommand(arguments: list[str]) -> str:
-    """The git subcommand after its global options, or ``""``."""
-    index = 0
-    while index < len(arguments):
-        argument = arguments[index]
-        if argument == "--":
-            index += 1
-            break
-        if not argument.startswith("-") or argument == "-":
-            break
-        index += 2 if argument in _GIT_VALUE_OPTIONS else 1
-    return arguments[index] if index < len(arguments) else ""
-
-
-def _is_delete(name: str, arguments: list[str]) -> bool:
-    if name in _DELETE_COMMANDS:
-        return True
-    if name == "find":
-        if "-delete" in arguments:
-            return True
-        for index, argument in enumerate(arguments):
-            if argument in _FIND_RUN_PRIMARIES and index + 1 < len(arguments):
-                # ``-exec unlink``, ``-execdir rmdir`` and ``-exec env rm``
-                # delete just as ``-exec rm`` does (review-424-r3).
-                inner, _ = _command_word(arguments[index + 1 :])
-                if inner in _DELETE_COMMANDS:
-                    return True
-        return False
-    return name == "git" and _git_subcommand(arguments) in ("clean", "rm")
-
-
-def _is_send(name: str, arguments: list[str]) -> bool:
-    if name in _SEND_COMMANDS:
-        return True
-    if name == "git":
-        return _git_subcommand(arguments) == "push"
-    if name == "curl":
-        return any(
-            argument.startswith(("--data", "--form", "--upload", "--json", "--request"))
-            # A short-flag cluster carrying d, F, T or X sends:
-            # ``curl -sd @file URL`` (review-424-r3).
-            or (
-                argument.startswith("-")
-                and not argument.startswith("--")
-                and any(letter in argument[1:] for letter in "dFTX")
-            )
-            for argument in arguments
-        )
-    if name == "wget":
-        return any(argument.startswith(("--post-data", "--post-file")) for argument in arguments)
-    return name == "rsync" and any(":" in argument for argument in arguments)
-
-
 def _flag_denied(name: str, arguments: list[str]) -> bool:
     long_flags = _DENIED_LONG_FLAGS.get(name, ())
     short_flags = _DENIED_SHORT_FLAGS.get(name, frozenset())
+    value_flags = _POSITIONAL_VALUE_FLAGS.get(name, frozenset())
     positional = 0
     flags_done = False
-    for argument in arguments:
+    index = 0
+    while index < len(arguments):
+        argument = arguments[index]
+        index += 1
         if flags_done or not argument.startswith("-") or argument == "-":
             positional += 1
             continue
@@ -287,25 +254,38 @@ def _flag_denied(name: str, arguments: list[str]) -> bool:
             flags_done = True
             continue
         if argument.startswith("--"):
-            if any(argument == flag or argument.startswith(flag + "=") for flag in long_flags):
+            flag_name = argument.partition("=")[0]
+            # getopt_long accepts abbreviations: ``sort --out=f`` and
+            # ``sort --compress-prog=cat`` are the denied flags spelled
+            # short (review-424-r4). Either prefix direction refuses.
+            if any(flag.startswith(flag_name) or flag_name.startswith(flag) for flag in long_flags):
                 return True
+            if flag_name in value_flags and "=" not in argument:
+                index += 1  # the flag's value is not a positional
             continue
-        if not short_flags.isdisjoint(argument[1:]):
-            return True
+        letters = argument[1:]
+        for position, letter in enumerate(letters):
+            if letter in short_flags:
+                return True
+            if f"-{letter}" in value_flags:
+                if position == len(letters) - 1:
+                    index += 1  # the next word is the flag's value
+                break
     limit = _MAX_POSITIONAL.get(name)
     return limit is not None and positional > limit
 
 
-def _is_safe(command: str, segments: list[list[str]]) -> bool:
-    """Whether the line is one simple allowlisted command.
+def _is_safe_segment(words: list[str]) -> bool:
+    """Whether one segment alone is a simple allowlisted command.
 
     The program must be spelled as a bare name: ``./ls`` or ``/bin/ls``
-    could be any binary wearing a safe name, so a path asks.
+    could be any binary wearing a safe name, so a path asks. A safe
+    segment inside a longer line contributes no kind to the union
+    (``ls && rm x`` is delete only); ``safe`` itself is whole-line only.
     """
-    if len(segments) != 1 or not _METACHARACTERS.isdisjoint(command):
-        return False
-    words = segments[0]
     if not words or words[0] not in SAFE_COMMANDS:
+        return False
+    if any(not _METACHARACTERS.isdisjoint(word) for word in words):
         return False
     name, arguments = words[0], words[1:]
     if any(any(char in argument for char in "*?[") for argument in arguments):
@@ -329,27 +309,63 @@ def _is_safe(command: str, segments: list[list[str]]) -> bool:
     return True
 
 
+def _is_safe(command: str, segments: list[list[str]]) -> bool:
+    """Whether the line is one simple allowlisted command."""
+    return (
+        len(segments) == 1 and _METACHARACTERS.isdisjoint(command) and _is_safe_segment(segments[0])
+    )
+
+
+def _segment_kinds(segment: list[str]) -> set[ShellKind]:
+    """The kinds one segment carries; empty for a safe or empty segment."""
+    name, arguments = _command_word(segment)
+    if name == "sudo":
+        return {"refused"}
+    kinds: set[ShellKind] = set()
+    if name == "osascript":
+        kinds.add("always_ask")
+    if is_delete(name, arguments):
+        kinds.add("delete")
+    if is_send(name, arguments):
+        kinds.add("send")
+    if name == "git":
+        kinds |= git_kinds(arguments, lambda line: classify_shell(line).kinds)
+    if redirect_writes(segment):
+        kinds.add("delete")
+        if not kinds - {"delete"} and name not in SAFE_COMMANDS and name[:1].isalnum():
+            # ``python3 evil.py > f`` runs a command and overwrites;
+            # ``echo hi > f`` only overwrites (review-424-r4).
+            kinds.add("run_commands")
+    if kinds or not name or _is_safe_segment(segment):
+        return kinds
+    return {"run_commands"}
+
+
 def classify_shell(command: str) -> ShellVerdict:
-    """The gate kind of one command line, with the reason the card reads."""
+    """The gate kinds of one command line, with the reason the card reads.
+
+    A line carries the union of its segments' kinds (review-424-r4):
+    ``rm x; python3 evil.py`` is delete and run_commands, so a Delete
+    Allow cannot wave the second command through and a Delete Block
+    still blocks the line. ``refused`` stands alone: the gate refuses
+    the whole line before anything runs.
+    """
     if not command.strip():
-        return ShellVerdict("refused", "The command is empty.")
+        return ShellVerdict(frozenset({"refused"}), "The command is empty.")
     segments = _segments(command)
     if segments is None:
         if re.search(r"\bsudo\b", command):
-            return ShellVerdict("refused", "sudo is refused; the owner runs it.")
+            return _verdict(frozenset({"refused"}))
         if re.search(r"\bosascript\b", command):
-            return ShellVerdict("always_ask", "osascript always asks.")
-        return ShellVerdict("run_commands", "A command the classification cannot read.")
-    found: list[tuple[str, list[str]]] = [_command_word(segment) for segment in segments]
-    names = [name for name, _ in found]
-    if "sudo" in names:
-        return ShellVerdict("refused", "sudo is refused; the owner runs it.")
-    if "osascript" in names:
-        return ShellVerdict("always_ask", "osascript always asks.")
-    if any(_is_delete(name, arguments) for name, arguments in found):
-        return ShellVerdict("delete", "This deletes files.")
-    if any(_is_send(name, arguments) for name, arguments in found):
-        return ShellVerdict("send", "This sends data over the network.")
+            return _verdict(frozenset({"always_ask"}))
+        return ShellVerdict(
+            frozenset({"run_commands"}), "A command the classification cannot read."
+        )
     if _is_safe(command, segments):
-        return ShellVerdict("safe", "A simple read-only command.")
-    return ShellVerdict("run_commands", "A command outside the read-only allowlist.")
+        return _verdict(frozenset({"safe"}))
+    kinds: set[ShellKind] = set()
+    for segment in segments:
+        kinds |= _segment_kinds(segment)
+    if "refused" in kinds:
+        return _verdict(frozenset({"refused"}))
+    return _verdict(frozenset(kinds or {"run_commands"}))

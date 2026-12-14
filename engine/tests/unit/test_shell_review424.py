@@ -114,7 +114,9 @@ def test_the_card_shows_newlines_and_tabs_visibly() -> None:
     into spaces, and repeated spaces survive.
     """
     command = "echo a\tb\necho  c\r\necho d"
-    target = ToolTarget("", "shell_run", command=command, cwd="/Users/owner", shell_kind="delete")
+    target = ToolTarget(
+        "", "shell_run", command=command, cwd="/Users/owner", shell_kinds=frozenset({"delete"})
+    )
     presentation = approval_presentation("shell_run", "delete", target)
     shown = "".join(detail.value for detail in presentation.details if "Command" in detail.label)
     assert shown == "echo a⇥b⏎echo  c␍⏎echo d"
@@ -124,7 +126,9 @@ def test_the_card_never_truncates_a_long_command() -> None:
     """review-424 item 4: the whole command reaches the card, uncut,
     and survives the stored-presentation round trip."""
     command = ("echo " + "x" * 90 + "\n") * 20  # 1920 chars, under the tool cap
-    target = ToolTarget("", "shell_run", command=command, cwd="/Users/owner", shell_kind="delete")
+    target = ToolTarget(
+        "", "shell_run", command=command, cwd="/Users/owner", shell_kinds=frozenset({"delete"})
+    )
     presentation = approval_presentation("shell_run", "delete", target)
     shown = "".join(detail.value for detail in presentation.details if "Command" in detail.label)
     assert shown == command.replace("\n", "⏎")
@@ -138,7 +142,9 @@ def test_the_audit_row_stores_the_full_command() -> None:
     """review-424 item 4: the audit row holds the full command, not a
     280-character excerpt, and the summary shows it visibly."""
     command = "rm " + "y" * 600 + "\nrm other"
-    target = ToolTarget("", "shell_run", command=command, cwd="/Users/owner", shell_kind="delete")
+    target = ToolTarget(
+        "", "shell_run", command=command, cwd="/Users/owner", shell_kinds=frozenset({"delete"})
+    )
     details = target_details(target)
     assert details["command"] == command
     summary = approval_summary("delete", details)
