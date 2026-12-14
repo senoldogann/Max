@@ -56,6 +56,8 @@ def test_an_approval_matches_the_contract_exactly() -> None:
             },
             "sound": "default",
             "category": APPROVAL_CATEGORY,
+            "interruption-level": "time-sensitive",
+            "thread-id": "conv-1",
         },
         "kind": "approval",
         "approval_id": "approval-1",
@@ -85,6 +87,8 @@ def test_a_finished_run_matches_the_contract_exactly() -> None:
             "alert": {"title": "Check the inbox", "body": "Checked 3 messages."},
             "sound": "default",
             "category": FINISHED_CATEGORY,
+            "interruption-level": "active",
+            "thread-id": "conv-1",
         },
         "kind": "run_finished",
         "run_id": "run-1",
@@ -117,6 +121,8 @@ def test_a_blocked_run_matches_the_contract_exactly() -> None:
             },
             "sound": "default",
             "category": BLOCKED_CATEGORY,
+            "interruption-level": "time-sensitive",
+            "thread-id": "conv-1",
         },
         "kind": "run_blocked",
         "run_id": "run-1",
@@ -137,7 +143,11 @@ def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
 def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
     payload = soul_changed_payload("run-1")
     assert payload == {
-        "aps": {"alert": {"title-loc-key": "Max changed its SOUL.md"}, "sound": "default"},
+        "aps": {
+            "alert": {"title-loc-key": "Max changed its SOUL.md"},
+            "sound": "default",
+            "interruption-level": "active",
+        },
         "kind": "soul_changed",
         "run_id": "run-1",
     }
@@ -153,6 +163,8 @@ def test_a_failed_run_matches_the_contract_exactly() -> None:
                 "body-loc-key": "This scheduled run failed.",
             },
             "sound": "default",
+            "interruption-level": "active",
+            "thread-id": "conv-1",
         },
         "kind": "run_failed",
         "run_id": "run-1",

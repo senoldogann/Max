@@ -46,7 +46,10 @@ From `engine/`:
 - OpenAPI contract: `engine/openapi.json` is committed; after a wire change run
   `uv run python scripts/generate_openapi.py` and commit the result. A breaking removal (path, field or
   enum value) also needs a line in `engine/accepted-breaking-changes.md` (`- removed … — reason`);
-  regenerating alone does not accept it, and the tests fail otherwise.
+  regenerating alone does not accept it, and the tests fail otherwise. The live socket's JSON messages
+  are the same contract in `engine/live-schema.json` (FastAPI leaves the WebSocket out of
+  `openapi.json`): after changing a model in `engine/src/maxd/live/messages.py` run
+  `uv run python scripts/generate_live_schema.py` from `engine/` and commit the result.
 - Prompt surface: `engine/tests/evals/prompt_surface/` holds one file per system prompt and per served
   tool's schema, plus the prompt version id; after changing a prompt template, SOUL.md or MEMORY.md template,
   or a tool's description or schema, run `uv run python scripts/generate_prompt_surface.py` from `engine/` and

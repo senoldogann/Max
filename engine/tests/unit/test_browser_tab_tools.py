@@ -13,14 +13,18 @@ from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
-from maxd.browser.view import BrowserView
+from maxd.browser.view import BrowserView, ViewToken
 
 _RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 _URL = "https://shop.example/"
 
 
 class _View:
-    epoch = 0
+    def token(self) -> ViewToken:
+        return ViewToken(0, 0)
+
+    def changed_since(self, token: ViewToken) -> bool:
+        return self.token() != token
 
     def __init__(self) -> None:
         self.url = _URL

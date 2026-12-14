@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Collection
+from typing import Literal
 
 from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS
 from maxd.json_types import JsonObject
@@ -71,8 +72,16 @@ def _body(text: str) -> str:
     return cut_on_word(text, BODY_LIMIT)
 
 
-def _aps(alert: JsonObject, category: str | None) -> JsonObject:
-    aps: JsonObject = {"alert": alert, "sound": "default"}
+def _aps(
+    alert: JsonObject,
+    category: str | None,
+    conversation_id: str | None,
+    *,
+    level: Literal["active", "time-sensitive"] = "active",
+) -> JsonObject:
+    aps: JsonObject = {"alert": alert, "sound": "default", "interruption-level": level}
+    if conversation_id:
+        aps["thread-id"] = conversation_id
     if category is not None:
         aps["category"] = category
     return aps
@@ -110,7 +119,9 @@ def approval_payload(
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, approval_push_category(categories)),
+        "aps": _aps(
+            alert, approval_push_category(categories), conversation_id, level="time-sensitive"
+        ),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,
@@ -128,7 +139,7 @@ def secret_payload(request_id: str, site: str, conversation_id: str | None = Non
     body = _body(site)
     alert: JsonObject = {"title-loc-key": SECRET_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, None),
+        "aps": _aps(alert, None, conversation_id),
         "kind": KIND_SECRET_REQUEST,
         "request_id": request_id,
         "site": body,
@@ -157,7 +168,7 @@ def finished_payload(
     else:
         alert["body"] = _body(summary)
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -178,7 +189,7 @@ def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None
     if summary is not None:
         alert = {"body": _body(summary)}
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -193,7 +204,7 @@ def chat_failed_payload(run_id: str, conversation_id: str, message: str) -> Json
     """
     alert: JsonObject = {"body": _body(message)}
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -211,7 +222,7 @@ def blocked_payload(
     """
     alert: JsonObject = {"title-loc-key": BLOCKED_TITLE_KEY, "body": _body(message)}
     payload: JsonObject = {
-        "aps": _aps(alert, BLOCKED_CATEGORY),
+        "aps": _aps(alert, BLOCKED_CATEGORY, conversation_id, level="time-sensitive"),
         "kind": KIND_RUN_BLOCKED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -221,10 +232,10 @@ def blocked_payload(
     return payload
 
 
-def soul_changed_payload(run_id: str) -> JsonObject:
+def soul_changed_payload(run_id: str, conversation_id: str | None = None) -> JsonObject:
     """A run changed SOUL.md: a fixed title only, never the file's text."""
     alert: JsonObject = {"title-loc-key": SOUL_CHANGED_TITLE_KEY}
-    return {"aps": _aps(alert, None), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
+    return {"aps": _aps(alert, None, conversation_id), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
 
 
 def _failed_payload(
@@ -243,7 +254,7 @@ def _failed_payload(
         alert = {"title": cut_on_word(title, TITLE_LIMIT)}
     alert["body-loc-key"] = body_key
     payload: JsonObject = {
-        "aps": _aps(alert, None),
+        "aps": _aps(alert, None, conversation_id),
         "kind": kind,
         "run_id": run_id,
         "conversation_id": conversation_id,
