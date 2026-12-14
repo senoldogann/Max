@@ -297,6 +297,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Permissions lists the policy rows (category title over a one-line description, the choice in a pop-up), one
   footer that explains Default, then the grants with a status word beside a colored dot (green granted,
   destructive not granted, no dot when not asked).
+  Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
+  accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
+  device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left (a "Done" capsule on the
   Mac), title centered in `sheetTitle`, an Edit capsule on the right; an italic `rowSubtitle` "About this file"
   note above the rendered Markdown. The editor page puts Cancel (`surfaceMuted`) and Save (`userBubble`)
@@ -343,8 +346,8 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   running" or "Max needs an update" as a `MaxStateView` with "Try again", centered in the detail column.
 
 Settings is a `Settings` scene with a
-sidebar of sections — Devices, Permissions and Appearance first, matching the iOS Settings list,
-then the Mac-only Dictation and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
+sidebar of sections — Devices, Permissions, Appearance and Dictation first, matching the iOS Settings list,
+then the Mac-only Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
 The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt
 circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's

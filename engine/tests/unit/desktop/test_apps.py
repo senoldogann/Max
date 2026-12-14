@@ -5,6 +5,8 @@ app that was not running, and activateWithOptions_ was refused in most tries.
 """
 
 import logging
+import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
 
@@ -235,7 +237,7 @@ class _Screen:
             assert callable(done)
             return bool(done())
 
-        return Activation(lambda: self.front, raise_app, reopen, wait)
+        return Activation(lambda: self.front, raise_app, reopen, wait, lambda: False)
 
 
 def test_an_app_already_in_front_is_left_alone() -> None:
@@ -302,11 +304,16 @@ class _Vanishing:
     def installed(self, selector: str) -> list[InstalledApp]:
         return []
 
-    def launch(self, path: str, background: bool, bundle_id: str) -> None:
+    def launch(
+        self, path: str, background: bool, bundle_id: str, sleep: Callable[[float], None]
+    ) -> None:
         raise AssertionError("not launched in this test")
 
     def raise_app(self, pid: int) -> None:
         raise AssertionError("not raised in this test")
+
+    def ax_frontmost(self, pid: int) -> bool:
+        raise AssertionError("not read in this test")
 
 
 def test_a_launched_app_that_disappears_fails_at_the_liveness_check() -> None:
@@ -341,7 +348,7 @@ def test_a_failed_open_and_a_failed_lsappinfo_are_logged(
     )
     with caplog.at_level(logging.WARNING):
         with pytest.raises(DesktopError, match="could not be opened"):
-            services.launch("/Applications/Editor.app", True, "test.editor")
+            services.launch("/Applications/Editor.app", True, "test.editor", time.sleep)
         with pytest.raises(DesktopError, match="could not be read"):
             services.running()
     assert "desktop_open_failed" in caplog.text
