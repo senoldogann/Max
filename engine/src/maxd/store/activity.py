@@ -22,6 +22,7 @@ from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversations import EngineTitleKind
 from maxd.store.db import connect, initialize_database
+from maxd.store.run_resume import resumable_context_ids
 from maxd.store.runs import Run, RunEvent
 
 _RUN_COLUMNS = (
@@ -88,7 +89,13 @@ class ActivityStore:
             main_chat_id = _main_chat_id(connection)
             schedule_prompts = _schedule_prompts(connection, runs)
         rows = activity_items(
-            runs, events, run_prompts, schedule_prompts, conversation_titles, main_chat_id
+            runs,
+            events,
+            run_prompts,
+            schedule_prompts,
+            conversation_titles,
+            main_chat_id,
+            frozenset(resumable_context_ids(self.database_path, run_ids)),
         )
         return [
             replace(row, engine_title_kind=title_kinds.get(row.conversation_id)) for row in rows

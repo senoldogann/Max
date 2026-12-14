@@ -42,8 +42,14 @@
   `queued` run claimed through the chat queue, so a scheduled run waits behind an owner run in the
   same chat and keeps the schedule's own approval mode at claim, whatever the chat's mode is. A
   slot is consumed when its row is stored, so if starting that run then fails the slot does not
-  fire again: a scheduled run starts at most once; a failure to store the row leaves the slot
-  unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
+  fire again: a scheduled run starts at most once. The one exception is a cut-off run's
+  retry (task 333): a scheduled run a restart, a provider error or the watchdog cut off retries once, 15 s later, in the same conversation with
+  the resume note, only when it made no outward call and is not itself a resume. The retry is
+  claimed in `run_resumes` before its timer starts, so a restart inside the delay re-arms it and
+  it still happens once only; with an outward call there is no automatic retry and the owner
+  resumes by hand. The retry is a second run of the consumed slot, never a second slot, and its
+  outcome feeds the failure streak like any scheduled run. A failure to store the row leaves
+  the slot unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
   or sleeping display fails the claim, and a schedule deleted while its run waited leaves the
   system zone and no desktop check. A scheduled run holds its scheduled-concurrency slot from
   store time until it ends, queue wait included; a run claimed after a restart is tracked from its

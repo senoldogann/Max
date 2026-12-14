@@ -755,6 +755,45 @@
         }
       }
     },
+    "/v1/runs/{run_id}/resume": {
+      "post": {
+        "summary": "Resume Run",
+        "operationId": "resume_run_v1_runs__run_id__resume_post",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Run Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedRun"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/approvals": {
       "get": {
         "summary": "List Approvals",
@@ -2725,6 +2764,11 @@
           "is_main_chat": {
             "type": "boolean",
             "title": "Is Main Chat"
+          },
+          "can_resume": {
+            "type": "boolean",
+            "title": "Can Resume",
+            "default": false
           }
         },
         "type": "object",
@@ -4450,6 +4494,11 @@
                 "type": "null"
               }
             ]
+          },
+          "can_resume": {
+            "type": "boolean",
+            "title": "Can Resume",
+            "default": false
           }
         },
         "type": "object",
@@ -4458,7 +4507,7 @@
           "message"
         ],
         "title": "MessageFailureOut",
-        "description": "The error that ended the run a user message started, when it left no reply."
+        "description": "The error that ended the run a user message started, when it left no reply.\n\n``can_resume`` says the run was cut off and the owner may resume it\nthrough ``POST /v1/runs/{run_id}/resume`` (task 333); additive, and\nfalse for every failure an older engine would have shown."
       },
       "MessageOut": {
         "properties": {

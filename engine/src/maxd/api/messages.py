@@ -11,6 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
+from maxd.agent.resume_note import resumable_error
 from maxd.api.responses import ChatRunState, MessageAttachmentOut, MessageFailureOut, MessageOut
 from maxd.attachments.records import AttachmentRecord
 from maxd.engine_message_copy import engine_message_kind
@@ -19,6 +20,7 @@ from maxd.rich_items import decode_items
 from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
+from maxd.store.run_resume import resumable_context_ids
 
 USER_ROLE = "user"
 ASSISTANT_ROLE = "assistant"
@@ -32,6 +34,7 @@ class RunFailure:
     started_at: str
     code: ErrorCode
     message: str
+    can_resume: bool = False
 
 
 def failures_for_messages(
@@ -67,6 +70,7 @@ def failures_for_messages(
                     code=failure.code,
                     message=failure.message,
                     error_detail=error_detail(failure.code, failure.message, None),
+                    can_resume=failure.can_resume,
                 )
         end = start
     return result
@@ -77,25 +81,53 @@ def conversation_failures(
 ) -> dict[str, MessageFailureOut]:
     """Read a conversation's messages and failed runs, and pair them."""
     linked = {message.run_id: message.id for message in messages if message.role == USER_ROLE}
+    answered = _answered_message_ids(messages)
     legacy: list[RunFailure] = []
     failures: dict[str, MessageFailureOut] = {}
     error_runs = [run for run in run_store.list_runs(conversation_id) if run.status == ERROR_STATUS]
     errors = run_store.terminal_errors([run.id for run in error_runs])
+    resumable = resumable_context_ids(run_store.database_path, [run.id for run in error_runs])
     for run in error_runs:
         error = errors.get(run.id)
         if error is None:
             continue
         message_id = linked.get(run.id)
         if message_id is None:
-            legacy.append(RunFailure(run.created_at, error.code, error.message))
-        else:
+            legacy.append(
+                RunFailure(
+                    run.created_at,
+                    error.code,
+                    error.message,
+                    can_resume=run.id in resumable and resumable_error(error.code, error.message),
+                )
+            )
+        elif message_id not in answered:
             failures[message_id] = MessageFailureOut(
                 code=error.code,
                 message=error.message,
                 error_detail=error_detail(error.code, error.message, error.resets_at),
+                can_resume=run.id in resumable and resumable_error(error.code, error.message),
             )
     failures.update(failures_for_messages([m for m in messages if m.run_id is None], legacy))
     return failures
+
+
+def _answered_message_ids(messages: Sequence[Message]) -> set[str]:
+    """User messages an assistant reply already answers.
+
+    A resumed run (task 333) stores its reply after the original prompt
+    with no new user message between, so the cut-off failure it replaced
+    is no longer shown.
+    """
+    answered: set[str] = set()
+    pending: str | None = None
+    for message in messages:
+        if message.role == USER_ROLE:
+            pending = message.id
+        elif message.role == ASSISTANT_ROLE and pending is not None:
+            answered.add(pending)
+            pending = None
+    return answered
 
 
 def _run_state(message: Message, failed: bool) -> ChatRunState | None:

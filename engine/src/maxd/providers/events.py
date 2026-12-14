@@ -172,6 +172,7 @@ def _require_error_code(data: JsonObject) -> ErrorCode:
             | "unavailable"
             | "interrupted"
             | "timed_out"
+            | "too_late"
         ):
             return code
         case _:

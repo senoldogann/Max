@@ -41,6 +41,7 @@ from maxd.api.responses import (
 )
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
+from maxd.api.run_resume import register_run_resume
 from maxd.api.secret_requests import register_secret_requests
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.attachments.limits import MAX_PER_MESSAGE
@@ -340,6 +341,7 @@ def register_routes(
     _register_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
+    register_run_resume(protected, parts.launcher)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_approvals(protected, parts.approval_broker)

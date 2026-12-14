@@ -1,0 +1,179 @@
+"""The one automatic retry of a cut-off scheduled run (task 333).
+
+A scheduled run cut off by a restart, a provider error or the watchdog is
+retried once, after the retry delay, only when it made no outward call and
+is not itself a resume. With an outward call nothing retries on its own:
+the owner resumes by hand and the note warns what may already have
+happened. The claim is recorded in the store before any timer starts, so
+a restart inside the delay re-arms it instead of losing or doubling it.
+"""
+
+import asyncio
+import logging
+import sqlite3
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from maxd.store import RunStore
+from maxd.store.run_resume import (
+    PendingRetry,
+    claim_scheduled_retry,
+    create_retry_run,
+    load_cut_off,
+    pending_retries,
+    scheduled_cut_off_candidates,
+)
+
+logger = logging.getLogger(__name__)
+
+#: How far back the startup scan looks for a scheduled run a restart cut
+#: off. Recovery stamps the finish at restart, so this only excludes stale
+#: failures that must not suddenly retry (for example from before an
+#: upgrade shipped this feature).
+STARTUP_SCAN_WINDOW = timedelta(hours=1)
+
+#: Re-check delay while the scheduled concurrency cap is full; a run
+#: ending also pokes the coordinator, so this is only a backstop.
+_CAP_RECHECK_SECONDS = 5.0
+
+
+class ScheduledRetry:
+    """Claims, times and fires scheduled retries for one launcher."""
+
+    def __init__(
+        self,
+        database_path: Path,
+        provider: str,
+        delay_seconds: float,
+        scheduled_limit: int,
+        advance: Callable[[str], None],
+        paused: Callable[[], bool],
+        now: Callable[[], datetime],
+    ) -> None:
+        self._path = database_path
+        self._provider = provider
+        self._delay = delay_seconds
+        self._limit = scheduled_limit
+        self._advance = advance
+        self._paused = paused
+        self._now = now
+        self._timers: dict[str, asyncio.Task[None]] = {}
+        self._closed = False
+
+    def startup(self) -> None:
+        """Re-arm claimed retries and claim what a restart cut off."""
+        try:
+            for pending in pending_retries(self._path):
+                self._arm(pending)
+            since = self._now() - STARTUP_SCAN_WINDOW
+            for run_id in scheduled_cut_off_candidates(self._path, since):
+                self._maybe_claim(run_id)
+        except (sqlite3.Error, OSError, ValueError) as error:
+            logger.error(
+                "scheduled_retry_startup_failed",
+                extra={"error_type": type(error).__name__},
+                exc_info=error,
+            )
+
+    def run_ended(self, run_id: str, schedule_id: str | None) -> None:
+        """A run finished: claim its retry if it qualifies, then fire dues."""
+        if schedule_id is not None:
+            try:
+                self._maybe_claim(run_id)
+            except (sqlite3.Error, OSError, ValueError) as error:
+                logger.error(
+                    "scheduled_retry_claim_failed",
+                    extra={"run_id": run_id, "error_type": type(error).__name__},
+                    exc_info=error,
+                )
+        self.poke()
+
+    def poke(self) -> None:
+        """Fire every due pending retry the concurrency cap allows."""
+        if self._closed or self._paused():
+            return
+        try:
+            pending = pending_retries(self._path)
+        except (sqlite3.Error, OSError, ValueError) as error:
+            logger.error(
+                "scheduled_retry_read_failed",
+                extra={"error_type": type(error).__name__},
+                exc_info=error,
+            )
+            return
+        for retry in pending:
+            if retry.due_at > self._now():
+                self._arm(retry)
+            elif self._scheduled_in_flight() < self._limit:
+                self._fire(retry)
+            else:
+                self._arm(retry, _CAP_RECHECK_SECONDS)
+
+    def close(self) -> None:
+        """Cancel timers; claimed retries stay pending for the next start."""
+        self._closed = True
+        for timer in self._timers.values():
+            timer.cancel()
+        self._timers.clear()
+
+    def _maybe_claim(self, run_id: str) -> None:
+        cut_off = load_cut_off(self._path, run_id)
+        if (
+            cut_off is None
+            or not cut_off.eligible
+            or cut_off.is_resume
+            or cut_off.has_outward
+            or cut_off.run.schedule_id is None
+            or cut_off.run.provider != self._provider
+        ):
+            return
+        due_at = self._now() + timedelta(seconds=self._delay)
+        if claim_scheduled_retry(self._path, run_id, cut_off.note, due_at):
+            logger.info(
+                "scheduled_retry_claimed",
+                extra={"run_id": run_id, "schedule_id": cut_off.run.schedule_id},
+            )
+            self._arm(PendingRetry(run_id, cut_off.run.conversation_id, due_at))
+
+    def _scheduled_in_flight(self) -> int:
+        return sum(
+            1 for run in RunStore(self._path).list_in_flight() if run.schedule_id is not None
+        )
+
+    def _fire(self, retry: PendingRetry) -> None:
+        timer = self._timers.pop(retry.original_run_id, None)
+        if timer is not None and timer is not asyncio.current_task():
+            timer.cancel()
+        try:
+            new_run_id = create_retry_run(self._path, retry.original_run_id)
+        except (sqlite3.Error, OSError, ValueError) as error:
+            logger.error(
+                "scheduled_retry_create_failed",
+                extra={"run_id": retry.original_run_id, "error_type": type(error).__name__},
+                exc_info=error,
+            )
+            self._arm(retry, _CAP_RECHECK_SECONDS)
+            return
+        if new_run_id is None:
+            return
+        logger.info(
+            "scheduled_retry_started",
+            extra={"run_id": retry.original_run_id, "new_run_id": new_run_id},
+        )
+        self._advance(retry.conversation_id)
+
+    def _arm(self, retry: PendingRetry, delay: float | None = None) -> None:
+        if self._closed or self._paused() or retry.original_run_id in self._timers:
+            return
+        wait = delay if delay is not None else (retry.due_at - self._now()).total_seconds()
+        timer = asyncio.create_task(self._wait(retry, max(wait, 0.0)))
+        self._timers[retry.original_run_id] = timer
+
+    async def _wait(self, retry: PendingRetry, delay: float) -> None:
+        try:
+            await asyncio.sleep(delay)
+        except asyncio.CancelledError:
+            return
+        self._timers.pop(retry.original_run_id, None)
+        self.poke()
