@@ -162,7 +162,9 @@ struct ApprovalsInspector: View {
             HStack(alignment: .top, spacing: 10) {
                 ChatCardIcon(icon: presentation.icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    MaxTheme.verbatim(approval.summary, style: .body)
+                    MaxTheme.verbatim(
+                        approvalListTitle(for: approval, locale: .current), style: .body
+                    )
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     MaxTheme.verbatim(
@@ -224,7 +226,9 @@ struct ApprovalsInspector: View {
         return HStack(alignment: .top, spacing: 10) {
             ChatCardIcon(icon: presentation.icon)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(approval.summary, style: .body)
+                MaxTheme.verbatim(
+                    approvalListTitle(for: approval, locale: .current), style: .body
+                )
                     .fixedSize(horizontal: false, vertical: true)
                 MaxTheme.verbatim(
                     approvalSourceText(for: approval, locale: .current), style: .caption

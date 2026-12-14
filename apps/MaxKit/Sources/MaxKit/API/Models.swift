@@ -278,6 +278,9 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The installed engine's build id; absent from older engines and null in a development checkout.
     public var engineBuild: String?
     public var chatQueue: Bool?
+    /// Whether this Mac can send pushes: nil from an older engine, which
+    /// never said, so the phone keeps asking as before.
+    public var pushAvailable: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -289,6 +292,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineVersion = "engine_version"
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
+        case pushAvailable = "push_available"
     }
 }
 
