@@ -68,6 +68,11 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
 }
 
 
+#: Tools that are no action of their own: a sub-agent start (task 547), whose
+#: work the row already shows through the tools the sub-agent used.
+NON_ACTION_TOOLS = frozenset({"subagent"})
+
+
 def action_kind(tool_name: str) -> ActivityActionKind:
     """The action kind of one tool; a tool with no kind raises ``KeyError``."""
     return TOOL_ACTION_KINDS[tool_name]
@@ -85,6 +90,8 @@ def action_kinds(tool_names: Iterable[str]) -> tuple[ActivityActionKind, ...]:
     """
     kinds: list[ActivityActionKind] = []
     for name in tool_names:
+        if name in NON_ACTION_TOOLS:
+            continue
         kind = action_kind(name)
         if kind not in kinds:
             kinds.append(kind)

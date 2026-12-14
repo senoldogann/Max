@@ -67,6 +67,9 @@ class ActivityItem:
     second line and as the title when the run's message has no text;
     ``is_main_chat`` says the run belongs to the owner's main chat, so the
     apps can name that instead. Older clients ignore both.
+
+    ``subagents`` counts the sub-agents the run started (task 547); what
+    they did shows in ``actions`` like the main agent's own tools.
     """
 
     id: str
@@ -86,3 +89,4 @@ class ActivityItem:
     actions: tuple[ActivityActionKind, ...]
     conversation_title: str | None
     is_main_chat: bool
+    subagents: int = 0

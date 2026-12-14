@@ -23,8 +23,9 @@ feed never shows the wait and the outcome at once.
 """
 
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 
-from maxd.activity.actions import ActivityActionKind, action_kinds
+from maxd.activity.actions import NON_ACTION_TOOLS, ActivityActionKind, action_kinds
 from maxd.activity.item import (
     ICONS,
     ActivityItem,
@@ -93,7 +94,9 @@ def _tool_names(events: Iterable[RunEvent]) -> list[str]:
         if event.type != "tool_call":
             continue
         name = event.data.get("name")
-        if isinstance(name, str) and name and name not in names:
+        # A sub-agent start is no tool of the row's own (task 547): its work
+        # shows through the tools the sub-agent used.
+        if isinstance(name, str) and name and name not in names and name not in NON_ACTION_TOOLS:
             names.append(name)
     return names
 
@@ -202,6 +205,10 @@ def _waiting_item(
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
     )
+
+
+def _starts_subagent(event: RunEvent) -> bool:
+    return event.type == "tool_call" and event.data.get("name") == "subagent"
 
 
 def _running_item(
@@ -367,12 +374,13 @@ def activity_items(
     for event in sorted(events, key=lambda event: event.id):
         events_by_run.setdefault(event.run_id, []).append(event)
     items = [
-        item
+        # How many sub-agents the run started (task 547).
+        replace(item, subagents=sum(_starts_subagent(event) for event in run_events))
         for run in runs
         if (
             item := _item(
                 run,
-                events_by_run.get(run.id, []),
+                run_events := events_by_run.get(run.id, []),
                 run_prompts,
                 schedule_prompts,
                 conversation_titles,

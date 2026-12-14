@@ -49,6 +49,9 @@ class ActivityItemOut(BaseModel):
     ``is_main_chat`` says the run belongs to the owner's main chat, so a
     row named by what was asked can still say which chat it came from.
     Older clients ignore both keys.
+
+    ``subagents`` counts the sub-agents the run started (task 547); their
+    work shows in ``actions``. Older clients ignore the key.
     """
 
     id: str
@@ -68,6 +71,7 @@ class ActivityItemOut(BaseModel):
     actions: list[ActivityActionKind]
     conversation_title: str | None
     is_main_chat: bool
+    subagents: int = 0
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -102,6 +106,7 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 actions=list(item.actions),
                 conversation_title=item.conversation_title,
                 is_main_chat=item.is_main_chat,
+                subagents=item.subagents,
             )
             for item in items
         ]
