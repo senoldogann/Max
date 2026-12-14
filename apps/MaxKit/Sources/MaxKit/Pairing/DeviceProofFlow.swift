@@ -240,6 +240,11 @@ public struct DeviceProofFlow: Sendable {
                 )
             else { return error }
             return failure
+        case .deviceTokenRejected:
+            if let failure = deviceProofFailure(statusCode: 401, code: nil, hasLocalKey: hasLocalKey) {
+                return failure
+            }
+            return error
         case .http(let statusCode, let body):
             let code = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))?.code
             guard

@@ -202,6 +202,8 @@ public actor ReportOutbox {
                 switch error {
                 case .http(let status, _):
                     outcome = .http(status: status)
+                case .deviceTokenRejected:
+                    outcome = .http(status: 401)
                 case .updateNeeded:
                     outcome = .http(status: 426)
                 case .invalidURL:
