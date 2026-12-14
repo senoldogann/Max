@@ -9,12 +9,21 @@ public struct DrawerSideChat: Identifiable, Equatable, Sendable {
     public var preview: String?
     /// The last activity, for newest-first ordering. Nil when no date parses.
     public var activityAt: Date?
+    /// A schedule's home chat (task 567): its row carries the schedule
+    /// badge. Only an engine with `schedule_home_chat` has home chats;
+    /// on an older one every scheduled run kept its own chat, and those
+    /// rows read as they do today.
+    public var isScheduleHome: Bool
 
-    public init(id: String, title: String, preview: String?, activityAt: Date?) {
+    public init(
+        id: String, title: String, preview: String?, activityAt: Date?,
+        isScheduleHome: Bool = false
+    ) {
         self.id = id
         self.title = title
         self.preview = preview
         self.activityAt = activityAt
+        self.isScheduleHome = isScheduleHome
     }
 }
 
@@ -32,18 +41,28 @@ public enum SideChatSearch {
 /// starts the idea runs itself and Ideas already shows what they made, so they are
 /// noise in a list of the owner's chats; Activity still opens them.
 public func sideChatRows(
-    from conversations: [ConversationOut], excluding openID: String?, locale: Locale
+    from conversations: [ConversationOut], excluding openID: String?, locale: Locale,
+    scheduleHomeChat: Bool = false
 ) -> [DrawerSideChat] {
-    conversations
+    var seen: Set<String> = []
+    return conversations
         .filter { $0.id != openID && $0.titleKind != .ideas }
-        .map { drawerSideChat(from: $0, locale: locale) }
+        // One row per chat: a schedule's home chat is one conversation
+        // however many runs appended to it, and a list that somehow
+        // names a chat twice still shows it once.
+        .filter { seen.insert($0.id).inserted }
+        .map {
+            drawerSideChat(from: $0, locale: locale, scheduleHomeChat: scheduleHomeChat)
+        }
         .sorted(by: newestActivityFirst)
 }
 
 /// The row for one conversation: the display title, else the stored title, else the
 /// localized fallback for the conversation's origin; the preview as one line; and
 /// its last activity.
-public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -> DrawerSideChat {
+public func drawerSideChat(
+    from conversation: ConversationOut, locale: Locale, scheduleHomeChat: Bool = false
+) -> DrawerSideChat {
     let literal = [conversation.displayTitle, conversation.title]
         .compactMap { $0.flatMap(oneLineText) }.first
     let title = engineConversationTitle(kind: conversation.titleKind, locale: locale)
@@ -57,7 +76,8 @@ public func drawerSideChat(from conversation: ConversationOut, locale: Locale) -
         id: conversation.id,
         title: title,
         preview: kind?.repeatsTitle == true ? nil : preview,
-        activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt)
+        activityAt: conversationDate(conversation.lastMessageAt ?? conversation.createdAt),
+        isScheduleHome: scheduleHomeChat && conversation.origin == .scheduled
     )
 }
 

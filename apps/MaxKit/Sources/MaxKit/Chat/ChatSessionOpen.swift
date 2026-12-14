@@ -51,6 +51,9 @@ extension ChatSession {
             updateSkillCapability(info.supportsSkills)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
+            engineHasScheduleHomeChat = info.features.map {
+                $0.contains(EngineFeature.scheduleHomeChat.rawValue)
+            }
         }
         guard applies(ticket) else {
             dropStaleLoad("start", failure: staleStartFailure(round))
@@ -138,7 +141,12 @@ extension ChatSession {
     /// The latest selection wins: an open that ends after another chat was
     /// selected is logged and dropped, success or failure, and the chat
     /// keeps loading until the latest selection's load ends.
-    public func open(conversationID id: String) async {
+    /// Opens one conversation, optionally scrolled to the turn one
+    /// scheduled run appended to it: a feed row and a finished run's
+    /// push name their run, so the owner lands on that run in the
+    /// schedule's home chat instead of the chat's end (task 567). A
+    /// run the transcript does not hold lands at the end, as today.
+    public func open(conversationID id: String, scrollToRunID runID: String? = nil) async {
         let ticket = beginSelection()
         selectingConversationID = id
         isLoading = true
@@ -171,6 +179,10 @@ extension ChatSession {
         approvalModeError = nil
         transcript = .idle(messages: messages)
         restorePendingBubbles()
+        if let runID {
+            scrollToMessageID = scheduledRunMessageID(in: messages, runID: runID)
+            scrollRequestCount += 1
+        }
         connectionState = .live
         isConnected = true
         isReadOnly = false

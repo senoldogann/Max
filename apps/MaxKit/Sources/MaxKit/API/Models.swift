@@ -199,6 +199,11 @@ public struct MessageOut: Codable, Equatable, Sendable {
     public var itemsSchema: Int?
     public var items: [MessageItemOut]?
     public var skillProposal: SkillProposalReferenceOut?
+    /// `scheduled_event` on a scheduled run's user turn in its home chat
+    /// (task 567), absent on every other message and from an older engine.
+    /// An open field: a kind this build does not know decodes as
+    /// `.unknown` and the message reads as it does today.
+    public var kind: MessageKind?
 
     public init(
         id: String,
@@ -229,6 +234,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case itemsSchema = "items_schema"
         case items
         case skillProposal = "skill_proposal"
+        case kind
     }
 }
 
@@ -342,6 +348,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// A schedule's runs append to its home chat: messages carry
+    /// `kind`, schedules carry `conversation_id`, and the chat list
+    /// holds the home chat once (tasks 565-567).
+    case scheduleHomeChat = "schedule_home_chat"
     /// Optional Claude model and effort writes on the local Mac.
     case claudeModelChoice = "claude_model_choice"
 }

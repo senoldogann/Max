@@ -74,6 +74,9 @@ extension ChatSession {
             updateSkillCapability(info.supportsSkills)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
+            engineHasScheduleHomeChat = info.features.map {
+                $0.contains(EngineFeature.scheduleHomeChat.rawValue)
+            }
             consecutiveFailures = 0
             markReached(at: .now)
             await applyConnectionSignal(.reachable, error: nil, saveCache: true)
