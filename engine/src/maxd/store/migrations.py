@@ -499,4 +499,22 @@ MIGRATIONS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     );
     """,
+    # Migration 30 (task 333): the once-only resume claim for a cut-off
+    # run. One row per original run, ever, shared by the owner's manual
+    # resume and the automatic scheduled retry; the note stored with the
+    # claim briefs the resumed run when it starts, and due_at is when a
+    # claimed scheduled retry fires; skipped says why a claimed retry
+    # created no run (the chat moved on before it fired). Additive only.
+    # Renumbered 30 at the merge after the scheduler hold took 29 on main.
+    """
+    CREATE TABLE run_resumes (
+        original_run_id TEXT PRIMARY KEY REFERENCES runs(id),
+        new_run_id TEXT UNIQUE REFERENCES runs(id),
+        kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
+        note TEXT NOT NULL,
+        due_at TEXT,
+        created_at TEXT NOT NULL,
+        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
+    );
+    """,
 )

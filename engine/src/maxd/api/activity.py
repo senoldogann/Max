@@ -72,6 +72,8 @@ class ActivityItemOut(BaseModel):
     conversation_title: str | None
     is_main_chat: bool
     subagents: int = 0
+    #: The run was cut off and may be resumed (task 333); additive.
+    can_resume: bool = False
 
 
 def register_activity(router: APIRouter, store: ActivityStore) -> None:
@@ -107,6 +109,7 @@ def register_activity(router: APIRouter, store: ActivityStore) -> None:
                 conversation_title=item.conversation_title,
                 is_main_chat=item.is_main_chat,
                 subagents=item.subagents,
+                can_resume=item.can_resume,
             )
             for item in items
         ]

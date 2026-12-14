@@ -203,6 +203,12 @@ struct ApprovalsInspector: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("approval-row-summary")
+            // The full detail rows beside Allow, scrollable and never
+            // truncated (review-424): a shell command is approved as
+            // written, here as on the chat card.
+            if let details = approval.details, !details.isEmpty {
+                ApprovalDetailsView(categories: approval.categories, details: details)
+            }
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }

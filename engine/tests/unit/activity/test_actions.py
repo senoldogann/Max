@@ -49,6 +49,9 @@ EXPECTED_TOOLS = {
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "shell_run",
+    "shell_poll",
+    "shell_kill",
     "request_secret",
 }
 

@@ -90,3 +90,5 @@ class ActivityItem:
     conversation_title: str | None
     is_main_chat: bool
     subagents: int = 0
+    #: The run was cut off and the owner may resume it (task 333).
+    can_resume: bool = False
