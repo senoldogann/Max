@@ -132,11 +132,14 @@ class LocalMcp:
                     ],
                     isError=True,
                 )
-            result = await dispatch_tool(
-                run, registry, name, cast(JsonObject, arguments), _provider_call_id(server)
-            )
+            call_id = _provider_call_id(server)
+            result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments), call_id)
             content = _result_content(result)
-            note = await self._steering_note(run)
+            # Dispatch has waited for the stream to name the call's agent, so the
+            # ledger is settled: only the main agent's calls take owner steering
+            # (review 529 r3, N2); a sub-agent's leaves it queued for the main agent.
+            main = run.activity.made_by_main_agent(call_id)
+            note = await self._steering_note(run) if main else None
             if note is not None:
                 content.append(types.TextContent(type="text", text=note))
             return types.CallToolResult(content=content, isError=result.is_error)

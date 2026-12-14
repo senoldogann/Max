@@ -85,7 +85,8 @@
   refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
   review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
   writer) are refused for every sub-agent, and its report is the only way a finding reaches Max (found in
-  review 529 r2). A
+  review 529 r2). Owner steering reaches only the main agent's calls: a sub-agent's call, or one with an
+  unnamed id, leaves it queued for the main agent's next call (found in review 529 r3). A
   denied approval ends that call only, as in the main agent. Usage counts every agent: each sub-agent
   reports one `usage` event with its `agent` when
   it hands back (its messages once by id, plus the hand-back report's usage, which the CLI writes only into

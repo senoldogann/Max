@@ -123,6 +123,18 @@ class RunActivity:
         with self._lock:
             return self._call_agents.get(call_id)
 
+    def made_by_main_agent(self, call_id: str | None) -> bool:
+        """Whether ``call_id`` is the main agent's call (review 529 r3, N2).
+
+        A call with no provider id is not a CLI call and stays the main
+        agent's; a call with one is the main agent's only once the stream
+        named it agent 0. An id the stream never named is not.
+        """
+        if call_id is None:
+            return True
+        record = self.agent_record(call_id)
+        return record is not None and record[0] == 0
+
     async def wait_for_call(self, call_id: str, limit_seconds: float) -> None:
         """Wait until the stream names the agent of ``call_id`` or ends, at most ``limit_seconds``.
 
