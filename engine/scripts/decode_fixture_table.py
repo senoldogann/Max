@@ -185,6 +185,13 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
         "no MaxKit call site sets a schedule's model yet"
     ),
+    ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
+    ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
+        "no MaxKit call site rotates a hook secret yet"
+    ),
+    ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
+        "no MaxKit call site removes a hook secret yet"
+    ),
 }
 
 
