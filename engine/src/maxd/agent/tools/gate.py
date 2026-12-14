@@ -10,6 +10,16 @@ from maxd.memory.diff import LineChange, LineCounts
 
 
 @dataclass(frozen=True, slots=True)
+class ScheduleFacts:
+    """What a schedule card shows beside its prompt (task 326): when it
+    runs, as the stored cron or one-off time with its zone, and how its
+    risky actions run."""
+
+    when: str
+    approval_mode: str
+
+
+@dataclass(frozen=True, slots=True)
 class ToolTarget:
     url: str
     action: str
@@ -27,6 +37,8 @@ class ToolTarget:
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: The schedule a schedule_create or schedule_delete card is about.
+    schedule: ScheduleFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)

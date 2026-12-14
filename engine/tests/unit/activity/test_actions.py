@@ -40,6 +40,7 @@ EXPECTED_TOOLS = {
     "goal_update_progress",
     "schedule_list",
     "schedule_create",
+    "schedule_delete",
     "memory_recall",
     "memory_write",
     "memory_append",

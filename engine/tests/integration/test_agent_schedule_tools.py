@@ -1,0 +1,132 @@
+"""The agent creates, lists and deletes schedules through the real gate (task 326).
+
+Every create and delete opens a card, in Full Auto too: until conversation
+taint lands (task 319) every chat counts as tainted, and a tainted chat
+always asks. The card names the prompt, when it runs and its mode.
+"""
+
+import asyncio
+import json
+from collections.abc import Coroutine
+from datetime import UTC, datetime
+from pathlib import Path
+
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
+from maxd.agent.tools.schedules import ScheduleTools
+from maxd.approvals.types import Approval
+from maxd.schedules.models import ScheduleSpec
+from maxd.store.goals import ScheduleStore
+from support.policy_fixture import PolicyFixture
+from support.waits import HANG_GUARD_SECONDS
+
+_NOW = datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
+_DAILY: JsonObject = {"prompt": "Brief me on the weather", "kind": "cron", "cron": "0 8 * * *"}
+
+
+def _tools(fixture: PolicyFixture) -> tuple[ScheduleStore, ToolRegistry]:
+    schedules = ScheduleStore(fixture.settings.database_path)
+    tools = ScheduleTools(
+        schedules,
+        fixture.gate,
+        "claude-subscription",
+        owner_zone=lambda: "Europe/Istanbul",
+        now=lambda: _NOW,
+    ).registry()
+    return schedules, tools
+
+
+async def _pending_card(fixture: PolicyFixture) -> Approval:
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (pending := fixture.store.list(["pending"], 10)):
+            await asyncio.sleep(0.01)
+    [card] = pending
+    return card
+
+
+async def _answered(
+    fixture: PolicyFixture, call: Coroutine[None, None, ToolResult], allow: bool
+) -> tuple[Approval, ToolResult]:
+    task = asyncio.create_task(call)
+    card = await _pending_card(fixture)
+    assert fixture.broker.decide(card.id, allow, fixture.device_id, None) is not None
+    return card, await asyncio.wait_for(task, HANG_GUARD_SECONDS)
+
+
+def _rows(card: Approval) -> dict[str, str]:
+    return {detail.label: detail.value for detail in card.details}
+
+
+def test_create_list_and_delete_each_ask_even_in_full_auto(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        run = fixture.run("full_auto")
+
+        card, created = await _answered(fixture, tools.call(run, "schedule_create", _DAILY), True)
+        assert not created.is_error, created.text
+        assert card.tool == "schedule_create"
+        assert card.category == "system_settings"
+        assert card.title_key == "generic"
+        assert _rows(card)["Schedule"] == "Brief me on the weather"
+        assert _rows(card)["When"] == "0 8 * * * · Europe/Istanbul"
+        assert _rows(card)["Risky actions"] == "ask_risky"
+        [stored] = schedules.list(None)
+        assert stored.enabled
+        assert stored.created_by == "agent"
+        assert stored.source_conversation_id == run.conversation_id
+
+        # A read never asks.
+        listed = await asyncio.wait_for(tools.call(run, "schedule_list", {}), HANG_GUARD_SECONDS)
+        payload = json.loads(listed.text.split("\n", 1)[1].rsplit("\n", 1)[0])
+        assert [row["id"] for row in payload] == [stored.id]
+        assert payload[0]["created_by"] == "agent"
+
+        card, deleted = await _answered(
+            fixture, tools.call(run, "schedule_delete", {"schedule_id": stored.id}), True
+        )
+        assert not deleted.is_error, deleted.text
+        assert card.category == "delete"
+        assert _rows(card)["Schedule"] == "Brief me on the weather"
+        assert schedules.list(None) == []
+
+    asyncio.run(scenario())
+
+
+def test_a_denied_card_creates_and_deletes_nothing(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        run = fixture.run("full_auto")
+        _card, refused = await _answered(fixture, tools.call(run, "schedule_create", _DAILY), False)
+        assert refused.is_error
+        assert schedules.list(None) == []
+
+        owners = schedules.create(
+            ScheduleSpec(prompt="Owner's", kind="cron", cron="0 9 * * 1", timezone="UTC"), _NOW
+        )
+        # A denied card ends asking in that run, so the delete runs in another.
+        other = fixture.run("full_auto")
+        _card, kept = await _answered(
+            fixture, tools.call(other, "schedule_delete", {"schedule_id": owners.id}), False
+        )
+        assert kept.is_error
+        assert schedules.get(owners.id) == owners
+
+    asyncio.run(scenario())
+
+
+def test_a_block_refuses_without_a_card(tmp_path: Path) -> None:
+    async def scenario() -> None:
+        fixture = PolicyFixture(tmp_path, 30)
+        schedules, tools = _tools(fixture)
+        fixture.set_policy("system_settings", "block")
+        run = fixture.run("full_auto")
+        refused = await asyncio.wait_for(
+            tools.call(run, "schedule_create", _DAILY), HANG_GUARD_SECONDS
+        )
+        assert refused.is_error
+        assert "Blocked by permissions: system_settings" in refused.text
+        assert fixture.store.list(["pending", "denied", "allowed"], 10) == []
+        assert schedules.list(None) == []
+
+    asyncio.run(scenario())

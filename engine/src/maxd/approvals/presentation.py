@@ -14,6 +14,7 @@ card shows that text, or a short diff for a rewrite, bounded.
 from dataclasses import dataclass
 
 from maxd.agent.tools.gate import ToolTarget
+from maxd.approvals.schedule_card import schedule_card
 from maxd.approvals.summary import clean_label, punycode_host, site_origin
 from maxd.approvals.types import (
     ApprovalCategory,
@@ -279,8 +280,12 @@ def approval_presentation(
             return _memory(category, target)
         case "goal_list" | "schedule_list":
             return _goal(category, target, update=False)
-        case "goal_create" | "goal_update_progress" | "schedule_create":
+        case "goal_create" | "goal_update_progress":
             return _goal(category, target, update=True)
+        case "schedule_create" | "schedule_delete":
+            card = schedule_card(target)
+            rows = (*card.rows, _category(category))
+            return ApprovalPresentation(card.title_key, card.title_args, "goal", rows)
         case _:
             return _generic(category, target)
 

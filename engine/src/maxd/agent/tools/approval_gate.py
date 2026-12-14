@@ -98,6 +98,12 @@ _RISK: dict[RiskCategory, CategoryId] = {
 }
 
 _ENDED = "This run has ended. The action was not taken."
+#: A schedule runs the agent unattended later (task 326): System settings
+#: stands in for task 320's run_commands, and a delete is a delete.
+_SCHEDULE_CATEGORIES: dict[str, CategoryId] = {
+    "schedule_create": "system_settings",
+    "schedule_delete": "delete",
+}
 
 
 def _line_category(tool: str, target: ToolTarget) -> CategoryId | None:
@@ -127,7 +133,7 @@ def _tool_category(tool: str) -> CategoryId | None:
         return "desktop_control"
     if tool.startswith("memory_"):
         return "memory"
-    return None
+    return _SCHEDULE_CATEGORIES.get(tool)
 
 
 def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
@@ -163,6 +169,9 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     that leaves the Mac cannot be taken back. A file the run downloaded
     itself reaches the gate as ``upload_run_file``, never ``upload``."""
     if tool == "memory_write" and target.name == "soul":
+        return True
+    # Task 326: no taint yet (task 319), so every chat counts as tainted.
+    if tool in ("schedule_create", "schedule_delete"):
         return True
     # Loading an extension is code that sees every page and every sign-in and is
     # loaded again at each start (task 560): both cards are asked in every mode.

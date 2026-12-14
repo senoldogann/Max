@@ -53,6 +53,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "goal_update_progress": "updated_goals",
     "schedule_list": "read_goals",
     "schedule_create": "updated_goals",
+    "schedule_delete": "updated_goals",
     "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
