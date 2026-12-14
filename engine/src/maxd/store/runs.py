@@ -22,6 +22,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.store.approvals import expire_run_approvals
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect, initialize_database
+from maxd.store.drawn_images import claim_drawn
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.secret_requests import expire_run_secret_requests
 
@@ -390,12 +391,13 @@ class RunStore:
                 return False
             if reply:
                 folded, turkish = search_keys(reply)
+                message_id = uuid.uuid4().hex
                 connection.execute(
                     "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
                     " search_text, search_text_tr, items_json, items_schema, tool_digest)"
                     " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        uuid.uuid4().hex,
+                        message_id,
                         run.conversation_id,
                         reply,
                         now,
@@ -407,6 +409,8 @@ class RunStore:
                         tool_digest,
                     ),
                 )
+                # The pictures this run drew arrive with its reply (task 331).
+                claim_drawn(connection, run.id, message_id)
             connection.execute(
                 "INSERT INTO run_events (run_id, type, data, created_at) VALUES (?, ?, ?, ?)",
                 (run.id, data["type"], json.dumps(data), now),

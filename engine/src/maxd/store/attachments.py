@@ -117,7 +117,7 @@ def unclaimed_rows(
     """The rows these ids name, all unclaimed and all of this chat.
 
     Raises :class:`AttachmentUnavailable` when any id is unknown, already
-    claimed, or belongs to another conversation, and the errors of
+    claimed, belongs to another conversation or was drawn by a run (task 331), and the errors of
     :func:`check_message_totals` when the files together are over a
     per-message total. Meant to run inside the transaction that claims them,
     so the check and the claim cannot be separated by another writer.
@@ -130,7 +130,7 @@ def unclaimed_rows(
             "_Row | None",
             db.execute(
                 f"SELECT {_FIELDS} FROM attachments WHERE id = ? AND message_id IS NULL"
-                " AND conversation_id = ?",
+                " AND conversation_id = ? AND run_id IS NULL",
                 (key, conversation_id),
             ).fetchone(),
         )
@@ -145,7 +145,8 @@ def claim_rows(db: sqlite3.Connection, message_id: str, ids: Sequence[str]) -> N
     """Bind the ids to their message; raises if another writer claimed one first."""
     for key in ids:
         claimed = db.execute(
-            "UPDATE attachments SET message_id = ? WHERE id = ? AND message_id IS NULL",
+            "UPDATE attachments SET message_id = ? WHERE id = ? AND message_id IS NULL"
+            " AND run_id IS NULL",
             (message_id, key),
         )
         if claimed.rowcount != 1:

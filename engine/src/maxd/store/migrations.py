@@ -499,4 +499,13 @@ MIGRATIONS: tuple[str, ...] = (
         updated_at TEXT NOT NULL
     );
     """,
+    # Migration 30 (task 331): a picture Max drew for a reply. The run that
+    # drew it is named on its attachment row, and the run's reply claims
+    # every row it drew in the same transaction that writes the reply. A
+    # device can never claim a row a run drew. Nullable: every upload, old
+    # or new, reads as drawn by no run. Additive only.
+    """
+    ALTER TABLE attachments ADD COLUMN run_id TEXT;
+    CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
+    """,
 )
