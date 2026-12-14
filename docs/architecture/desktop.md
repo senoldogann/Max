@@ -67,6 +67,8 @@
   reopening that path while the pid still runs, verified by the window server's front pid (task 323).
   `activateWithOptions_` is never used.
   Input whose target is Max or MaxAgent is refused. Protected dialogs and secure fields are not operated.
+  If Accessibility has not reported a focused window yet, an input step briefly waits for it. If focus
+  does not appear, the step reports a missing focused window and takes no action.
   There is no allowlist of apps Max may control: any running app's focused window is in reach, through the
   gate.
   The adapter takes no screenshots and does not request Screen Recording. Desktop readiness checks Accessibility and

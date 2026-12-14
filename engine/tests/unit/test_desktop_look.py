@@ -1,6 +1,7 @@
 """desktop_look presentations through the tool: skeleton, expand, diff."""
 
 import asyncio
+from collections.abc import Callable
 from time import monotonic
 
 from maxd.action_identity import ActionIdentity
@@ -40,7 +41,7 @@ class DenseDriver:
         self.applied.append("focus")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append("open")
         return app
 
@@ -153,7 +154,9 @@ class DenseDriver:
             )
         return Snapshot(self.front, 2, root, self.truncated)
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Refresh", ()),
             lambda: self.applied.append(step.action),

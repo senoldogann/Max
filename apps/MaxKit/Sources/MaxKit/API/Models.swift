@@ -133,20 +133,46 @@ public struct CardOut: Codable, Equatable, Sendable {
     }
 }
 
-/// One typed item on a message. v1 carries card lists; a later type joins
-/// this model with its own optional payload, and an unknown type decodes to
-/// an item with no payload and is dropped by the mapper.
+/// One choice of a question item.
+public struct QuestionOptionOut: Codable, Equatable, Sendable {
+    /// The option's stable id, "1" to "4"; the Mac number keys use it.
+    public var id: String
+    public var label: String
+    /// One line on what choosing this option leads to; empty when unnamed.
+    public var description: String
+
+    public init(id: String, label: String, description: String) {
+        self.id = id
+        self.label = label
+        self.description = description
+    }
+}
+
+/// One typed item on a message. v1 carries card lists and a question; a later
+/// type joins this model with its own optional payload, and an unknown type
+/// decodes to an item with no payload and is dropped by the mapper.
 public struct MessageItemOut: Codable, Equatable, Sendable {
     public var id: String
     public var type: String
     public var fallback: String
     public var cards: [CardOut]?
+    public var question: String?
+    public var options: [QuestionOptionOut]?
 
-    public init(id: String, type: String, fallback: String, cards: [CardOut]? = nil) {
+    public init(
+        id: String,
+        type: String,
+        fallback: String,
+        cards: [CardOut]? = nil,
+        question: String? = nil,
+        options: [QuestionOptionOut]? = nil
+    ) {
         self.id = id
         self.type = type
         self.fallback = fallback
         self.cards = cards
+        self.question = question
+        self.options = options
     }
 }
 
@@ -229,6 +255,17 @@ public enum ChatRunState: OpenEnum, Hashable {
         if case .unknown = self { return true }
         return false
     }
+
+    /// Whether a reply for this run may still be coming, so the chat follows
+    /// its run. A state from a newer engine counts like `.running`: it can
+    /// name a run that is still going, and the stream ends on `done` or
+    /// `error` either way.
+    public var isUnfinished: Bool {
+        switch self {
+        case .queued, .running, .unknown: return true
+        case .done, .error: return false
+        }
+    }
 }
 
 public struct CreatedRun: Codable, Equatable, Sendable {
@@ -251,11 +288,23 @@ public struct VersionOut: Codable, Equatable, Sendable {
     public var engineVersion: String
     /// The installed engine's build id; absent from older engines and null in a development checkout.
     public var engineBuild: String?
+    /// Whether the engine queues messages sent while a reply is running.
     public var chatQueue: Bool?
+    /// Whether this Mac can send pushes: nil from an older engine, which
+    /// never said, so the phone keeps asking as before.
+    public var pushAvailable: Bool?
+    /// The optional route families this engine has, in its own words. Absent
+    /// from an engine that predates the list, where every one of them is off.
+    public var features: [String]?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
         self.engineVersion = engineVersion
+    }
+
+    /// Whether the engine lists one optional capability.
+    public func supports(_ feature: EngineFeature) -> Bool {
+        features?.contains(feature.rawValue) == true
     }
 
     enum CodingKeys: String, CodingKey {
@@ -263,7 +312,20 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineVersion = "engine_version"
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
+        case pushAvailable = "push_available"
+        case features
     }
+}
+
+/// One optional route family an engine may list in `GET /v1/version`.
+///
+/// An app reaches the route behind a feature only when the engine lists it, so
+/// a Mac whose Max has not updated yet simply does not offer the action. An
+/// unknown name is skipped: a newer engine may list more than this build knows.
+public enum EngineFeature: String, Sendable, CaseIterable {
+    /// Editing a sent message and asking for another answer: the
+    /// `…/messages/{id}/edit` and `…/regenerate` routes.
+    case messageEdit = "message_edit"
 }
 
 /// The engine health check.

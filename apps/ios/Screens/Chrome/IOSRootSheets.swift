@@ -36,8 +36,9 @@ struct IOSRootSheets: ViewModifier {
                 SettingsSheet(
                     connection: connection,
                     onUnpaired: {
+                        // The root's handler stops the chat before the
+                        // pairing is forgotten.
                         isSettingsPresented = false
-                        chatSession?.stopWatching()
                         onUnpaired()
                     },
                     unavailableButton: unavailableButton { isSettingsPresented = false },

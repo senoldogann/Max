@@ -11,14 +11,17 @@ import SwiftUI
 struct SetupChecklist: View {
     let session: OnboardingSession
     let agent: AgentRegistration
+    let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     @Environment(\.openURL) private var openURL
-    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale = "tr-TR"
+    @AppStorage(dictationLocaleDefaultsKey) private var dictationLocale =
+        defaultDictationLocaleIdentifier(appLanguage: appInterfaceLocale(bundle: .main))
 
     var body: some View {
         Section {
             EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
             agentRow
+            loginItemRow
         } header: {
             Text("Background")
         }
@@ -76,6 +79,58 @@ struct SetupChecklist: View {
             .controlSize(.small)
             .accessibilityLabel("Start Max in the background")
         }
+    }
+
+    // MARK: - Opening at login
+
+    /// "Open Max at login", on by default: the app itself comes back after a
+    /// restart, so the menu bar item and the approval and pairing notices do
+    /// too. The switch is what macOS reports, so a failed registration flips
+    /// it back and the row says what to do.
+    private var loginItemRow: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Toggle(isOn: loginItemSwitch) {
+                    Text("Open Max at login")
+                }
+                .toggleStyle(.maxSwitch)
+                .accessibilityIdentifier("login-item-switch")
+                MaxTheme.verbatim(
+                    "\(loginItem.status.label) · \(loginItem.status.detail)", style: .caption
+                )
+                .fixedSize(horizontal: false, vertical: true)
+                if let errorText = loginItem.errorText {
+                    MaxTheme.verbatim(errorText, style: .caption, color: .textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 12)
+            if loginItem.status.needsApproval {
+                Button("Open System Settings") {
+                    loginItem.openLoginItemsSettings()
+                }
+                .controlSize(.small)
+                .accessibilityLabel("Open System Settings for Login Items")
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// Turning the switch on registers Max at login; turning it off
+    /// unregisters it, once macOS has dropped the item.
+    private var loginItemSwitch: Binding<Bool> {
+        Binding(
+            get: { loginItem.isOn },
+            set: { isOn in
+                Task {
+                    if isOn {
+                        loginItem.enable()
+                    } else {
+                        await loginItem.disable()
+                    }
+                }
+            }
+        )
     }
 
     // MARK: - Grants

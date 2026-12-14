@@ -14,6 +14,7 @@ import SwiftUI
 struct MacOnboardingView: View {
     @Bindable var session: OnboardingSession
     @Bindable var agent: AgentRegistration
+    let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     @Environment(\.dismissWindow) private var dismissWindow
 
@@ -23,7 +24,9 @@ struct MacOnboardingView: View {
                 Section {
                     header
                 }
-                SetupChecklist(session: session, agent: agent, engineInstall: engineInstall)
+                SetupChecklist(
+                    session: session, agent: agent, loginItem: loginItem, engineInstall: engineInstall
+                )
             }
             .formStyle(.grouped)
             Divider()
@@ -39,6 +42,7 @@ struct MacOnboardingView: View {
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in
             agent.refresh()
+            loginItem.refresh()
             engineInstall.startIfNeeded(agent: agent)
             guard setupCanReadGrants(engineInstall.stage) else { return }
             Task { await session.refresh() }

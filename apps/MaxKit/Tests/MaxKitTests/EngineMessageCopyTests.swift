@@ -25,7 +25,7 @@ final class EngineMessageCopyTests: XCTestCase {
         let first = try chatMessage(from: wire, locale: tr)
         XCTAssertEqual(first.text, "Hafızayı düzenle")
         let cache = ChatCache(
-            version: ChatCache.currentVersion, conversationID: "c",
+            version: ChatCache.currentVersion, scope: "pairing", conversationID: "c",
             messages: [messageOut(from: first, conversationID: "c")], savedAt: first.date
         )
         let reopened = try decodeChatCache(encodeChatCache(cache))
