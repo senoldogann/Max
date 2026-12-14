@@ -9,7 +9,7 @@ together at their common prefix into one garbled reply.
 import json
 from collections.abc import Mapping, Sequence
 
-from maxd.providers.base import Done, StreamEvent, TextDelta, ToolCall, Usage
+from maxd.providers.base import Done, ProviderEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli.parse import ReplyStream
 
 
@@ -65,14 +65,14 @@ def _result(text: str) -> str:
     )
 
 
-def _reply_text(events: Sequence[StreamEvent]) -> str:
+def _reply_text(events: Sequence[ProviderEvent]) -> str:
     return "".join(event.text for event in events if isinstance(event, TextDelta))
 
 
 def test_a_repeating_retry_stays_one_turn() -> None:
     """The common case: the CLI repeats the whole answer. It is one reply, not two."""
     stream = ReplyStream()
-    events: list[StreamEvent] = []
+    events: list[ProviderEvent] = []
     for message_id in ("retry-1", "retry-2"):
         events += stream.parse(_message_start(message_id))
         events += stream.parse(_delta("The weekly notes "))
@@ -99,7 +99,7 @@ def test_a_retry_that_diverges_after_a_shared_prefix_starts_a_new_turn() -> None
     "Hello wori there"."""
     stream = ReplyStream()
     assert stream.parse(_message_start("retry-1")) == []
-    events: list[StreamEvent] = stream.parse(_delta("Hello wor"))
+    events: list[ProviderEvent] = stream.parse(_delta("Hello wor"))
     assert stream.parse(_message_start("retry-2")) == []
     [first] = stream.parse(_delta("Hello there"))
     assert first == TextDelta("\n\nHello there", starts_turn=True)
@@ -189,7 +189,7 @@ def test_a_message_with_two_text_blocks_is_one_answer_not_a_retry() -> None:
     ]
     for assistant_lines in (one_line, per_block):
         stream = ReplyStream()
-        events: list[StreamEvent] = stream.parse(_message_start("m1"))
+        events: list[ProviderEvent] = stream.parse(_message_start("m1"))
         events += stream.parse(_block_delta(0, "A. "))
         events += stream.parse(_block_delta(1, "B."))
         for assistant_line in assistant_lines:

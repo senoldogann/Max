@@ -9,6 +9,8 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
   ``mcp__max__`` prefix, the CLI's own ``WebSearch`` becomes ``web_search``, and its
   ``ToolSearch`` definition lookups are dropped (internal, not an owner-facing step)
+- top-level ``tool_result`` blocks → ``ToolResult``, the internal event run execution
+  folds into the assistant message's tool digest (task 338); never a run event
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
 Model message starts delimit reply turns; other framing lines do not emit events on their
@@ -30,9 +32,10 @@ from maxd.providers.base import (
     Done,
     Error,
     ErrorCode,
-    StreamEvent,
+    ProviderEvent,
     TextDelta,
     ToolCall,
+    ToolResult,
     Usage,
 )
 from maxd.providers.claude_cli.command import (
@@ -99,7 +102,7 @@ def _delta_text(line: JsonObject) -> str | None:
     return text if isinstance(text, str) and text else None
 
 
-def _text_delta(line: JsonObject) -> list[StreamEvent]:
+def _text_delta(line: JsonObject) -> list[ProviderEvent]:
     text = _delta_text(line)
     return [TextDelta(text=text)] if text is not None else []
 
@@ -125,14 +128,14 @@ def _tool_call(block: JsonObject) -> ToolCall | None:
     return None
 
 
-def _tool_calls(line: JsonObject) -> list[StreamEvent]:
+def _tool_calls(line: JsonObject) -> list[ProviderEvent]:
     if line.get("parent_tool_use_id") is not None:
         return []
     message = _object(line.get("message"))
     content = message.get("content") if message is not None else None
     if not isinstance(content, list):
         return []
-    events: list[StreamEvent] = []
+    events: list[ProviderEvent] = []
     for value in cast("list[object]", content):
         block = _object(value)
         if block is None:
@@ -143,7 +146,79 @@ def _tool_calls(line: JsonObject) -> list[StreamEvent]:
     return events
 
 
-def _rate_limit(line: JsonObject) -> list[StreamEvent]:
+def _tool_search_call_ids(line: JsonObject) -> set[str]:
+    """The ids of one assistant line's ``ToolSearch`` calls (dropped, task 343)."""
+    message = _object(line.get("message"))
+    content = message.get("content") if message is not None else None
+    if not isinstance(content, list):
+        return set()
+    ids: set[str] = set()
+    for value in cast("list[object]", content):
+        block = _object(value)
+        if (
+            block is None
+            or block.get("type") != "tool_use"
+            or block.get("name") != TOOL_SEARCH_TOOL
+        ):
+            continue
+        call_id = block.get("id")
+        if isinstance(call_id, str) and call_id:
+            ids.add(call_id)
+    return ids
+
+
+def _result_text(content: object) -> str:
+    """A tool result's text: a plain string, or its text blocks joined.
+
+    An image block keeps only a marker; the digest a result feeds is text,
+    and the image itself is gone with the run either way.
+    """
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for value in cast("list[object]", content):
+        block = _object(value)
+        if block is None:
+            continue
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            parts.append(cast(str, block["text"]))
+        elif block.get("type") == "image":
+            parts.append("[image]")
+    return "\n".join(parts)
+
+
+def _tool_results(line: JsonObject) -> list[ProviderEvent]:
+    """Top-level ``tool_result`` blocks as ``ToolResult`` events (task 338).
+
+    The CLI echoes every tool result back as a ``user`` line, Max's MCP
+    tools and its own WebSearch alike; run execution folds them into the
+    assistant message's tool digest. A subagent's results
+    (``parent_tool_use_id`` set) stay inside that subagent.
+    """
+    if line.get("parent_tool_use_id") is not None:
+        return []
+    message = _object(line.get("message"))
+    content = message.get("content") if message is not None else None
+    if not isinstance(content, list):
+        return []
+    events: list[ProviderEvent] = []
+    for value in cast("list[object]", content):
+        block = _object(value)
+        if block is None or block.get("type") != "tool_result":
+            continue
+        call_id = block.get("tool_use_id")
+        if isinstance(call_id, str) and call_id:
+            events.append(
+                ToolResult(
+                    call_id, _result_text(block.get("content")), block.get("is_error") is True
+                )
+            )
+    return events
+
+
+def _rate_limit(line: JsonObject) -> list[ProviderEvent]:
     info: JsonObject | None = _object(line.get("rate_limit_info"))
     if info is None or info.get("status") != "rejected":
         return []
@@ -172,7 +247,7 @@ def _error_code(status: object) -> ErrorCode:
     return "transient" if code >= 500 else "unavailable"
 
 
-def _result(line: JsonObject) -> list[StreamEvent]:
+def _result(line: JsonObject) -> list[ProviderEvent]:
     if line.get("is_error") is True:
         message: object = line.get("result")
         return [
@@ -193,7 +268,7 @@ def _result(line: JsonObject) -> list[StreamEvent]:
     ]
 
 
-def parse_stream_line(raw: str) -> list[StreamEvent]:
+def parse_stream_line(raw: str) -> list[ProviderEvent]:
     """The events one stdout line carries, in order; most lines carry none.
 
     Raises ``ValueError`` when the line is not a JSON object, which means the CLI's output
@@ -213,12 +288,14 @@ def _decode_line(raw: str) -> JsonObject | None:
     return line
 
 
-def _line_events(line: JsonObject) -> list[StreamEvent]:
+def _line_events(line: JsonObject) -> list[ProviderEvent]:
     match line.get("type"):
         case "stream_event":
             return _text_delta(line)
         case "assistant":
             return _tool_calls(line)
+        case "user":
+            return _tool_results(line)
         case "rate_limit_event":
             return _rate_limit(line)
         case "result":
@@ -267,17 +344,26 @@ class ReplyStream:
         #: The current message's text blocks from its ``assistant`` lines, joined in order.
         self._assistant_id: str | None = None
         self._assistant_text = ""
+        #: ToolSearch call ids: their results load a deferred definition, so
+        #: like the calls they are internal and never reach the tool digest.
+        self._tool_search_ids: set[str] = set()
 
-    def parse(self, raw: str) -> list[StreamEvent]:
+    def parse(self, raw: str) -> list[ProviderEvent]:
         line = _decode_line(raw)
         if line is None:
             return []
         message = _message_start(line)
         if message is not None:
             self._start_message(message.get("id"))
-        return self._events_for_line(line)
+        if line.get("type") == "assistant" and line.get("parent_tool_use_id") is None:
+            self._tool_search_ids.update(_tool_search_call_ids(line))
+        return [
+            event
+            for event in self._events_for_line(line)
+            if not (isinstance(event, ToolResult) and event.id in self._tool_search_ids)
+        ]
 
-    def _events_for_line(self, line: JsonObject) -> list[StreamEvent]:
+    def _events_for_line(self, line: JsonObject) -> list[ProviderEvent]:
         match line.get("type"):
             case "stream_event":
                 text = _delta_text(line)
@@ -289,7 +375,10 @@ class ReplyStream:
             case "assistant":
                 return self._assistant_events(line)
             case "user":
-                return list(self._steps.results(line))
+                # Both readings of a tool-result envelope: the internal
+                # ToolResult for the digest (task 338) and the redacted
+                # recovery step the apps may see (task 577).
+                return [*_tool_results(line), *self._steps.results(line)]
             case "result":
                 events = _line_events(line)
                 if line.get("is_error") is True:
@@ -303,7 +392,7 @@ class ReplyStream:
             case _:
                 return _line_events(line)
 
-    def _emit_text(self, raw: str, emitted: int) -> tuple[list[StreamEvent], int]:
+    def _emit_text(self, raw: str, emitted: int) -> tuple[list[ProviderEvent], int]:
         """Emit the part of ``raw`` not already out for this turn group (see ``plan_emission``).
 
         Returns the events and how many characters of ``raw`` have now been emitted. A text
@@ -334,7 +423,7 @@ class ReplyStream:
             self._assistant_text = ""
         return call
 
-    def _assistant_events(self, line: JsonObject) -> list[StreamEvent]:
+    def _assistant_events(self, line: JsonObject) -> list[ProviderEvent]:
         if line.get("parent_tool_use_id") is not None:
             return []
         message = _object(line.get("message"))
@@ -359,7 +448,7 @@ class ReplyStream:
             # deltas are; a line naming no message stands on its own.
             self._assistant_text = ""
         self._assistant_id = message_id
-        events: list[StreamEvent] = []
+        events: list[ProviderEvent] = []
         for value in cast("list[object]", content):
             block = _object(value)
             if block is None:
