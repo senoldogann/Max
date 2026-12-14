@@ -7,7 +7,8 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - ``stream_event`` / ``content_block_delta`` / ``text_delta`` at the top level → ``TextDelta``
 - ``rate_limit_event`` whose status is ``rejected`` → ``Error(quota)`` naming the window
 - top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
-  ``mcp__max__`` prefix and the CLI's own ``WebSearch`` becomes ``web_search``
+  ``mcp__max__`` prefix, the CLI's own ``WebSearch`` becomes ``web_search``, and its
+  ``ToolSearch`` definition lookups are dropped (internal, not an owner-facing step)
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
 Model message starts delimit reply turns; other framing lines do not emit events on their
@@ -45,14 +46,24 @@ MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
 MCP_WAIT_MS = 720_000
 
 
-#: The one built-in tool Max lets the CLI use: its own web search. Physical browsing
-#: (opening pages, clicking, signing in) stays on Max's browser tools.
+#: The one built-in tool Max lets the CLI use on the owner's behalf: its own web
+#: search. Physical browsing (opening pages, clicking, signing in) stays on Max's
+#: browser tools.
 WEB_SEARCH_TOOL = "WebSearch"
 
-#: The oldest CLI Max trusts: the 2.x stream-json output is what the parser is built and
-#: tested against (the owner's installed CLI is 2.1.337). An older major is refused
-#: rather than silently mis-parsed; see ``parse_cli_version``.
-MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 0, 0)
+#: The CLI's own lookup for deferred MCP tool definitions (task 343). Tool search
+#: is on by default in Claude Code, but leaving ``ToolSearch`` out of ``--tools``
+#: loads every MCP definition upfront instead, so a run with Max's tools names
+#: it explicitly. It is an internal lookup, never an owner-facing step: the
+#: parser drops its calls instead of emitting them as run events.
+TOOL_SEARCH_TOOL = "ToolSearch"
+
+#: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
+#: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
+#: of them upfront or reject ``ToolSearch`` in ``--tools``, so it is refused instead of
+#: running on a slower prompt. The 2.x stream-json output is what the parser is built and
+#: tested against (the owner's installed CLI is 2.1.337); see ``parse_cli_version``.
+MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 1, 7)
 
 _VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 
@@ -91,7 +102,13 @@ def build_command(
 
     Print mode denies any tool that is not allowed, so each built-in tool is both made
     available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
+    A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
+    so the rarely used definitions stay deferred out of the prompt; a tool-free run
+    gets neither it nor any other built-in the caller did not name.
     """
+    tools = list(built_in_tools)
+    if mcp_url is not None and TOOL_SEARCH_TOOL not in tools:
+        tools.append(TOOL_SEARCH_TOOL)
     command = [
         str(executable),
         "-p",
@@ -102,13 +119,13 @@ def build_command(
         "--system-prompt-file",
         str(system_prompt_file),
         "--tools",
-        ",".join(built_in_tools),
+        ",".join(tools),
         "--strict-mcp-config",
         "--setting-sources",
         "",
         "--no-session-persistence",
     ]
-    allowed: list[str] = list(built_in_tools)
+    allowed: list[str] = list(tools)
     if mcp_url is not None:
         config = {
             "mcpServers": {
@@ -187,7 +204,9 @@ def _tool_name(raw_name: str) -> str:
 
 def _tool_call(block: JsonObject) -> ToolCall | None:
     """One content block as a ``ToolCall``, or ``None`` when it is not a usable call."""
-    if block.get("type") != "tool_use":
+    if block.get("type") != "tool_use" or block.get("name") == TOOL_SEARCH_TOOL:
+        # A ToolSearch call only loads a deferred definition into the model's
+        # context; it is not a step the owner sees, and no activity kind names it.
         return None
     call_id = block.get("id")
     raw_name = block.get("name")
