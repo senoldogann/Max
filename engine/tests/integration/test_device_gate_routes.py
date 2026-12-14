@@ -61,6 +61,16 @@ _ALLOWLIST: dict[tuple[str, str, str], str] = {
     ("app", "MCP", MEMORY_MCP_PATH): "run-token auth for memory tidy runs, not a device route",
     ("app", "WS", "/v1/live"): "authenticates in-band; covered by its own test below",
     ("tailnet", "WS", "/v1/live"): "authenticates in-band; covered by its own test below",
+    (
+        "app",
+        "POST",
+        "/hooks/{schedule_id}",
+    ): "signed by the schedule's hook secret (test_hooks_api)",
+    (
+        "tailnet",
+        "POST",
+        "/hooks/{schedule_id}",
+    ): "signed by the schedule's hook secret (test_hooks_api)",
 }
 
 
