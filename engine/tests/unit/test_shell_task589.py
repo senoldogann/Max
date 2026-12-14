@@ -289,6 +289,13 @@ def test_a_safe_command_reads_no_startup_file_and_a_pinned_path(
         ".config/hub",
         ".yarnrc.yml",
         ".m2/settings.xml",
+        # review-531-r2: OpenCode, configstore, Wrangler, rclone, s3cmd.
+        ".local/share/opencode/auth.json",
+        ".config/configstore",
+        ".wrangler",
+        ".config/.wrangler",
+        ".config/rclone",
+        ".s3cfg",
     ],
 )
 def test_more_credential_stores_are_sealed(tmp_path: Path, store: str) -> None:

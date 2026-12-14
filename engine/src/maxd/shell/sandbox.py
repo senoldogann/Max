@@ -137,7 +137,8 @@ _SEALED_LIBRARY: tuple[str, ...] = (
 #: configs, git's plain-text credential store, the 1Password CLI,
 #: gcloud, PyPI and Cargo registry tokens (task 589); then OpenAI Codex,
 #: GitHub Copilot, Terraform, Azure, Vault, Postgres, RubyGems, Hub,
-#: Yarn and Maven credentials (review-531-r1). Best-effort: shell
+#: Yarn and Maven credentials (review-531-r1); then OpenCode, configstore
+#: (npm tools), Cloudflare Wrangler, rclone and s3cmd (review-531-r2). Best-effort: shell
 #: histories and per-project ``.env`` files cannot be sealed outright.
 _SEALED_HOME: tuple[str, ...] = (
     ".aws",
@@ -163,6 +164,12 @@ _SEALED_HOME: tuple[str, ...] = (
     ".config/hub",
     ".yarnrc.yml",
     ".m2/settings.xml",
+    ".local/share/opencode/auth.json",
+    ".config/configstore",
+    ".wrangler",
+    ".config/.wrangler",
+    ".config/rclone",
+    ".s3cfg",
 )
 
 

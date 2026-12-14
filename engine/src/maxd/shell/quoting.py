@@ -113,6 +113,8 @@ def for_shlex(line: str) -> str:
             at_word_start = True
             continue
         parts.append(line[index:end])
-        at_word_start = char.isspace() or char in ";|&()<>`"
+        # zsh splits words on space and tab only (review-531-r2): any other
+        # Unicode space is part of a word, so a `#` after it is no comment.
+        at_word_start = char in " \t;|&()<>`"
         index = end
     return "".join(parts)
