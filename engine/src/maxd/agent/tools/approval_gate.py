@@ -31,10 +31,10 @@ from maxd.agent.tools.gate_refusals import (
     RunLiveness,
     live_check,
     redacted_details,
-    redacted_presentation,
     step_refusal,
 )
 from maxd.approvals.broker import ApprovalBroker
+from maxd.approvals.fill_card import redacted_presentation
 from maxd.approvals.presentation import approval_presentation, presentation_json
 from maxd.approvals.summary import approval_summary, target_details
 from maxd.approvals.types import ApprovalOpenRefusal, ApprovalRequest
@@ -223,7 +223,9 @@ class ApprovalGate:
         # built from the same target — before they reach a card or the trail.
         details = redacted_details(run, target_details(target))
         summary = run.activity.redact(approval_summary(primary, details))
-        presentation = redacted_presentation(run, approval_presentation(tool, primary, target))
+        presentation = redacted_presentation(
+            approval_presentation(tool, primary, target), run.activity.redact
+        )
         details["presentation"] = presentation_json(presentation)
         try:
             answer = await self.broker.request(
