@@ -125,6 +125,25 @@ extension ChatScreen {
         }
     }
 
+    /// The waiting caption was tapped: bring the pending card into the
+    /// middle of the viewport. The geometry callbacks then read the
+    /// owner as no longer at the bottom, so the end is not pulled back
+    /// over the card.
+    func scrollToPendingCard(_ proxy: ScrollViewProxy) {
+        let target: ChatTimelineRow.ID?
+        switch session.transcript.pendingCard {
+        case .secret(let id): target = .secret(id)
+        case .approval(let id): target = .approval(id)
+        case nil: target = nil
+        }
+        guard let target else { return }
+        if reduceMotion {
+            proxy.scrollTo(target, anchor: .center)
+        } else {
+            withAnimation { proxy.scrollTo(target, anchor: .center) }
+        }
+    }
+
     /// Scrolls to the transcript's last item when the change calls for it:
     /// always for the owner's own send and a new approval, and for the rest
     /// of Max's additions only when the owner reads at the bottom. Only the

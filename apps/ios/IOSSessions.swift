@@ -19,7 +19,10 @@ struct IOSSessions {
     /// The sessions for one client.
     static func make(client: MaxClient) -> IOSSessions {
         IOSSessions(
-            chat: ChatSession(client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory()),
+            chat: ChatSession(
+                client: client, speaker: ReplySpeaker(), cacheStore: .inCachesDirectory(),
+                lastReached: LastReachedStore(defaults: .standard)
+            ),
             sideChats: SideChatList(client: client),
             goals: GoalsSession(client: client),
             feed: FeedSession(client: client, limit: 50),
