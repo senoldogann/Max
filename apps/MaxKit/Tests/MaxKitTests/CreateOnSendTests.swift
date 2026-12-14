@@ -88,6 +88,35 @@ final class CreateOnSendTests: XCTestCase {
         )
     }
 
+    func testAQuickAskQuestionIsSentThroughTheChatWhenTheComposerIsEmpty() async {
+        let session = await makeSession()
+
+        let delivery = await session.sendQuickAsk("  what is on today?\n", language: "en-US")
+        await session.postTask?.value
+        await session.replyTask?.value
+
+        XCTAssertEqual(delivery, .sent)
+        XCTAssertEqual(session.draft, "")
+        XCTAssertEqual(session.transcript.messages.first?.text, "what is on today?")
+        XCTAssertEqual(
+            RecordingEngine.writes,
+            ["POST /v1/conversations", "PUT /v1/conversations/c-new/messages"]
+        )
+    }
+
+    func testAQuickAskQuestionNeverReplacesOrSendsTheOwnersDraft() async {
+        let session = await makeSession()
+        session.setDraft("Book a table")
+
+        let delivery = await session.sendQuickAsk("what is on today?", language: "en-US")
+
+        XCTAssertEqual(delivery, .inComposer)
+        XCTAssertEqual(session.draft, "Book a table\nwhat is on today?")
+        XCTAssertTrue(session.isComposerFocusRequested)
+        XCTAssertFalse(RecordingEngine.posts.contains("/v1/conversations"))
+        XCTAssertTrue(session.transcript.messages.isEmpty)
+    }
+
     /// Sends the draft and waits for the queued post and its reply.
     private func send(_ session: ChatSession) async {
         await session.send(spoken: false, language: "en-US")
