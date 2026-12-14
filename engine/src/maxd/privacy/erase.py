@@ -29,26 +29,39 @@ from maxd.store.tokens import Device
 
 logger = logging.getLogger(__name__)
 
-#: Deleted in this order, so every foreign key is already gone.
+#: Deleted in this order, so every foreign key is already gone: a row that
+#: points at a run, a message or a conversation goes before it (secret_requests
+#: and run_events at their run, attachments at its message and its chat), and a
+#: sub-goal goes before its parent, because goals.parent_id is ON DELETE
+#: RESTRICT.
 ERASE_TABLES: tuple[str, ...] = (
+    "secret_requests",
     "approvals",
     "policy_challenges",
     "problem_report_admissions",
     "problem_reports",
     "run_events",
+    "attachments",
     "messages",
     "runs",
     "conversations",
     "schedules",
     "goals",
 )
-#: What a run, the ideas store, the reports and an update leave in the data dir.
+#: What a run, the ideas store, the reports, an update and the installer leave
+#: in the data dir. A ``*`` entry removes every match.
 ERASE_PATHS: tuple[str, ...] = (
     "ideas.json",
     "memory-backups",
     "reports",
     "backups",
     "chrome-profile",
+    "attachments",
+    "runs",
+    "workspace",
+    "browser-actions",
+    "browser-tabs.json",
+    "database-replaced-*",
     "SOUL.md",
     "MEMORY.md",
 )
@@ -108,6 +121,9 @@ def _delete_rows(connection: sqlite3.Connection) -> int:
     """Empty every table that holds the owner's data; return the row count."""
     removed = 0
     for table in ERASE_TABLES:
+        if table == "goals":
+            # A parent goal is RESTRICTed by its sub-goals, so they go first.
+            removed += connection.execute("DELETE FROM goals WHERE parent_id IS NOT NULL").rowcount
         removed += connection.execute(f"DELETE FROM {table}").rowcount
     return removed
 
@@ -132,17 +148,29 @@ def _erase_path(data_dir: Path, name: str) -> bool:
     return True
 
 
+def _erase_pattern(data_dir: Path, pattern: str) -> tuple[int, tuple[str, ...]]:
+    """Remove one planned path, or every match of a ``*`` pattern."""
+    if "*" not in pattern:
+        return (1, ()) if _erase_path(data_dir, pattern) else (0, (pattern,))
+    matches = sorted(data_dir.glob(pattern))
+    failed = tuple(
+        match.name
+        for match in matches
+        if not _erase_path(data_dir, match.relative_to(data_dir).as_posix())
+    )
+    return len(matches) - len(failed), failed
+
+
 def erase_files(data_dir: Path) -> tuple[int, tuple[str, ...]]:
     """Remove every planned path and every stale system prompt; report failures."""
     removed = 0
-    failed: list[str] = []
-    for name in ERASE_PATHS:
-        if _erase_path(data_dir, name):
-            removed += 1
-        else:
-            failed.append(name)
+    failed: tuple[str, ...] = ()
+    for pattern in ERASE_PATHS:
+        taken, missed = _erase_pattern(data_dir, pattern)
+        removed += taken
+        failed += missed
     removed += remove_stale_system_prompt_files(data_dir)
-    return removed, tuple(failed)
+    return removed, failed
 
 
 def erase_max(settings: Settings, device: Device, proof: DeviceProof | None) -> EraseResult:

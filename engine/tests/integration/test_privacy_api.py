@@ -7,6 +7,7 @@ another directory, so nothing here can touch the owner's install.
 import io
 import json
 import zipfile
+from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -24,6 +25,7 @@ from maxd.privacy.erase import EraseStoreMissing, erase_max
 from maxd.schedules.models import GoalSpec, ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore
+from maxd.store.db import connect
 from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import ensure_local_token
@@ -149,8 +151,9 @@ def test_local_erase_wipes_the_data_dir_and_keeps_this_mac_connected(tmp_path: P
         assert body["unpaired_devices"] == 0
         assert body["failed_paths"] == []
         assert body["removed_rows"] >= 3
-        # ideas.json, memory-backups, reports, backups, SOUL.md and MEMORY.md exist.
-        assert body["removed_paths"] == 7
+        # ideas.json, memory-backups, reports, backups, chrome-profile, attachments,
+        # runs, workspace, browser-actions, browser-tabs.json, SOUL.md and MEMORY.md exist.
+        assert body["removed_paths"] == 12
         # The Mac's own token still works: the erase keeps the local credential.
         counts = client.get("/v1/privacy", headers=headers).json()
         assert counts["conversations"] == 0
@@ -231,3 +234,107 @@ def test_a_paired_device_needs_face_id_proof_and_gets_unpaired(tmp_path: Path) -
         # The phone is unpaired; the Mac keeps its own token and its data is gone.
         assert client.get("/v1/privacy", headers=phone).status_code == 401
         assert client.get("/v1/privacy", headers=local).json()["messages"] == 0
+
+
+def _mac() -> Device:
+    return Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False)
+
+
+def _rows(settings: Settings, table: str) -> int:
+    with closing(connect(settings.database_path)) as db:
+        row = db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()
+    return cast(int, row[0])
+
+
+def _erased(client: httpx.Client, headers: dict[str, str]) -> dict[str, object]:
+    response = client.post("/v1/privacy/erase", headers=headers, json={"confirm": "erase"})
+    assert response.status_code == 200, response.text
+    return cast(dict[str, object], response.json())
+
+
+def test_erase_removes_an_attachment_before_its_message_and_chat(tmp_path: Path) -> None:
+    """An attachment holds its chat and message by FK; the erase must not 500."""
+    client, settings, headers = _app(tmp_path)
+    store = ConversationStore(settings.database_path)
+    chat = store.create_conversation("Fiş")
+    message = store.add_message(chat.id, "user", "Fişi kaydettim")
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute(
+            "INSERT INTO attachments("
+            " id, conversation_id, message_id, kind, name, media_type, byte_size, sha256,"
+            " created_at"
+            ") VALUES (?, ?, ?, 'text', 'receipt.txt', 'text/plain', 12, ?, ?)",
+            ("a1", chat.id, message.id, "a" * 64, datetime.now(UTC).isoformat()),
+        )
+    with client:
+        _erased(client, headers)
+        assert client.get("/v1/privacy", headers=headers).json()["conversations"] == 0
+    assert _rows(settings, "attachments") == 0
+
+
+def test_erase_removes_a_secret_request_card_before_its_run(tmp_path: Path) -> None:
+    """A pending secret request holds its run by FK; the erase must not 500."""
+    client, settings, headers = _app(tmp_path)
+    chat_id = ConversationStore(settings.database_path).create_conversation("Giriş").id
+    now = datetime.now(UTC).isoformat()
+    with closing(connect(settings.database_path)) as db, db:
+        db.execute(
+            "INSERT INTO runs(id, conversation_id, status, created_at) VALUES (?, ?, 'done', ?)",
+            ("r1", chat_id, now),
+        )
+        db.execute(
+            "INSERT INTO secret_requests("
+            " id, run_id, label, reason, site, kind, status, created_at"
+            ") VALUES ('s1', 'r1', 'Şifre', 'giriş için', 'example.com', 'password', 'pending', ?)",
+            (now,),
+        )
+    with client:
+        _erased(client, headers)
+    assert _rows(settings, "secret_requests") == 0
+    assert _rows(settings, "runs") == 0
+
+
+def test_erase_removes_a_sub_goal_before_its_parent(tmp_path: Path) -> None:
+    """goals.parent_id is ON DELETE RESTRICT; a sub-goal must go first."""
+    client, settings, headers = _app(tmp_path)
+    goals = GoalStore(settings.database_path)
+    parent = goals.create(GoalSpec(title="Kitap", category="kişisel"))
+    _ = goals.create(GoalSpec(title="Bölüm 1", category="kişisel", parent_id=parent.id))
+    with client:
+        _erased(client, headers)
+    assert _rows(settings, "goals") == 0
+
+
+def test_erase_removes_what_runs_and_the_installer_left_on_disk(tmp_path: Path) -> None:
+    """Attachments, run files, the workspace, browser state and an old store go too."""
+    settings = _app(tmp_path)[1]
+    outside = tmp_path.parent / f"{tmp_path.name}-outside"
+    outside.mkdir()
+    (outside / "keep.txt").write_text("keep\n", encoding="utf-8")
+    for name in ("runs", "workspace"):
+        (tmp_path / name).mkdir(exist_ok=True)
+        (tmp_path / name / "left.txt").write_text("old\n", encoding="utf-8")
+    recordings = tmp_path / "browser-actions" / "schedules"
+    recordings.mkdir(parents=True)
+    (recordings / "one.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "browser-tabs.json").write_text("{}", encoding="utf-8")
+    attachments = tmp_path / "attachments"
+    attachments.mkdir(exist_ok=True)
+    (attachments / "receipt.txt").write_text("old\n", encoding="utf-8")
+    replaced = tmp_path / "database-replaced-20261214T090000Z"
+    # A symlink is unlinked, never followed: the directory it names stays whole.
+    replaced.symlink_to(outside, target_is_directory=True)
+    # Straight at the erase: a stopped engine writes its own empty ledger back.
+    result = erase_max(settings, _mac(), None)
+    assert result.failed_paths == ()
+    for name in (
+        "attachments",
+        "runs",
+        "workspace",
+        "browser-actions",
+        "browser-tabs.json",
+        replaced.name,
+    ):
+        leftover = tmp_path / name
+        assert not leftover.exists() and not leftover.is_symlink(), name
+    assert (outside / "keep.txt").read_text(encoding="utf-8") == "keep\n"
