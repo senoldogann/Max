@@ -302,12 +302,17 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
     /// Runs in a row that did not finish since the last one that did.
     /// Optional so older engines still decode.
     public var consecutiveFailures: Int?
+    /// The schedule's home chat, where every run appends (task 567).
+    /// Absent from an older engine and when the home was deleted, so
+    /// the editor offers no chat to open then.
+    public var conversationID: String?
 
     public init(
         id: String, goalID: String?, prompt: String, kind: ScheduleKind, cron: String?,
         runAt: String?, timezone: String, needsDesktop: Bool, approvalMode: ApprovalMode,
         provider: ProviderName, enabled: Bool, lastSlot: String?, createdAt: String,
-        blocked: ScheduleBlocked?, consecutiveFailures: Int? = nil
+        blocked: ScheduleBlocked?, consecutiveFailures: Int? = nil,
+        conversationID: String? = nil
     ) {
         self.id = id
         self.goalID = goalID
@@ -324,6 +329,7 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         self.createdAt = createdAt
         self.blocked = blocked
         self.consecutiveFailures = consecutiveFailures
+        self.conversationID = conversationID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -342,5 +348,6 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         case createdAt = "created_at"
         case blocked
         case consecutiveFailures = "consecutive_failures"
+        case conversationID = "conversation_id"
     }
 }

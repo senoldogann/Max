@@ -116,7 +116,7 @@ struct IOSRootView: View {
             chatSession: chatSession,
             profileSheetSegment: $profileSheetSegment,
             isSettingsPresented: $isSettingsPresented,
-            onOpenConversation: openConversation,
+            onOpenConversation: { openConversation($0) },
             onUnpaired: { Task { await leavePairing() } },
             unavailableButton: { dismissSheet in
                 unavailableButton(for: connection.unavailableAction, dismissSheet: dismissSheet)
@@ -272,7 +272,7 @@ struct IOSRootView: View {
             }
         case .feed:
             if let feedSession {
-                FeedScreen(session: feedSession, onOpenConversation: openConversation)
+                FeedScreen(session: feedSession, onOpenConversation: { openConversation($0, runID: $1) })
             } else {
                 unavailableView
             }
@@ -306,10 +306,10 @@ struct IOSRootView: View {
         case .approvals:
             isSettingsPresented = false
             profileSheetSegment = .approvals
-        case .conversation(let id):
+        case .conversation(let id, let runID):
             isSettingsPresented = false
             profileSheetSegment = nil
-            openConversation(id)
+            openConversation(id, runID: runID)
             reloadFeed()
         case .activity:
             isSettingsPresented = false
@@ -350,9 +350,9 @@ struct IOSRootView: View {
 
     /// Opens one conversation in the Chat tab, from a feed row, an
     /// accepted chat idea or a finished run's push.
-    private func openConversation(_ id: String) {
+    private func openConversation(_ id: String, runID: String? = nil) {
         selection = .chat
-        Task { await chatSession?.open(conversationID: id) }
+        Task { await chatSession?.open(conversationID: id, scrollToRunID: runID) }
     }
 
     /// Switches to the chat with `text` in the composer for the owner to
