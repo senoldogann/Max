@@ -32,6 +32,42 @@ final class MaxMacUITests: XCTestCase {
         )
     }
 
+    /// The inspector's toggle sits at the trailing edge of the window
+    /// toolbar, right of the panel it opens, and stays there in both states
+    /// (task 534). The toggle is the only control that says it opens a panel,
+    /// so a window-width midpoint is enough to tell the sides apart.
+    @MainActor
+    func testInspectorToggleStaysAtTheTrailingEdge() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear; the chat is the landing screen"
+        )
+        let window = app.windows.firstMatch
+        XCTAssertTrue(window.waitForExistence(timeout: 10), "no main window")
+
+        let closed = app.buttons[E2EHarness.ID.showInspector].firstMatch
+        XCTAssertTrue(closed.waitForExistence(timeout: 10), "no inspector toggle while closed")
+        XCTAssertGreaterThan(
+            closed.frame.midX, window.frame.midX,
+            "the inspector toggle is not on the right side of the window"
+        )
+
+        E2EHarness.activate(closed)
+        let open = app.buttons[E2EHarness.ID.hideInspector].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10), "the inspector did not open")
+        XCTAssertGreaterThan(
+            open.frame.midX, window.frame.midX,
+            "the inspector toggle moved off the right side while the panel is open"
+        )
+
+        E2EHarness.activate(open)
+        XCTAssertTrue(
+            app.buttons[E2EHarness.ID.showInspector].waitForExistence(timeout: 10),
+            "the inspector did not close"
+        )
+    }
+
     /// Activity reloads on reappear: open Etkinlik, go back to Sohbet,
     /// return to Etkinlik, and it loads again (empty state or rows, with
     /// the refresh toolbar button present both times).

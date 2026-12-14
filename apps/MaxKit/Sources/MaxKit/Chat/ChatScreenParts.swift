@@ -30,25 +30,44 @@ struct ChatNotice: View {
     }
 }
 
-/// The sentence under the composer while the chat shows saved history
-/// because Max on the Mac cannot be reached: why it is read-only, and when
-/// the history it shows was saved.
+/// The line under the composer while the chat shows saved history: that Max
+/// on the Mac cannot be reached, why it probably is when the phone can name
+/// a cause, and when the history it shows was saved.
 ///
-/// A language may put the saved time first in its second sentence: the
-/// Turkish line reads "%@ kaydedilen sohbet gösteriliyor.", so a time such
-/// as "şimdi" opens that sentence with a lower-case letter. Every sentence
-/// starts with a capital here, in the locale's own case rules, before the
-/// line reaches the screen. A sentence that starts with a number ("5 dk
-/// önce…") is left alone, so the word after the number keeps its case.
-public func chatOfflineNotice(savedText: String, locale: Locale) -> String {
-    let notice = String(
-        localized: LocalizedStringResource(
-            "Can’t reach Max on your Mac. Showing the chat saved \(savedText).",
-            locale: locale,
-            bundle: .module
+/// The headline is the same whatever the cause, so the line always says the
+/// same first thing; the cause, when there is one, follows it. A language
+/// may put the saved time first in its sentence: the Turkish saved-chat line
+/// reads "%@ kaydedilen sohbet gösteriliyor.", so a time such as "şimdi"
+/// opens that sentence with a lower-case letter. Every sentence starts with
+/// a capital here, in the locale's own case rules, before the line reaches
+/// the screen. A sentence that starts with a number ("5 dk önce…") is left
+/// alone, so the word after the number keeps its case.
+public func chatOfflineNotice(
+    cause: OfflineCause?,
+    savedAt: Date,
+    now: Date,
+    calendar: Calendar,
+    locale: Locale
+) -> String {
+    var sentences = [
+        String(
+            localized: LocalizedStringResource(
+                "Can’t reach Max on your Mac.", locale: locale, bundle: .module
+            )
+        )
+    ]
+    if let cause {
+        sentences.append(offlineCauseSentence(cause: cause, now: now, locale: locale))
+    }
+    let savedText = relativeTimeText(savedAt, now: now, calendar: calendar, locale: locale)
+    sentences.append(
+        String(
+            localized: LocalizedStringResource(
+                "Showing the chat saved \(savedText).", locale: locale, bundle: .module
+            )
         )
     )
-    return startingEverySentenceUpper(notice, locale: locale)
+    return startingEverySentenceUpper(sentences.joined(separator: " "), locale: locale)
 }
 
 /// The text with the first letter of every sentence uppercased in `locale`:
@@ -84,10 +103,9 @@ func startingEverySentenceUpper(_ text: String, locale: Locale) -> String {
 /// The sentence and the button stay separate elements, so VoiceOver and
 /// the UI tests reach the sentence as text and "Try again" as a button.
 struct ChatOfflineRow: View {
-    let savedText: String
+    let notice: String
     let isRetrying: Bool
     let onRetry: () -> Void
-    @Environment(\.locale) private var locale
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
@@ -98,12 +116,15 @@ struct ChatOfflineRow: View {
                 .frame(width: 16, height: 16)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                 .accessibilityHidden(true)
-            MaxTheme.verbatim(
-                chatOfflineNotice(savedText: savedText, locale: locale), style: .caption
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityIdentifier("chat-offline-notice")
+            MaxTheme.verbatim(notice, style: .caption)
+                // Two lines is what the sentence takes at the column's width;
+                // the cap keeps a zero-width minimum-size measurement from
+                // wrapping it a word per line and pushing the composer below
+                // the window (task 570, PR #432).
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("chat-offline-notice")
             MaxStateButton(
                 action: MaxStateAction(title: localized("Try again"), isRunning: isRetrying, perform: onRetry)
             )
@@ -135,6 +156,41 @@ struct ChatEmptyState: View {
         }
         .padding(MaxTheme.Spacing.screenMargin)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The row above the composer while the owner edits a sent message: what the
+/// composer will do with the next send, and the way out of it.
+///
+/// The sentence and the button stay separate elements, so VoiceOver and the UI
+/// tests reach the sentence as text and "Cancel" as a button.
+struct ChatEditingRow: View {
+    let onCancel: () -> Void
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 10) {
+            MaxIcon.pencil.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 16, height: 16)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .accessibilityHidden(true)
+            MaxTheme.text(localized("Editing your message"), style: .caption)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("chat-editing-message")
+            MaxStateButton(
+                action: MaxStateAction(title: localized("Cancel"), isRunning: false, perform: onCancel)
+            )
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 4)
+        .padding(.vertical, 4)
+        .background(
+            MaxTheme.ColorToken.surfaceMuted.color,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
     }
 }
 

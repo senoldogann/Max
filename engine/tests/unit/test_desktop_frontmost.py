@@ -156,7 +156,7 @@ def test_no_front_app_fails_closed(monkeypatch: pytest.MonkeyPatch, tmp_path: Pa
         driver.focus("test.editor")
     snapshot = Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False)
     with pytest.raises(DesktopError, match="no front Mac app"):
-        driver.prepare(snapshot, 42, Step(action="click", ref="a1"))
+        driver.prepare(snapshot, 42, Step(action="click", ref="a1"), lambda: True)
 
 
 def test_prepare_rejects_a_target_app_that_moved_on(
@@ -169,4 +169,4 @@ def test_prepare_rejects_a_target_app_that_moved_on(
     monkeypatch.setattr(driver, "_pid", 7)
     snapshot = Snapshot("test.editor", 7, AxNode("AXButton", 42, title="Send"), False)
     with pytest.raises(DesktopError, match="changed while waiting"):
-        driver.prepare(snapshot, 42, Step(action="click", ref="a1"))
+        driver.prepare(snapshot, 42, Step(action="click", ref="a1"), lambda: True)

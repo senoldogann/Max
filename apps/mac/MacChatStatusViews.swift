@@ -13,7 +13,10 @@ struct MacSidebarLiveIdentity: View {
     let session: ChatSession?
 
     var body: some View {
-        MacSidebarIdentity(avatarState: session?.avatarState ?? .sleeping, statusLine: statusLine) { state in
+        MacSidebarIdentity(
+            avatarState: session?.avatarState ?? .sleeping, statusLine: statusLine,
+            onCaptionTap: session.map { session in { session.scrollToPendingCard() } }
+        ) { state in
             session?.reactionFinished(state)
         }
     }
@@ -22,7 +25,10 @@ struct MacSidebarLiveIdentity: View {
     /// redesign will place it for good once the owner approves it.
     private var statusLine: ChatStatusLine? {
         guard let session else { return nil }
-        return chatStatusLine(for: session.transcript, locale: .current)
+        return chatStatusLine(
+            for: session.transcript, pendingCardVisible: session.pendingCardVisible,
+            locale: .current
+        )
     }
 }
 
