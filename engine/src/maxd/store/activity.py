@@ -25,10 +25,13 @@ from maxd.store.db import connect, initialize_database
 from maxd.store.runs import Run, RunEvent
 
 _RUN_COLUMNS = (
-    "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id"
+    "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id, "
+    "steered_into"
 )
 
-type _RunRow = tuple[str, str, str, str, str | None, ApprovalMode, str | None, str | None]
+type _RunRow = tuple[
+    str, str, str, str, str | None, ApprovalMode, str | None, str | None, str | None
+]
 
 
 def _row_to_run(row: _RunRow) -> Run:
@@ -41,6 +44,7 @@ def _row_to_run(row: _RunRow) -> Run:
         approval_mode=row[5],
         provider=row[6],
         schedule_id=row[7],
+        steered_into=row[8],
     )
 
 
@@ -96,16 +100,16 @@ _ORDER = " ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC, id 
 #: Finished runs, plus scheduled runs waiting on an approval.
 _FINISHED_OR_WAITING = (
     f"SELECT {_RUN_COLUMNS} FROM runs"
-    " WHERE status IN ('done', 'error')"
+    " WHERE steered_into IS NULL AND (status IN ('done', 'error')"
     " OR (status = 'running' AND schedule_id IS NOT NULL"
     " AND EXISTS (SELECT 1 FROM approvals a"
-    " WHERE a.run_id = runs.id AND a.status = 'pending'))" + _ORDER
+    " WHERE a.run_id = runs.id AND a.status = 'pending')))" + _ORDER
 )
 
 #: Every run, in flight or finished.
 _ALL_RUNS = (
-    f"SELECT {_RUN_COLUMNS} FROM runs WHERE status IN ('queued', 'running', 'done', 'error')"
-    + _ORDER
+    f"SELECT {_RUN_COLUMNS} FROM runs WHERE steered_into IS NULL"
+    " AND status IN ('queued', 'running', 'done', 'error')" + _ORDER
 )
 
 

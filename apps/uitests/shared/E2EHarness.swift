@@ -73,6 +73,25 @@ enum E2EHarness {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
+    /// Waits until `element` is in the page and enabled, and says the app is
+    /// not connected to maxd when it never is.
+    ///
+    /// iOS dims the chat controls while the engine is unreachable
+    /// (`DrawerView.footer`) and does not build the chrome's context button
+    /// (`ScreenChrome.chrome`), so a tap on either does nothing.
+    static func requireConnected(
+        _ element: XCUIElement, what: String, in app: XCUIApplication, timeout: TimeInterval = 30
+    ) {
+        let usable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND isEnabled == true"), object: element
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [usable], timeout: timeout), .completed,
+            "the app is not connected to maxd: \(what) never became usable. "
+                + "Accessibility tree:\n\(app.debugDescription)"
+        )
+    }
+
     /// The reply `apps/uitests/fixtures/chat-reply.json` scripts. Keep the
     /// two in step, or override per run with `MAX_E2E_REPLY_TEXT`.
     static let defaultReplyText = "E2E yanıtı: scripted provider çalışıyor."
@@ -188,7 +207,12 @@ enum E2EHarness {
         #else
             openDrawer(in: app)
             let newChat = app.buttons[ID.newChat].firstMatch
-            XCTAssertTrue(newChat.waitForExistence(timeout: 10), "no new chat button")
+            XCTAssertTrue(
+                newChat.waitForExistence(timeout: 10),
+                "no new chat button. Accessibility tree:\n\(app.debugDescription)"
+            )
+            // While the engine is unreachable the button is there and dimmed.
+            requireConnected(newChat, what: "the drawer's new chat button (\(ID.newChat))", in: app)
             activate(newChat)
         #endif
     }
@@ -203,11 +227,18 @@ enum E2EHarness {
         #if os(macOS)
             let opener = app.buttons[ID.showInspector].firstMatch
             let segment = app.buttons[ID.inspectorApprovals].firstMatch
+            XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         #else
             let opener = app.buttons[ID.openProfile].firstMatch
             let segment = app.buttons[ID.profileApprovals].firstMatch
+            // The chrome builds its context button only while connected.
+            requireConnected(
+                opener,
+                what: "the profile opener (\(ID.openProfile))",
+                in: app,
+                timeout: 20
+            )
         #endif
-        XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         activate(opener)
         XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
         activate(segment)

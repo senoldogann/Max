@@ -20,6 +20,8 @@ from maxd.desktop.view import (
     render,
 )
 
+ACTION_STOPPED = "This run has ended. The action was not taken."
+
 
 class DesktopError(RuntimeError):
     """A safe, user-facing desktop error."""
@@ -77,7 +79,9 @@ class Driver(Protocol):
     def identify(self, app: str | None) -> str: ...
     def resolve_open(self, app: str) -> ResolvedApp: ...
     def read(self, app: str | None) -> Snapshot: ...
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl: ...
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl: ...
     def focus(self, app: str) -> str: ...
     def open(self, app: str, live: Callable[[], bool]) -> str: ...
     def restore_focus(self) -> str | None: ...
@@ -172,7 +176,7 @@ class DesktopService:
 
         def require_live() -> None:
             if not still_live():
-                raise DesktopError("This run has ended. The action was not taken.")
+                raise DesktopError(ACTION_STOPPED)
 
         if target.epoch != self._epoch:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
@@ -190,7 +194,7 @@ class DesktopService:
         approved = ActionIdentity(target.app, node.role, node.label, ())
 
         def perform() -> None:
-            current = self._driver.prepare(snapshot, node.key, step)
+            current = self._driver.prepare(snapshot, node.key, step, still_live)
             if not matches_identity(approved, current.identity):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
             require_live()
