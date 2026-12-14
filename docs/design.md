@@ -162,8 +162,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
-    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`, `list-checks` (Mac
-    setup), `chevrons-up-down` (a choice row's pop-up on the phone).
+    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `info` (about), `chevron-right`,
+    `list-checks` (Mac setup), `chevrons-up-down` (a choice row's pop-up on the phone).
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
@@ -311,6 +311,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
   accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
   device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.
+  About is one card of value rows without icons or chevrons: the app's version and build, then the version of
+  Max on the Mac, which reads "Not available" while no engine answers.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left (a "Done" capsule on the
   Mac), title centered in `sheetTitle`, an Edit capsule on the right; an italic `rowSubtitle` "About this file"
   note above the rendered Markdown. The editor page puts Cancel (`surfaceMuted`) and Save (`userBubble`)
