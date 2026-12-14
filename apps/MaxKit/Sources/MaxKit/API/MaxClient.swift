@@ -224,6 +224,33 @@ public actor MaxClient {
         )
     }
 
+    /// Edits one of the owner's messages: maxd cuts the chat at it, replaces
+    /// its text and answers the new text. Answers 201 with the run, 404 for an
+    /// unknown chat or message, 422 for a message that is not the owner's, and
+    /// 409 while the chat has a reply in flight.
+    public func editMessage(
+        conversationID: String, messageID: UUID, text: String
+    ) async throws -> CreatedRun {
+        try await perform(
+            .post,
+            path: "v1/conversations/\(conversationID)/messages/\(engineMessageID(messageID))/edit",
+            body: CreateMessageRequest(text: text)
+        )
+    }
+
+    /// Asks for another answer to one turn, named by the owner's message or by
+    /// its reply. maxd cuts the reply and everything after it, then answers the
+    /// same turn again. Same answers as `editMessage`, without the 422 for a
+    /// reply.
+    public func regenerateMessage(
+        conversationID: String, messageID: UUID
+    ) async throws -> CreatedRun {
+        try await perform(
+            .post,
+            path: "v1/conversations/\(conversationID)/messages/\(engineMessageID(messageID))/regenerate"
+        )
+    }
+
     /// Sets how risky actions run in one conversation and returns it as maxd
     /// stored it. A loosening to Full Auto carries the device `proof`;
     /// tightening passes nil and sends no proof field. maxd answers 404
