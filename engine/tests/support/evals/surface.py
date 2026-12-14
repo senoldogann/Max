@@ -52,12 +52,12 @@ SURFACE_DIR = Path("tests") / "evals" / "prompt_surface"
 REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: The most characters one run may send as its system prompt and tool schemas.
 #: Raise it only in a PR that says why: every character is sent on every run.
-#: 43,500 since task 321's three shell tools joined task 576's request_secret
-#: and task 560's three extension tools on main: the run sends 43,245, and
-#: cutting the remaining 2,745 would drop guidance the owner relies on (the
+#: 44,500 since task 321's three shell tools joined task 576's request_secret,
+#: task 560's three extension tools and task 550's additions on main: the run
+#: sends 44,479, and cutting it would drop guidance the owner relies on (the
 #: shell approval, sudo and background rules; never ask for a secret in chat;
 #: the extension persistence approval).
-SURFACE_CEILING_CHARS = 43_500
+SURFACE_CEILING_CHARS = 44_500
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

@@ -50,8 +50,12 @@ enum E2EHarness {
         static let inlineErrorAction = "inline-error-action"
         /// Mac sidebar destination rows, by `Destination` raw value (`MacSidebar`).
         static func sidebar(_ destination: String) -> String { "sidebar-\(destination)" }
-        /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView+Columns`).
+        /// The Settings row pinned at the foot of the Mac sidebar (`MacSidebar`).
+        static let sidebarSettings = "sidebar-settings"
+        /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView`).
         static let showInspector = "inspector-show"
+        /// The same toggle while the inspector is open (`MacRootView`).
+        static let hideInspector = "inspector-hide"
         /// Mac inspector Approvals segment (`MacInspector`).
         static let inspectorApprovals = "inspector-segment-approvals"
         /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
@@ -204,6 +208,19 @@ enum E2EHarness {
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
                 "sidebar row '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
+            )
+            activate(row)
+        }
+
+        /// Opens the Settings window from the row pinned at the foot of the
+        /// sidebar (`MacSidebarSettingsRow`), the app's one entry point beside
+        /// the app menu's Settings item.
+        static func openSettings(in app: XCUIApplication) {
+            let row = element(ID.sidebarSettings, in: app)
+            XCTAssertTrue(
+                row.waitForExistence(timeout: 10),
+                "no Settings row at the foot of the sidebar. Accessibility tree:\n"
+                    + app.debugDescription
             )
             activate(row)
         }

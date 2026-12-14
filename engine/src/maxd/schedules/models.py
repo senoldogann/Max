@@ -25,6 +25,7 @@ from maxd.model_choice import MAX_MODEL_LENGTH, Effort, valid_model
 from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
+type ReopenGoalStatus = Literal["tracking", "active"]
 type GoalStatus = Literal["tracking", "active", "done"]
 type ScheduleKind = Literal["cron", "once"]
 type ApprovalMode = Literal["full_auto", "ask_risky"]
@@ -76,11 +77,17 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
-class GoalSpec(_Model):
+class GoalFields(_Model):
+    model_config = ConfigDict(title="GoalSpec")
+
     title: Line
     category: Line
     status: GoalStatus = "tracking"
     progress_note: Progress = ""
+
+
+class GoalSpec(GoalFields):
+    parent_id: Line | None = None
 
 
 class GoalPatch(_Model):
@@ -88,9 +95,13 @@ class GoalPatch(_Model):
     category: Line | None = None
     status: GoalStatus | None = None
     progress_note: Progress | None = None
+    parent_id: Line | None = None
 
 
 class GoalOut(GoalSpec):
+    model_config = ConfigDict(title="GoalOut")
+
+    previous_status: ReopenGoalStatus | None = None
     id: str
     created_at: AwareDatetime
 

@@ -20,6 +20,8 @@ EXPECTED_TOOLS = {
     "browser_look",
     "browser_find",
     "browser_act",
+    "browser_action_save",
+    "browser_action_run",
     "browser_check",
     "browser_screenshot",
     "browser_upload",
