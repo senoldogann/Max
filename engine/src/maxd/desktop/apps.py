@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from maxd.desktop.app_id import is_bundle_id
-from maxd.desktop.protected import refused_app
+from maxd.desktop.protected import refused_app, refused_app_message
 from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED, DesktopError
 
 _HEADER = re.compile(r'^\s*\d+\)\s+"(?P<name>.*)"\s+ASN:', re.MULTILINE)
@@ -44,11 +44,16 @@ LAUNCH_SERVICES_BUSY = "-600"
 MAX_APP_NAMES = frozenset({"max", "maxagent"})
 #: The only folders an app may be opened from, in preference order when
 #: several copies of one bundle ID are installed. A copy elsewhere (a
-#: DerivedData debug build, say) is refused, never launched.
+#: DerivedData debug build, say) is refused, never launched. The two
+#: Cryptex folders are where macOS 26 keeps Safari: ``/Applications/Safari.app``
+#: is a symlink into the sealed Cryptex volume, and a bundle is judged by
+#: the path it resolves to.
 ALLOWED_APP_ROOTS = (
     "/Applications",
     "/System/Applications",
     "~/Applications",
+    "/System/Cryptexes/App/System/Applications",
+    "/System/Volumes/Preboot/Cryptexes/App/System/Applications",
 )
 #: Finder alone may be opened from CoreServices, by this exact path: the
 #: rest of that folder is setup, erase and installer apps desktop control
@@ -146,10 +151,7 @@ def refusal_message(bundle_id: str) -> str | None:
     if folded in _MAX_FOLDED:
         return SELF_CONTROL_DENIED
     if refused_app(bundle_id):
-        return (
-            f"{bundle_id} is a refused app and cannot be opened. "
-            "Do not retry this or an equivalent action."
-        )
+        return refused_app_message(bundle_id)
     return None
 
 
@@ -205,8 +207,8 @@ def choose_installed(selector: str, candidates: Sequence[InstalledApp], home: Pa
     if not candidates:
         if is_bundle_id(selector):
             raise DesktopError(
-                f"No installed Mac app has bundle ID {selector}. "
-                "Check the bundle ID, or open the app by its name."
+                f"No installed Mac app has bundle ID or name {selector}. "
+                "Check the bundle ID or the app's name."
             )
         raise DesktopError(
             f"No installed Mac app is named {selector!r}. "
@@ -336,6 +338,10 @@ class Activation:
     reopen: Callable[[], bool]
     #: Wait up to the given seconds for a condition; see ``wait_until``.
     wait: Callable[[Callable[[], bool], float], bool]
+    #: Whether the app is frontmost by accessibility while it has no
+    #: on-screen window, so the window server cannot show it in front
+    #: (Finder with no windows, an app still opening its first window).
+    windowless_front: Callable[[], bool]
 
 
 def bring_to_front(pid: int, effects: Activation, settle_s: float) -> bool:
@@ -343,10 +349,11 @@ def bring_to_front(pid: int, effects: Activation, settle_s: float) -> bool:
 
     Accessibility first, verified for half of ``settle_s``; then Launch
     Services, verified for ``settle_s``. Never ``activateWithOptions_``.
+    An app with no on-screen window counts by its ``AXFrontmost`` alone.
     """
 
     def in_front() -> bool:
-        return effects.front_pid() == pid
+        return effects.front_pid() == pid or effects.windowless_front()
 
     if in_front():
         return True
