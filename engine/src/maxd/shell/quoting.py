@@ -68,14 +68,24 @@ def decode_ansi_c(body: str) -> str:
 
 def for_shlex(line: str) -> str:
     """``line`` with ANSI-C spans as plain quoted words and unquoted
-    newlines as ``;``; quoted text and ``\\`` escapes are copied."""
+    newlines as ``;``; quoted text and ``\\`` escapes are copied. An
+    unquoted ``#`` at a word start is a zsh comment and is dropped to
+    the newline, and ``\\⏎`` (a line continuation) is dropped whole, so
+    a comment's apostrophe cannot hide the next line's command and
+    ``r\\⏎m f`` reads as ``rm f`` (review-531-r1)."""
     parts: list[str] = []
     in_double = False
     index = 0
+    at_word_start = True
     while index < len(line):
         char = line[index]
         end = index + 1
         if char == "\\":
+            if line[index : index + 2] == "\\\n":
+                # zsh removes a backslash-newline; drop both.
+                index = index + 2
+                at_word_start = False
+                continue
             end = index + 2
         elif char == "'" and not in_double:
             close = line.find("'", index + 1)
@@ -87,12 +97,22 @@ def for_shlex(line: str) -> str:
             if close is not None:
                 parts.append(shlex.quote(decode_ansi_c(line[index + 2 : close])))
                 index = close + 1
+                at_word_start = False
                 continue
             end = len(line)
         elif char == "\n" and not in_double:
             parts.append(" ; ")
             index = end
+            at_word_start = True
+            continue
+        elif char == "#" and not in_double and at_word_start:
+            # zsh reads an unquoted # at a word start as a comment:
+            # drop through the newline (which still becomes `` ; ``).
+            newline = line.find("\n", index + 1)
+            index = len(line) if newline < 0 else newline
+            at_word_start = True
             continue
         parts.append(line[index:end])
+        at_word_start = char.isspace() or char in ";|&()<>`"
         index = end
     return "".join(parts)

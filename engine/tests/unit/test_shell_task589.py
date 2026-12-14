@@ -50,11 +50,24 @@ from unit.test_shell_review424_r5 import assert_dead, fake_helper_runner
         # output file on some builds.
         "base64 -i a b",
         "base64 a b",
+        # mdls's -plist FILE writes the attributes to FILE; its options
+        # take a single dash, so -p and any -p... word is a writer
+        # (review-531-r1).
+        "mdls -plist out /",
+        "mdls -p out /",
+        "mdls -plist=out /",
+        # uniq and xxd stop parsing options at their first positional,
+        # so a dash word after it is the output file (review-531-r1).
+        "uniq in -x.zsh",
+        "uniq in -c",
+        "xxd in -c",
     ],
 )
 def test_writing_flags_and_output_positionals_are_not_safe(command: str) -> None:
-    """review-424-r2 item 1 (task 589): long options match by any
-    prefix getopt_long accepts, and an output positional is never safe."""
+    """review-424-r2 item 1 (task 589) and review-531-r1 2/3: long options
+    match by any prefix getopt_long accepts, an output positional is
+    never safe, and a dash word after uniq/xxd's first positional or a
+    ``-p…`` word after mdls is the output file."""
     assert classify_shell(command).kinds == frozenset({"run_commands"})
 
 
@@ -264,11 +277,25 @@ def test_a_safe_command_reads_no_startup_file_and_a_pinned_path(
         ".config/gcloud",
         ".pypirc",
         ".cargo/credentials.toml",
+        # review-531-r1 5: the Codex, Vault, Postgres, Copilot,
+        # Terraform, Azure, RubyGems, Hub, Yarn and Maven stores.
+        ".codex/auth.json",
+        ".vault-token",
+        ".pgpass",
+        ".config/github-copilot",
+        ".terraform.d/credentials.tfrc.json",
+        ".azure",
+        ".gem/credentials",
+        ".config/hub",
+        ".yarnrc.yml",
+        ".m2/settings.xml",
     ],
 )
 def test_more_credential_stores_are_sealed(tmp_path: Path, store: str) -> None:
-    """review-424-r2 item 4 (task 589): Docker, Kubernetes, git, 1Password,
-    gcloud, PyPI and Cargo credentials were readable from the shell."""
+    """review-424-r2 item 4 (task 589) and review-531-r1 5: Docker,
+    Kubernetes, git, 1Password, gcloud, PyPI, Cargo, Codex, Vault,
+    Postgres, Copilot, Terraform, Azure, RubyGems, Hub, Yarn and Maven
+    credentials were readable from the shell."""
     home = tmp_path / "home"
     profile = sandbox_profile(home, home / "data", (), tainted=False)
     sealed = next(line for line in profile.splitlines() if "subpath" in line)

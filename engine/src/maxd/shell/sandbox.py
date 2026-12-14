@@ -15,7 +15,12 @@ everything but:
   ``~/.npmrc``, ``~/.config/gh`` and ``~/.gnupg`` (review-424), plus
   ``~/.docker``, ``~/.kube``, ``~/.git-credentials``, ``~/.config/op``,
   ``~/.config/gcloud``, ``~/.pypirc`` and ``~/.cargo/credentials.toml``
-  (task 589);
+  (task 589), plus ``~/.codex/auth.json``, ``~/.vault-token``,
+  ``~/.pgpass``, ``~/.config/github-copilot``,
+  ``~/.terraform.d/credentials.tfrc.json``, ``~/.azure``,
+  ``~/.gem/credentials``, ``~/.config/hub``, ``~/.yarnrc.yml`` and
+  ``~/.m2/settings.xml`` (review-531-r1; best-effort: shell histories
+  and per-project ``.env`` files cannot be sealed outright);
 - reading or writing browser profiles and the Mail and Messages stores;
 - having another program act outside the sandbox: Launch Services
   (``lsopen`` and its mach services), the pasteboard, launchd jobs
@@ -130,7 +135,10 @@ _SEALED_LIBRARY: tuple[str, ...] = (
 #: (review-424): cloud, netrc, npm, GitHub CLI and GnuPG credentials,
 #: sealed like the keychains directory; then Docker and Kubernetes
 #: configs, git's plain-text credential store, the 1Password CLI,
-#: gcloud, PyPI and Cargo registry tokens (task 589).
+#: gcloud, PyPI and Cargo registry tokens (task 589); then OpenAI Codex,
+#: GitHub Copilot, Terraform, Azure, Vault, Postgres, RubyGems, Hub,
+#: Yarn and Maven credentials (review-531-r1). Best-effort: shell
+#: histories and per-project ``.env`` files cannot be sealed outright.
 _SEALED_HOME: tuple[str, ...] = (
     ".aws",
     ".netrc",
@@ -145,6 +153,16 @@ _SEALED_HOME: tuple[str, ...] = (
     ".pypirc",
     ".cargo/credentials.toml",
     ".cargo/credentials",
+    ".codex/auth.json",
+    ".vault-token",
+    ".pgpass",
+    ".config/github-copilot",
+    ".terraform.d/credentials.tfrc.json",
+    ".azure",
+    ".gem/credentials",
+    ".config/hub",
+    ".yarnrc.yml",
+    ".m2/settings.xml",
 )
 
 

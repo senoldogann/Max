@@ -81,6 +81,42 @@ def _take(line: str, start: int, end: int, bodies: list[str]) -> int:
     return end + 1
 
 
+def _eval_flag(line: str, index: int) -> bool:
+    """Whether the ``${(`` starting at ``index`` carries the ``e`` flag,
+    which re-evaluates the expansion's result as shell code."""
+    close = line.find(")", index + 3)
+    if close < 0:
+        return False
+    return "e" in line[index + 3 : close]
+
+
+def _eval_substitutions(line: str, start: int) -> list[str]:
+    """Command-substitution bodies in ``line[start:]`` with single quotes
+    read as ordinary characters: the ``(e)`` flag re-evaluates what was
+    quoted, so ``${(e)${:-'$(rm f)'}}`` runs the ``$(rm f)``."""
+    bodies: list[str] = []
+    in_double = False
+    index = start
+    while index < len(line):
+        char = line[index]
+        if char == "\\":
+            index += 2
+        elif char == '"':
+            in_double = not in_double
+            index += 1
+        elif line.startswith("$'", index) and not in_double:
+            index = ansi_c_end(line, index + 2)
+        elif line.startswith("$(", index) and not line.startswith("$((", index):
+            end = _closing_paren(line, index + 2)
+            index = _take(line, index + 2, end, bodies)
+        elif char == "`" and not in_double:
+            end = _closing_backtick(line, index + 1)
+            index = _take(line, index + 1, end, bodies)
+        else:
+            index += 1
+    return bodies
+
+
 def substitutions(line: str) -> list[str]:
     """The bodies of ``line``'s command substitutions, outermost first;
     nested ones are found when each body is classified in turn."""
@@ -99,6 +135,12 @@ def substitutions(line: str) -> list[str]:
             index += 1
         elif line.startswith("$'", index) and not in_double:
             index = ansi_c_end(line, index + 2)
+        elif line.startswith("${(", index) and _eval_flag(line, index):
+            # zsh's (e) flag re-evaluates the expansion, so single
+            # quotes inside are shell syntax again: scan the rest of the
+            # line for substitutions with quotes re-opened (review-531-r1).
+            bodies.extend(_eval_substitutions(line, index))
+            break
         elif line.startswith("$(", index) and not line.startswith("$((", index):
             end = _closing_paren(line, index + 2)
             index = _take(line, index + 2, end, bodies)

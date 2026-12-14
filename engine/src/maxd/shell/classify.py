@@ -134,8 +134,28 @@ _METACHARACTERS = frozenset("$\\;|&<>\n\r`(){}")
 
 #: Segment separators, zsh stderr pipes, process substitution and
 #: backticks included: ``diff <(ls) <(rm x)`` runs the ``rm`` (r4).
+#: ``always`` splits ``{ ls } always { rm f }`` so the always-block's
+#: command keeps its label (review-531-r1).
 _SEPARATORS = frozenset(
-    {";", "|", "&", "&&", "||", "(", ")", "\n", "|&", "&|", ";;", ";&", ";;&", "<(", ">(", "`"}
+    {
+        ";",
+        "|",
+        "&",
+        "&&",
+        "||",
+        "(",
+        ")",
+        "\n",
+        "|&",
+        "&|",
+        ";;",
+        ";&",
+        ";;&",
+        "<(",
+        ">(",
+        "`",
+        "always",
+    }
 )
 
 #: Primary-kind precedence: most specific card summary first (r4).

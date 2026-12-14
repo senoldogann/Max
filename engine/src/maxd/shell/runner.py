@@ -177,9 +177,6 @@ class ShellRunner:
         window = OutputWindow()
         reader = asyncio.create_task(_pump(process.stdout, window))
         job = _Job(token_hex(8), process, window, reader, time.monotonic(), owner=owner)
-        # Read while the child lives: every orphan it leaves names it
-        # responsible, however it forked (task 589).
-        job.anchor = await asyncio.to_thread(find_anchor, process.pid)
         job.watcher = asyncio.create_task(_watch_group(job))
         return job
 
@@ -277,6 +274,10 @@ class ShellRunner:
         job = await self._spawn(command, cwd, tainted, live, owner, safe)
         if background:
             self._remember(job)
+            # Read after _remember so a cancel during the read still
+            # leaves the job tracked for shell_kill, chat delete and
+            # shutdown (review-531-r1). The tree kill works without it.
+            job.anchor = await asyncio.to_thread(find_anchor, job.process.pid)
             return ShellOutcome(
                 job_id=job.job_id,
                 running=True,
@@ -287,6 +288,9 @@ class ShellRunner:
             )
         timeout = min(timeout_seconds, MAX_SYNC_SECONDS)
         try:
+            # First inside the try so a cancel during the read reaches
+            # the synchronous kill below (review-531-r1).
+            job.anchor = await asyncio.to_thread(find_anchor, job.process.pid)
             if not await _wait_reaped(job.process, timeout):
                 # Leader, group and reader all done: nothing to
                 # signal (review-424-r5).

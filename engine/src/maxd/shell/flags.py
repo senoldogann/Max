@@ -32,6 +32,10 @@ _DENIED_SHORT_FLAGS: dict[str, frozenset[str]] = {
     "xxd": frozenset("r"),
     "file": frozenset("C"),
     "tree": frozenset("oR"),
+    # mdls's options take a single dash; ``-plist file`` writes the
+    # attributes to ``file``, so any ``-p…`` word (``-plist``, ``-p``,
+    # ``-pl``) is a writer (task 589, review-531-r1).
+    "mdls": frozenset("p"),
 }
 
 #: Most positional arguments a safe call may carry, where an extra one
@@ -44,6 +48,13 @@ _POSITIONAL_VALUE_FLAGS: dict[str, frozenset[str]] = {
     "uniq": frozenset({"-f", "-s", "-w", "--skip-fields", "--skip-chars", "--check-chars"}),
     "xxd": frozenset({"-c", "-g", "-l", "-o", "-s", "-n"}),
 }
+
+#: Commands whose option parser stops at the first positional, so every
+#: later word is a file argument and the second one is the output file
+#: (``uniq in -x.zsh`` writes ``-x.zsh``, ``xxd in -c`` writes ``-c``).
+#: macOS ``base64`` rejects the extra positional instead, so it is not
+#: listed (review-531-r1).
+_OUTPUT_POSITIONAL: frozenset[str] = frozenset({"uniq", "xxd"})
 
 #: Programs reading each dash word by its first letter, with no
 #: clusters; a value flag takes the next word only when it stands
@@ -96,6 +107,10 @@ def flag_denied(name: str, arguments: list[str]) -> bool:
         index += 1
         if flags_done or not argument.startswith("-") or argument == "-":
             positional += 1
+            # A non-permuting parser stops at the first positional:
+            # every later word, dash words included, is a file argument.
+            if name in _OUTPUT_POSITIONAL:
+                flags_done = True
             continue
         if argument == "--":
             flags_done = True
