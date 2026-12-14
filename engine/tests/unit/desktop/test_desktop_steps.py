@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from time import monotonic
 
 import pytest
 from pydantic import ValidationError
@@ -189,7 +190,7 @@ def _run(steps: list[JsonValue], look: bool) -> tuple[_Driver, _Recording, str, 
     driver, gate = _Driver(), _Recording()
 
     async def scenario() -> tuple[str, bool]:
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             if look:

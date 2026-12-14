@@ -21,7 +21,7 @@ from maxd.desktop.apps import (
     refusal_message,
     same_bundle,
 )
-from maxd.desktop.ax import AX, Walk, app_element, set_timeout
+from maxd.desktop.ax import AX, Walk, app_element, attribute, set_timeout
 from maxd.desktop.focus import (
     bring_forward_needed,
     plan_focus,
