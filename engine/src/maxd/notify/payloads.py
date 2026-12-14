@@ -1,7 +1,9 @@
 """APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
+from collections.abc import Collection
 
+from maxd.approvals.types import CATEGORIES_KNOWN_TO_SUPPORTED_APPS
 from maxd.json_types import JsonObject
 
 #: Apple rejects a payload larger than this many bytes.
@@ -11,6 +13,11 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
+#: The category the apps register for Deny only, for an approval that
+#: covers a category the oldest supported app cannot describe (task
+#: 528). An app older than that registration shows no action at all,
+#: which is safe: the owner opens the app.
+APPROVAL_DENY_ONLY_CATEGORY = "APPROVAL_DENY_ONLY"
 #: The categories the apps register so the lock screen hides a finished
 #: run's reply and a blocked run's message behind a placeholder.
 FINISHED_CATEGORY = "RUN_FINISHED"
@@ -71,10 +78,30 @@ def _aps(alert: JsonObject, category: str | None) -> JsonObject:
     return aps
 
 
+def approval_push_category(categories: Collection[str]) -> str:
+    """The push category for an approval covering ``categories``.
+
+    Allow is offered only when every covered category is one every
+    supported app knows; anything else -- a newer category, or one
+    this engine does not know at all -- gets Deny only, so the lock
+    screen never offers Allow for an approval the app cannot describe.
+    """
+    if categories and all(
+        category in CATEGORIES_KNOWN_TO_SUPPORTED_APPS for category in categories
+    ):
+        return APPROVAL_CATEGORY
+    return APPROVAL_DENY_ONLY_CATEGORY
+
+
 def approval_payload(
-    approval_id: str, summary: str, run_id: str, conversation_id: str | None
+    approval_id: str,
+    summary: str,
+    run_id: str,
+    conversation_id: str | None,
+    categories: Collection[str],
 ) -> JsonObject:
-    """An actionable push: the app shows Allow and Deny for this approval.
+    """An actionable push for this approval; Deny only when it covers a
+    category the oldest supported app does not know.
 
     It carries the run and its conversation, so the app can open the
     chat the approval belongs to (a scheduled run's home chat, task
@@ -83,7 +110,7 @@ def approval_payload(
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, APPROVAL_CATEGORY),
+        "aps": _aps(alert, approval_push_category(categories)),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,

@@ -165,7 +165,12 @@
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
-  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
+  needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. An approval push carries the
+  `APPROVAL` category (Allow and Deny) only when every category the approval covers is one every supported app
+  knows (`CATEGORIES_KNOWN_TO_SUPPORTED_APPS` in `approvals/types.py`); an approval covering a newer category
+  carries `APPROVAL_DENY_ONLY` (Deny only), and an app too old to have registered that category shows no action,
+  so the lock screen never offers Allow for an approval the app cannot describe. A category moves into the known
+  set when the API version that introduced it becomes the oldest supported. Each device stores the
   APNs environment of its build with its push token, so
   the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
   (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
