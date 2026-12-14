@@ -108,6 +108,7 @@ struct MacEngineSettingsPane: View {
             overrideNote(snapshot, key: .tailnetPort)
             ForEach(Array(session.draft.problems.enumerated()), id: \.offset) { _, problem in
                 failureText(draftProblemText(problem))
+                    .accessibilityIdentifier("engine-draft-problem")
             }
         } header: {
             Text("iPhone access")
@@ -156,6 +157,7 @@ struct MacEngineSettingsPane: View {
                 Spacer()
                 Button("Revert") { session.discardChanges() }
                     .disabled(!session.hasChanges || session.phase != .ready)
+                    .accessibilityIdentifier("engine-revert")
                 Button("Save and restart") {
                     Task { await session.save() }
                 }

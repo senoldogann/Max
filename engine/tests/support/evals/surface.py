@@ -32,6 +32,7 @@ from maxd.agent.prompt import (
 )
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import ToolSpec
+from maxd.api.go_run import GO_CHAT_PROMPT, GO_PUBLIC_PROMPT
 from maxd.api.idea_generation import SYSTEM_PROMPT as IDEA_SYSTEM_PROMPT
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -95,6 +96,7 @@ class PromptPart:
     name: str
     text: str
     with_tools: bool
+    tool_names: frozenset[str] | None = None
 
 
 def fixed_system_prompt(base: str) -> str:
@@ -140,6 +142,8 @@ def prompt_parts() -> tuple[PromptPart, ...]:
             True,
         ),
         PromptPart("browser-search", fixed_system_prompt(base_system_prompt("opencode-go")), True),
+        PromptPart("opencode-go-chat", GO_CHAT_PROMPT, False),
+        PromptPart("opencode-go-public-read", GO_PUBLIC_PROMPT, True, frozenset({"web_fetch"})),
         PromptPart("tool-free", fixed_system_prompt(TOOL_FREE_BASE_PROMPT), False),
         PromptPart("scheduled-frame", scheduled, False),
         PromptPart(
@@ -179,8 +183,20 @@ def sent_characters(parts: Sequence[PromptPart], specs: Sequence[ToolSpec]) -> i
     schema when the run has tools. Alternative prompts are not summed; no run
     is sent two of them. Tool schemas count as rendered, the text a review
     reads, which is an upper bound on the compact form on the wire."""
-    tools = sum(len(tool_text(spec)) for spec in specs)
-    return max(len(part.text) + (tools if part.with_tools else 0) for part in parts)
+    tools = {spec.name: len(tool_text(spec)) for spec in specs}
+    return max(
+        len(part.text)
+        + (
+            sum(
+                size
+                for name, size in tools.items()
+                if part.tool_names is None or name in part.tool_names
+            )
+            if part.with_tools
+            else 0
+        )
+        for part in parts
+    )
 
 
 def surface_problems(
