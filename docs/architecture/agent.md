@@ -89,6 +89,23 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **`watch_video` (task 331):** a video's captions as `[m:ss] text` lines, through the same public-only fetch,
+  gate category (web browsing) and `web_content` fence as `web_fetch`. A YouTube address is read through the
+  watch page's caption tracks (timedtext, asked for as WebVTT), preferring the asked language and a written
+  track over an automatic one; any other address through its `<track kind="captions|subtitles">` files, or as
+  a WebVTT file itself. A video with no captions answers that it has none: nothing is guessed from the title,
+  and the video or its sound is never downloaded. Its result is untrusted text, so it is a taint source
+  (`maxd.agent.taint_sources`, the hook taint will read; taint itself is not on main yet).
+- **`generate_image` (task 331):** drawn mode only. The model writes SVG or an HTML page that draws on a
+  canvas; Max renders it to PNG in a headless browser started for that one drawing (the engine's own
+  Playwright channel, a fresh temporary profile, never Max's): the context is offline and aborts every
+  request, a content-security policy is the document's first element, the page is `about:blank` (no `file:`
+  reads), and WebRTC cannot connect directly. An SVG is shown as a `data:` image, which runs no script. The
+  PNG (at most 2048 px a side and 5 MB, five per reply) is stored as an attachment row naming the run that
+  drew it (migration 30), and the run's reply claims it in the transaction that writes the reply, so it
+  arrives in the message's `attachments` like an upload; a run with no reply leaves it to the unclaimed
+  sweep, and a device can never claim a drawn row. The model sees the picture in the tool result. Photo
+  mode needs a paid image API and is not built. Showing a reply's attachments in the apps is not built yet.
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
   calls and short results are stored as a digest with its assistant message (migration 27) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the

@@ -30,7 +30,7 @@ func chatLoadFailure(for error: any Error) -> ChatLoadFailure {
     switch clientError {
     case .http(404, let body):
         return isConversationNotFound(body) ? .gone : .persistent
-    case .http(401, _):
+    case .deviceTokenRejected:
         return .unauthorized
     case .http(426, let body), .updateNeeded(let body):
         return .updateNeeded(updateNeededSide(body: body, client: .current))
