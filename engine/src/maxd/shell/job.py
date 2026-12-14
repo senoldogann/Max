@@ -4,6 +4,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 
+from maxd.shell.orphans import Anchor
 from maxd.shell.output import OutputWindow
 from maxd.shell.process_tree import group_alive
 
@@ -40,6 +41,9 @@ class Job:
     detached_may_remain: bool = False
     #: Latches ``group_gone`` while the pgid is still pinned (r6).
     watcher: "asyncio.Task[None] | None" = None
+    #: The disclaimed child every descendant names responsible, read
+    #: at spawn on macOS; ``None`` elsewhere (task 589).
+    anchor: Anchor | None = None
 
 
 #: How often a job's watcher checks for the leader's exit and then for
@@ -73,6 +77,12 @@ def needs_kill(job: Job) -> bool:
     if job.process.returncode is None:
         return True
     return not latch_group(job)
+
+
+def sweepable(job: Job) -> bool:
+    """Whether a kill has anything to do: something :func:`needs_kill`
+    names, or orphans the job's anchor can still find (task 589)."""
+    return job.anchor is not None or needs_kill(job)
 
 
 async def wait_reaped(process: asyncio.subprocess.Process, seconds: float) -> bool:
