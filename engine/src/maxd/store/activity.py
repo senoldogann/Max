@@ -183,7 +183,8 @@ def _events(connection: sqlite3.Connection, run_ids: list[str]) -> list[RunEvent
         connection.execute(
             "SELECT id, run_id, type, data, created_at FROM run_events"
             f" WHERE run_id IN ({_placeholders(run_ids)})"
-            " AND type IN ('tool_call', 'error', 'approval_requested', 'approval_resolved')"
+            " AND type IN ('tool_call', 'error', 'approval_requested', 'approval_resolved',"
+            " 'step_refused')"
             " ORDER BY id ASC",
             run_ids,
         ).fetchall(),

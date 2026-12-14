@@ -55,8 +55,8 @@ def consolidation_registry(consolidation: MemoryConsolidation, gate: Gate) -> To
         )
         target = ToolTarget("", "memory_write", name="memory", text=request.content, change=change)
         decision = await gate.check(run, "memory_write", target)
-        if denied := decision.refusal("Max did not allow this action."):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result("Max did not allow this action."):
+            return denied
         try:
             refusal = consolidation.rewrite(request.content)
         except (OSError, sqlite3.Error) as error:

@@ -364,8 +364,9 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   does not offer the action, and adding such a route needs no API version bump; `message_edit` (the
   message revision routes), `attachments` (the upload routes, with the limits in
   `attachment_limits`) and `conversation_change` (the engine serves
-  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) are listed
-  today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
+  `GET /v1/conversations/{id}/change`, so a device polls it only when the name is listed) and
+  `run_resume` (`POST /v1/runs/{run_id}/resume`, behind the chat's Resume button, which shows only
+  when the name is listed and the failure says `can_resume`) are listed today; `live_remote_input` gates the live socket's owner-input and finish-step messages (see
   `live.md`). An engine that predates `features` omits it, and every feature then reads as off.
   A route added at the same API version is mergeable only as a guarded route (task 526, details and
   residual risks in [guarded-routes.md](guarded-routes.md)): (1) the engine reports a new capability on

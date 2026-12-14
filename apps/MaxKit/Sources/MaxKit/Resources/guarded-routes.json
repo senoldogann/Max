@@ -26,5 +26,9 @@
   {
     "route": "POST /v1/browser-teach/save",
     "capability": "browser_teach"
+  },
+  {
+    "route": "POST /v1/runs/{run_id}/resume",
+    "capability": "run_resume"
   }
 ]
