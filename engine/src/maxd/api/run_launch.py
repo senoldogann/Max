@@ -393,6 +393,7 @@ class RunLauncher:
         message_id: str | None,
         *,
         skill: SkillInvocation | None = None,
+        literal: bool = False,
     ) -> str | None:
         self.refuse_when_closing()
         admission = admit_chat_message(
@@ -405,7 +406,7 @@ class RunLauncher:
         )
         if admission is None:
             return None
-        if skill is None or admission.created:
+        if admission.created or (skill is None and not literal):
             # The owner's message, sent after stop everything has
             # finished, un-holds the chat it held back, even while its
             # failed start's end write is still retrying: that retry

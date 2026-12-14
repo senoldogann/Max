@@ -99,6 +99,8 @@ def _admit_message(
     text: str,
     message_id: UUID4 | None,
     request_id: str | None,
+    *,
+    literal: bool = False,
 ) -> CreatedRun:
     try:
         message_hex = message_id.hex if message_id else None
@@ -108,7 +110,7 @@ def _admit_message(
             )
             is not None
         )
-        run_id = launcher.interactive(conversation_id, text, message_hex)
+        run_id = launcher.interactive(conversation_id, text, message_hex, literal=literal)
     except EngineClosing:
         raise HTTPException(status_code=503, detail="engine is stopping") from None
     except MessageIDConflict:
@@ -184,6 +186,25 @@ def _register_message_route(protected: APIRouter, launcher: RunLauncher) -> None
     )
     async def regenerate_message(conversation_id: str, message_id: UUID4) -> CreatedRun:
         return _revised_message(launcher, conversation_id, message_id, None)
+
+
+def _register_literal_message_route(protected: APIRouter, launcher: RunLauncher) -> None:
+    @protected.put(
+        "/v1/conversations/{conversation_id}/literal-messages/{message_id}", status_code=201
+    )
+    async def put_literal_message(
+        conversation_id: str, message_id: UUID4, body: MessageText, request: Request
+    ) -> CreatedRun:
+        # Distinct route: a rollback to an engine without the slash envelope
+        # refuses instead of falling through to that engine's text endpoint.
+        return _admit_message(
+            launcher,
+            conversation_id,
+            body.text,
+            message_id,
+            request_id_of(request.headers.get("x-max-request-id")),
+            literal=True,
+        )
 
 
 def _register_run_stop_routes(
@@ -266,6 +287,7 @@ def register_routes(
     _register_message_route(protected, parts.launcher)
     if skills is not None:
         register_skills(protected, parts.launcher)
+        _register_literal_message_route(protected, parts.launcher)
     register_run_events(protected, parts.run_store, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)

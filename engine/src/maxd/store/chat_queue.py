@@ -17,7 +17,7 @@ from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
-from maxd.store.skills import active_revision, invocation_pin, pin_invocation
+from maxd.store.skills import SkillError, active_revision, invocation_pin, pin_invocation
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +80,17 @@ def accept_chat_message(
     return result.run_id if result is not None else None
 
 
+def _require_skill_chat(db: sqlite3.Connection, conversation_id: str) -> None:
+    owner_chat = db.execute(
+        "SELECT id FROM conversations AS c WHERE id = ? AND title_kind = 'literal'"
+        " AND NOT EXISTS (SELECT 1 FROM runs AS r WHERE r.conversation_id = c.id"
+        " AND r.schedule_id IS NOT NULL)",
+        (conversation_id,),
+    ).fetchone()
+    if owner_chat is None:
+        raise SkillError("skill_unavailable")
+
+
 def admit_chat_message(
     path: Path,
     conversation_id: str,
@@ -104,6 +115,8 @@ def admit_chat_message(
                 return ChatAdmission(
                     _same_queue_request(db, row, conversation_id, text, skill), False
                 )
+        if skill is not None:
+            _require_skill_chat(db, conversation_id)
         stamp = datetime.now(UTC).isoformat()
         inserted = db.execute(
             "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"

@@ -71,13 +71,19 @@ prose or code is not an invocation. A bare slash is the picker, not a run. Show 
 removed, and changed skills as actionable errors with the draft intact. Provide an
 explicit Send as text option for prose that starts with a slash; do not silently
 reinterpret a failed invocation or dispatch its literal bytes to a command-aware CLI.
+For that explicit choice, use the protected, feature-gated
+`PUT /v1/conversations/{conversation_id}/literal-messages/{message_id}` with the
+original message UUID. An engine without this route must leave the text in the
+outbox for review, not retry it through the ordinary send route.
 
 Discover support using the version response's optional features list (Task 453 rule,
 no API version bump): missing or false support is unsupported, not a cue to guess.
 Use distinct protected routes for the catalog, proposal review and an idempotent
 typed invocation instead of new fields on a legacy message request that might silently
 ignore them. Only an authenticated composer request can invoke; model output, tools,
-schedule, memory, and browser content cannot. The invocation sends the message UUID,
+schedule, memory, and browser content cannot. For a new invocation the admission
+transaction also requires an owner conversation, not an engine-generated or
+scheduled conversation. The invocation sends the message UUID,
 conversation, selected opaque skill ID and observed revision, plus ordinary user text.
 Check existing UUID/request identity first. An identical replay returns its original run
 even after the catalog changes; conflicting request reuse returns a typed error.

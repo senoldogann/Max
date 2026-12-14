@@ -188,6 +188,12 @@ async def _exercise_skill_replay(tmp_path: Path) -> None:
         assert provider.seen[-1][-1] == "Next"
         assert not any("Organize short meeting notes." in text for text in provider.seen[-1])
 
+        # The persisted terminal event can arrive before the launcher's
+        # completion callback. Let that callback finish its legitimate wake
+        # before testing the separate, replay-only admission.
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while app.state.run_tasks:
+                await asyncio.sleep(0)
         # A retry cannot wake unrelated work held between owner sends.
         waiting = accept_chat_message(
             settings.database_path, chat_id, "Held unrelated draft", settings.provider, None
