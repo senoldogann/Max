@@ -33,6 +33,16 @@
         }
       }
     },
+    "About" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında"
+          }
+        }
+      }
+    },
     "Accessibility" : {
       "localizations" : {
         "tr" : {
@@ -1975,54 +1985,6 @@
         }
       }
     },
-    "What should I call you?" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What should I call you?"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sana nasıl hitap edeyim?"
-          }
-        }
-      }
-    },
-    "Max keeps this in Memory. You can change it there any time." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max keeps this in Memory. You can change it there any time."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max bunu Hafıza’da tutar. İstediğin zaman oradan değiştirebilirsin."
-          }
-        }
-      }
-    },
-    "Skip" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atla"
-          }
-        }
-      }
-    },
     "Allow camera access in Settings to scan the code on your Mac." : {
       "localizations" : {
         "en" : {
@@ -2087,16 +2049,6 @@
         }
       }
     },
-    "About" : {
-      "localizations" : {
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hakkında"
-          }
-        }
-      }
-    },
     "Chat options" : {
       "localizations" : {
         "en" : {
@@ -2109,6 +2061,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbet seçenekleri"
+          }
+        }
+      }
+    },
+    "What should I call you?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What should I call you?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sana nasıl hitap edeyim?"
+          }
+        }
+      }
+    },
+    "Max keeps this in Memory. You can change it there any time." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max keeps this in Memory. You can change it there any time."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bunu Hafıza’da tutar. İstediğin zaman oradan değiştirebilirsin."
+          }
+        }
+      }
+    },
+    "Skip" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atla"
           }
         }
       }
