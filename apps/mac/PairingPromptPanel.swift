@@ -74,7 +74,7 @@ private struct PairingPromptView: View {
     @State private var armed: Arm?
 
     private struct Arm: Hashable {
-        let request: PairingRequestIdentity
+        let device: PendingDevice
         let epoch: UUID
     }
 
@@ -93,7 +93,7 @@ private struct PairingPromptView: View {
     }
 
     private func question(for device: PendingDevice) -> some View {
-        let arm = Arm(request: device.requestIdentity, epoch: notifier.identityEpoch)
+        let arm = Arm(device: device, epoch: notifier.identityEpoch)
         return VStack(alignment: .leading, spacing: 10) {
             MaxIcon.smartphone.image
                 .renderingMode(.template)
@@ -163,6 +163,6 @@ private struct PairingPromptView: View {
     }
 
     private func answer(_ arm: Arm, allow: Bool) {
-        Task { await notifier.decide(request: arm.request, epoch: arm.epoch, allow: allow) }
+        Task { await notifier.decide(device: arm.device, epoch: arm.epoch, allow: allow) }
     }
 }

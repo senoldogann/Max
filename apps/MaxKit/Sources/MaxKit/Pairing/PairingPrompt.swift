@@ -57,15 +57,16 @@ public func applyPendingPairings(
     _ state: PairingPromptState, pending: [PendingDevice], now: Date = .now
 ) -> PairingPromptUpdate {
     let active = pending.filter { $0.expiresAt > now }
-    let pendingIDs = Set(active.map(\.requestIdentity))
+    let byRequest = Dictionary(active.map { ($0.requestIdentity, $0) }, uniquingKeysWith: { first, _ in first })
+    let pendingIDs = Set(byRequest.keys)
     var lapsed: [PendingDevice] = []
     var asking = state.asking
-    if let current = asking, !pendingIDs.contains(current.requestIdentity) {
-        lapsed.append(current)
-        asking = nil
+    if let current = asking {
+        asking = byRequest[current.requestIdentity]
+        if asking == nil { lapsed.append(current) }
     }
     lapsed.append(contentsOf: state.queue.filter { !pendingIDs.contains($0.requestIdentity) })
-    var queue = state.queue.filter { pendingIDs.contains($0.requestIdentity) }
+    var queue = state.queue.compactMap { byRequest[$0.requestIdentity] }
     // Retain a lapsed request until its original deadline, in case a
     // delayed poll repeats it. A different creation time remains distinct.
     var seen = state.seen.filter { pendingIDs.contains($0.key) || $0.value > now }
@@ -99,6 +100,27 @@ public func isPairingNoLongerPending(_ error: Error) -> Bool {
         return statusCode == 404
     }
     return false
+}
+
+/// The actions a read may authorize for a pairing prompt.
+public enum PairingAnswerRead: Equatable, Sendable {
+    case send
+    case lapsed
+    case drop
+}
+
+/// Recheck the exact visible request. An older response cannot authorize
+/// a decision or contradict a newer poll that still shows the request.
+public func pairingAnswerAfterRead(
+    displayed: PendingDevice, current: PendingDevice?, pending: [PendingDevice],
+    fresh: Bool, sameIdentity: Bool, now: Date
+) -> PairingAnswerRead {
+    guard sameIdentity else { return .drop }
+    guard displayed.expiresAt > now, let current else { return .lapsed }
+    guard current == displayed, fresh else { return .drop }
+    let matching = pending.filter { $0.requestIdentity == displayed.requestIdentity }
+    guard !matching.isEmpty else { return .lapsed }
+    return matching == [displayed] ? .send : .drop
 }
 
 /// The prompt after maxd settled one device, by the owner's answer or by

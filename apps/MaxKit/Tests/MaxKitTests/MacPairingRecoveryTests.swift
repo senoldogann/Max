@@ -113,7 +113,7 @@ final class MacPairingRecoveryTests: XCTestCase {
             let result = try await flow.deciding(
                 approvalID: "fixture-approval", allow: true, reason: "Fixture"
             ) { proof in
-                XCTAssertEqual(proof?.challengeID, "fixture-challenge")
+                XCTAssertEqual(proof?.challengeID, "fixture-challenge-1")
                 XCTAssertEqual(proof?.signature, "fixture-signature")
                 return "accepted"
             }
@@ -135,6 +135,143 @@ final class MacPairingRecoveryTests: XCTestCase {
                 XCTAssertEqual(error as? MaxClientError, .invalidResponse)
             }
         }
+
+        func testRevalidationStopsBeforeSigningWhenTheLocalRowChanges() async throws {
+            for change in ["id", "created", "key"] {
+                let (client, transport) = makeClient(scenario: "proof-sequence-change-\(change)")
+                defer { transport.invalidateAndCancel() }
+                let flow = try XCTUnwrap(DeviceProofFlow.liveMac(
+                    client: client, keyStore: existingKey(),
+                    signer: { _, _, _ in
+                        XCTFail("No Touch ID prompt after the local row changed")
+                        return "unexpected"
+                    }
+                ))
+                do {
+                    try await flow.deciding(approvalID: "fixture-approval", allow: true, reason: "Fixture") { _ in
+                        XCTFail("No Allow after the local row changed")
+                    }
+                    XCTFail("The renewed identity must be revalidated before signing (\(change))")
+                } catch {
+                    XCTAssertEqual(error as? DeviceProofFailure, .revoked, change)
+                }
+            }
+        }
+
+        func testRefusedProofRetriesWithAFreshChallengeForTheSameRow() async throws {
+            let (client, transport) = makeClient(scenario: "proof-sequence-retry")
+            defer { transport.invalidateAndCancel() }
+            let prompts = PromptCounter()
+            let sends = PromptCounter()
+            let flow = try XCTUnwrap(DeviceProofFlow.liveMac(
+                client: client, keyStore: existingKey(),
+                signer: { _, _, key in
+                    XCTAssertEqual(key, "cHVi")
+                    prompts.value.withLock { $0 += 1 }
+                    return "fixture-signature"
+                }
+            ))
+            let result = try await flow.deciding(
+                approvalID: "fixture-approval", allow: true, reason: "Fixture"
+            ) { proof in
+                let send = sends.value.withLock { $0 += 1; return $0 }
+                XCTAssertEqual(proof?.challengeID, "fixture-challenge-\(send)")
+                if send == 1 { throw Self.proofRefused }
+                return "accepted"
+            }
+            XCTAssertEqual(result, "accepted")
+            XCTAssertEqual(prompts.value.withLock { $0 }, 2)
+            XCTAssertEqual(sends.value.withLock { $0 }, 2)
+        }
+
+        func testRefusedProofDoesNotPromptAgainAfterIdentityChanges() async throws {
+            let (client, transport) = makeClient(scenario: "proof-sequence-retry-changed")
+            defer { transport.invalidateAndCancel() }
+            let prompts = PromptCounter()
+            let sends = PromptCounter()
+            let flow = try XCTUnwrap(DeviceProofFlow.liveMac(
+                client: client, keyStore: existingKey(),
+                signer: { _, _, _ in
+                    prompts.value.withLock { $0 += 1 }
+                    return "fixture-signature"
+                }
+            ))
+            do {
+                let _: Void = try await flow.deciding(
+                    approvalID: "fixture-approval", allow: true, reason: "Fixture"
+                ) { _ in
+                    sends.value.withLock { $0 += 1 }
+                    throw Self.proofRefused
+                }
+                XCTFail("The second attempt must not sign for a changed device")
+            } catch {
+                XCTAssertEqual(error as? DeviceProofFailure, .revoked)
+            }
+            XCTAssertEqual(prompts.value.withLock { $0 }, 1)
+            XCTAssertEqual(sends.value.withLock { $0 }, 1)
+        }
+
+        func testMacWithoutBiometricsIsUnsupported() async {
+            let keys = DeviceProofKeyStore(
+                readBlob: { .absent },
+                writeBlob: { _ in XCTFail("No key should be written"); return false },
+                deleteBlob: { XCTFail("No key should be deleted") },
+                loadBlob: { _ in XCTFail("No key should be loaded"); return .loaded(publicKey: "") },
+                makeKey: { nil }
+            )
+            let result = await enroll(scenario: "unsupported", keyStore: keys)
+            XCTAssertEqual(result, .unsupported)
+        }
+
+        func testMissingEnrollmentRouteKeepsTheLocalKey() async {
+            let result = await enroll(scenario: "old-engine", keyStore: existingKey())
+            XCTAssertEqual(result, .engineTooOld)
+        }
+
+        func testLockedKeychainDoesNotCreateOrDiscardAKey() async throws {
+            let (client, transport) = makeClient(scenario: "locked")
+            defer { transport.invalidateAndCancel() }
+            let keys = DeviceProofKeyStore(
+                readBlob: { .locked },
+                writeBlob: { _ in XCTFail("Locked key must not be overwritten"); return false },
+                deleteBlob: { XCTFail("Locked key must not be removed") },
+                loadBlob: { _ in XCTFail("Locked key must not be loaded"); return .loaded(publicKey: "") },
+                makeKey: { XCTFail("Locked key must not be replaced"); return nil }
+            )
+            let mac = try XCTUnwrap(MacProofSession(client: client, keyStore: keys))
+            do {
+                _ = try await mac.enroll()
+                XCTFail("A locked key cannot enroll")
+            } catch {
+                XCTAssertEqual(error as? DeviceProofFailure, .deviceLocked)
+            }
+        }
+
+        func testInvalidatedKeyIsReplacedBeforeEnrollment() async {
+            let removed = PromptCounter()
+            let stored = PromptCounter()
+            let keys = DeviceProofKeyStore(
+                readBlob: { .found(Data([1])) },
+                writeBlob: { bytes in
+                    XCTAssertEqual(bytes, Data([2]))
+                    XCTAssertEqual(removed.value.withLock { $0 }, 1)
+                    stored.value.withLock { $0 += 1 }
+                    return true
+                },
+                deleteBlob: { removed.value.withLock { $0 += 1 } },
+                loadBlob: { _ in
+                    .failed(DeviceProofKeyErrorOutcome(failure: .biometricChanged, deletesKey: true))
+                },
+                makeKey: { DeviceProofCreatedKey(publicKey: "bmV3", blob: Data([2])) }
+            )
+            let result = await enroll(scenario: "recreated", keyStore: keys)
+            XCTAssertEqual(result, .enrolled)
+            XCTAssertEqual(stored.value.withLock { $0 }, 1)
+        }
+
+        private nonisolated static let proofRefused = MaxClientError.http(
+            statusCode: 403, body: #"{"detail":{"code":"needs_device_proof","error":"Fixture"}}"#
+        )
 
         private func enroll(scenario: String, keyStore: DeviceProofKeyStore) async -> MacProofEnrollment {
             let (client, transport) = makeClient(scenario: scenario)
@@ -171,7 +308,12 @@ final class MacPairingRecoveryTests: XCTestCase {
     }
 
     private final class RenewedLocalIdentityEngine: URLProtocol {
-        private static let enrolled = Mutex<Set<String>>([])
+        private struct ProofProgress {
+            var readsAfterEnrollment = 0
+            var challenges = 0
+        }
+
+        private static let enrolled = Mutex<[String: ProofProgress]>([:])
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -182,38 +324,67 @@ final class MacPairingRecoveryTests: XCTestCase {
             let token = request.value(forHTTPHeaderField: "Authorization") ?? ""
             let paired = token.hasPrefix("Bearer fixture-paired-")
             let proofSequence = token.hasPrefix("Bearer fixture-proof-sequence-")
-            let body: String
-            switch (request.httpMethod, path) {
-            case ("GET", "/v1/devices"):
-                let kind = paired ? "paired" : "local"
-                let enrolled = Self.enrolled.withLock { $0.contains(token) }
-                body = """
-                    [{"id":9,"name":"Fixture Mac","kind":"\(kind)","created_at":"2026-12-14T20:00:00Z",\
-                    "last_seen_at":null,"current":true,"proof_key":\(enrolled)}]
-                    """
-            case ("PUT", "/v1/devices/self/proof-key"):
-                XCTAssertFalse(paired, "Must not enroll through a paired client")
-                let wire = try? JSONDecoder().decode([String: String].self, from: HeldEngine.body(of: request))
-                XCTAssertEqual(wire, ["proof_public_key": "cHVi"])
-                if proofSequence { _ = Self.enrolled.withLock { $0.insert(token) } }
-                body = token.hasPrefix("Bearer fixture-no-receipt-") ? #"{"ok":false}"# : #"{"ok":true}"#
-            case ("POST", "/v1/policy/challenges") where proofSequence:
-                XCTAssertTrue(Self.enrolled.withLock { $0.contains(token) })
-                body = """
-                    {"challenge_id":"fixture-challenge","nonce":"fixture-nonce","expires_at":"2030-01-01T10:00:00Z"}
-                    """
-            default:
-                XCTFail("Unexpected request: \(request.httpMethod ?? "") \(path ?? "")")
-                client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
-                return
-            }
+            let (status, body) = answer(
+                method: request.httpMethod, path: path, token: token,
+                paired: paired, proofSequence: proofSequence
+            )
             let response = HTTPURLResponse(
-                url: request.url!, statusCode: 200, httpVersion: nil,
+                url: request.url!, statusCode: status, httpVersion: nil,
                 headerFields: ["Content-Type": "application/json"]
             )!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: Data(body.utf8))
             client?.urlProtocolDidFinishLoading(self)
+        }
+
+        private func answer(
+            method: String?, path: String?, token: String, paired: Bool, proofSequence: Bool
+        ) -> (Int, String) {
+            switch (method, path) {
+            case ("GET", "/v1/devices"):
+                return (200, Self.deviceRow(token: token, paired: paired))
+            case ("PUT", "/v1/devices/self/proof-key"):
+                XCTAssertFalse(paired, "Must not enroll through a paired client")
+                XCTAssertFalse(token.contains("fixture-unsupported-") || token.contains("fixture-locked-"))
+                let wire = try? JSONDecoder().decode([String: String].self, from: HeldEngine.body(of: request))
+                let expectedKey = token.contains("fixture-recreated-") ? "bmV3" : "cHVi"
+                XCTAssertEqual(wire, ["proof_public_key": expectedKey])
+                if token.contains("fixture-old-engine-") { return (404, #"{"detail":"not found"}"#) }
+                if proofSequence { Self.enrolled.withLock { $0[token] = ProofProgress() } }
+                return (200, token.contains("fixture-no-receipt-") ? #"{"ok":false}"# : #"{"ok":true}"#)
+            case ("POST", "/v1/policy/challenges") where proofSequence:
+                let challenge = Self.enrolled.withLock { values -> Int in
+                    guard var progress = values[token] else { return 0 }
+                    progress.challenges += 1
+                    values[token] = progress
+                    return progress.challenges
+                }
+                XCTAssertGreaterThan(challenge, 0)
+                return (200, """
+                    {"challenge_id":"fixture-challenge-\(challenge)","nonce":"fixture-nonce-\(challenge)",
+                    "expires_at":"2030-01-01T10:00:00Z"}
+                    """)
+            default:
+                XCTFail("Unexpected request: \(method ?? "") \(path ?? "")")
+                return (500, "{}")
+            }
+        }
+
+        private static func deviceRow(token: String, paired: Bool) -> String {
+            let reads = enrolled.withLock { values -> Int in
+                guard var progress = values[token] else { return 0 }
+                progress.readsAfterEnrollment += 1
+                values[token] = progress
+                return progress.readsAfterEnrollment
+            }
+            let kind = paired ? "paired" : "local"
+            let id = (reads > 0 && token.contains("change-id")) ||
+                (reads > 1 && token.contains("retry-changed")) ? 10 : 9
+            let day = reads > 0 && token.contains("change-created") ? 15 : 14
+            let hasKey = reads > 0 && !token.contains("change-key")
+            return """
+                [{"id":\(id),"name":"Fixture Mac","kind":"\(kind)","created_at":"2026-12-\(day)T20:00:00Z",                "last_seen_at":null,"current":true,"proof_key":\(hasKey)}]
+                """
         }
     }
 #endif

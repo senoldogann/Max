@@ -1,6 +1,7 @@
 #if os(macOS)
     import CryptoKit
     import Foundation
+    import OSLog
 
     /// The public key submitted by this authenticated local device.
     struct MacProofBinding: Sendable {
@@ -11,6 +12,7 @@
 
     /// The Mac never prepares or repairs a proof key through a paired client.
     struct MacProofSession: Sendable {
+        private static let logger = Logger(subsystem: "dev.senoldogan.max", category: "device-proof")
         typealias Signer = @Sendable (Data, String, String) async throws -> String
 
         private let client: MaxClient
@@ -36,7 +38,7 @@
             try Task.checkCancellation()
             return try await MacEnrollmentCoordinator.shared.enroll(scope: scope) {
                 let current = try await localDevice()
-                guard let key = keyStore.publicKeyForPairing() else {
+                guard let key = keyStore.keyForEnrollment() else {
                     switch keyStore.keyPresence() {
                     case .locked: throw DeviceProofFailure.deviceLocked
                     case .present: throw DeviceProofFailure.unenrolled
@@ -45,8 +47,13 @@
                 }
                 // A failed or lost response says nothing about whether maxd
                 // stored the public key. Keep the local half for a later retry.
-                try await client.enrollProofKey(publicKey: key)
-                return MacProofBinding(deviceID: current.id, createdAt: current.createdAt, publicKey: key)
+                if key.replaced || (key.created && current.proofKey) {
+                    Self.logger.info("Recreated proof key for device \(current.id, privacy: .public)")
+                }
+                try await client.enrollProofKey(publicKey: key.publicKey)
+                return MacProofBinding(
+                    deviceID: current.id, createdAt: current.createdAt, publicKey: key.publicKey
+                )
             }
         }
 

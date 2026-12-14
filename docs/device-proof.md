@@ -27,7 +27,11 @@ row still has a proof key. A second prompt after proof refusal also requires tha
 action. For an explicit Allow or secret save, a Mac that has a local proof key does not first try a bearer-only write,
 even when the daemon has just renewed its local identity. Paired iPhone behavior is unchanged.
 
-Re-enrollment after a biometric change: `.biometryCurrentSet` invalidates the key, so the device can no longer sign. The app detects the invalid key, deletes the local key reference, and the device is unenrolled until it re-pairs (remove + re-pair). Reinstall, restore, or migration to new hardware also leaves the key unusable (`ThisDeviceOnly`, like the pairing token): re-pair, same as a biometric change. Signing needs an unlocked device. On re-pair maxd creates a new device row; the old row stays revoked.
+Re-enrollment after a biometric change: `.biometryCurrentSet` invalidates the key, so the device cannot sign.
+Once Max confirms the key is invalid, the Mac recreates and enrolls it through the local-owner route. The iPhone
+must be removed and paired again. Reinstall, restore, or migration to new hardware may also leave a device key
+unusable (`ThisDeviceOnly`, like the pairing token). Signing needs an unlocked device. On re-pair maxd creates
+a new device row; the old row stays revoked.
 
 Device removal revokes the key: DELETE /v1/devices/{id} sets `revoked_at` and clears the stored public key in the same transaction; the old row is kept, revoked. A removed device's bearer is already dead (401); its proof key dies with it. Re-pairing after removal creates a new device row with a fresh key. Rotating the local token (`replace_local_token`) and retiring other local rows (`revoke_other_locals`) clear the key the same way, so a rotated local identity never keeps the old key.
 

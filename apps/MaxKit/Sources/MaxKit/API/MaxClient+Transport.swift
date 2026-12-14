@@ -102,9 +102,9 @@ extension MaxClient {
         let method = request.httpMethod ?? "GET"
         let started = ContinuousClock.now
         do {
-            let sameEndpoint = Self.bindsDeviceEndpoint(method: method, path: path)
-            let delegate = sameEndpoint ? DeviceEndpointRedirectGuard() : nil
-            let (data, response) = try await session.data(for: request, delegate: delegate)
+            let (data, response) = try await session.data(
+                for: request, delegate: DeviceEndpointRedirectGuard()
+            )
             let milliseconds = Self.milliseconds(since: started)
             guard let http = response as? HTTPURLResponse else {
                 await recordHTTP(
@@ -123,11 +123,9 @@ extension MaxClient {
                     milliseconds: milliseconds, errorCode: nil, requestID: requestID
                 )
             }
-            // Pairing state and self-removal receipts belong to the
-            // requested Mac, not to an endpoint reached by a redirect.
-            if sameEndpoint {
-                guard http.url == request.url else { throw MaxClientError.invalidResponse }
-            }
+            // All REST requests carry this device's bearer. A response
+            // from a different URL proves nothing about the intended device.
+            guard http.url == request.url else { throw MaxClientError.invalidResponse }
             try check(response: response, body: data, requestedURL: request.url)
             return data
         } catch let error as URLError where error.code == .cancelled {
@@ -153,13 +151,6 @@ extension MaxClient {
             }
             throw error
         }
-    }
-
-    private static func bindsDeviceEndpoint(method: String, path: String) -> Bool {
-        path == "v1/version" || path == "v1/devices" || path == "v1/devices/self/proof-key"
-            || path == "v1/policy/challenges"
-            || path == "v1/pairing" || path.hasPrefix("v1/pairing/pending")
-            || (method == "DELETE" && path.hasPrefix("v1/devices/"))
     }
 
     /// One `http` event in the trail.
@@ -264,7 +255,7 @@ extension MaxClient {
 
 /// With a redirect, the response cannot attest to the requested device
 /// endpoint. Do not send the redirected request in the first place.
-private final class DeviceEndpointRedirectGuard: NSObject, URLSessionTaskDelegate {
+final class DeviceEndpointRedirectGuard: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse,

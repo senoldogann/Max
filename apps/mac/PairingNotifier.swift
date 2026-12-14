@@ -63,11 +63,17 @@ final class PairingNotifier {
 
     /// Recheck that the displayed request still belongs to the same local
     /// identity before answering. A replacement needs its own owner click.
-    func decide(request: PairingRequestIdentity, epoch: UUID, allow: Bool) async {
-        guard deciding == nil, epoch == identityEpoch,
-            let device = pairingAnswerTarget(prompt, request: request),
-            let boundClient = promptClient
-        else { return }
+    func decide(device: PendingDevice, epoch: UUID, allow: Bool) async {
+        let request = device.requestIdentity
+        guard deciding == nil, epoch == identityEpoch, let boundClient = promptClient else { return }
+        guard let current = pairingAnswerTarget(prompt, request: request) else {
+            if !prompt.queue.contains(where: { $0.requestIdentity == request }) {
+                reportGone([device])
+                refreshPanel()
+            }
+            return
+        }
+        guard current == device else { return }
         deciding = request
         defer { if epoch == identityEpoch { deciding = nil } }
         let client: MaxClient
@@ -76,7 +82,7 @@ final class PairingNotifier {
             else { return }
             client = current
         } catch {
-            reportUnsentAnswer(device, epoch: epoch, reason: ownerFacingErrorText(for: error))
+            reportUnsentAnswer(device, epoch: epoch, error: error, possiblySent: false)
             return
         }
         do {
@@ -91,7 +97,7 @@ final class PairingNotifier {
             unconfirmed.remove(request)
             prompt = settlePairingPrompt(prompt, request: request)
         } catch {
-            reportUnsentAnswer(device, epoch: epoch, reason: ownerFacingErrorText(for: error))
+            reportUnsentAnswer(device, epoch: epoch, error: error, possiblySent: true)
             return
         }
         refreshPanel()
@@ -107,13 +113,27 @@ final class PairingNotifier {
         nextRead += 1
         let read = nextRead
         let pending = try await client.pendingPairings()
-        guard epoch == identityEpoch, read >= appliedRead,
-            pairingAnswerTarget(prompt, request: device.requestIdentity) == device
-        else { return nil }
-        appliedRead = read
-        guard pending.contains(device), device.expiresAt > .now else {
+        let fresh = read >= appliedRead
+        let sameIdentity = epoch == identityEpoch
+        let outcome = pairingAnswerAfterRead(
+            displayed: device, current: pairingAnswerTarget(prompt, request: device.requestIdentity),
+            pending: pending, fresh: fresh, sameIdentity: sameIdentity, now: .now
+        )
+        guard sameIdentity else { return nil }
+        if fresh {
+            appliedRead = read
             applyPoll(pending)
+        }
+        switch outcome {
+        case .drop:
             return nil
+        case .lapsed:
+            reportGone([device])
+            prompt = settlePairingPrompt(prompt, request: device.requestIdentity)
+            refreshPanel()
+            return nil
+        case .send:
+            break
         }
         guard let current = connectedClient(refresh: true) else {
             throw URLError(.cannotConnectToHost)
@@ -121,11 +141,13 @@ final class PairingNotifier {
         return current.usesSameDevice(as: client) && epoch == identityEpoch ? client : nil
     }
 
-    private func reportUnsentAnswer(_ device: PendingDevice, epoch: UUID, reason: String) {
+    private func reportUnsentAnswer(
+        _ device: PendingDevice, epoch: UUID, error: Error, possiblySent: Bool
+    ) {
         guard epoch == identityEpoch else { return }
         let request = device.requestIdentity
-        replaceNotices(for: [request], with: unsentNotice(device, reason: reason))
-        unconfirmed.insert(request)
+        replaceNotices(for: [request], with: unsentNotice(device, reason: ownerFacingErrorText(for: error)))
+        if possiblySent { unconfirmed.insert(request) }
         refreshPanel()
     }
 
@@ -193,7 +215,6 @@ final class PairingNotifier {
     private func resetPrompt() {
         identityEpoch = UUID()
         prompt = .empty
-        notices = []
         deciding = nil
         unconfirmed = []
         failedPolls = 0
@@ -210,8 +231,10 @@ final class PairingNotifier {
         for device in uncertain {
             replaceNotices(for: [device.requestIdentity], with: uncertainNotice(device))
         }
-        if !lapsed.isEmpty {
-            notices.append(lapsedNotice(lapsed))
+        let alreadyReported = Set(notices.filter { $0.kind != .unsent }.flatMap(\.requests))
+        let newLapses = lapsed.filter { !alreadyReported.contains($0.requestIdentity) }
+        if !newLapses.isEmpty {
+            replaceNotices(for: Set(newLapses.map(\.requestIdentity)), with: lapsedNotice(newLapses))
         }
     }
 
@@ -294,7 +317,9 @@ struct PairingNotice: Identifiable, Equatable {
     /// delegate leaves them alone.
     static let notificationCategory = "pairing-asking"
 
+    enum Kind: Equatable { case lapsed, unsent, uncertain }
     let id = UUID()
+    let kind: Kind
     let requests: Set<PairingRequestIdentity>
     let text: String
 }
@@ -308,6 +333,7 @@ private struct PairingPanelContent: Equatable {
 /// The notice for an answer that may not have reached maxd.
 private func unsentNotice(_ device: PendingDevice, reason: String) -> PairingNotice {
     PairingNotice(
+        kind: .unsent,
         requests: [device.requestIdentity],
         text: String(
             format: String(localized: "Your answer for “%@” may not have reached Max: %@"),
@@ -320,6 +346,7 @@ private func unsentNotice(_ device: PendingDevice, reason: String) -> PairingNot
 /// may or may not have arrived.
 private func uncertainNotice(_ device: PendingDevice) -> PairingNotice {
     PairingNotice(
+        kind: .uncertain,
         requests: [device.requestIdentity],
         text: String(
             format: String(
@@ -335,6 +362,7 @@ private func uncertainNotice(_ device: PendingDevice) -> PairingNotice {
 private func lapsedNotice(_ devices: [PendingDevice]) -> PairingNotice {
     let names = devices.map { "“\($0.name)”" }.formatted(.list(type: .and))
     return PairingNotice(
+        kind: .lapsed,
         requests: Set(devices.map(\.requestIdentity)),
         text: String(
             format: String(

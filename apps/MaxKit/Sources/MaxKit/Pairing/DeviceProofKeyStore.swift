@@ -96,15 +96,22 @@ public struct DeviceProofKeyStore: Sendable {
     /// kept and nil answered, so pairing never replaces an enrolled
     /// key it could not inspect. The device then cannot loosen.
     public func publicKeyForPairing() -> String? {
+        keyForEnrollment()?.publicKey
+    }
+
+    /// The public key, and whether it replaced a definitively invalid blob.
+    func keyForEnrollment() -> (publicKey: String, created: Bool, replaced: Bool)? {
         Self.lock.lock()
         defer { Self.lock.unlock() }
+        var replaced = false
         switch readBlob() {
         case .found(let blob):
             switch loadBlob(blob) {
             case .loaded(let publicKey):
-                return publicKey
+                return (publicKey, false, false)
             case .failed(let outcome) where outcome.deletesKey:
                 deleteBlob()
+                replaced = true
             case .failed:
                 return nil
             }
@@ -116,7 +123,7 @@ public struct DeviceProofKeyStore: Sendable {
         guard let created = makeKey(), writeBlob(created.blob) else {
             return nil
         }
-        return created.publicKey
+        return (created.publicKey, true, replaced)
     }
 
     /// Whether a key blob is stored, distinguishing a locked device
