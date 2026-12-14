@@ -117,7 +117,8 @@ def test_nested_edit_dirties_ancestors_but_not_sibling_scopes() -> None:
     before, refs = view_of(_nested("Old"))
     after, _ = view_of(_nested("New"), refs)
     dirty = changed_scopes(before.scopes, after.scopes)
-    assert dirty == {10, 11}
+    assert dirty.own == {11}
+    assert dirty.with_ancestors == {10, 11}
     assert not can_carry(refs.by_key[13], before.scopes, after.scopes, dirty)
     assert can_carry(refs.by_key[15], before.scopes, after.scopes, dirty)
 
@@ -130,12 +131,13 @@ def test_scope_does_not_fingerprint_secure_text_or_carry_an_incomplete_scope() -
     after, _ = view_of(replace(scope, children=(replace(secret, value="Secure fixture B"),)), refs)
     assert before.scopes == after.scopes
     cut, _ = build_view(scope, replace(ViewLimits(), max_depth=0), refs)
-    assert changed_scopes(cut.scopes, cut.scopes) == {2}
-    assert not can_carry(refs.by_key[2], cut.scopes, cut.scopes, frozenset({2}))
+    incomplete = changed_scopes(cut.scopes, cut.scopes)
+    assert incomplete.own == incomplete.with_ancestors == {2}
+    assert not can_carry(refs.by_key[2], cut.scopes, cut.scopes, incomplete)
 
 
-def test_size_only_content_is_not_evidence_a_scope_stayed_unchanged() -> None:
-    """Task 396: equal-length oversized text cannot certify stale refs."""
+def test_equal_length_long_text_edit_changes_its_scope() -> None:
+    """Task 396: a changed long value cannot carry refs on its length alone."""
     content = AxNode("AXStaticText", 2, value="X" * 4001)
     scope = AxNode("AXList", 1, children=(content, AxNode("AXButton", 3, title="Action")))
     before, refs = view_of(scope)
@@ -143,7 +145,7 @@ def test_size_only_content_is_not_evidence_a_scope_stayed_unchanged() -> None:
         replace(scope, children=(replace(content, value="Y" * 4001), scope.children[1])), refs
     )
     dirty = changed_scopes(before.scopes, after.scopes)
-    assert dirty == {1}
+    assert dirty.own == dirty.with_ancestors == {1}
     assert not can_carry(refs.by_key[3], before.scopes, after.scopes, dirty)
 
 

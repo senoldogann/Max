@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from maxd.desktop.view.nodes import AxNode
 
-CONTAINER_ROLES = frozenset(
+CONTAINER_ROLES: frozenset[str] = frozenset(
     {"AXList", "AXTable", "AXOutline", "AXGrid", "AXBrowser", "AXScrollArea"}
 )
 
@@ -35,10 +35,10 @@ class ScopeSurvey:
         self._hashes: dict[int, blake2b] = {}
         self._parents: dict[int, int | None] = {}
         self._incomplete: set[int] = set()
-        self.by_ref: dict[int, int | None] = {}
+        self._by_ref: dict[int, int | None] = {}
 
     def observe(
-        self, node: "AxNode", parent: int | None, scope: int | None, label: str, value: str
+        self, node: "AxNode", parent: int | None, scope: int | None, label: str, value: str | bytes
     ) -> int | None:
         if scope is None and node.role not in CONTAINER_ROLES:
             return None
@@ -54,13 +54,16 @@ class ScopeSurvey:
             return node.key
         return scope
 
+    def observe_ref(self, ref: int, scope: int | None) -> None:
+        self._by_ref[ref] = scope
+
     def incomplete(self, scope: int | None) -> None:
         if scope is not None:
             self._incomplete.add(scope)
 
     def finish(self) -> ScopeIndex:
         return ScopeIndex(
-            MappingProxyType(self.by_ref),
+            MappingProxyType(self._by_ref),
             MappingProxyType(
                 {
                     key: ScopeStamp(
@@ -72,15 +75,22 @@ class ScopeSurvey:
         )
 
 
-def changed_scopes(before: ScopeIndex, after: ScopeIndex) -> frozenset[int]:
+@dataclass(frozen=True, slots=True)
+class ScopeChanges:
+    own: frozenset[int]
+    with_ancestors: frozenset[int]
+
+
+def changed_scopes(before: ScopeIndex, after: ScopeIndex) -> ScopeChanges:
     """Collect dirty scopes and both ancestor chains of moved or removed scopes."""
-    pending = [
+    own = frozenset(
         key
         for key in before.stamps.keys() | after.stamps.keys()
         if before.stamps.get(key) != after.stamps.get(key)
         or not before.stamps[key].complete
         or not after.stamps[key].complete
-    ]
+    )
+    pending = list(own)
     dirty: set[int] = set()
     while pending:
         key = pending.pop()
@@ -91,15 +101,22 @@ def changed_scopes(before: ScopeIndex, after: ScopeIndex) -> frozenset[int]:
             entry = stamps.get(key)
             if entry is not None and entry.parent is not None:
                 pending.append(entry.parent)
-    return frozenset(dirty)
+    return ScopeChanges(own, frozenset(dirty))
 
 
-def can_carry(ref: int, before: ScopeIndex, after: ScopeIndex, dirty: frozenset[int]) -> bool:
+def can_carry(ref: int, before: ScopeIndex, after: ScopeIndex, changes: ScopeChanges) -> bool:
     if ref not in before.by_ref or ref not in after.by_ref:
         return False
     scope = after.by_ref[ref]
     if before.by_ref[ref] != scope:
         return False
-    return scope is None or (
-        scope in before.stamps and scope in after.stamps and scope not in dirty
-    )
+    if scope is not None and scope in changes.with_ancestors:
+        return False
+    # Propagated dirtiness affects refs in that scope itself, not clean siblings.
+    # An ancestor's own change, however, can change what its nested controls act on.
+    while scope is not None:
+        stamp = after.stamps.get(scope)
+        if stamp is None or scope not in before.stamps or scope in changes.own:
+            return False
+        scope = stamp.parent
+    return True

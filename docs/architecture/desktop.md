@@ -36,12 +36,18 @@
   if its element is still present and either outside all containers in both reads, or in the same
   unchanged list, table, outline, grid, browser or scroll area. This uses the raw accessibility tree:
   a pruned scroll area still owns its hover toolbar, and changes in nested areas also dirty their
-  enclosing areas. An unknown scope cannot carry a ref. A diff never crosses runs or windows.
+  enclosing areas. An outer area's own change also withdraws omitted refs in its nested areas;
+  a change propagated up from one nested area does not withdraw refs in its unchanged siblings.
+  Text values over 4,000 characters are counted for display but fingerprinted privately for scope
+  comparison. Secure field and protected dialog values are excluded. The bounded view walk does not
+  descend beyond 40 levels. A scope with unseen descendants at that cutoff is incomplete and cannot
+  carry refs. A diff never crosses runs or windows.
 
   Acting on a withdrawn ref returns “Look again.” The next look at that window shows a fresh full
   view or skeleton once, even if the screen keeps changing. An unchanged repeat look also refreshes
-  when withdrawn refs remain. Otherwise changing views still get short diffs, and the marker gives
-  the new withdrawal count when there is room. Expansion issues only what it prints. A control
+  when it would withdraw refs itself or refs withdrawn by a prior look remain. Otherwise changing
+  views still get short diffs, and the marker gives the new withdrawal count when there is room.
+  Expansion issues only what it prints. A control
   outside the outermost container, such as a true window toolbar button, can still act on the
   window or its selection; the marker says the selection is not shown.
   The presentation rules are pure functions in

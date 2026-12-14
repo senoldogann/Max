@@ -8,6 +8,7 @@ emit no line of their own but their children keep the parent's indent.
 """
 
 from dataclasses import dataclass
+from hashlib import blake2b
 from types import MappingProxyType
 
 from maxd.desktop.view.nodes import (
@@ -18,7 +19,7 @@ from maxd.desktop.view.nodes import (
     ViewLimits,
     ViewNode,
 )
-from maxd.desktop.view.scopes import ScopeSurvey
+from maxd.desktop.view.scopes import CONTAINER_ROLES, ScopeSurvey
 
 _TEXT_ROLES: frozenset[str] = frozenset(
     {
@@ -142,14 +143,15 @@ def value_of(node: AxNode) -> str:
     return clean(node.value)
 
 
-def _value_only_counted(node: AxNode) -> bool:
-    # Same-size edits to hidden large content cannot be verified from its count.
-    return (
-        not node.secure()
-        and node.role in _TEXT_ROLES
-        and isinstance(node.value, str)
-        and len(node.value) > _LARGE_TEXT_CHARS
-    )
+def _scope_value(node: AxNode, value: str) -> str | bytes:
+    # The native adapter omits both secure-field and protected-dialog values.
+    if node.secure() or node.subrole == "AXSystemDialog":
+        return ""
+    raw = node.value
+    if node.role in _TEXT_ROLES and isinstance(raw, str) and len(raw) > _LARGE_TEXT_CHARS:
+        # Keep the display count-only, but detect edits even when the length is unchanged.
+        return blake2b(raw.encode("utf-8", errors="surrogatepass"), digest_size=16).digest()
+    return value
 
 
 def _emits(node: AxNode, label: str, value: str) -> bool:
@@ -218,9 +220,15 @@ def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[Deskto
             continue
         label: str = label_of(node)
         value: str = value_of(node)
-        scope = survey.observe(node, pending.parent, pending.scope, label, value)
-        if _value_only_counted(node):
-            survey.incomplete(scope)
+        scope = survey.observe(
+            node,
+            pending.parent,
+            pending.scope,
+            label,
+            _scope_value(node, value)
+            if pending.scope is not None or node.role in CONTAINER_ROLES
+            else value,
+        )
         seen[node.key] = scope
         indent: int = pending.indent
         if _emits(node, label, value):
@@ -229,7 +237,7 @@ def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[Deskto
                 ref = next_ref
                 by_key[node.key] = ref
                 next_ref += 1
-            survey.by_ref[ref] = scope
+            survey.observe_ref(ref, scope)
             nodes.append(_view_node(node, ref, indent, label, value))
             indent += 1
         if pending.depth < limits.max_depth:

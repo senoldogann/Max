@@ -210,12 +210,11 @@ class DesktopService:
             previous_regions if same_window else frozenset(),
         )
         if same_window:
+            withdrawn |= presentation.withdrawn
             if presentation.kind == "diff" and not presentation.has_changes and withdrawn:
                 presentation = present(view, None, False, frozenset(), frozenset())
             still_present = {f"a{node.ref}" for node in view.nodes}
-            self._withdrawn = (set(withdrawn | presentation.withdrawn) & still_present) - (
-                presentation.issued
-            )
+            self._withdrawn = (set(withdrawn) & still_present) - presentation.issued
         self._snapshot, self._view = snapshot, view
         self._issued = set(presentation.issued)
         self._expandable = set(presentation.expandable)
