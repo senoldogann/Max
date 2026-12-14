@@ -73,19 +73,26 @@ On success the engine, in this order:
 
 1. stops every run in flight (`POST /v1/runs/stop` semantics),
 2. revokes every paired device — pending pairings included — and clears its proof key and push token,
-3. deletes the rows in `secret_requests`, `approvals`, `policy_challenges`, `problem_report_admissions`,
-   `problem_reports`, `run_events`, `attachments`, `messages`, `runs`, `conversations`, `schedules` and
-   `goals` — a sub-goal before its parent — in that order, in one transaction with the proof check,
+3. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
+   `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
+   `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `attachments`,
+   `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
+   order, in one transaction with the proof check, under `secure_delete`; then VACUUMs the store and
+   truncates its WAL, so no erased text stays in freed pages or old WAL frames (a busy store is logged,
+   not failed),
 4. resets the permission policy to Inherit in every category and bumps its revision, so an older app's
    stale `If-Match` is refused rather than replayed,
 5. deletes `ideas.json`, `memory-backups/`, `reports/`, `backups/`, `chrome-profile/`, `attachments/`,
    `runs/`, `workspace/`, `browser-actions/`, `browser-tabs.json`, every `database-replaced-*/` (the
-   installer's copy of the old store), `SOUL.md` and `MEMORY.md`, plus any stale `.system-prompt-*.txt` a
-   crashed run left. A symlink is unlinked, never followed, so nothing outside the data dir is touched,
+   installer's copy of the old store), `SOUL.md` and `MEMORY.md`, the temp copies a crashed write of
+   those or of `ideas.json` left (`.SOUL.md.*.tmp`, `.MEMORY.md.*.tmp`, `.ideas-*.tmp`), plus any stale
+   `.system-prompt-*.txt` a crashed run left. A symlink is unlinked, never followed, so nothing outside the data dir is touched,
 6. seeds SOUL.md and MEMORY.md again from the shipped templates, so Max still starts.
 
 What stays is deliberate: `settings.json` (provider, model, tailnet address, APNs ids) and the Mac's local
-credential, so Max keeps running and the Mac app stays connected. The phone is unpaired and returns to
+credential, so Max keeps running and the Mac app stays connected. So do the scheduler-wide hold
+(`scheduler_state`), the attachment upload rate-limit rows (`attachment_admissions`), the local device's
+row, and the logs outside the data dir (`~/Library/Logs/Max`). The phone is unpaired and returns to
 pairing on its own.
 
 The vault (`docs/vault.md`) is not part of the erase yet: it has no route and nothing writes to it today.

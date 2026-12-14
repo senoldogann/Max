@@ -25,17 +25,27 @@ from maxd.private_data import remove_stale_system_prompt_files
 from maxd.settings import Settings
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, verify_and_consume_proof
+from maxd.store.memory_blanking import checkpoint
 from maxd.store.tokens import Device
 
 logger = logging.getLogger(__name__)
 
 #: Deleted in this order, so every foreign key is already gone: a row that
-#: points at a run, a message or a conversation goes before it (secret_requests
-#: and run_events at their run, attachments at its message and its chat), and a
-#: sub-goal goes before its parent, because goals.parent_id is ON DELETE
-#: RESTRICT.
+#: points at a run, a message or a conversation goes before it (secret_requests,
+#: run_resumes, skill proposals and invocations and run_events at their run,
+#: attachments at its message and its chat), a skill's revisions go before the
+#: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
+#: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
+#: rows hold the entries' text.
 ERASE_TABLES: tuple[str, ...] = (
     "secret_requests",
+    "run_resumes",
+    "skill_proposals",
+    "skill_invocations",
+    "skill_revisions",
+    "saved_skills",
+    "memory_changes",
+    "memory_tombstones",
     "approvals",
     "policy_challenges",
     "problem_report_admissions",
@@ -64,6 +74,11 @@ ERASE_PATHS: tuple[str, ...] = (
     "database-replaced-*",
     "SOUL.md",
     "MEMORY.md",
+    # Temp copies a crashed atomic write left beside SOUL.md, MEMORY.md and
+    # ideas.json; settings.json's own temp copy stays with the settings.
+    ".SOUL.md.*.tmp",
+    ".MEMORY.md.*.tmp",
+    ".ideas-*.tmp",
 )
 #: The word either app asks the owner to type before an erase can run.
 ERASE_CONFIRMATION = "erase"
@@ -128,6 +143,21 @@ def _delete_rows(connection: sqlite3.Connection) -> int:
     return removed
 
 
+def _scrub_store(connection: sqlite3.Connection) -> None:
+    """Leave no erased text in the store's files.
+
+    The erase deletes under ``secure_delete``, so the pages it frees are
+    zeroed; VACUUM rebuilds the file without the pages older deletes freed,
+    and the WAL truncate drops the frames that still held the rows. A busy
+    store is logged, not failed: the rows are already gone.
+    """
+    try:
+        connection.execute("VACUUM")
+    except sqlite3.OperationalError:
+        logger.warning("erase_vacuum_busy")
+    checkpoint(connection)
+
+
 def _remove_tree(path: Path) -> None:
     if path.is_symlink() or not path.is_dir():
         path.unlink()
@@ -179,6 +209,7 @@ def erase_max(settings: Settings, device: Device, proof: DeviceProof | None) -> 
         raise EraseStoreMissing(f"no store in {settings.data_dir}")
     now = datetime.now(UTC)
     with closing(connect(settings.database_path)) as connection:
+        connection.execute("PRAGMA secure_delete = ON")
         connection.execute("BEGIN IMMEDIATE")
         try:
             if device.kind == "paired":
@@ -194,6 +225,7 @@ def erase_max(settings: Settings, device: Device, proof: DeviceProof | None) -> 
         except BaseException:
             connection.rollback()
             raise
+        _scrub_store(connection)
     removed_paths, failed_paths = erase_files(settings.data_dir)
     # The templates go back in, so the next run still starts from a soul and a memory.
     MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR).ensure_seeded()

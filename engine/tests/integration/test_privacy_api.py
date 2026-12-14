@@ -209,7 +209,7 @@ def test_erase_refuses_a_data_dir_with_no_store_and_writes_nothing(tmp_path: Pat
     empty = tmp_path / "not-a-data-dir"
     empty.mkdir()
     settings = Settings(data_dir=empty)
-    device = Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False)
+    device = Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False, None)
     with pytest.raises(EraseStoreMissing):
         erase_max(settings, device, None)
     assert list(empty.iterdir()) == []
@@ -237,7 +237,7 @@ def test_a_paired_device_needs_face_id_proof_and_gets_unpaired(tmp_path: Path) -
 
 
 def _mac() -> Device:
-    return Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False)
+    return Device(1, "mac", "local", "2026-12-13T09:00:00+00:00", None, None, False, False, None)
 
 
 def _rows(settings: Settings, table: str) -> int:
