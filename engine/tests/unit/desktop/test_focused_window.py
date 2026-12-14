@@ -80,7 +80,7 @@ def _act(driver: MacDriver, live: Callable[[], bool] | None = None) -> None:
             view = await service.look("test.editor", None)
             assert "[a1]" in view
             step = Step(action="type", ref="a1", text="Hello")
-            await service.apply_checked(service.resolve(step), step, live)
+            await service.apply_checked(service.resolve(step, None), step, live)
         finally:
             await service.close()
 

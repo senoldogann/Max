@@ -33,7 +33,9 @@
   siblings between it and its neighbouring fields (a pruned to-do item's Delete, a form's Submit after
   the last field). A focused checkbox or button gets no exception. Change detection compares values
   unclipped; the refs actable after a diff are those it prints and those issued before whose element is
-  still there, and a diff never crosses runs or windows. Known limits: the rule stops at the
+  still there, and a diff never crosses runs or windows. An issued ref acts only for the run it
+  was issued to: another run naming it is refused like a stale ref, until it looks itself
+  (task 353). Known limits: the rule stops at the
   outermost list, table or outline, so any control beside it (a toolbar's Delete, a bare Delete, a Send)
   is carried over when a row inside changes; such a control is taken to act on the selection or the
   window, and the marker says the selection is not shown. When exactly one toolbar or tab group, counted
