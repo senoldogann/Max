@@ -39,12 +39,19 @@ struct MainScreenChrome: ViewModifier {
     /// The open drawer hides the chrome, so only the dimmed content strip shows beside it.
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
 
+    /// The chrome leaves VoiceOver's reach while the drawer covers it. Each
+    /// circle is hidden on its own as well as with the bar around it: a
+    /// control that was just used stayed in the tree under a hidden container.
+    private var isCovered: Bool {
+        DrawerCoveredControl.topChrome.isCovered(drawerOpen: isBehindDrawer)
+    }
+
     func body(content: Content) -> some View {
         content
             .topChromeBar {
                 chrome
-                    .opacity(isBehindDrawer ? 0 : 1)
-                    .accessibilityHidden(isBehindDrawer)
+                    .opacity(isCovered ? 0 : 1)
+                    .accessibilityHidden(isCovered)
                     .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxY }) { bottom in
                         toastAnchor?.chromeBottom = bottom
                     }
@@ -62,11 +69,13 @@ struct MainScreenChrome: ViewModifier {
                     diameter: MaxTheme.Spacing.chromeButtonSize,
                     action: onMenu
                 )
+                .accessibilityHidden(isCovered)
                 .accessibilityIdentifier("chrome-open-menu")
                 Spacer(minLength: MaxTheme.Spacing.screenMargin)
                 if let onContext {
                     if sharesChat, let chatSession {
                         chatContextMenu(onOpenProfile: onContext)
+                            .accessibilityHidden(isCovered)
                     } else {
                         CircleIconButton(
                             icon: contextIcon,
@@ -74,6 +83,7 @@ struct MainScreenChrome: ViewModifier {
                             diameter: MaxTheme.Spacing.chromeButtonSize,
                             action: onContext
                         )
+                        .accessibilityHidden(isCovered)
                         .accessibilityIdentifier("chrome-context")
                     }
                 }

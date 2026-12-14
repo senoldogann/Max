@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from maxd.approvals.types import ApprovalRequested, ApprovalResolved
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
+from maxd.tool_steps import ToolStepEvent
 
 ErrorCode = Literal[
     "auth",
@@ -144,6 +145,7 @@ RunEvent = (
     | ApprovalRequested
     | ApprovalResolved
     | VaultFill
+    | ToolStepEvent
     | SecretRequested
     | SecretResolved
 )

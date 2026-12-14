@@ -17,6 +17,7 @@ from maxd.settings import Settings
 
 EXPECTED_SCHEMAS = (
     "ConversationOut",
+    "ConversationChangeOut",
     "MessageOut",
     "CreatedRun",
     "ActiveRunOut",
@@ -44,6 +45,7 @@ EXPECTED_EVENT_REFS = {
     "ApprovalRequestedEvent",
     "ApprovalResolvedEvent",
     "VaultFillEvent",
+    "ToolStepEventOut",
     "SecretRequestedEvent",
     "SecretResolvedEvent",
 }

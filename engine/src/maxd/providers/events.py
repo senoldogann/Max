@@ -30,6 +30,7 @@ from maxd.providers.base import (
 from maxd.secret_requests.types import SecretRequested, SecretResolved
 from maxd.secret_requests.types import kind_of as secret_kind_of
 from maxd.secret_requests.types import resolution_of as secret_resolution_of
+from maxd.tool_steps import ToolStepEvent, tool_step_from_dict, tool_step_to_dict
 
 
 def _vault_fill_dict(event: VaultFill) -> JsonObject:
@@ -103,6 +104,8 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             }
         case ApprovalResolved(approval_id=key, status=status):
             return {"type": "approval_resolved", "approval_id": key, "status": status}
+        case ToolStepEvent() as step:
+            return tool_step_to_dict(step)
         case RecoveryStep(id=step_id, channel=channel, failed=failed):
             return {"type": "recovery_step", "id": step_id, "channel": channel, "failed": failed}
         case SecretRequested(request_id=key, label=label, reason=reason, site=site, kind=kind):
@@ -261,6 +264,8 @@ def event_from_dict(data: JsonObject) -> RunEvent:
             return ApprovalResolved(
                 _require_string(data, "approval_id"), resolution_of(data.get("status"))
             )
+        case "tool_step":
+            return tool_step_from_dict(data)
         case "recovery_step":
             channel, failed = data.get("channel"), data.get("failed")
             match channel:
