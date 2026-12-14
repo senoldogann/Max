@@ -31,6 +31,7 @@ _FINGERPRINTS: dict[int, str] = {
     9: "0fa864f3cf0c356498a3a4f0ea6c8e7508daf49780b993f9be4b6017bbac7037",
     10: "2a87eb7e3cf5a9818f416d8d6e2c4867a1577a139cfad023f37d6c52ae866823",
     11: "a66d845fed1ec29589d607e453cc227746534ba17835ca9ba5895950c13a5641",
+    12: "ce992cba643e203069433ad6009482a0b9731526bcd4a6ff9126bda9f3d80a45",
 }
 
 
@@ -39,7 +40,9 @@ def _template_text() -> str:
     prompt, the tool-free one, the soul and memory fences, the context block,
     the current-time line and the scheduled-run frame."""
     moment = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
-    contents = MemoryContents("soul", "memory", "00000000000000aa", "00000000000000bb")
+    contents = MemoryContents(
+        "soul", "memory", "lessons", "00000000000000aa", "00000000000000bb", "00000000000000cc"
+    )
     context = context_block(moment, "Europe/Istanbul", "tr-TR")
     bases = [base_system_prompt(name) for name in get_args(ProviderName.__value__)]
     prompts = [build_system_prompt(base, contents, context) for base in bases]

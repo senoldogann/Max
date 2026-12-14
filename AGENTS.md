@@ -19,7 +19,7 @@ any change. Setup, test, lint and run commands are added here as each part lands
 
 ## Rules
 
-- The SOUL.md and MEMORY.md templates in `engine/src/maxd/defaults/` are product content shipped to every new
+- The SOUL.md, MEMORY.md and LESSONS.md templates in `engine/src/maxd/defaults/` are product content shipped to every new
   install; change them only in a PR that says why.
 - Never commit secrets, API keys, `.env` files or provider credentials.
 - Files under 400 lines, functions under 60. Logic in pure functions, side effects in thin adapters.
@@ -39,7 +39,7 @@ From `engine/`:
   enum value) also needs a line in `engine/accepted-breaking-changes.md` (`- removed … — reason`);
   regenerating alone does not accept it, and the tests fail otherwise.
 - Prompt surface: `engine/tests/evals/prompt_surface/` holds one file per system prompt and per served
-  tool's schema; after changing a prompt template, SOUL.md or MEMORY.md template, or a tool's description or
+  tool's schema; after changing a prompt template, a SOUL.md, MEMORY.md or LESSONS.md template, or a tool's description or
   schema, run `uv run python scripts/generate_prompt_surface.py` from `engine/` and commit the result. On a
   merge conflict in the snapshot, take either side and re-run the generate command. Its size ceiling
   (`SURFACE_CEILING_CHARS` in `tests/support/evals/surface.py`, the characters one run sends) is raised only

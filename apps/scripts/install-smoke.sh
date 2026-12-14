@@ -72,6 +72,7 @@ print(
 PY
 cmp "$root/SOUL.md" "$engine/src/maxd/defaults/SOUL.md"
 cmp "$root/MEMORY.md" "$engine/src/maxd/defaults/MEMORY.md"
+cmp "$root/LESSONS.md" "$engine/src/maxd/defaults/LESSONS.md"
 echo "Both packaged memory templates seeded; no live provider call."
 stop_engine || { echo "error: stopping the installed engine" >&2; exit 1; }
 

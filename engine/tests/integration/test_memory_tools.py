@@ -19,6 +19,7 @@ def _templates(tmp_path: Path) -> Path:
     templates.mkdir()
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("# Memory\n", encoding="utf-8")
+    (templates / "LESSONS.md").write_text("# Lessons\n", encoding="utf-8")
     return templates
 
 

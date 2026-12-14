@@ -1,4 +1,4 @@
-"""Unit tests for seeding and reading SOUL.md and MEMORY.md."""
+"""Unit tests for seeding and reading SOUL.md, MEMORY.md and LESSONS.md."""
 
 import logging
 import stat
@@ -21,6 +21,7 @@ def _templates(tmp_path: Path) -> Path:
     templates.mkdir()
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("template memory\n", encoding="utf-8")
+    (templates / "LESSONS.md").write_text("template lessons\n", encoding="utf-8")
     return templates
 
 
@@ -31,8 +32,10 @@ def test_ensure_seeded_copies_missing_files_and_never_overwrites(tmp_path: Path)
     assert stat.S_IMODE(data_dir.stat().st_mode) == 0o700
     assert stat.S_IMODE((data_dir / "SOUL.md").stat().st_mode) == 0o600
     assert stat.S_IMODE((data_dir / "MEMORY.md").stat().st_mode) == 0o600
+    assert stat.S_IMODE((data_dir / "LESSONS.md").stat().st_mode) == 0o600
     assert (data_dir / "SOUL.md").read_text(encoding="utf-8") == "template soul\n"
     assert (data_dir / "MEMORY.md").read_text(encoding="utf-8") == "template memory\n"
+    assert (data_dir / "LESSONS.md").read_text(encoding="utf-8") == "template lessons\n"
 
     (data_dir / "SOUL.md").write_text("owner soul\n", encoding="utf-8")
     files.ensure_seeded()
@@ -103,7 +106,11 @@ def test_write_and_append_replace_files_without_temp_leftovers(tmp_path: Path) -
     byte_count = len(files.append_memory("Likes tea.").data)
     assert byte_count == len("template memory\n- Likes tea.\n")
     assert files.read().memory == "template memory\n- Likes tea.\n"
-    assert sorted(path.name for path in data_dir.iterdir()) == ["MEMORY.md", "SOUL.md"]
+    assert sorted(path.name for path in data_dir.iterdir()) == [
+        "LESSONS.md",
+        "MEMORY.md",
+        "SOUL.md",
+    ]
 
 
 def test_default_memory_text_reads_the_shipped_template_from_the_package() -> None:

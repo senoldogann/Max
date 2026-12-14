@@ -117,3 +117,22 @@ def test_file_changed_while_staging_save_is_not_replaced(
         assert result.status_code == 409
         assert target.read_bytes() == b"edited outside Max\n"
         assert not list(tmp_path.glob(".MEMORY.md.*.tmp"))
+
+
+def test_lessons_document_reads_and_saves_like_the_others(tmp_path: Path) -> None:
+    """Task 573: LESSONS.md is editable through the same document API, with
+    its own smaller budget reported to the apps."""
+    client, headers = _client(tmp_path)
+    with client:
+        before = client.get("/v1/memory/lessons", headers=headers)
+        assert before.status_code == 200
+        assert before.json()["file"] == "lessons"
+        assert before.json()["budget_bytes"] == 8 * 1024
+        assert "working notes" in before.json()["content"]
+        saved = client.put(
+            "/v1/memory/lessons",
+            headers=headers,
+            json={"content": "- Decline cookies first.", "base_sha256": before.json()["sha256"]},
+        )
+        assert saved.status_code == 200
+        assert (tmp_path / "LESSONS.md").read_text(encoding="utf-8") == "- Decline cookies first.\n"

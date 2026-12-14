@@ -15,7 +15,7 @@ iPhone: Max (SwiftUI, iOS 26)                 Mac: Max.app (SwiftUI, macOS 26)
                    ├─ desktop    Accessibility and CGEvent input (PyObjC)
                    ├─ live       CDP screencast frames, ScreenCaptureKit → VideoToolbox H.264
                    ├─ schedules  goals, recurring and one-off tasks
-                   ├─ memory     SOUL.md, MEMORY.md
+                   ├─ memory     SOUL.md, MEMORY.md, LESSONS.md
                    ├─ notify     APNs straight from the Mac
                    └─ store      one SQLite file
 ```
@@ -285,7 +285,7 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
 ```text
 engine/            uv project "maxd" (Python 3.13)
   src/maxd/<subsystem>/   one directory per box in the diagram
-  src/maxd/defaults/      SOUL.md and MEMORY.md templates included in the wheel
+  src/maxd/defaults/      SOUL.md, MEMORY.md and LESSONS.md templates included in the wheel
   tests/unit/             pure functions
   tests/integration/      real Chrome, real API calls; `mac` marker for macOS-only tests
   tests/support/          shared test doubles, imported as `support.<module>`
@@ -328,6 +328,6 @@ runtimes, campaign and bot systems, custom merge and test tooling.
 2. **Browser:** Max Chrome profile, cookie import, browser engine port, browser live view.
 3. **Desktop:** MaxAgent packaging and grants onboarding; desktop engine port; desktop live view.
 4. **iPhone:** pairing over Tailscale, chat, approvals, live view, APNs.
-5. **Life:** goals, schedules, SOUL.md and MEMORY.md, activity, voice.
+5. **Life:** goals, schedules, SOUL.md, MEMORY.md and LESSONS.md, activity, voice.
 
 Each step ends with the owner using it on the Mac before the next starts.

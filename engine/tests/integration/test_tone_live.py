@@ -40,7 +40,9 @@ _CLAUDE = shutil.which("claude")
 def _events(tmp_path: Path, scenario: ToneScenario) -> list[StreamEvent]:
     assert _CLAUDE is not None
     provider = ClaudeSubscriptionProvider(executable=Path(_CLAUDE), cwd=tmp_path)
-    contents = MemoryContents("", "", "00000000000000aa", "00000000000000bb")
+    contents = MemoryContents(
+        "", "", "", "00000000000000aa", "00000000000000bb", "00000000000000cc"
+    )
     context = context_block(datetime.now(UTC), "Europe/Istanbul", "tr-TR")
     prompt = build_system_prompt(base_system_prompt("claude-subscription"), contents, context)
     history = with_current_time(

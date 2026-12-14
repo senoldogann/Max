@@ -3,7 +3,7 @@
 Pure path rules, no I/O beyond canonicalizing the paths handed in: the Mac
 driver reads the target window's ``AXDocument`` right before native input
 and asks here whether that document may receive it. In ``full_auto`` a
-document in Max's data dir (``SOUL.md``, ``MEMORY.md``) would otherwise be
+document in Max's data dir (``SOUL.md``, ``MEMORY.md``, ``LESSONS.md``) would otherwise be
 edited through TextEdit, skipping the SOUL hard Ask, and the same path
 reaches ``~/.ssh``, the Keychains and browser profiles.
 

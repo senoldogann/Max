@@ -230,6 +230,7 @@ def _version_router(settings: Settings) -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
+            lessons_file=True,
             features=list(VERSION_FEATURES),
         )
 

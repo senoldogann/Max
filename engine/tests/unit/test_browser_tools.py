@@ -162,5 +162,6 @@ def test_the_descriptions_say_how_to_work_the_run_tab() -> None:
 
     memory = MemoryTools(cast(MemoryFiles, object()), FullAutoGate(), Path("unused"))
     descriptions = {spec.name: spec.description for spec in memory.registry().specs}
-    assert descriptions["memory_append"].startswith("Save one lasting fact or preference")
+    assert descriptions["memory_append"].startswith("Save one lasting note")
+    assert "file='lessons'" in descriptions["memory_append"]
     assert "never store secrets" in descriptions["memory_append"]

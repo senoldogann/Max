@@ -6,7 +6,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel
 
-from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
+from maxd.memory import LESSONS_BUDGET_BYTES, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.files import (
     MemoryChangedError,
     MemoryFile,
@@ -39,7 +39,7 @@ def _document(file: MemoryFile, snapshot: MemorySnapshot) -> MemoryDocumentOut:
         content=snapshot.data.decode("utf-8"),
         sha256=snapshot.sha256,
         bytes=len(snapshot.data),
-        budget_bytes=MEMORY_BUDGET_BYTES if file == "memory" else None,
+        budget_bytes={"memory": MEMORY_BUDGET_BYTES, "lessons": LESSONS_BUDGET_BYTES}.get(file),
         updated_at=snapshot.updated_at,
     )
 

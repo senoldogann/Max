@@ -1,4 +1,4 @@
-"""Memory tools: the agent edits SOUL.md and MEMORY.md through the gate.
+"""Memory tools: the agent edits SOUL.md, MEMORY.md and LESSONS.md through the gate.
 
 A whole-file write names the revision the run read (the prompt's section
 tag or a memory tool result). The file is re-read inside the write and
@@ -28,7 +28,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.presentation import change_fits_card
-from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
+from maxd.memory import LESSONS_BUDGET_BYTES, MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.consolidation import MemoryConsolidation, back_up
 from maxd.memory.diff import line_change
 from maxd.memory.files import MemoryChangedError, MemorySnapshot
@@ -39,15 +39,23 @@ MAX_CONTENT_BYTES = 64 * 1024
 #: How many recent (run, file) pairs remember the hash of what the run wrote.
 WRITES_REMEMBERED = 256
 
-_FILE_NAME: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
+_FILE_NAME: dict[MemoryFile, str] = {
+    "soul": "SOUL.md",
+    "memory": "MEMORY.md",
+    "lessons": "LESSONS.md",
+}
+_BUDGET_BYTES: dict[MemoryFile, int] = {
+    "memory": MEMORY_BUDGET_BYTES,
+    "lessons": LESSONS_BUDGET_BYTES,
+}
 _WRITE_USAGE = (
-    "Give memory_write file='soul' or 'memory', the revision you last read, "
+    "Give memory_write file='soul', 'memory' or 'lessons', the revision you last read, "
     "and nonempty content up to 64 KB."
 )
 _REVISION_USAGE = (
-    "memory_write needs revision: the 16-hex revision attribute of the <soul> or "
-    "<memory> tag you read, or the newer revision your last memory tool result gave. "
-    "Nothing was written."
+    "memory_write needs revision: the 16-hex revision attribute of the <soul>, "
+    "<memory> or <lessons> tag you read, or the newer revision your last memory "
+    "tool result gave. Nothing was written."
 )
 _SOUL_TOO_LARGE = (
     "This SOUL.md change is too large for the owner to see in full on the approval "
@@ -60,10 +68,10 @@ _UNWRITABLE = "The memory file could not be written."
 
 class _Write(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    file: Literal["soul", "memory"]
+    file: Literal["soul", "memory", "lessons"]
     revision: str = Field(
         pattern=r"^[0-9a-f]{16}$",
-        description="The revision of the <soul> or <memory> tag you read, "
+        description="The revision of the <soul>, <memory> or <lessons> tag you read, "
         "or the newer one a memory tool result gave you.",
     )
     content: str = Field(max_length=MAX_CONTENT_BYTES)
@@ -90,21 +98,26 @@ class _TidyWrite(BaseModel):
 class _Append(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     text: str = Field(min_length=1, max_length=MAX_CONTENT_BYTES)
+    file: Literal["memory", "lessons"] = Field(
+        default="memory",
+        description="'memory' (default) for a fact about the owner; "
+        "'lessons' for a working note about how you do the work.",
+    )
 
 
 def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
     return ToolSpec(name, description, cast(JsonObject, model.model_json_schema()))
 
 
-def _memory_result(prefix: str, byte_count: int) -> ToolResult:
-    if byte_count > MEMORY_BUDGET_BYTES:
+def _budget_result(file: MemoryFile, prefix: str, byte_count: int) -> ToolResult:
+    budget = _BUDGET_BYTES[file]
+    if byte_count > budget:
         return ToolResult(
-            f"{prefix} MEMORY.md is over budget: {byte_count} bytes vs the "
-            f"{MEMORY_BUDGET_BYTES}-byte budget (MEMORY_BUDGET_BYTES). "
-            "Nothing was truncated.",
+            f"{prefix} {_FILE_NAME[file]} is over budget: {byte_count} bytes vs the "
+            f"{budget}-byte budget. Nothing was truncated.",
             False,
         )
-    return ToolResult(f"{prefix} MEMORY.md is {byte_count} bytes.", False)
+    return ToolResult(f"{prefix} {_FILE_NAME[file]} is {byte_count} bytes.", False)
 
 
 def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
@@ -144,8 +157,8 @@ class MemoryTools:
         self._changed: Callable[[int], None] | None = None
         self._soul_changed: Callable[[str], None] | None = None
         self._written: OrderedDict[tuple[str, MemoryFile], str] = OrderedDict()
-        #: (run, revision) pairs handed MEMORY.md's full text because the
-        #: prompt copy was truncated; their next write may proceed.
+        #: (run, revision) pairs handed a budgeted file's full text because
+        #: the prompt copy was truncated; their next write may proceed.
         self._handed_full: OrderedDict[tuple[str, str], None] = OrderedDict()
 
     def on_memory_change(self, callback: Callable[[int], None]) -> None:
@@ -162,7 +175,8 @@ class MemoryTools:
                 (
                     _spec(
                         "memory_write",
-                        "Replace SOUL.md (file='soul') or MEMORY.md (file='memory') "
+                        "Replace SOUL.md (file='soul'), MEMORY.md (file='memory') or "
+                        "LESSONS.md (file='lessons', your own working notes) "
                         "with new nonempty Markdown content, at most 64 KB. Pass the "
                         "revision you last read; if the file changed since, nothing is "
                         "written and you get its current text to read again. Make one "
@@ -174,9 +188,12 @@ class MemoryTools:
                 (
                     _spec(
                         "memory_append",
-                        "Save one lasting fact or preference the owner told you about themselves "
-                        "or how they like to work, as one Markdown bullet. Use it whenever "
-                        "you learn one; never store secrets.",
+                        "Save one lasting note as one Markdown bullet. file='memory' "
+                        "(the default): a fact or preference the owner told you about "
+                        "themselves or how they like to work. file='lessons': your own "
+                        "working note — a site's quirks, a device's or app's name, a way "
+                        "that worked, a mistake not to repeat. Use it whenever you learn "
+                        "one; never store secrets.",
                         _Append,
                     ),
                     self.memory_append,
@@ -195,8 +212,10 @@ class MemoryTools:
             return ToolResult(_UNREADABLE, True)
         if current.revision != request.revision:
             return changed_result(request.file, current)
-        if request.file == "memory" and self._prompt_copy_truncated(run, current, previous):
-            return self._full_text_result(current)
+        if request.file in _BUDGET_BYTES and self._prompt_copy_truncated(
+            run, request.file, current, previous
+        ):
+            return self._full_text_result(request.file, current)
         # Off the loop: comparing even bounded texts can take a while.
         change = await asyncio.to_thread(line_change, previous, request.content)
         if request.file == "soul" and not change_fits_card(change):
@@ -222,17 +241,17 @@ class MemoryTools:
         return self._written_result(run, request.file, outcome.written)
 
     def _prompt_copy_truncated(
-        self, run: RunContext, current: MemorySnapshot, previous: str
+        self, run: RunContext, file: MemoryFile, current: MemorySnapshot, previous: str
     ) -> bool:
-        """Whether this write must first be handed the full MEMORY.md.
+        """Whether this write must first be handed the file's full text.
 
-        Over the 16 KiB budget the prompt copy is head/tail truncated,
-        so a whole-file write from it would silently drop the middle.
-        The first write naming the current revision gets the full text
-        back and writes nothing; the next write naming that revision
-        proceeds. Under budget nothing changes.
+        Over its budget (MEMORY.md 16 KiB, LESSONS.md 8 KiB) the prompt
+        copy is head/tail truncated, so a whole-file write from it would
+        silently drop the middle. The first write naming the current
+        revision gets the full text back and writes nothing; the next
+        write naming that revision proceeds. Under budget nothing changes.
         """
-        if len(previous.strip().encode("utf-8")) <= MEMORY_BUDGET_BYTES:
+        if len(previous.strip().encode("utf-8")) <= _BUDGET_BYTES[file]:
             return False
         key = (run.run_id, current.revision)
         if key in self._handed_full:
@@ -242,10 +261,11 @@ class MemoryTools:
             _ = self._handed_full.popitem(last=False)
         return True
 
-    def _full_text_result(self, current: MemorySnapshot) -> ToolResult:
-        handed = changed_result("memory", current)
+    def _full_text_result(self, file: MemoryFile, current: MemorySnapshot) -> ToolResult:
+        handed = changed_result(file, current)
         return ToolResult(
-            "MEMORY.md is over the 16 KiB prompt budget, so your prompt copy was "
+            f"{_FILE_NAME[file]} is over the {_BUDGET_BYTES[file] // 1024} KiB prompt "
+            "budget, so your prompt copy was "
             "truncated and nothing was written yet. Its full current text is "
             f"below, revision {current.revision}. Apply your change to this text "
             f'and call memory_write again with revision="{current.revision}".\n\n'
@@ -283,9 +303,11 @@ class MemoryTools:
                 "Tell the owner what changed in one sentence.",
                 False,
             )
-        if self._changed is not None:
+        if file == "memory" and self._changed is not None:
             self._changed(len(written.data))
-        return _memory_result(f"MEMORY.md updated, revision {written.revision}.", len(written.data))
+        return _budget_result(
+            file, f"{_FILE_NAME[file]} updated, revision {written.revision}.", len(written.data)
+        )
 
     def _keep_copy(self, run_id: str, file: MemoryFile, replaced: bytes) -> None:
         """Back up what a write replaces, unless it is what this run last wrote:
@@ -308,14 +330,17 @@ class MemoryTools:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
-        target = ToolTarget("", "memory_append", name="memory", text=request.text)
+        target = ToolTarget("", "memory_append", name=request.file, text=request.text)
         decision = await self._gate.check(run, "memory_append", target)
+        append = (
+            self._files.append_memory if request.file == "memory" else self._files.append_lessons
+        )
         try:
             async with self._lock:
                 if denied := decision.refusal("Max did not allow this action."):
                     return ToolResult(denied, True)
-                appended = await asyncio.to_thread(self._files.append_memory, request.text)
-                self._remember(run.run_id, "memory", appended.sha256)
+                appended = await asyncio.to_thread(append, request.text)
+                self._remember(run.run_id, request.file, appended.sha256)
         except OSError as error:
             _LOG.warning(
                 "memory_tool_failed",
@@ -323,9 +348,13 @@ class MemoryTools:
             )
             return ToolResult(_UNWRITABLE, True)
         byte_count = len(appended.data)
-        if self._changed is not None:
+        if request.file == "memory" and self._changed is not None:
             self._changed(byte_count)
-        return _memory_result(f"Appended to MEMORY.md, revision {appended.revision}.", byte_count)
+        return _budget_result(
+            request.file,
+            f"Appended to {_FILE_NAME[request.file]}, revision {appended.revision}.",
+            byte_count,
+        )
 
 
 def consolidation_registry(consolidation: MemoryConsolidation, gate: Gate) -> ToolRegistry:

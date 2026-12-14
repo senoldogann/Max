@@ -52,6 +52,7 @@ def _files(tmp_path: Path) -> MemoryFiles:
     templates.mkdir()
     (templates / "SOUL.md").write_text("template soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("template memory\n", encoding="utf-8")
+    (templates / "LESSONS.md").write_text("template lessons\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
     files.ensure_seeded()
     return files

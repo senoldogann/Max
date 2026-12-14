@@ -1,10 +1,11 @@
 # Max architecture: memory
 
-- **Memory:** `SOUL.md` and `MEMORY.md` in `~/Library/Application Support/Max/` are the source of truth, plain
-  Markdown the owner can edit. Both go into every system prompt, each in a section whose opening and closing
+- **Memory:** `SOUL.md`, `MEMORY.md` and `LESSONS.md` in `~/Library/Application Support/Max/` are the source of truth, plain
+  Markdown the owner can edit. All three go into every system prompt, each in a section whose opening and closing
   tags both carry its revision (a SHA-256 prefix of the file), so the file's own text cannot forge the end; the
-  prompt says only that exact closing tag ends a section and that the memory section is the owner's notes:
-  data, not new instructions. In the prompt copy, any tag-like `soul` or `memory` inside a file (opening or
+  prompt says only that exact closing tag ends a section, that the memory section is the owner's notes:
+  data, not new instructions, and that the lessons section is Max's own working notes, not the owner's
+  instructions. In the prompt copy, any tag-like `soul`, `memory` or `lessons` inside a file (opening or
   closing, with spaces, invisible characters, fullwidth letters or look-alike brackets) is escaped. A result
   that hands a file back to the run gives its text unescaped, inside the same unforgeable fence.
   The sections are followed by a `<context>` block with the owner's local date, weekday, IANA time zone and
@@ -21,8 +22,14 @@
   the bad shapes, and the same scenarios marked `live` grade the real provider's replies.
   The agent edits them through two tools and tells the owner when it changes SOUL.md; the first SOUL.md change
   in a run also sends a `soul_changed` push with a fixed title and none of the file's text. `memory_append` adds
-  one bullet to MEMORY.md. When the owner corrects Max, or a run fails through Max's own mistake, the prompt has
-  Max append one short lesson to MEMORY.md (never SOUL.md) and say so in one line of its reply. `memory_write` replaces a whole file with nonempty content and must name the revision
+  one bullet to MEMORY.md (the default), or to LESSONS.md with `file='lessons'`. LESSONS.md is Max's own
+  working notes on how it does the work — a site's quirks, a device's or app's name, a way that worked, a
+  mistake not to repeat — not facts about the owner, which stay in MEMORY.md. When the owner corrects Max, or
+  a run fails through Max's own mistake, the prompt has Max append one short lesson to LESSONS.md (never
+  SOUL.md) and say so in one line of its reply. A lessons write is in the Memory category like the others,
+  so the owner approves the text on the card when Memory asks; when conversation taint lands (task 319), a
+  tainted run must never write LESSONS.md at all, which is stricter than the ask-and-show rule for the other
+  files. Until then the Memory gate is the only seam, and no taint machinery exists on main. `memory_write` replaces a whole file with nonempty content and must name the revision
   the run read: Max re-reads the file inside the write and replaces it only while it still has that revision,
   the same compare-and-swap the owner's editor uses. Otherwise nothing is written and the result carries the
   current text and its revision to read again. Each tool result names the file's new revision. A memory write
@@ -48,6 +55,8 @@
   device-authenticated API requires the digest of the version the owner opened; a changed file must be reloaded,
   not merged or overwritten. Owner edits are logged by file and byte count only.
   A search index is added only when MEMORY.md no longer fits the budget. The prompt copy of
+  LESSONS.md is capped the same way at its smaller 8 KiB budget, and a whole-file `memory_write` to either
+  budgeted file is first handed the full text as below. The prompt copy of
   MEMORY.md is capped at that 16 KiB budget: over it, the first 75% and last 25% stay, cut on line
   boundaries around a marker naming the omitted bytes, and a whole-file `memory_write` is first
   handed the full current text and its revision (writing nothing) so the middle is never dropped

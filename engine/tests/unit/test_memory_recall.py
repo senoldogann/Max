@@ -146,7 +146,9 @@ def test_prompt_cap_keeps_head_tail_and_marker() -> None:
 
 
 def test_under_budget_prompt_is_unchanged() -> None:
-    contents = MemoryContents("soul", "Likes tea.\n", "00000000000000aa", "00000000000000bb")
+    contents = MemoryContents(
+        "soul", "Likes tea.\n", "", "00000000000000aa", "00000000000000bb", "00000000000000cc"
+    )
     prompt = build_system_prompt("Base.\n", contents, "<context>\nNow\n</context>")
     assert '<memory revision="00000000000000bb">\nLikes tea.\n</memory' in prompt
     assert cap_memory_text("Likes tea.\n") == "Likes tea."
@@ -157,6 +159,7 @@ def test_truncated_prompt_write_gets_full_text_then_proceeds(tmp_path: Path) -> 
     templates.mkdir()
     (templates / "SOUL.md").write_text("soul\n", encoding="utf-8")
     (templates / "MEMORY.md").write_text("memory\n", encoding="utf-8")
+    (templates / "LESSONS.md").write_text("lessons\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
     files.ensure_seeded()
     big = "\n".join(f"fact {index} {'z' * 40}" for index in range(600)) + "\n"

@@ -1,10 +1,10 @@
-"""SOUL.md and MEMORY.md in the data dir: seeded from ``defaults/``, read per run.
+"""SOUL.md, MEMORY.md and LESSONS.md in the data dir: seeded from ``defaults/``, read per run.
 
 The copies in the data dir are the source of truth and the owner may edit
 them while maxd runs, so seeding never overwrites an existing file and
 :meth:`MemoryFiles.read` goes back to disk on every run. Agent writes go
 through the same adapter and replace a file atomically, so a run never
-reads a half-written SOUL.md or MEMORY.md.
+reads a half-written soul, memory or lessons file.
 """
 
 import logging
@@ -25,12 +25,19 @@ from maxd.private_data import PRIVATE_FILE_MODE, ensure_private_data_dir
 logger = logging.getLogger(__name__)
 
 MEMORY_BUDGET_BYTES = 16 * 1024
+#: LESSONS.md is Max's own working notes, kept small: half of MEMORY.md's
+#: prompt budget, so site quirks and ways that worked stay a short list.
+LESSONS_BUDGET_BYTES = 8 * 1024
 
 DEFAULT_TEMPLATES_DIR = Path(__file__).resolve().parents[1] / "defaults"
 
-type MemoryFile = Literal["soul", "memory"]
+type MemoryFile = Literal["soul", "memory", "lessons"]
 
-_FILE_NAME_BY_KEY: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
+_FILE_NAME_BY_KEY: dict[MemoryFile, str] = {
+    "soul": "SOUL.md",
+    "memory": "MEMORY.md",
+    "lessons": "LESSONS.md",
+}
 _FILE_NAMES = tuple(_FILE_NAME_BY_KEY.values())
 
 #: Serializes every read-check-replace of a memory file in this process. Tool
@@ -93,13 +100,15 @@ def _keep_nothing(_replaced: bytes) -> None:
 
 @dataclass(frozen=True, slots=True)
 class MemoryContents:
-    """The current text of the owner's SOUL.md and MEMORY.md, with the
+    """The current text of SOUL.md, MEMORY.md and LESSONS.md, with the
     revision of each, so a later agent write can prove what it read."""
 
     soul: str
     memory: str
+    lessons: str
     soul_revision: str
     memory_revision: str
+    lessons_revision: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +134,7 @@ class MemoryChangedError(Exception):
 
 
 class MemoryFiles:
-    """Adapter over the owner's SOUL.md and MEMORY.md in the data dir."""
+    """Adapter over SOUL.md, MEMORY.md and LESSONS.md in the data dir."""
 
     def __init__(self, data_dir: Path, templates_dir: Path) -> None:
         self._data_dir = data_dir
@@ -151,25 +160,32 @@ class MemoryFiles:
                 target.chmod(PRIVATE_FILE_MODE)
 
     def read(self) -> MemoryContents:
-        """Read both files from disk, warning when MEMORY.md is over budget."""
+        """Read the files from disk, warning when a budgeted one is over budget."""
         soul_bytes = (self._data_dir / "SOUL.md").read_bytes()
-        memory_path = self._data_dir / "MEMORY.md"
-        memory_bytes = memory_path.read_bytes()
-        if len(memory_bytes) > MEMORY_BUDGET_BYTES:
-            logger.warning(
-                "memory_file_over_budget",
-                extra={
-                    "path": str(memory_path),
-                    "memory_bytes": len(memory_bytes),
-                    "budget_bytes": MEMORY_BUDGET_BYTES,
-                },
-            )
+        memory_bytes = self._read_budgeted("MEMORY.md", MEMORY_BUDGET_BYTES)
+        lessons_bytes = self._read_budgeted("LESSONS.md", LESSONS_BUDGET_BYTES)
         return MemoryContents(
             soul=soul_bytes.decode("utf-8"),
             memory=memory_bytes.decode("utf-8"),
+            lessons=lessons_bytes.decode("utf-8"),
             soul_revision=revision_of(soul_bytes),
             memory_revision=revision_of(memory_bytes),
+            lessons_revision=revision_of(lessons_bytes),
         )
+
+    def _read_budgeted(self, name: str, budget_bytes: int) -> bytes:
+        path = self._data_dir / name
+        data = path.read_bytes()
+        if len(data) > budget_bytes:
+            logger.warning(
+                "memory_file_over_budget",
+                extra={
+                    "path": str(path),
+                    "memory_bytes": len(data),
+                    "budget_bytes": budget_bytes,
+                },
+            )
+        return data
 
     def snapshot(self, file: MemoryFile) -> MemorySnapshot:
         """Read content and modification time from one open file."""
@@ -217,11 +233,18 @@ class MemoryFiles:
     def append_memory(self, text: str) -> MemorySnapshot:
         """Append a bullet to MEMORY.md atomically; return the file as written,
         read under the same lock, so its revision is this append's own."""
-        path = self._data_dir / _FILE_NAME_BY_KEY["memory"]
+        return self._append_bullet("memory", text)
+
+    def append_lessons(self, text: str) -> MemorySnapshot:
+        """Append a bullet to LESSONS.md atomically, like :meth:`append_memory`."""
+        return self._append_bullet("lessons", text)
+
+    def _append_bullet(self, file: MemoryFile, text: str) -> MemorySnapshot:
+        path = self._data_dir / _FILE_NAME_BY_KEY[file]
         with _WRITES:
             existing = path.read_text(encoding="utf-8") if path.exists() else ""
             _ = self._write_atomically(path, append_bullet_line(existing, text), None)
-            return self.snapshot("memory")
+            return self.snapshot(file)
 
     def _write_atomically(
         self, path: Path, content: str, before_replace: Callable[[], None] | None

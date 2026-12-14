@@ -1,7 +1,8 @@
-"""The owner's SOUL.md and MEMORY.md, seeded from defaults/ and read per run."""
+"""SOUL.md, MEMORY.md and LESSONS.md, seeded from defaults/ and read per run."""
 
 from maxd.memory.files import (
     DEFAULT_TEMPLATES_DIR,
+    LESSONS_BUDGET_BYTES,
     MEMORY_BUDGET_BYTES,
     MemoryContents,
     MemoryFile,
@@ -13,6 +14,7 @@ from maxd.memory.files import (
 
 __all__ = [
     "DEFAULT_TEMPLATES_DIR",
+    "LESSONS_BUDGET_BYTES",
     "MEMORY_BUDGET_BYTES",
     "MemoryContents",
     "MemoryFile",
