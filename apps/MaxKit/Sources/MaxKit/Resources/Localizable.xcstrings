@@ -8931,12 +8931,12 @@
         }
       }
     },
-    "Show Max what to do in a separate Chrome tab. Your typed text is not kept." : {
+    "Show Max what to click in a separate Chrome tab. Form filling is not supported." : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Max’e ayrı bir Chrome sekmesinde ne yapacağını göster. Yazdığın metin saklanmaz."
+            "value" : "Ayrı bir Chrome sekmesinde Max’e nereye tıklayacağını göster. Form doldurma desteklenmiyor."
           }
         }
       }

@@ -2,6 +2,7 @@
 
 import asyncio
 
+import pytest
 from playwright.async_api import async_playwright
 
 from maxd.browser.replay_locator import locator_index, locator_key
@@ -24,6 +25,11 @@ _SITE = SiteTask(
   <button type="button">Continue</button>
   <label>Name <input type="text"></label>
   <label>Private fixture <input type="password"></label>
+  <label><span>Card number</span> <input type="text"></label>
+  <label>Comments <textarea>secret is literal fixture text here</textarea></label>
+  <input type="text" aria-label="Passcode">
+  <input type="text" placeholder="One-time code">
+  <input type="text" aria-label="Masked fixture" style="-webkit-text-security:disc">
 </main>
 """,
         ),
@@ -31,7 +37,7 @@ _SITE = SiteTask(
 )
 
 
-def test_same_tab_records_exact_targets_but_not_typed_values_or_synthetic_clicks() -> None:
+def test_same_tab_records_exact_targets_but_not_synthetic_clicks() -> None:
     with serve_site(_SITE) as site:
 
         async def scenario() -> None:
@@ -60,20 +66,13 @@ def test_same_tab_records_exact_targets_but_not_typed_values_or_synthetic_clicks
                         await page.get_by_role("button").click()
                         await changed.wait()
                         assert draft.step_count == 1
-                        changed.clear()
-                        await page.get_by_label("Name", exact=True).fill("unrecorded fixture text")
-                        await page.get_by_label("Name", exact=True).blur()
-                        await changed.wait()
-                        assert draft.step_count == 2
-                        await tab.close()
+                        await tab.finish()
                         draft.stop()
                         recipe = draft.recipe
                         assert recipe is not None
                         assert [batch.steps[0].target for batch in recipe.batches] == [
                             expected["Continue"],
-                            expected["Name"],
                         ]
-                        assert "unrecorded fixture text" not in recipe.model_dump_json()
                     finally:
                         await tab.close()
                 finally:
@@ -82,7 +81,21 @@ def test_same_tab_records_exact_targets_but_not_typed_values_or_synthetic_clicks
         asyncio.run(scenario())
 
 
-def test_sensitive_field_halts_and_discards_the_prefix() -> None:
+@pytest.mark.parametrize(
+    ("target", "issue"),
+    [
+        ("input[type=password]", TeachIssue.SENSITIVE),
+        ("label:has-text('Card number') input", TeachIssue.SENSITIVE),
+        ("input[aria-label=Passcode]", TeachIssue.SENSITIVE),
+        ("input[placeholder]", TeachIssue.SENSITIVE),
+        ("input[aria-label='Masked fixture']", TeachIssue.SENSITIVE),
+        ("textarea", TeachIssue.AMBIGUOUS),
+        ("label:has-text('Name') input", TeachIssue.AMBIGUOUS),
+        ("label:has-text('Name')", TeachIssue.AMBIGUOUS),
+    ],
+)
+def test_field_or_label_is_not_teachable(target: str, issue: TeachIssue) -> None:
+    """review-475 D1-D2, D4-D5: fields and label indirection discard the recipe."""
     with serve_site(_SITE) as site:
 
         async def scenario() -> None:
@@ -99,9 +112,15 @@ def test_sensitive_field_halts_and_discards_the_prefix() -> None:
                         await page.goto(site.address + "/form")
                         await page.locator("max-browser-lesson").wait_for(state="attached")
                         changed.clear()
-                        await page.get_by_label("Private fixture").click()
+                        await page.get_by_role("button").click()
                         await changed.wait()
-                        assert draft.issue is TeachIssue.SENSITIVE
+                        assert draft.step_count == 1
+                        changed.clear()
+                        await page.locator(target).click(position={"x": 4, "y": 4})
+                        await page.locator("max-browser-lesson").wait_for(
+                            state="detached", timeout=2500
+                        )
+                        assert draft.issue is issue
                         assert draft.recipe is None
                         assert draft.step_count == 0
                     finally:

@@ -81,7 +81,7 @@ public struct BrowserTeachView: View {
             localized("This lesson stopped without saving.")
         case nil:
             #if os(macOS)
-            localized("Show Max what to do in a separate Chrome tab. Your typed text is not kept.")
+            localized("Show Max what to click in a separate Chrome tab. Form filling is not supported.")
             #else
             localized("Start a browser lesson on your Mac.")
             #endif

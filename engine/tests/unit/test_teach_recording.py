@@ -66,12 +66,13 @@ def test_a_teach_session_never_saves_text_or_a_scheduled_binding() -> None:
     assert draft.recipe is None
 
 
-def test_repeated_fill_target_cannot_be_saved_as_an_ambiguous_recipe() -> None:
+def test_single_fill_cannot_be_saved_even_after_an_ordinary_click() -> None:
+    """review-475 D1-D2: a lesson accepts clicks only."""
     draft = TeachDraft()
     draft.opened(_PAGE)
-    fill = ReplayStep(action="type", target="e" * 64)
-    draft.observed(_PAGE, _PAGE, fill)
-    draft.observed(_PAGE, _PAGE, fill)
+    draft.observed(_PAGE, _PAGE, _STEP)
+    draft.observed(_PAGE, _PAGE, ReplayStep(action="type", target="e" * 64))
     draft.stop()
     assert draft.recipe is None
     assert draft.phase is TeachPhase.UNSUPPORTED
+    assert draft.step_count == 0

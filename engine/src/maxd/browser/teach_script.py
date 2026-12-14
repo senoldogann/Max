@@ -26,12 +26,13 @@ TEACH_SCRIPT = r"""
     cleanup();
     return tail;
   };
-  const candidates = "button, a[href], input, textarea, select, [role], [contenteditable]";
+  const candidates = "button, a[href], input, textarea, select, [role], [contenteditable], label";
   const safeName = /^[\p{L}\p{N} .?!,:&()_-]{1,120}$/u;
   const secretName = /password|passcode|secret|one[-_ ]?time|card|cvc|cvv|credit/i;
   const secretAbbreviation = /(^|[-_ ])(?:otp|pin)(?:$|[-_ ])/i;
   const secretType = /^(password|hidden|tel|email|number)$/;
-  const privateAttributes = ["type", "autocomplete", "name", "id"];
+  const privateAttributes = ["type", "autocomplete", "name", "id", "aria-label", "placeholder"];
+  const editable = "input, textarea, select, [contenteditable], [role=textbox], [role=combobox]";
   let tail = Promise.resolve();
   let stopped = false;
   let justClickedSubmitter = null;
@@ -71,18 +72,45 @@ TEACH_SCRIPT = r"""
     return true;
   };
 
+  function secret(text) {
+    return secretName.test(text) || secretAbbreviation.test(text);
+  }
+
+  function labelHintsSecret(label) {
+    // Look only at label text. Skip controls and their text, including
+    // initial textarea contents, and fail closed on oversized markup.
+    const pending = [label];
+    const pieces = [];
+    let visited = 0;
+    let length = 0;
+    while (pending.length) {
+      const node = pending.pop();
+      if (++visited > 128) return true;
+      if (node.nodeType === Node.TEXT_NODE) {
+        length += node.length;
+        if (length > 512) return true;
+        pieces.push(node.data);
+      } else if (node instanceof Element && !node.matches(editable + ", script, style")) {
+        if (pending.length + node.childNodes.length > 128) return true;
+        for (let child = node.lastChild; child; child = child.previousSibling) pending.push(child);
+      }
+    }
+    return secret(pieces.join(""));
+  }
+
   function fieldIssue(node) {
     if (node instanceof HTMLInputElement && node.type === "file") return "upload";
-    if (!(node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)) return "";
+    if (!node.matches(editable)) return "";
     const autocomplete = (node.getAttribute("autocomplete") || "").toLowerCase();
-    if (secretType.test(node.type) || /(^|\s)cc-/.test(autocomplete)) return "sensitive";
-    if (privateAttributes.some(key => {
-      const field = node.getAttribute(key) || "";
-      return secretName.test(field) || secretAbbreviation.test(field);
-    })) {
+    const masking = getComputedStyle(node).getPropertyValue("-webkit-text-security");
+    const labels = node.labels || [];
+    if (labels.length > 8 || secretType.test(node.type) || /(^|\s)cc-/.test(autocomplete) ||
+        (masking && masking !== "none") ||
+        privateAttributes.some(key => secret(node.getAttribute(key) || "")) ||
+        Array.from(labels).some(labelHintsSecret)) {
       return "sensitive";
     }
-    return "";
+    return "ambiguous";
   }
 
   function directText(node) {
@@ -107,12 +135,6 @@ TEACH_SCRIPT = r"""
     if (node.hasAttribute("aria-labelledby")) return "";
     const label = node.getAttribute("aria-label");
     if (label !== null) return clean(label);
-    if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) {
-      if (node.labels?.length !== 1) return "";
-      const labelNode = node.labels[0];
-      if (Array.from(labelNode.children).some(child => child !== node)) return "";
-      return clean(directText(labelNode));
-    }
     if (node.childElementCount > 0) return "";
     return clean(directText(node));
   }
@@ -137,35 +159,30 @@ TEACH_SCRIPT = r"""
     return "(" + parts.join(", ") + (parts.length === 1 ? "," : "") + ")";
   }
 
-  function shape(node, action) {
-    if (fieldIssue(node) || node.getRootNode() !== document || node.closest("[contenteditable]")) {
-      return "";
-    }
+  function shape(node) {
+    if (node.getRootNode() !== document || node.closest("[contenteditable]")) return "";
     if (node.hasAttribute("role") || node.hasAttribute("aria-hidden") || node.hidden) return "";
-    let role;
-    if (action === "click" && node instanceof HTMLButtonElement) role = "button";
-    if (action === "click" && node instanceof HTMLAnchorElement) role = "link";
-    if (action === "type" && (node instanceof HTMLTextAreaElement ||
-        (node instanceof HTMLInputElement && node.type === "text"))) role = "textbox";
+    const role = node instanceof HTMLButtonElement ? "button"
+      : node instanceof HTMLAnchorElement ? "link" : "";
     const name = role && nameOf(node);
     const parents = name && ancestors(node);
     return parents ? "('" + role + "', '" + name + "', " + parents + ")" : "";
   }
 
-  function observe(node, action) {
+  function observeClick(node) {
     if (document.visibilityState !== "visible" || !banner?.isConnected ||
         banner.checkVisibility({opacityProperty: true,
         visibilityProperty: true}) === false) {
       fail("interrupted");
       return;
     }
-    const identity = shape(node, action);
+    const identity = shape(node);
     const controls = document.querySelectorAll(candidates);
     if (!identity || controls.length > 256 || !globalThis.crypto?.subtle) {
       fail("ambiguous");
       return;
     }
-    if (Array.from(controls).filter(other => shape(other, action) === identity).length !== 1) {
+    if (Array.from(controls).filter(other => shape(other) === identity).length !== 1) {
       fail("ambiguous");
       return;
     }
@@ -175,43 +192,43 @@ TEACH_SCRIPT = r"""
       const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
       const hex = byte => byte.toString(16).padStart(2, "0");
       const target = Array.from(new Uint8Array(bytes), hex).join("");
-      if (!stopped) report(JSON.stringify({action, target}));
+      if (!stopped) report(JSON.stringify({action: "click", target}));
     }).catch(() => fail("interrupted"));
   }
 
-  document.addEventListener("click", event => {
+  window.addEventListener("click", event => {
     if (!event.isTrusted || stopped || !banner || !(event.target instanceof Element)) return;
     const node = event.target.closest(candidates);
     if (!node) return;
-    const issue = fieldIssue(node);
+    // Never infer an action on a separate control from its label.
+    if (node instanceof HTMLLabelElement) { fail("ambiguous"); return; }
+    const issue = fieldIssue(node) || (node.closest(editable) ? "ambiguous" : "");
     if (issue) { fail(issue); return; }
-    if (node instanceof HTMLInputElement && node.type === "text" ||
-        node instanceof HTMLTextAreaElement) return;
-    observe(node, "click");
+    observeClick(node);
     if (!stopped && node instanceof HTMLButtonElement && node.type === "submit" && node.form) {
       justClickedSubmitter = node;
       setTimeout(() => { if (justClickedSubmitter === node) justClickedSubmitter = null; }, 0);
     }
   }, options);
 
-  document.addEventListener("change", event => {
+  // A field reached by keyboard is also out of scope. Never read which key.
+  window.addEventListener("keydown", event => {
     if (!event.isTrusted || stopped || !banner || !(event.target instanceof Element)) return;
-    const issue = fieldIssue(event.target);
-    if (issue) { fail(issue); return; }
-    observe(event.target, "type");
+    const field = event.target.closest(editable);
+    if (field) fail(fieldIssue(field) || "ambiguous");
   }, options);
 
   // A page may upload from a drop without touching a file input. Do not
   // inspect its transfer or clipboard; a recording containing one is incomplete.
-  document.addEventListener("drop", event => {
+  window.addEventListener("drop", event => {
     if (event.isTrusted && !stopped && banner) fail("upload");
   }, options);
 
-  document.addEventListener("paste", event => {
+  window.addEventListener("paste", event => {
     if (event.isTrusted && !stopped && banner) fail("ambiguous");
   }, options);
 
-  document.addEventListener("submit", event => {
+  window.addEventListener("submit", event => {
     if (event.isTrusted && !stopped && banner &&
         (!justClickedSubmitter || event.submitter !== justClickedSubmitter)) fail("ambiguous");
     justClickedSubmitter = null;

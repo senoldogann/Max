@@ -151,17 +151,18 @@ a pre-model replay.
 ### Teach a browser action
 
 In the Mac live-browser panel, **Start recording** opens a dedicated tab
-in Max's managed Chrome. Open a page and show Max the clicks and ordinary
-labeled fields it should use. The tab displays a recording indicator.
+in Max's managed Chrome. Open a page and show Max which controls to click.
+The tab displays a recording indicator.
 **Stop recording** ends the observation before review; **Save action**
 keeps it under the name you choose. **Discard recording** saves nothing.
 The iPhone shows the lesson's status and asks you to continue on the Mac.
 There is no model-facing recording tool.
 
-The first release recognizes simple, unique controls in one top-frame
-page. A navigation, frame, unsupported control, popup, file upload, paste,
-or sensitive field stops the lesson without saving any of it. Values,
-keystrokes, filenames, cookies, and secret field names aren't collected.
+The first release records clicks on simple, unique controls in one top-frame
+page. Form filling and label clicks are not supported. A navigation, frame,
+unsupported control, popup, file upload, paste, or field interaction stops
+the lesson without saving any of it. Values, keystrokes, filenames, cookies,
+and secret field names aren't collected.
 The preview shows types of steps, not page text. Only the canonical page
 address and target digests are kept in the existing recipe format. An
 unfinished lesson expires after ten minutes, including waiting for review.

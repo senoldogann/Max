@@ -112,6 +112,8 @@ class TeachDraft:
             self.unsupported(TeachIssue.ADDRESS)
         elif step.goal_span is not None:
             self.unsupported(TeachIssue.SENSITIVE)
+        elif step.action != "click":
+            self.unsupported(TeachIssue.AMBIGUOUS)
         elif len(self._batches) >= MAX_BATCHES:
             self.unsupported(TeachIssue.LIMIT)
         else:

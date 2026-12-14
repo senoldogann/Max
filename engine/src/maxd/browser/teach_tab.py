@@ -97,6 +97,8 @@ class TeachTab:
 
     def _cleared(self, *_: object) -> None:
         self._context = None
+        if self._armed_context is not None:
+            self._fail(TeachIssue.INTERRUPTED)
 
     def _navigated(self, frame: Frame) -> None:
         if not self._live or frame is not self.page.main_frame:
@@ -130,11 +132,10 @@ class TeachTab:
         self._arm_task = asyncio.create_task(self._arm(context, url))
 
     async def _arm(self, context: int, url: str) -> None:
-        if (
-            not self._live
-            or context != self._context
-            or self.draft.phase is not TeachPhase.RECORDING
-        ):
+        if not self._live or self.draft.phase is not TeachPhase.RECORDING:
+            return
+        if context != self._context:
+            self._fail(TeachIssue.INTERRUPTED)
             return
         notice = (
             "Max adımları kaydediyor. Max’ten durdurabilirsin."
@@ -154,7 +155,11 @@ class TeachTab:
                     },
                 )
             value = result.get("result")
-            if not isinstance(value, dict) or value.get("value") is not True:
+            if (
+                context != self._context
+                or not isinstance(value, dict)
+                or value.get("value") is not True
+            ):
                 self._fail(TeachIssue.INTERRUPTED)
         except (TimeoutError, PlaywrightError):
             self._fail(TeachIssue.INTERRUPTED)
@@ -181,7 +186,7 @@ class TeachTab:
             if set(event) == {"issue"}:
                 self._fail(TeachIssue(event["issue"]))
                 return
-            if set(event) != {"action", "target"} or event["action"] not in ("click", "type"):
+            if set(event) != {"action", "target"} or event["action"] != "click":
                 raise ValueError("unexpected teach event")
             step = ReplayStep.model_validate(event)
         except (ValueError, TypeError, ValidationError, KeyError):

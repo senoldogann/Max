@@ -1,6 +1,7 @@
 """Owner-only lesson lifetime and explicit publication to the existing recipe store."""
 
 import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -9,11 +10,14 @@ from uuid import uuid4
 from playwright.async_api import CDPSession, Page
 from pydantic import BaseModel
 
+from maxd.browser.driver.read import close_pages
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.teach_recording import TeachDraft, TeachIssue, TeachPhase
 from maxd.browser.teach_tab import TeachTab
 
 LESSON_SECONDS = 600
+_FAILED_TAB_CLOSE_SECONDS = 2
+_LOG = logging.getLogger(__name__)
 
 
 class TeachState(BaseModel):
@@ -26,6 +30,14 @@ class TeachState(BaseModel):
 
 class TeachConflict(ValueError):
     """The owner action no longer matches the state shown in the app."""
+
+
+class TeachUnavailable(RuntimeError):
+    """The browser or lesson service can no longer start a lesson."""
+
+
+class TeachInvalidRecipe(ValueError):
+    """The recipe store refused the lesson data."""
 
 
 @dataclass(slots=True)
@@ -51,6 +63,7 @@ class TeachService:
         self._engine_ports = engine_ports
         self._active: _Lesson | None = None
         self._lock = asyncio.Lock()
+        self._closed = False
 
     def state(self) -> TeachState:
         active = self._active
@@ -73,10 +86,15 @@ class TeachService:
 
     async def start(self) -> TeachState:
         async with self._lock:
+            if self._closed:
+                raise TeachUnavailable
             if self._active is not None:
                 raise TeachConflict("Finish or discard the current lesson first.")
             async with asyncio.timeout(15):
-                page, cdp = await self._open_tab()
+                try:
+                    page, cdp = await self._open_tab()
+                except RuntimeError as error:
+                    raise TeachUnavailable from error
                 active = _Lesson(uuid4().hex, TeachDraft())
                 active.tab = TeachTab(
                     page, cdp, active.draft, lambda: self._changed(active), self._engine_ports
@@ -86,7 +104,14 @@ class TeachService:
                     await active.tab.start()
                     await page.bring_to_front()
                 except BaseException:
-                    await self._clear(active)
+                    try:
+                        await self._clear(active)
+                    finally:
+                        try:
+                            async with asyncio.timeout(_FAILED_TAB_CLOSE_SECONDS):
+                                await close_pages((page,))
+                        except TimeoutError:
+                            _LOG.warning("teach_failed_tab_close_timeout")
                     raise
             active.timeout = asyncio.create_task(self._expire(active))
             return self.state()
@@ -125,7 +150,11 @@ class TeachService:
             recipe = active.draft.recipe
             if recipe is None or active.draft.phase is not TeachPhase.REVIEW:
                 raise TeachConflict("Stop and review a supported lesson before saving.")
-            if not await asyncio.to_thread(self._recipes.create, name, recipe):
+            try:
+                created = await asyncio.to_thread(self._recipes.create, name, recipe)
+            except ValueError as error:
+                raise TeachInvalidRecipe from error
+            if not created:
                 raise TeachConflict("A browser action with that name already exists.")
             await self._clear(active)
             return self.state()
@@ -145,5 +174,6 @@ class TeachService:
 
     async def close(self) -> None:
         async with self._lock:
+            self._closed = True
             if self._active is not None:
                 await self._clear(self._active)
