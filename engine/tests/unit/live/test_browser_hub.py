@@ -852,3 +852,88 @@ def test_timeout_then_outside_cancel_still_ends_cancelled() -> None:
         await hub.close()
 
     asyncio.run(run())
+
+
+def test_cancelled_start_still_detaches_its_session() -> None:
+    """The bug (task 502, found by the review of task 468): the
+    _start_capture cleanup awaited detach unprotected, so a start
+    cancelled once and again during that detach left the CDP session
+    attached with nobody referencing it. Fails on the base: the task
+    is done after the second cancel and detached is False."""
+
+    class HeldStartCdp(FakeCdp):
+        def __init__(self) -> None:
+            super().__init__()
+            self.entered_enable = asyncio.Event()
+            self.entered_detach = asyncio.Event()
+            self.release_detach = asyncio.Event()
+
+        async def send(
+            self, method: str, params: dict[str, object] | None = None
+        ) -> dict[str, object] | None:
+            if method == "Page.enable":
+                self.entered_enable.set()
+                await asyncio.Event().wait()
+            return await super().send(method, params)
+
+        async def detach(self) -> None:
+            self.entered_detach.set()
+            await self.release_detach.wait()
+            self.detached = True
+
+    async def run() -> None:
+        cdp = HeldStartCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        subscribing = asyncio.create_task(hub.subscribe(640, 400, None))
+        await asyncio.wait_for(cdp.entered_enable.wait(), HANG_GUARD_SECONDS)
+        subscribing.cancel()
+        await asyncio.wait_for(cdp.entered_detach.wait(), HANG_GUARD_SECONDS)
+        subscribing.cancel()
+        # Queued behind the subscribing task's next step: the second
+        # cancellation is delivered before this resumes.
+        yielded = asyncio.Event()
+        asyncio.get_running_loop().call_soon(yielded.set)
+        await asyncio.wait_for(yielded.wait(), HANG_GUARD_SECONDS)
+        assert not subscribing.done()
+        cdp.release_detach.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(subscribing, HANG_GUARD_SECONDS)
+        assert subscribing.cancelling() == 2
+        assert cdp.detached
+        assert hub.watcher_count == 0
+        assert not hub.is_capturing
+        await hub.close()
+
+    asyncio.run(run())
+
+
+def test_failed_start_detach_is_bounded_when_page_never_answers() -> None:
+    """Task 502: the _start_capture cleanup detach had no bound, so a
+    page that never answers stalled the caller for as long as
+    Playwright waits. It gives up at the stop bound now, and the
+    start's own error is what the caller sees. Fails on the base:
+    the detach holds for its full sixty seconds."""
+
+    class HangingDetachCdp(_FailingEnableCdp):
+        async def detach(self) -> None:
+            await asyncio.sleep(60)
+
+    async def run() -> float:
+        cdp = HangingDetachCdp()
+        session = FakeSession(cdp)
+
+        async def provide_session() -> ChromeSession:
+            return cast(ChromeSession, session)
+
+        hub = BrowserLiveHub(provide_session)
+        started = asyncio.get_running_loop().time()
+        with pytest.raises(PlaywrightError):
+            await hub.subscribe(640, 400, None)
+        return asyncio.get_running_loop().time() - started
+
+    assert run_on_virtual_clock(run()) == pytest.approx(browser_cdp.STOP_TIMEOUT_SECONDS)
