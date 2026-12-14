@@ -1,19 +1,37 @@
 import Foundation
 
 /// What kind of work an idea suggests, as `GET /v1/ideas` names it: a
-/// chat, or a recurring schedule.
+/// chat, a recurring schedule, or one of the jobs the list draws its own
+/// glyph for. maxd sends `chat` and `schedule` today; the rest are read
+/// so a newer engine's idea still shows its title and a fitting glyph
+/// instead of the neutral one.
 ///
 /// An unknown kind from a newer engine decodes as `.unknown` instead
 /// of failing the whole ideas list, so the row still shows its title.
 public enum IdeaKind: OpenEnum {
     case chat
     case schedule
+    /// A recurring check that follows something over time.
+    case tracking
+    /// A trip or a journey to plan.
+    case travel
+    /// Something to read, practise or learn.
+    case learning
+    /// A document to write or check.
+    case documents
+    /// Progress toward a goal.
+    case goals
     case unknown(String)
 
     public init(rawValue: String) {
         switch rawValue {
         case "chat": self = .chat
         case "schedule": self = .schedule
+        case "tracking": self = .tracking
+        case "travel": self = .travel
+        case "learning": self = .learning
+        case "documents": self = .documents
+        case "goals": self = .goals
         default: self = .unknown(rawValue)
         }
     }
@@ -23,6 +41,11 @@ public enum IdeaKind: OpenEnum {
         switch self {
         case .chat: return "chat"
         case .schedule: return "schedule"
+        case .tracking: return "tracking"
+        case .travel: return "travel"
+        case .learning: return "learning"
+        case .documents: return "documents"
+        case .goals: return "goals"
         case .unknown(let raw): return raw
         }
     }
@@ -135,24 +158,38 @@ public struct IdeaRowModel: Identifiable, Equatable, Sendable {
 }
 
 /// Maps one idea to its row. Pure. The glyph and tint follow Activity, so
-/// one kind of work looks the same on every screen: a chat idea is the
-/// `message-circle` in `textSecondary`, a schedule idea the `clock-3` in
-/// `statusBlue`, and a kind this build does not know a neutral glyph.
+/// one kind of work looks the same on every screen, and every kind the app
+/// knows draws its own glyph (task 596): a chat idea is the `message-circle`
+/// in `textSecondary`, a schedule idea the `clock-3` in `statusBlue`, and a
+/// kind this build does not know the neutral `ellipsis`.
 public func ideaRowModel(_ idea: Idea) -> IdeaRowModel {
-    switch idea.kind {
-    case .chat:
-        return IdeaRowModel(
-            id: idea.id, title: idea.title, subtitle: idea.why, icon: .chat, tint: .textSecondary
-        )
-    case .schedule:
-        return IdeaRowModel(
-            id: idea.id, title: idea.title, subtitle: idea.why, icon: .clockThree,
-            tint: .statusBlue
-        )
-    case .unknown:
-        return IdeaRowModel(
-            id: idea.id, title: idea.title, subtitle: idea.why, icon: .more,
-            tint: .textSecondary
-        )
+    IdeaRowModel(
+        id: idea.id, title: idea.title, subtitle: idea.why,
+        icon: ideaIcon(idea.kind), tint: ideaTint(idea.kind)
+    )
+}
+
+/// The glyph of one idea kind, from the app's own mono Lucide set: one glyph
+/// per kind, so an idea reads at a glance without its words. A kind this
+/// build does not know keeps the neutral `ellipsis` it had.
+public func ideaIcon(_ kind: IdeaKind) -> MaxIcon {
+    switch kind {
+    case .chat: return .chat
+    case .schedule: return .clockThree
+    case .tracking: return .bell
+    case .travel: return .globe
+    case .learning: return .lightbulb
+    case .documents: return .fileText
+    case .goals: return .squareCheck
+    case .unknown: return .more
+    }
+}
+
+/// The tile tint beside the glyph: the schedule's `statusBlue`, as before,
+/// and the quiet `textSecondary` for every other kind.
+public func ideaTint(_ kind: IdeaKind) -> MaxTheme.ColorToken {
+    switch kind {
+    case .schedule: return .statusBlue
+    default: return .textSecondary
     }
 }

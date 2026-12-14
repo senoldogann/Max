@@ -90,3 +90,31 @@ public struct ScheduleChatBadge: View {
         .accessibilityLabel(Text(localized("Scheduled work")))
     }
 }
+
+/// The schedule glyph a schedule's home chat carries in the chat list
+/// (task 596): icon only, in a fixed trailing slot, so the chip's words no
+/// longer push one row's title out of line with the next. VoiceOver reads
+/// `Scheduled`; every other row keeps the same empty slot, so the titles
+/// are cut at the same place.
+public struct ScheduleChatIcon: View {
+    /// The slot's width, the same for every row whether or not it is a
+    /// schedule's home chat.
+    public static let slotWidth: CGFloat = 16
+
+    private let isScheduled: Bool
+
+    /// `isScheduled` whether this row is a schedule's home chat; a false
+    /// row draws the empty slot and nothing for VoiceOver.
+    public init(isScheduled: Bool) {
+        self.isScheduled = isScheduled
+    }
+
+    public var body: some View {
+        MaxIcon.clockThree.view(size: 12)
+            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+            .frame(width: Self.slotWidth, alignment: .trailing)
+            .opacity(isScheduled ? 1 : 0)
+            .accessibilityHidden(!isScheduled)
+            .accessibilityLabel(Text(localized("Scheduled")))
+    }
+}
