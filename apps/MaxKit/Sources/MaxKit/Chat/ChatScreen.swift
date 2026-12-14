@@ -215,6 +215,8 @@ public struct ChatScreen: View {
         case .recoveryStep(let step):
             ChatRecoveryRow(step: step, locale: locale)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case .refusedStep(let step):
+            ChatRefusedStepRow(step: step)
         case .approval(let approval):
             pendingCardTracked(
                 ApprovalCard(approval: approval) { allow in
