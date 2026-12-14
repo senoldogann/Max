@@ -105,6 +105,12 @@ class RunPages[P]:
                 return run_id
         return None
 
+    def all_pages(self) -> tuple[P, ...]:
+        """Every run's tabs, current, underneath and background, each once."""
+        pages = [page for stack in self._pages.values() for page in stack]
+        pages += [page for stack in self._background.values() for page in stack]
+        return tuple(dict.fromkeys(pages))
+
     def runs(self) -> tuple[str, ...]:
         """The runs with a live page, oldest first."""
         return tuple(run_id for run_id in self._order if self.has(run_id))

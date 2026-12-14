@@ -225,8 +225,9 @@ class BrowserFileTools:
                         "browser_screenshot",
                         "Take a PNG of the run's tab as it looks now, or of one element by "
                         "its ref, to show the owner or to see a chart, canvas or image the "
-                        "page text does not describe. It gives no refs: read and act on "
-                        "pages with browser_look.",
+                        "page text does not describe. A whole-tab picture carries the "
+                        "latest view's refs as small orange badges on the elements they "
+                        "name; read and act on pages with browser_look.",
                         _Screenshot,
                     ),
                     self.screenshot,
