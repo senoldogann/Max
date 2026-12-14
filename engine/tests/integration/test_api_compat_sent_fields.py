@@ -19,6 +19,7 @@ from maxd.api.responses import VersionOut
 from maxd.json_types import JsonObject, JsonValue
 from maxd.response_model import SENT_REQUIRED_KEY
 from support import api_compat_baseline as _b
+from support import api_compat_rebaseline as _rb
 from support.api_compat import api_version_of, classify
 
 _FLAG = "GET /v1/version response 200.planted_flag"
@@ -55,7 +56,7 @@ def _with_version(head: JsonObject, model: type[VersionOut], field: str) -> Json
 def _failures(head: JsonObject, optional: frozenset[str]) -> list[str]:
     tag = _b.newest_stable_tag()
     baseline, baseline_api = _b.baseline(tag)
-    differences = classify(baseline, head, _b.open_fields(tag), optional)
+    differences = classify(baseline, head, _b.open_fields(tag), optional, _rb.read().fields)
     head_api = api_version_of(head)
     bumped = head_api is not None and head_api > baseline_api
     return [
@@ -82,6 +83,27 @@ def test_a_field_the_engine_may_omit_stays_compatible() -> None:
     so the new app must already read it as optional."""
     head = _with_version(_head(), _VersionWithOmitted, "planted_omitted")
     assert _failures(head, frozenset()) == []
+
+
+def test_an_omitted_field_made_required_is_breaking() -> None:
+    """Review of task 530, finding 1: a blanket "optional to required is
+    no change" rule let this through. ``MessageOut.run_id`` is
+    ``exclude_if`` at the tag, so the old engine omits it; HEAD
+    claiming it is always sent must fail for the new app, on every
+    route that answers a message."""
+    head = _head()
+    message = _obj(_obj(_obj(head["components"])["schemas"])["MessageOut"])
+    required = message["required"]
+    assert isinstance(required, list)
+    assert "run_id" not in required
+    required.append("run_id")
+    failures = _failures(head, frozenset())
+    assert failures
+    assert all(
+        line.startswith("breaking (new_app_old_engine): ")
+        and line.endswith(".run_id: became required")
+        for line in failures
+    ), failures
 
 
 def test_without_the_stamp_re_baselining_reads_as_breaking() -> None:

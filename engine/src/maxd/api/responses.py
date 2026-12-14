@@ -10,12 +10,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from maxd.approvals.types import (
-    ApprovalCategory,
-    ApprovalIcon,
-    ApprovalResolution,
-    ApprovalTitleKey,
-)
+from maxd.api.approval_events import ApprovalRequestedEvent, ApprovalResolvedEvent
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
@@ -257,45 +252,6 @@ class ErrorEvent(ResponseModel):
     message: str
     resets_at: int | None = Field(default=None, exclude_if=lambda value: value is None)
     error_detail: RunErrorDetail | None = None
-
-
-class ApprovalDetailEvent(ResponseModel):
-    label: str
-    value: str
-    sensitive: bool = False
-
-
-class ApprovalTitleArgsEvent(ResponseModel):
-    """The typed values a card title may name; empty means unnamed."""
-
-    site: str = ""
-    app: str = ""
-    control: str = ""
-    goal: str = ""
-    file: str = ""
-
-
-class ApprovalRequestedEvent(ResponseModel):
-    type: Literal["approval_requested"]
-    approval_id: str
-    category: ApprovalCategory
-    #: Every applicable category, catalog order; ``category`` is the
-    #: most specific one, kept for older readers.
-    categories: list[ApprovalCategory] = Field(min_length=1)
-    summary: str
-    #: Card presentation, additive: a closed title kind plus typed
-    #: arguments the apps word in the owner's language. Generic on
-    #: events stored before it existed.
-    title_key: ApprovalTitleKey = "generic"
-    title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
-    icon: ApprovalIcon = "generic"
-    details: list[ApprovalDetailEvent] = []  # noqa: RUF012 - pydantic copies the default
-
-
-class ApprovalResolvedEvent(BaseModel):
-    type: Literal["approval_resolved"]
-    approval_id: str
-    status: ApprovalResolution
 
 
 class VaultFillEvent(BaseModel):

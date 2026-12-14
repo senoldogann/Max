@@ -2,8 +2,8 @@
 
 ``engine/openapi.json`` marks a response field required whenever every
 answer carries it, default or not (``maxd.response_model``), and stamps
-``info`` with ``SENT_REQUIRED_KEY`` to say so. Two rules follow, both for
-the response direction only:
+``info`` with ``SENT_REQUIRED_KEY`` to say so. Three rules follow, all
+for the response direction only:
 
 - A response field added as required breaks the new app against the old
   engine, which never sends it, unless HEAD's MaxKit lists it in
@@ -11,18 +11,18 @@ the response direction only:
   optional (a capability flag on ``GET /v1/version``, task 526). The list
   comes from HEAD, never the baseline tag, because the pair it excuses is
   the new app's: the open-response-fields list is the old app's and comes
-  from the tag.
-- Re-baselining: while the baseline tag predates the stamp and HEAD carries
-  it, a response field present in both that went from optional to
-  required is the same wire, not a change, so it is compatible for both
-  pairs. Before the stamp, a response field was optional only when it had
-  a default or the engine could omit it (``exclude_if``); the schema cannot
-  tell the two apart, and it cannot even show a null default, because
-  FastAPI writes the document without null values. So the rule assumes no
-  field the old engine omitted became always-sent in the same window; the
-  design note records that check against the tag
-  (docs/architecture/design-gate-defaulted-fields.md). The rule stops
-  applying once the newest stable tag carries the stamp.
+  from the tag. MaxKit's ``OptionalResponseFieldsTests`` proves each entry.
+- A response field that becomes required is excused by the same list, for
+  the same reason: the new app still reads it as optional.
+- Re-baselining: the stable tags before the stamp published a defaulted
+  field as optional though the engine always sent it. The fields that
+  differ for that reason alone were measured once against the newest
+  unstamped tag and committed (``support.api_compat_rebaseline``); only
+  those ``where`` lines are excused, and only while the baseline lacks the
+  stamp. Any other field going from optional to required is breaking for
+  the new app, as before: the schema cannot tell "defaulted and always
+  sent" from "omitted when null", so no general rule could be exact.
+  A test fails once a stamped stable tag exists, so the list gets deleted.
 """
 
 from maxd.json_types import JsonObject
@@ -61,11 +61,19 @@ def required_changed(
     direction: Direction,
     now_required: bool,
 ) -> list[Difference]:
-    """A field's required flag changed: the re-baselining case is no change."""
-    if context.sent_transition and direction == "response" and now_required:
-        return _r.both(
-            "compatible",
-            "compatible",
-            f"{where}: became required (always sent; the baseline predates marking it)",
-        )
+    """A field's required flag changed: a measured re-baselined field, or
+    one the new app reads as optional, is no change for either app."""
+    if direction == "response" and now_required:
+        if where in context.rebaselined:
+            return _r.both(
+                "compatible",
+                "compatible",
+                f"{where}: became required (always sent; the baseline predates marking it)",
+            )
+        if where in context.new_app_optional:
+            return _r.both(
+                "compatible",
+                "compatible",
+                f"{where}: became required (the new app reads it as optional)",
+            )
     return _r.required_changed(where, direction, now_required)

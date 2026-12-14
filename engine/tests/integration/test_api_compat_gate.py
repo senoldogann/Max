@@ -34,6 +34,7 @@ import pytest
 
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
+from support import api_compat_rebaseline as _rb
 from support.api_compat import Difference, api_version_of, classify, classify_live
 
 
@@ -47,13 +48,8 @@ def _gate_failures(
     baseline_api: int,
     head: JsonObject,
     open_fields: frozenset[str],
-    new_app_optional: frozenset[str] = frozenset(),
 ) -> list[str]:
-    return _failures(
-        classify(baseline, head, open_fields, new_app_optional),
-        baseline_api,
-        api_version_of(head),
-    )
+    return _failures(classify(baseline, head, open_fields), baseline_api, api_version_of(head))
 
 
 def _failures(differences: list[Difference], baseline_api: int, head_api: int | None) -> list[str]:
@@ -115,8 +111,11 @@ def test_head_against_the_stable_baseline() -> None:
     baseline, baseline_api = _b.baseline(tag)
     head = _head_schema("engine/openapi.json")
     open_fields = _b.open_fields(tag)
-    failures = _gate_failures(
-        baseline, baseline_api, head, open_fields, _b.new_app_optional_fields()
+    # HEAD's own lists: the new app's optional fields and the measured
+    # re-baselined ones (task 530, support.api_compat_sent).
+    lists = (_b.new_app_optional_fields(), _rb.read().fields)
+    failures = _failures(
+        classify(baseline, head, open_fields, *lists), baseline_api, api_version_of(head)
     )
     live_baseline = _b.live_baseline(tag)
     if live_baseline is not None:

@@ -1,7 +1,7 @@
 # Design: the contract gate sees a response field added with a default (task 530)
 
-Status: design note and prototype on `test/gate-defaulted-response-fields`. Not the contract yet; the
-landing PR moves the result into `engine-api.md` (Versions) and `support.api_compat`'s docstring.
+Status: landed. Reviewed once (accept with changes); every change was taken, see
+"After the review" at the end. The contract is in `engine-api.md` (Versions).
 
 ## Problem
 
@@ -43,10 +43,10 @@ with a default so they are not required, and the app reads them as optional.
 
 **A. Serialization defaults required on response models (recommended).** A `ResponseModel` base
 (`maxd/response_model.py`) carries the setting. A model that already inherits a request spec
-(`GoalOut`, `ScheduleOut`) sets the key on its own `model_config`. A guard test regenerates the schema
-with a generator that marks every serialization-mode field required unless it has `exclude_if`, then
-fails naming any component whose `required` is short. That catches a response model that forgets the
-base. This uses pydantic's public setting; the committed file stays what `app.openapi()` serves, so the
+(`GoalOut`, `ScheduleOut`) sets the key on its own `model_config`. A guard test walks every model the
+routes answer with and fails naming any model with a defaulted field it would publish as optional
+(no setting, no `exclude_if`). That catches a response model that forgets the base. (The prototype
+regenerated the schema through a patched FastAPI generator instead; see "After the review".) This uses pydantic's public setting; the committed file stays what `app.openapi()` serves, so the
 existing drift test keeps working unchanged.
 
 **A′. The same effect from a generator subclass in `generate_openapi.py`.** It needs no model edits,
@@ -115,16 +115,17 @@ Handling options:
 
 1. **Regenerate the tag's schema in CI** from the tag's source with the setting. This is exact, but it
    needs the tag's locked environment in the engine job, which is too heavy for a test.
-2. **A stamp and a transition rule (prototyped).** `generate_openapi.py` writes
+2. **A stamp and a transition rule (prototyped, replaced after review).** `generate_openapi.py` writes
    `info.x-max-response-required: "sent"`. While the baseline lacks the stamp and HEAD carries it, a
    response field present in both that goes from optional to required is "became required (always
    sent; the baseline predates marking it)", compatible for both pairs. The rule switches itself off
    once the newest stable tag carries the stamp; after that, optional→required is breaking again for
    the new app, as it should be.
-3. **A list of the 56 fields excused once.** Same effect, but it needs a hand-written list and a
-   removal step. Rejected for 2.
+3. **A list of the 56 fields excused once (landed).** Generated, not hand-written, and exact: only
+   the measured fields are excused. Its removal step is enforced by a test. The review chose it over
+   2, because 2 excused any field going from optional to required while the tag lacked the stamp.
 
-Residual risk of 2: in the window before the first stamped tag, a field the tag omitted (`exclude_if`)
+Residual risk of 2, the reason it was replaced: in the window before the first stamped tag, a field the tag omitted (`exclude_if`)
 that HEAD now always sends would be excused, and finding 4 means the schema cannot show it. For
 `stable-20261214` this is checked: comparing the tag's regenerated schema with HEAD's gives 0
 differences. If a new stable tag is cut before this lands, rerun the check: worktree the tag, `uv sync`,
@@ -213,3 +214,40 @@ re-baselining rule. Evidence: 56 always-sent fields across 19 components become 
 +75/−14 line `openapi.json` diff (+0.8%) with no renames. Naive re-baselining would report 134 false
 breaking lines; the rule takes that to 0, and the tag's own regenerated schema confirms the wire did not
 change. A planted defaulted field fails the gate, and the same field listed as a capability flag passes.
+
+## After the review
+
+The review accepted option A with changes. What changed from the prototype above:
+
+- **Re-baselining is an exact list.** The blanket rule (option 2) let a real break through: making
+  `MessageOut.run_id` required, which the tag omits through `exclude_if`, read as compatible. It is
+  replaced by option 3. `scripts/generate_rebaselined_fields.py` measured the 134 `where` lines (the
+  56 component fields, on every route that answers them) against `stable-20261214` into
+  `engine/tests/support/api_compat_rebaselined.json`. The walk resolves `$ref`, so it sees routes,
+  not components; the list is in the gate's own `where` terms. `Context.rebaselined` holds the list
+  only while the baseline lacks the stamp; nothing else goes from optional to required silently.
+  `test_api_compat_rebaseline.py` fails once the newest stable tag carries the stamp (delete the
+  list, the module, the script and the context field then), fails when a new unstamped tag appears
+  (measure again, after the regenerated-tag check above), and fails on a listed line that no longer
+  reads "became required". A planted test makes `MessageOut.run_id` required and expects one
+  breaking line per route. Cutting a stable tag soon after this lands closes the window.
+- **The guard walks models, not a patched generator.** Patching `fastapi._compat.v2` could stop
+  applying after an upgrade, and the guard would then pass without checking. `support.response_models`
+  collects every model a route answers with (`response_model`, each `responses=` model, so the run
+  event union), nested ones included, pydantic models and dataclasses alike, through public fields.
+  A second test proves the walk covers the served schema: every object component a response reaches
+  must belong to a walked model, or it fails. Removing `ScheduleOut`'s setting fails the guard
+  naming its 12 fields.
+- **MaxKit ships the list.** `optional-response-fields.json` ships as `[]`, with
+  `OptionalResponseFieldsTests`: each entry needs a row check that decodes the route's own model
+  without the field and finds the property nil; an entry without one fails. The gate reads the list
+  from the checkout and refuses an entry outside a response.
+- **`required_changed` reads the list too.** A field the new app reads as optional may become
+  required, as it may be added.
+- **No response model in a request body.** A test fails if a model with the setting is read from a
+  request body, and if any component is split into `-Input`/`-Output`.
+- **Line limits.** The schema walk moved from `tests/support/api_compat.py` to `api_compat_walk.py`,
+  and the approval run events from `api/responses.py` to `api/approval_events.py`.
+
+`openapi.json`, `live-schema.json` and the prompt surface regenerate unchanged by these changes.
+
