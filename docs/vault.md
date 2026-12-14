@@ -1,6 +1,7 @@
-# Vault: Chrome import, passwords, cards and autofill (design)
+# Vault: Chrome import, passwords, cards and autofill
 
-Status: design only, no code. Feature queue item 1 (owner, 2026-12-10): import Chrome passwords,
+Status: the passwords-only fill shipped with task 310 (PR #321); cards, addresses and
+personal info are design only. Feature queue item 1 (owner, 2026-12-10): import Chrome passwords,
 history, sessions and cookies; the agent may autofill and use those passwords; the owner may add
 passwords, payment cards, addresses and personal info. This note covers the vault and autofill;
 history import is a separate, non-secret design. v2 after patch 230 was rejected.
@@ -79,25 +80,58 @@ cannot hold a stable ACL either. Therefore:
   to the top-level merchant host; the field's frame may be that host or a fixed payment-processor
   allowlist (Stripe, Adyen, Braintree — cross-origin card iframes are the norm), and the approval
   card shows both hosts. The first `address`/`personal_info` fill per host asks.
-- Fill path, in order: read the secret from the helper first; then one `frame.evaluate` in the
-  element's own frame (refs can point into iframes) asserts the frame origin is non-opaque and
-  allowed, the top-level origin equals the entry/merchant host, the frame is not `about:blank`,
-  `data:`, `blob:` or srcdoc, the DOM type/`autocomplete` matches the entry kind, and the field
-  is visible; the same evaluate sets the value with the native setter and dispatches
-  `input`/`change`, then checks the final value length. Errors return as fixed codes, never
-  Playwright text. This closes the check-to-type race of key-by-key typing after one focus. If a
-  card field's formatting needs key events, the build task must say how it handles that inside
-  the same atomic step; key-by-key typing of a secret is not acceptable.
+- Fill path, in order: read the secret from the helper first; then, in Python, resolve the
+  element's frame and require it to be the main frame or a frame whose own URL passes the
+  origin check (exact host, https, default port) — the secret never travels through a
+  Playwright evaluate argument, so a page script cannot intercept it with a setter on
+  `Object.prototype`. The frame is found by CDP on the full href (URL plus fragment), so
+  `/login#signin` pages and two frames at one URL resolve correctly, and an ambiguous frame
+  fails closed. The fill itself runs in an isolated world (`Page.createIsolatedWorld`,
+  world `max-fill`) in that frame: it marks the resolved element, then requires exactly one
+  marked element whose tag/type/autocomplete/box match the facts Python read, checks the
+  frame origin is non-opaque and allowed, the top-level origin equals the entry host, the
+  frame is not `about:blank`, `data:`, `blob:` or srcdoc, the DOM type/`autocomplete`
+  matches the entry kind, and the field is visible; the same isolated evaluate sets the
+  value with the native setter and dispatches `input`/`change`, then checks the final
+  value length. Any failure in the isolated world — including a navigation, a frame detach
+  or a renderer crash during setup — returns `fill_failed`; there is no main-world
+  fallback. One check function — owner control, then the gate's live check — runs
+  before the field is resolved and again right after `Page.createIsolatedWorld`,
+  immediately before the call that carries the secret, with no await in between, so
+  a Stop, a policy change to Block or the owner taking control while the secret is
+  read or while the snapshot resolves the field still refuses the fill. The entry's
+  metadata is read before the gate (no secret), so a host mismatch refuses before
+  the gate is asked, and the URL the gate judged travels into the fill: a page that
+  moved on refuses as changed. Errors return as fixed codes, never
+  Playwright text. This closes the check-to-type race of key-by-key typing after one
+  focus. If a card field's formatting needs key events, the build task must say how it
+  handles that inside the same atomic step; key-by-key typing of a secret is not
+  acceptable.
 - The tool result is only `{filled: true, kind, host}`. The run keeps the filled value (or a
   hash plus its digit forms) in memory for redaction — it does not "drop it" — and a pure
-  redaction function strips the value, its digits-only form and its spaced/dashed forms from
+  redaction function strips the value and its encoded forms — WHATWG form encoding,
+  `quote_plus`, and JSON-escaped, the encoded forms matched case-insensitively — from
   every model-bound string for the rest of the run: snapshot, read, find, errors, URL, title,
-  approval text.
+  approval text. The digits-only, spaced and dashed forms are redacted only for
+  card-like values, not for passwords.
+- Limits, stated plainly: the redactor matches fixed literal forms of the filled value only
+  (the value, its encoded forms above, and — card-like values only — its digits-only,
+  spaced and dashed forms). A page on the entry's own origin receives the value and can
+  echo it in any form — in page text, in a URL, in a request body — which no redactor can
+  cover. The redaction list lives for one run only: a later run can see an echo the first
+  run left behind, for example a password a site left in a URL. The screenshot mask covers
+  fields, not page text: a value the page echoes outside a field is visible in a
+  screenshot, and `desktop_look` screenshots of the visible Max Chrome window are not
+  masked after a fill — their text goes through the redactor, the image does not.
+  Non-UTF-8 charsets (for example Latin-1 form encoding) are not covered by the redactor.
 - `hide_values` is wired for every `type=password` and `cc-*` field, always, not only after a
-  fill. After a card fill, `browser_screenshot` is refused (or uses `page.screenshot(mask=…)`)
-  and `desktop_look` on the browser app is refused until the tab leaves the host or the run
-  ends. Playwright tracing is never enabled, and maxd refuses to start with `DEBUG` containing
-  `pw:`.
+  fill. After any fill, every screenshot on a run with a registered secret uses
+  `page.screenshot(mask=…)` over every password and filled secret field, and the
+  screenshot is refused when the mask cannot be built. `desktop_look` on the browser
+  app is refused after a card fill until the tab leaves the host or the run ends.
+  Playwright tracing is never enabled, and maxd refuses to start with `DEBUG` containing
+  `pw:`, with a non-empty `PWDEBUG`, or with `DEBUGP` present at all (Playwright's
+  transport then prints every protocol message, including the fill call).
 - Trail: one `run_events` row, type `vault_fill`, data `{ref, kind, host, field_role, length,
   approval_id?}` — length in the trail only. A canary test plants a secret and asserts it appears
   in no log, trail, approval or tool result.
@@ -170,12 +204,13 @@ Throwaway profile, fake login and fake card — never the owner's real Chrome da
 
 - **Prompt injection**: page text is untrusted; the model holds only refs; password fills are
   top-level-origin-bound, so a lookalike host gets nothing; card fills always tap-approve.
-- **Malicious page** (hidden fields, wrong labels, frame tricks): the atomic in-frame evaluate
-  checks origin, frame kind, DOM type and visibility before setting anything; errors are fixed
-  codes.
+- **Malicious page** (hidden fields, wrong labels, frame tricks): the fill runs in an isolated
+  world in a frame Python resolved, with no main-world fallback; it checks origin, frame kind,
+  DOM type and visibility before setting anything, and fails closed on any setup failure;
+  errors are fixed codes.
 - **Read-back**: `hide_values` always on for password/`cc-*` fields, run-long redaction of the
   filled value in all its forms, screenshot/`desktop_look` guards after a card fill, no tracing,
-  no `DEBUG=pw:`, canary test over log/trail/approval/tool results.
+  no `DEBUG=pw:`/`PWDEBUG`/`DEBUGP`, canary test over log/trail/approval/tool results.
 - **Same-user processes**: helper + access group instead of `/usr/bin/security` items; JSON over
   stdin/stdout, never argv; Keychain Access hard-denied to desktop control; stated honestly that
   same-user code can still launch the helper.
@@ -191,6 +226,23 @@ Throwaway profile, fake login and fake card — never the owner's real Chrome da
    backend.
 3. Store and metadata (SQLite rows, helper-backed item CRUD, delete/fail-closed paths).
 4. Passwords-only fill with masking, redaction, the screenshot guard and the debug guard.
+   Built by task 310 (passwords only; cards are vault 5): `vault_list` (metadata for the
+   current tab's top-level host only) and `fill_secret(ref, field)` (Python resolves the
+   element's frame and requires it to be the main frame or a same-origin frame; the fill
+   runs in an isolated world in that frame and asserts the frame, the top-level host over
+   https, the DOM type/autocomplete and visibility, then sets the value with the native
+   setter and dispatches `input`/`change`); fixed error codes, never Playwright text;
+   `hide_values` always on for `type=password` and `cc-*` fields; a pure redaction function
+   strips the filled value and its encoded forms (digits-only, spaced and dashed forms
+   for card-like values only) from every model-bound string for the rest of the run;
+   maxd refuses to start with `DEBUG` containing `pw:`, a non-empty `PWDEBUG`, or
+   `DEBUGP` present; Playwright tracing is never enabled; one `vault_fill` run event
+   `{ref, kind, host, field_role, length}`; both tools mapped in `activity/actions.py`
+   and `EXPECTED_TOOLS`.
+   The screenshot guard: every screenshot on a run with a registered secret uses
+   `page.screenshot(mask=[…])` over every password and filled secret field, and the
+   screenshot is refused when the mask cannot be built. The `desktop_look` refusal
+   after a fill is card-only, so it waits for vault 5 with the card approval.
 5. Card fill and approval in the same build task. Cards never ship without the approval.
 6. Extraction import done by the helper.
 7. Mac consent UI and owner-add in Max.app.

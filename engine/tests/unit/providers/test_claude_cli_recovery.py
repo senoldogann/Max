@@ -2,8 +2,9 @@
 
 import json
 
-from maxd.providers.base import ToolResult, event_to_dict
+from maxd.providers.base import ToolResult
 from maxd.providers.claude_cli.parse import ReplyStream
+from maxd.providers.events import event_to_dict
 
 
 def test_a_failed_route_then_a_distinct_route_exposes_two_redacted_steps() -> None:
