@@ -12,6 +12,7 @@ from maxd.api.activity import register_activity
 from maxd.api.approvals import register_approvals
 from maxd.api.attachments import register_attachments
 from maxd.api.auth import API_VERSION, require_api_version, require_device_token
+from maxd.api.browser_teach import TEACH_FEATURE, register_browser_teach
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
@@ -297,7 +298,7 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
-def _version_router(settings: Settings) -> APIRouter:
+def _version_router(settings: Settings, *, teach_enabled: bool) -> APIRouter:
     # Version discovery stays reachable for an older app (so it can be
     # told to update), but still device-authenticated as before.
     versioned = APIRouter(dependencies=[Depends(require_device_token)])
@@ -311,7 +312,9 @@ def _version_router(settings: Settings) -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
-            features=list(VERSION_FEATURES),
+            features=[*VERSION_FEATURES, TEACH_FEATURE]
+            if teach_enabled
+            else list(VERSION_FEATURES),
             attachment_limits=attachment_limits(),
         )
 
@@ -334,10 +337,13 @@ def register_routes(
     protected = APIRouter(
         dependencies=[Depends(require_device_token), Depends(require_api_version)]
     )
-    versioned = _version_router(settings)
+    versioned = _version_router(settings, teach_enabled=parts.teach_enabled)
+    register_browser_teach(protected, app.router, parts.teach, parts.teach_enabled)
     attachments = parts.attachments
 
-    register_conversations(protected, parts.conversation_store, parts.run_store, attachments)
+    register_conversations(
+        protected, parts.conversation_store, parts.run_store, attachments, parts.chat_deleted
+    )
     _register_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)

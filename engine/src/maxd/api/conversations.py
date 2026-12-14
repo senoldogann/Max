@@ -1,6 +1,8 @@
 """Device-authenticated conversation routes."""
 
+import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -111,6 +113,7 @@ def register_conversations(
     conversations: ConversationStore,
     runs: RunStore,
     attachments: AttachmentStore,
+    chat_deleted: Callable[[str], Awaitable[None]] | None = None,
 ) -> None:
     """Register conversation and message-listing routes."""
 
@@ -163,9 +166,14 @@ def register_conversations(
             409: {"description": "The chat has a queued or running run; stop it first."},
         },
     )
-    def delete_conversation(conversation_id: str) -> Response:
-        result = delete_conversation_rows(
-            conversations.database_path, attachments.root, conversation_id
+    async def delete_conversation(conversation_id: str) -> Response:
+        # The SQLite delete runs in a thread: on the event loop, write-lock
+        # contention could stall the whole daemon (review-424-r4).
+        result = await asyncio.to_thread(
+            delete_conversation_rows,
+            conversations.database_path,
+            attachments.root,
+            conversation_id,
         )
         if result == "missing":
             raise HTTPException(status_code=404, detail="conversation not found")
@@ -174,6 +182,9 @@ def register_conversations(
                 status_code=409,
                 detail="This chat has a run in flight. Stop it first, then delete the chat.",
             )
+        if chat_deleted is not None:
+            # The chat's background shell jobs die with it (review-424-r3).
+            await chat_deleted(conversation_id)
         return Response(status_code=204)
 
     @protected.get("/v1/conversations/{conversation_id}/messages")
