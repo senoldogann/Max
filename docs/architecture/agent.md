@@ -128,3 +128,6 @@
   schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
   own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
+  Tapping a finished push opens its chat (`conversation_id`). Allow or Deny on an approval push is sent before
+  the phone tells iOS it is done; one that does not reach maxd posts a local "couldn't allow/deny, open Max" notice.
+  The phone registers its token again on every connection that reaches maxd.
