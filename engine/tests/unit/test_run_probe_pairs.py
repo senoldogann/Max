@@ -103,6 +103,20 @@ def test_a_session_that_ran_despite_a_mismatch_fails() -> None:
     assert probe_pairs.check_verdict(verdict, 3, 4)
 
 
+def test_an_error_verdict_reports_its_step_and_error() -> None:
+    # Found on CI (PR #380): all four pairings printed only
+    # "verdict is 'error'", hiding the step that failed.
+    verdict: dict[str, _Json] = {
+        "verdict": "error",
+        "app_api": 3,
+        "engine_api": 3,
+        "step": "approval",
+        "error": "the approval was not allowed",
+    }
+    errors = probe_pairs.check_verdict(verdict, 3, 3)
+    assert errors and "approval" in errors[0] and "not allowed" in errors[0]
+
+
 def test_the_raw_426_must_carry_the_code_version_and_side() -> None:
     app_side: dict[str, _Json] = {
         "detail": {
@@ -160,7 +174,7 @@ def test_the_raw_answer_must_match_the_pairing() -> None:
 def test_the_provider_script_covers_two_sessions() -> None:
     turns = probe_pairs.provider_script()["turns"]
     kinds = [step["type"] for turn in turns for step in turn]
-    assert kinds == ["text", "approval", "text", "approval"]
+    assert kinds == ["text", "text", "approval", "text", "approval"]
     labels = [step["label"] for turn in turns for step in turn if step["type"] == "approval"]
     # The approval label must classify as a send, or the gate never asks.
     assert labels == ["Send reply", "Send reply"]

@@ -41,20 +41,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from probe_checks import EXPECTED_STEPS, check_raw, check_verdict, expected_side
 from probe_scratch import engine_env, listening_ports, scratch_violations
+
+__all__ = ["EXPECTED_STEPS", "check_raw", "check_verdict", "expected_side"]
 
 type Json = bool | int | float | str | list[Json] | dict[str, Json] | None
 type JsonObject = dict[str, Json]
 
 PROBE_TIMEOUT_SECONDS = 120.0
 HEALTH_TIMEOUT_SECONDS = 60.0
-EXPECTED_STEPS = ["version", "list", "open", "send", "stream", "approval", "policy"]
-# The words that name each side, in the app's update-needed sentence
-# (MaxKit's updateNeededMessage) and in the engine's 426 sentence.
-APP_SENTENCE = "Update this app"
-MAC_SENTENCE = "Update Max on the Mac"
-ENGINE_APP_SENTENCE = "This app is too old"
-ENGINE_MAC_SENTENCE = "Max on your Mac is older"
 
 
 @dataclass(frozen=True)
@@ -67,110 +63,12 @@ class Side:
     engine_dir: Path
 
 
-def expected_side(app_api: int, engine_api: int) -> str | None:
-    """The side a pairing asks to update, or None when versions agree.
-
-    A newer engine than the app means the app updates; a newer app
-    than the engine means Max on the Mac updates.
-    """
-    if engine_api > app_api:
-        return "app"
-    if app_api > engine_api:
-        return "mac"
-    return None
-
-
-def _text(verdict: JsonObject, key: str) -> str | None:
-    value = verdict.get(key)
-    return value if isinstance(value, str) else None
-
-
-def _integer(verdict: JsonObject, key: str) -> int | None:
-    value = verdict.get(key)
-    return value if isinstance(value, int) and not isinstance(value, bool) else None
-
-
-def check_verdict(verdict: JsonObject, app_api: int, engine_api: int) -> list[str]:
-    """Every way one probe verdict breaks its pairing's expectation."""
-    errors: list[str] = []
-    if _integer(verdict, "app_api") != app_api:
-        errors.append(f"probe reports app_api {verdict.get('app_api')!r}, expected {app_api}")
-    if _integer(verdict, "engine_api") != engine_api:
-        errors.append(
-            f"probe reports engine_api {verdict.get('engine_api')!r}, expected {engine_api}"
-        )
-    side = expected_side(app_api, engine_api)
-    if side is None:
-        if verdict.get("verdict") != "ok":
-            errors.append(f"same API version but verdict is {verdict.get('verdict')!r}")
-            return errors
-        if verdict.get("steps") != EXPECTED_STEPS:
-            errors.append(f"steps are {verdict.get('steps')!r}, expected {EXPECTED_STEPS!r}")
-        if not _text(verdict, "reply"):
-            errors.append("the streamed reply is empty")
-        if verdict.get("approval") != "allowed":
-            errors.append(f"approval is {verdict.get('approval')!r}, expected 'allowed'")
-        categories = _integer(verdict, "policy_categories")
-        if categories is None or categories < 1:
-            errors.append(f"policy_categories is {verdict.get('policy_categories')!r}")
-        return errors
-    if verdict.get("verdict") != "update-needed":
-        errors.append(
-            f"API {app_api} app against API {engine_api} engine but verdict is "
-            f"{verdict.get('verdict')!r}, expected 'update-needed'"
-        )
-        return errors
-    if verdict.get("side") != side:
-        errors.append(f"verdict names side {verdict.get('side')!r}, expected {side!r}")
-    message = _text(verdict, "message") or ""
-    wanted, unwanted = (
-        (APP_SENTENCE, MAC_SENTENCE) if side == "app" else (MAC_SENTENCE, APP_SENTENCE)
-    )
-    if wanted not in message or unwanted in message:
-        errors.append(f"app sentence {message!r} does not name the {side} side")
-    return errors
-
-
-def check_raw(status: int, body: Json, app_api: int, engine_api: int) -> list[str]:
-    """Every way the raw answer to the app's API version breaks expectation.
-
-    The probe reads the app's behaviour; this reads the engine's own
-    426, which the app never shows verbatim.
-    """
-    side = expected_side(app_api, engine_api)
-    if side is None:
-        if status != 200:
-            return [f"same API version but the raw request answered {status}"]
-        return []
-    errors: list[str] = []
-    if status != 426:
-        return [f"API {app_api} request against API {engine_api} engine answered {status}, not 426"]
-    detail = body.get("detail") if isinstance(body, dict) else None
-    if not isinstance(detail, dict):
-        return [f"the 426 body carries no detail object: {body!r}"]
-    if detail.get("code") != "api_version_mismatch":
-        errors.append(f"the 426 code is {detail.get('code')!r}, not 'api_version_mismatch'")
-    if detail.get("api_version") != engine_api:
-        errors.append(
-            f"the 426 api_version is {detail.get('api_version')!r}, expected {engine_api}"
-        )
-    sentence = detail.get("error")
-    sentence = sentence if isinstance(sentence, str) else ""
-    wanted, unwanted = (
-        (ENGINE_APP_SENTENCE, ENGINE_MAC_SENTENCE)
-        if side == "app"
-        else (ENGINE_MAC_SENTENCE, ENGINE_APP_SENTENCE)
-    )
-    if wanted not in sentence or unwanted in sentence:
-        errors.append(f"engine sentence {sentence!r} does not name the {side} side")
-    return errors
-
-
 def provider_script() -> JsonObject:
-    """The scripted turns one engine serves: two probe sessions, each
-    a text reply then an approval. A mismatched probe stops at the
-    version check and consumes none, which is fine."""
-    turns: list[Json] = []
+    """The scripted turns one engine serves: the seed message, then
+    two probe sessions, each a text reply then an approval. A
+    mismatched probe stops at the version check and consumes none,
+    which is fine."""
+    turns: list[Json] = [[{"type": "text", "text": "Seed reply."}]]
     for _ in range(2):
         turns.append([{"type": "text", "text": "Probe reply."}])
         turns.append(
@@ -291,6 +189,41 @@ class Engine:
         )
         if status != 200:
             raise RuntimeError(f"setting Ask Risky answered {status}: {body!r}")
+        # The conversation list hides empty conversations, so the seed
+        # carries one message or the probe never sees it, creates its
+        # own Full Auto conversation instead, and its approval run is
+        # never asked (the CI failure this seed shape fixes).
+        status, body = http(
+            "POST",
+            f"{self.base_url}/v1/conversations/{conversation_id}/messages",
+            self.token(),
+            self.side.api_version,
+            {"text": "Seed."},
+        )
+        run_id = body.get("run_id") if isinstance(body, dict) else None
+        if status not in (200, 201) or not isinstance(run_id, str):
+            raise RuntimeError(f"seeding the message answered {status}: {body!r}")
+        self.wait_run(run_id)
+
+    def wait_run(self, run_id: str) -> None:
+        """Read one run's event stream to its terminal event."""
+        request = urllib.request.Request(f"{self.base_url}/v1/runs/{run_id}/events")
+        request.add_header("Authorization", f"Bearer {self.token()}")
+        request.add_header("X-Max-API", str(self.side.api_version))
+        with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT_SECONDS) as response:
+            for raw in response:
+                line = raw.decode(errors="replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    event = cast(Json, json.loads(line.removeprefix("data:").strip()))
+                except ValueError:
+                    continue
+                if isinstance(event, dict) and event.get("type") in ("done", "error"):
+                    if event.get("type") == "error":
+                        raise RuntimeError(f"the seed run failed: {event!r}")
+                    return
+        raise RuntimeError("the seed run stream ended without a terminal event")
 
     def stop(self) -> None:
         self.process.terminate()
@@ -340,6 +273,7 @@ def run_engine(engine_side: Side, apps: list[Side], work: Path, port: int) -> li
                 f"{app.label} app (API {app.api_version}) x "
                 f"{engine_side.label} engine (API {engine_side.api_version})"
             )
+            verdict: JsonObject | None = None
             try:
                 verdict = run_probe(app, engine)
                 errors = check_verdict(verdict, app.api_version, engine_side.api_version)
@@ -356,6 +290,8 @@ def run_engine(engine_side: Side, apps: list[Side], work: Path, port: int) -> li
             if errors:
                 failures += [f"{pair}: {error}" for error in errors]
                 print(f"FAIL {pair}")
+                if verdict is not None:
+                    print(f"  verdict: {json.dumps(verdict, sort_keys=True)}")
                 for error in errors:
                     print(f"  {error}")
             else:
