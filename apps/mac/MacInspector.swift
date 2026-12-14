@@ -141,16 +141,17 @@ struct MacInspector: View {
             MemoryInspector(client: client)
         }
     }
+
     /// The "Live view" panel: the picture, its status line under it
     /// ("Live · HD · example.com", or "You have control" while the owner
-    /// holds the run), then the control capsule and "Expand". A double
-    /// click on the picture expands too. While this panel shows, the
+    /// holds the run), then the control capsule and "Expand", then the
+    /// browser lesson controls. A double click on the picture expands too. While this panel shows, the
     /// in-chat live card hides, so the picture never shows twice.
     private var livePanel: some View {
         VStack(alignment: .leading, spacing: 12) {
             LivePanelView(
                 browser: live, desktop: desktop, selection: $liveSelection,
-                chatBrowser: chatBrowser, teachClient: client,
+                chatBrowser: chatBrowser,
                 showsCaptionAndControls: false, onExpand: expand
             )
             // Before the owner asks for a picture there is nothing live
@@ -169,6 +170,11 @@ struct MacInspector: View {
                     MaxTheme.verbatim(error, style: .caption)
                         .accessibilityIdentifier("live-control-error")
                 }
+            }
+            // Teaching is an explicit action in its own tab; entering Live
+            // or changing its picker must not subscribe to a browser stream.
+            if liveSelection.choice == .browser {
+                BrowserTeachView(client: client)
             }
             Spacer(minLength: 0)
         }

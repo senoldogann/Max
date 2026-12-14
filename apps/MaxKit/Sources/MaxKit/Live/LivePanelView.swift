@@ -32,7 +32,6 @@ public struct LivePanelView: View {
     private let browser: LiveViewModel
     private let desktop: DesktopLiveViewModel
     private let chatBrowser: LiveViewModel?
-    private let teachClient: MaxClient?
     @Binding private var selection: LivePanelSelection
     /// False where the caller draws its own status line and control
     /// buttons under the panel (the Mac inspector).
@@ -46,7 +45,6 @@ public struct LivePanelView: View {
         desktop: DesktopLiveViewModel,
         selection: Binding<LivePanelSelection>,
         chatBrowser: LiveViewModel? = nil,
-        teachClient: MaxClient? = nil,
         showsCaptionAndControls: Bool = true,
         onExpand: (() -> Void)? = nil
     ) {
@@ -54,7 +52,6 @@ public struct LivePanelView: View {
         self.desktop = desktop
         self._selection = selection
         self.chatBrowser = chatBrowser
-        self.teachClient = teachClient
         self.showsCaptionAndControls = showsCaptionAndControls
         self.onExpand = onExpand
     }
@@ -94,11 +91,6 @@ public struct LivePanelView: View {
                 openButton
             case .desktop:
                 expandable(LiveDesktopView(model: desktop, showsCaption: showsCaptionAndControls))
-            }
-            // Teaching is an explicit action in its own tab; entering Live
-            // or changing its picker must not subscribe to a browser stream.
-            if selection.choice == .browser, let teachClient {
-                BrowserTeachView(client: teachClient)
             }
         }
         // No height of its own: the caller decides what sits under the
