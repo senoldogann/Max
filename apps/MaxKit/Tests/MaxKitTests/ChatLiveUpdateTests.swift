@@ -196,7 +196,7 @@ final class ChatLiveUpdateTests: XCTestCase {
             session: URLSession(configuration: configuration),
             diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
-        let session = ChatSession(client: client, speaker: SilentSpeaker(), cacheStore: nil)
+        let session = ChatSession(client: client, speaker: SilentSpeaker(), cacheStore: nil, lastReached: nil)
         await session.start()
         XCTAssertEqual(session.openConversationID, "c1")
         if servesChange {
