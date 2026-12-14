@@ -563,6 +563,7 @@ class RunLauncher:
             self._start_claimed_schedule(run)
             return
         history: list[ChatMessage] = []
+        reached = False
         for message in ConversationStore(self.settings.database_path).list_messages(
             run.conversation_id
         ):
@@ -570,9 +571,15 @@ class RunLauncher:
             # owner, not a prompt the provider should execute in a later turn.
             if message.run_id is not None and not message.run_started:
                 continue
+            # Past this run's own message, only the corrections that
+            # steered into it belong to its input (a regenerated reply
+            # carries them, task 566 re-check): they sit between the
+            # question and its answer, and a later queued turn stays out.
+            if reached and message.steered_into != run.id:
+                break
             history.append(ChatMessage(message.role, message.text))
             if message.run_id == run.id and message.role == "user":
-                break
+                reached = True
         failure = (
             None
             if run.provider == self.settings.provider

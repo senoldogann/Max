@@ -17,6 +17,17 @@ its owner message through their shared ``run_id`` and the cut takes
 every later turn with it. A scheduled turn and its reply cannot be
 revised at all: asking them again would relaunch the schedule's prompt
 as an owner run, with the chat's model and effort instead of its own.
+That holds for a legacy prompt stored before the link existed (version
+22, in its own scheduled conversation): it is recognised by the Feed's
+narrow match, a scheduled run in the same conversation at the prompt's
+exact ``created_at``, while a genuine owner follow-up in that
+conversation stays revisable.
+
+Asking a reply again carries every owner message that steered into
+the old run (task 340) into the new one, in order: their
+``steered_into`` moves with the turn, so the provider is asked the
+question and the corrections together and the new answer lands after
+them, not before them.
 """
 
 import logging
@@ -85,7 +96,7 @@ def revise_message(
         target = _target(db, conversation_id, message_id)
         if target is None:
             raise MessageNotFound(message_id)
-        owner_id, cut_ids = _cut(db, conversation_id, target, text)
+        owner_id, cut_ids, carry_from = _cut(db, conversation_id, target, text)
         _delete(db, cut_ids)
         if text is not None:
             _replace_text(db, message_id, text)
@@ -96,6 +107,16 @@ def revise_message(
             (run_id, conversation_id, datetime.now(UTC).isoformat(), mode, provider),
         )
         db.execute("UPDATE messages SET run_id = ? WHERE id = ?", (run_id, owner_id))
+        if carry_from is not None:
+            # The steered corrections answered with this turn move to
+            # the new run; only ones whose message survived the cut.
+            db.execute(
+                "UPDATE runs SET steered_into = ? WHERE steered_into = ?"
+                " AND conversation_id = ?"
+                " AND EXISTS (SELECT 1 FROM messages"
+                " WHERE messages.run_id = runs.id AND messages.role = 'user')",
+                (run_id, carry_from, conversation_id),
+            )
     logger.info(
         "message_revised",
         extra={
@@ -141,14 +162,19 @@ def _target(db: sqlite3.Connection, conversation_id: str, message_id: str) -> _T
 
 def _cut(
     db: sqlite3.Connection, conversation_id: str, target: _TargetRow, text: str | None
-) -> tuple[str, tuple[str, ...]]:
-    """The owner message the new run belongs to, and the ids the cut deletes.
+) -> tuple[str, tuple[str, ...], str | None]:
+    """The owner message, the ids the cut deletes, and the old run whose
+    steered messages the new run carries (``None`` when there are none
+    to carry: an edit, or asking the owner message itself again, cuts
+    the corrections with the reply as it always has).
 
     An owner message is kept, so everything after it in transcript order
     goes: its reply and every later turn, including a scheduled turn
     that queued behind it and was inserted before its reply. A reply
     goes with the turns after it, and the answer is asked again for
     the owner message it answered, resolved through their shared run.
+    Either way the resolved owner message is checked: a scheduled turn,
+    linked or legacy, cannot be revised through any route.
     """
     rowid, message_id, role, run_id, kind, schedule_id = target
     if kind == "scheduled_event" or schedule_id is not None:
@@ -157,11 +183,50 @@ def _cut(
         raise NotRevisable("only your own message can be edited")
     transcript = _transcript_ids(db, conversation_id)
     if role == "user":
-        return message_id, tuple(transcript[transcript.index(message_id) + 1 :])
+        _refuse_scheduled_owner(db, conversation_id, message_id)
+        return message_id, tuple(transcript[transcript.index(message_id) + 1 :]), None
     owner = _owner_of_reply(db, conversation_id, rowid, run_id)
     if owner is None:
         raise NotRevisable("there is no message to ask again")
-    return owner, tuple(transcript[transcript.index(message_id) :])
+    _refuse_scheduled_owner(db, conversation_id, owner)
+    return owner, tuple(transcript[transcript.index(message_id) :]), run_id
+
+
+def _refuse_scheduled_owner(db: sqlite3.Connection, conversation_id: str, owner_id: str) -> None:
+    """Refuse revising a scheduled turn, however it was resolved.
+
+    A linked turn names itself: kind ``scheduled_event``, or a run with
+    a schedule. A legacy prompt (version 22) names neither, so it is
+    matched the narrow way the Feed matches its title: an unlinked,
+    kindless user message in a ``schedule`` conversation whose exact
+    ``created_at`` a scheduled run in that conversation shares. A
+    genuine owner follow-up is linked to its own run and never matches.
+    """
+    row = cast(
+        "tuple[str | None, str | None, str, str | None, str] | None",
+        db.execute(
+            "SELECT m.kind, m.run_id, m.created_at, r.schedule_id, c.kind"
+            " FROM messages m"
+            " LEFT JOIN runs r ON r.id = m.run_id"
+            " JOIN conversations c ON c.id = m.conversation_id"
+            " WHERE m.id = ? AND m.conversation_id = ?",
+            (owner_id, conversation_id),
+        ).fetchone(),
+    )
+    if row is None:
+        raise NotRevisable("there is no message to ask again")
+    kind, run_id, created_at, schedule_id, conversation_kind = row
+    if kind == "scheduled_event" or schedule_id is not None:
+        raise NotRevisable("a scheduled message cannot be edited or asked again")
+    if conversation_kind != "schedule" or kind is not None or run_id is not None:
+        return
+    legacy = db.execute(
+        "SELECT 1 FROM runs WHERE conversation_id = ? AND schedule_id IS NOT NULL"
+        " AND created_at = ?",
+        (conversation_id, created_at),
+    ).fetchone()
+    if legacy is not None:
+        raise NotRevisable("a scheduled message cannot be edited or asked again")
 
 
 def _owner_of_reply(
