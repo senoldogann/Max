@@ -140,6 +140,11 @@ public final class ChatSession {
     /// Set by `prepare(replacing:)`: the next start opens a new chat
     /// instead of the newest one. The start clears it.
     var startsOnNewConversation = false
+    /// Set by `prepare(replacing:)`: the chat the replaced session had
+    /// open, which the next start opens in place of the newest chat, so a
+    /// return to maxd leaves an owner reading an older chat where they
+    /// were. The start clears it; see `takeCarriedConversationID()`.
+    var carriedConversationID: String?
     /// What `prepare(replacing:)` was given, so `finish(replacing:)` sees
     /// what changed on the replaced session while this one started.
     var preparedHandover: ChatSessionHandover?
