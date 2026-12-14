@@ -285,7 +285,7 @@ final class ReportOutboxTests: ReportOutboxTestCase {
         addTeardownBlock { HeldEngine.release(host: host) }
         _ = try await outbox.send(report, client: nil, versionsMatch: true, now: now)
 
-        let flushing = Task {
+        let flushing = Task { [now] in
             await outbox.flush(client: client, versionsMatch: true, now: now)
         }
         let arrived = await requests.next(
@@ -315,14 +315,14 @@ final class ReportOutboxTests: ReportOutboxTestCase {
         addTeardownBlock { HeldEngine.release(host: host) }
         _ = try await outbox.send(first, client: nil, versionsMatch: true, now: now)
 
-        let flushing = Task {
+        let flushing = Task { [now] in
             await outbox.flush(client: client, versionsMatch: true, now: now)
         }
         let arrived = await requests.next(
             "PUT /v1/reports/\(first.id.uuidString.lowercased())"
         )
         let firstPut = try XCTUnwrap(arrived)
-        let sending = Task {
+        let sending = Task { [now] in
             try await outbox.send(second, client: client, versionsMatch: true, now: now)
         }
         await until("the send waits in the running flush") {
