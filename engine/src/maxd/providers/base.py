@@ -122,6 +122,21 @@ class RecoveryStep:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolResult:
+    """The result a tool call got back, echoed by the provider.
+
+    Internal to the engine: run execution folds it into the assistant
+    message's tool digest (task 338) and it is never persisted as a run
+    event or sent to the apps, so it stays out of ``StreamEvent``.
+    ``id`` is the ``ToolCall`` id it answers.
+    """
+
+    id: str
+    text: str
+    is_error: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Usage:
     """Token usage for the run so far; either count may be unknown."""
 
@@ -150,6 +165,9 @@ class Error:
 
 
 StreamEvent = TextDelta | ToolCall | RecoveryStep | Usage | Done | Error
+#: Everything a provider yields: the run events the apps see, plus the
+#: internal ``ToolResult`` only run execution consumes.
+ProviderEvent = StreamEvent | ToolResult
 RunEvent = (
     StreamEvent
     | ApprovalRequested
@@ -198,7 +216,7 @@ class Provider(Protocol):
         system_prompt: str,
         mcp: McpConnection | None,
         choice: ModelChoice,
-    ) -> AsyncIterator[StreamEvent]:
+    ) -> AsyncIterator[ProviderEvent]:
         """Stream events for a run over the conversation history.
 
         ``system_prompt`` is built fresh for every run (base prompt plus the

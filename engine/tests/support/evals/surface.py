@@ -63,7 +63,14 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: when to use it) joined main's attachments: the run sends 41,883, and the
 #: flag's one-line description is what tells the model a drop zone is not a
 #: file input.
-SURFACE_CEILING_CHARS = 41_900
+#: 42,900 since task 559's present_page and ref-mark screenshot guidance
+#: joined main's drop-zone upload: the run sends 42,845, and cutting it would
+#: gut present_page's own description (workspace-only, sandboxed, nothing
+#: loaded from the network or this Mac).
+#: 43,100 since task 338's history-records line joined main's present_page and
+#: drop-zone guidance: the run sends 43,033, and the line is what tells the model
+#: that earlier tool results come back as digests it can rely on.
+SURFACE_CEILING_CHARS = 43_100
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

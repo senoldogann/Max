@@ -328,11 +328,12 @@ def test_a_timeout_racing_a_natural_finish_reports_finished(
             reply: str,
             items_json: str | None = None,
             items_schema: int | None = None,
+            tool_digest: str | None = None,
         ) -> bool:
             if run.id == first_box[0]:
                 finish_started.set()
                 finish_release.wait(HANG_GUARD_SECONDS)
-            return original_finish(path, run, event, reply, items_json, items_schema)
+            return original_finish(path, run, event, reply, items_json, items_schema, tool_digest)
 
         first_box: list[str] = []
         monkeypatch.setattr(run_launch, "finish_chat_message", gated_finish)

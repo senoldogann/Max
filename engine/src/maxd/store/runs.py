@@ -365,6 +365,7 @@ class RunStore:
         reply: str,
         items_json: str | None = None,
         items_schema: int | None = None,
+        tool_digest: str | None = None,
     ) -> bool:
         """Commit the reply, terminal event and status as one outcome.
 
@@ -390,8 +391,8 @@ class RunStore:
                 folded, turkish = search_keys(reply)
                 connection.execute(
                     "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                    " search_text, search_text_tr, items_json, items_schema)"
-                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                    " search_text, search_text_tr, items_json, items_schema, tool_digest)"
+                    " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         uuid.uuid4().hex,
                         run.conversation_id,
@@ -402,6 +403,7 @@ class RunStore:
                         turkish,
                         items_json,
                         items_schema,
+                        tool_digest,
                     ),
                 )
             connection.execute(

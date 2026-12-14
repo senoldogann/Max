@@ -1,0 +1,4 @@
+# Merge drivers; register them once per clone with engine/scripts/setup_merge_drivers.sh.
+*.xcstrings merge=xcstrings
+engine/openapi.json merge=generated
+engine/tests/evals/prompt_surface/** merge=generated
