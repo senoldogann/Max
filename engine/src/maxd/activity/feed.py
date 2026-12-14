@@ -32,6 +32,7 @@ from maxd.activity.item import (
     ActivityState,
     ActivityTitleKind,
 )
+from maxd.agent.resume_note import resumable_error
 from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
 from maxd.store.runs import Run, RunEvent
@@ -288,6 +289,7 @@ def _item(
     schedule_prompts: Mapping[str, str],
     conversation_titles: Mapping[str, str | None],
     main_chat_id: str | None,
+    resumable_ids: frozenset[str],
 ) -> ActivityItem | None:
     if run.steered_into is not None:
         # Steering (task 340): the message joined another run's reply, so
@@ -342,6 +344,11 @@ def _item(
         actions=actions,
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
+        can_resume=(
+            run.id in resumable_ids
+            and error_code is not None
+            and resumable_error(error_code, error_message or "")
+        ),
     )
 
 
@@ -352,6 +359,7 @@ def activity_items(
     schedule_prompts: Mapping[str, str],
     conversation_titles: Mapping[str, str | None],
     main_chat_id: str | None,
+    resumable_ids: frozenset[str] = frozenset(),
 ) -> list[ActivityItem]:
     """One item per finished run, per run still in flight, and per scheduled
     run waiting on an approval.
@@ -377,6 +385,7 @@ def activity_items(
                 schedule_prompts,
                 conversation_titles,
                 main_chat_id,
+                resumable_ids,
             )
         )
         is not None

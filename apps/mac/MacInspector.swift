@@ -130,7 +130,8 @@ struct MacInspector: View {
                 LivePanelView(
                     browser: live, desktop: desktop, choice: .browser,
                     chatBrowser: showsLiveBrowserCard(chatSession.transcript)
-                        ? chatSession.liveBrowserModel : nil
+                        ? chatSession.liveBrowserModel : nil,
+                    teachClient: client
                 )
                     .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                     .padding(.bottom, MaxTheme.Spacing.screenMargin)

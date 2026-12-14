@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 
-from playwright.async_api import Page
+from playwright.async_api import CDPSession, Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.driver.extensions import ExtensionLoader
@@ -24,6 +24,10 @@ HANDOFF_KEEP_SECONDS = 600.0
 #: not wait for them, and the bound only guards against a wedged session
 #: close holding exit open.
 CLOSE_TIMEOUT_SECONDS = 7.0
+
+
+class BrowserServiceClosed(RuntimeError):
+    """The browser service has already shut down."""
 
 
 class BrowserService:
@@ -65,9 +69,14 @@ class BrowserService:
     async def session(self) -> ChromeSession:
         async with self._lifecycle:
             if self._closed:
-                raise RuntimeError("Max browser service is closed")
+                raise BrowserServiceClosed("Max browser service is closed")
             await self._session.start()
             return self._session
+
+    async def open_teach_tab(self) -> tuple[Page, CDPSession]:
+        """A lesson tab isn't registered with any run or the live-browser selector."""
+        session = await self.session()
+        return await session.new_teach_page()
 
     async def fill_secret(
         self,
