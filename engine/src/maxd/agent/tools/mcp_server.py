@@ -23,7 +23,7 @@ from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
-from maxd.store.chat_queue import claim_steered_messages
+from maxd.store.chat_steering import claim_steered_messages
 
 logger = logging.getLogger(__name__)
 

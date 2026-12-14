@@ -5,6 +5,8 @@ One SQLite file holds the whole store. Migrations are keyed by
 never edit one that has shipped. ``store.db`` runs them.
 """
 
+from maxd.store.skills_migration import SKILLS_SCHEMA
+
 MIGRATIONS: tuple[str, ...] = (
     """
     CREATE TABLE devices (
@@ -517,4 +519,6 @@ MIGRATIONS: tuple[str, ...] = (
         skipped TEXT CHECK (skipped IN ('chat_moved_on'))
     );
     """,
+    # Migration 31 (task 236): owner-reviewed skill proposals and revisions.
+    SKILLS_SCHEMA,
 )
