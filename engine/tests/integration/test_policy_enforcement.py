@@ -7,9 +7,10 @@ the browser/desktop/memory cases also run over a real LocalMcp request.
 import asyncio
 import socket
 import sqlite3
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 import httpx
 import pytest
@@ -50,6 +51,9 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def resolve_open(self, app: str) -> ResolvedApp:
         return ResolvedApp(app, app)
 
@@ -60,7 +64,7 @@ class _Driver:
         self.applied.append(f"focus:{app}")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append(f"open:{app}")
         return app
 
@@ -68,7 +72,9 @@ class _Driver:
         self.applied.append("restore_focus")
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Send", ()),
             lambda: self.applied.append("click"),
@@ -79,7 +85,7 @@ def test_blocked_desktop_act_applies_no_step(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         driver = _Driver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, fixture.gate).registry()
             run = fixture.run("full_auto")
@@ -334,7 +340,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         files.ensure_seeded()
         before = (tmp_path / "MEMORY.md").read_bytes()
         driver = _Driver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         browser = BrowserService(
             BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,

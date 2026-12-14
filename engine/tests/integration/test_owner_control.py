@@ -11,7 +11,7 @@ import re
 import socket
 import threading
 import time
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -99,6 +99,9 @@ class _Driver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def resolve_open(self, app: str) -> ResolvedApp:
         return ResolvedApp(app, app)
 
@@ -109,14 +112,16 @@ class _Driver:
         self.applied.append("focus")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append("open")
         return app
 
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Save", ()),
             lambda: self.applied.append(step.action),
@@ -168,7 +173,7 @@ def test_owner_control_refuses_actions_until_released_and_looked_again(tmp_path:
         app = create_app_with_browser(settings, None, browser)
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
-        desktop = DesktopService(driver)
+        desktop = DesktopService(driver, time.monotonic)
         tools = controlled_tools(
             browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
         )
@@ -219,7 +224,7 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
         app = create_app_with_browser(settings, None, browser)
         token = DeviceTokenStore(settings.database_path).create_device_token("phone")
         driver = _Driver()
-        desktop = DesktopService(driver)
+        desktop = DesktopService(driver, time.monotonic)
         tools = controlled_tools(
             browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
         )
@@ -265,7 +270,7 @@ def test_control_taken_while_the_gate_waits_refuses_the_act(tmp_path: Path) -> N
     async def run() -> None:
         browser = _browser(tmp_path)
         driver = _Driver()
-        desktop = DesktopService(driver)
+        desktop = DesktopService(driver, time.monotonic)
         tools = controlled_tools(
             browser,
             desktop,

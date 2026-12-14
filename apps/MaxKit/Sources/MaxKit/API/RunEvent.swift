@@ -10,6 +10,7 @@ public enum RunEvent: Equatable, Sendable {
     case started
     case textDelta(String)
     case toolCall(id: String, name: String, argumentsJSON: String?)
+    case recoveryStep(id: String, channel: String, failed: Bool)
     case usage(inputTokens: Int?, outputTokens: Int?)
     case done
     case error(code: RunErrorCode, message: String, detail: RunErrorDetail?)
@@ -22,7 +23,8 @@ extension RunEvent {
     public var isTerminal: Bool {
         switch self {
         case .done, .error: return true
-        case .started, .textDelta, .toolCall, .usage, .approvalRequested, .approvalResolved: return false
+        case .started, .textDelta, .toolCall, .recoveryStep, .usage, .approvalRequested, .approvalResolved:
+            return false
         }
     }
 }
@@ -44,6 +46,7 @@ extension RunEvent: Decodable {
         case code
         case message
         case errorDetail = "error_detail"
+        case resetsAt = "resets_at"
         case approvalID = "approval_id"
         case category
         case categories
@@ -53,6 +56,8 @@ extension RunEvent: Decodable {
         case icon
         case details
         case status
+        case channel
+        case failed
     }
 
     public init(from decoder: Decoder) throws {
@@ -69,6 +74,12 @@ extension RunEvent: Decodable {
             let name = try container.decode(String.self, forKey: .name)
             let argumentsJSON = try container.decodeIfPresent(String.self, forKey: .argumentsJSON)
             self = .toolCall(id: id, name: name, argumentsJSON: argumentsJSON)
+        case "recovery_step":
+            self = .recoveryStep(
+                id: try container.decode(String.self, forKey: .id),
+                channel: try container.decode(String.self, forKey: .channel),
+                failed: try container.decode(Bool.self, forKey: .failed)
+            )
         case "usage":
             let input = try container.decodeIfPresent(Int.self, forKey: .inputTokens)
             let output = try container.decodeIfPresent(Int.self, forKey: .outputTokens)
@@ -78,7 +89,20 @@ extension RunEvent: Decodable {
         case "error":
             let code = try container.decode(RunErrorCode.self, forKey: .code)
             let message = try container.decode(String.self, forKey: .message)
-            let detail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+            var detail = try container.decodeIfPresent(RunErrorDetail.self, forKey: .errorDetail)
+            // The reset time rides both the event and its detail; the event's
+            // own field fills a detail that has none, so the quota copy never
+            // depends on which of the two the engine sent.
+            if let resetsAt = try container.decodeIfPresent(Int.self, forKey: .resetsAt),
+                detail?.resetsAt == nil
+            {
+                detail = RunErrorDetail(
+                    kind: detail?.kind ?? code.rawValue,
+                    requiredProvider: detail?.requiredProvider,
+                    configuredProvider: detail?.configuredProvider,
+                    resetsAt: resetsAt
+                )
+            }
             self = .error(code: code, message: message, detail: detail)
         case "approval_requested":
             let id = try container.decode(String.self, forKey: .approvalID)

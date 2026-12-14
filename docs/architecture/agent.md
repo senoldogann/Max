@@ -12,6 +12,52 @@
   and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
   Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+- **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
+  (tool search; only names load at session start, the model loads a definition with its built-in
+  `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
+  upfront — which is what Max's invocation did, so all 22 definitions rode in every prompt. A run
+  with Max's tools now names `ToolSearch` in `--tools`/`--allowedTools` and pins
+  `ENABLE_TOOL_SEARCH=true` in the child environment; the core tools (the `browser_*` and
+  `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
+  `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
+  (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
+  stay deferred. Handlers do not change,
+  so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
+  tells the model to load a name-only tool's definition before its first call and never guess
+  parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
+  an owner-facing step and the eval harness still scores the first real call. Measured on the
+  prompt surface (`engine/tests/evals/prompt_surface/`): before, one run sent the 8,552-character
+  system prompt plus 23,332 rendered characters of tool definitions (14,814 compact); after, the
+  8,760-character prompt (the lookup rule adds 208) plus the 14,078 rendered characters of core
+  definitions (9,123 compact) load upfront — about 9,300 rendered (5,700 compact, roughly 1,420
+  tokens at four characters per token) characters no longer sent until a deferred tool is needed,
+  against 133 characters of deferred tool names and the CLI's own `ToolSearch` definition,
+  whose size Max does not control. The surface ceiling still counts every definition, because an
+  unsupported model or `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` falls back to loading them all
+  upfront. `ask_owner` stays in the core set with `present_items`: it is the other tool that draws
+  a card and must run alone, and a question is a step the owner waits on. Max's minimum CLI version is 2.1.7 for this reason: that release first enabled MCP tool
+  search by default, so an older CLI would either load every definition upfront or refuse
+  `ToolSearch` in `--tools`, and a refused run is worse than an actionable "update Claude Code" line.
+  Evidence: the Claude Code MCP documentation ("Scale with MCP tool search", updated 2026-12-11)
+  states the default deferral, the `--tools` exception, `ENABLE_TOOL_SEARCH` and the per-tool
+  `anthropic/alwaysLoad` key, and the 2.1.7 changelog entry enables MCP tool search auto mode by
+  default; that the owner's CLI (2.1.337) actually defers in a Max run was not verified live, and
+  neither was the live eval suite (it spends the owner's subscription).
+- **Owner steering (task 340):** a message the owner sends while a chat run is working is stored
+  at once with its own queued run, as before, and delivered to the running run at its next MCP
+  tool boundary: after the tool result is built, one atomic store claim takes every queued owner
+  message in the same conversation — only while that run is still running and is an interactive
+  chat run (no schedule), so parallel tool calls race and exactly one result carries the notes,
+  and the memory tidy endpoint, which has no steering store, never steers. The model sees one
+  extra text block after the tool result (result text and error flag untouched), each message in
+  order inside an `<owner_message>` fence under a line saying the owner sent it while the run was
+  working and it steers the current reply; the base prompt says owner messages can arrive this
+  way. A steered run ends `done` with `chat_started` set, a terminal `Done` event and
+  `runs.steered_into` naming the run that received it, so its watchers see started then done; it
+  gets no activity row, and the transcript keeps the owner message where it was sent, before the
+  reply that answers it. `steered_into` rides additively on the message and created-run responses
+  (API 3). If the run ends or stops before any boundary, nothing is claimed and the queued run
+  starts next, as it did before steering.
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:
@@ -73,7 +119,11 @@
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
   APNs environment of its build with its push token, so
-  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
+  (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
+  run's event stream: a device reading the stream already has the reply on screen. A chat the owner stopped and a
+  used-up usage window stay silent there, since the stop is the owner's own act and the window has its own push.
+  A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
   push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
   row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
@@ -81,3 +131,22 @@
   schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its
   own catalog, and when the run left no reply it looks "Finished." up the same way, so no English text the engine built reaches a Turkish screen.
+  Tapping a finished push opens its chat (`conversation_id`). Allow or Deny on an approval push is sent before
+  the phone tells iOS it is done; one that does not reach maxd posts a local "couldn't allow/deny, open Max" notice.
+  The phone registers its token again on every connection that reaches maxd.
+
+## Working through a failure
+
+A chat in **Run without asking** makes safe assumptions instead of presenting a clarification.
+If there is no safe assumption, it does only the safe part and reports what it left undone.
+The normal approval broker, policy Blocks, device proof and separate private-data rules still
+apply. A blocked or denied operation is not a reason to try another tool or account.
+
+In any tool-enabled chat, the prompt allows at most two different recovery routes within
+90 seconds of an ordinary failure, within the run's usual deadline. The model does not retry
+an outward action with an uncertain result until it has checked whether that action happened.
+The daemon does not auto-retry a different action on the model's behalf.
+
+The provider emits up to three redacted `recovery_step` events after a failed route. These include
+only the call ID, a channel category and the outcome, not the arguments or returned text. Older
+apps skip the new event. Both apps show the rows in the conversation while following the run.

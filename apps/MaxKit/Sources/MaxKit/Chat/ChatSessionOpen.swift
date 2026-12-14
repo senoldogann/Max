@@ -48,6 +48,8 @@ extension ChatSession {
                 return round.server
             }
             engineHasQueue = info.chatQueue == true
+            enginePushAvailable = info.pushAvailable
+            engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
         }
         guard applies(ticket) else {
             dropStaleLoad("start", failure: staleStartFailure(round))
@@ -58,11 +60,14 @@ extension ChatSession {
         do {
             _ = try round.server.get()
             opened = try round.opened.get()
-            connection = .connected(try (opened?.messages ?? []).map(chatMessage(from:)))
+            connection = .connected(try chatMessages(from: opened?.messages ?? []))
         } catch {
             opened = nil
             connection = isConnectionError(error)
-                ? .unreachable(ownerFacingErrorText(for: error))
+                ? .unreachable(
+                    error: ownerFacingErrorText(for: error),
+                    reason: unreachableReason(for: error)
+                )
                 : .failed(ownerFacingErrorText(for: error))
         }
         connectionState = switch connection {
@@ -91,9 +96,11 @@ extension ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = nil
+            lastUnreachableReason = nil
             reloadFailures = nil
+            markReached(at: .now)
             writeCache()
-        case .readOnly(let messages, let savedAt, let error):
+        case .readOnly(let messages, let savedAt, let error, let reason):
             if let cachedID = cache.conversationID { conversationID = cachedID }
             // The read-only line under the composer says why; the
             // transcript itself carries no second copy of the error.
@@ -104,6 +111,7 @@ extension ChatSession {
             isReadOnly = true
             cacheSavedAt = savedAt
             lastConnectionError = error
+            lastUnreachableReason = reason
         case .failed(let error):
             transcript = failingRun(with: error, in: transcript)
             approvalMode = nil
@@ -111,6 +119,7 @@ extension ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = error
+            lastUnreachableReason = nil
         }
     }
 
@@ -136,7 +145,7 @@ extension ChatSession {
         let messages: [ChatMessage]
         do {
             fetched = try await fetchConversationOpening(id: id, calls: .live(client))
-            messages = try fetched.opened.messages.map(chatMessage(from:))
+            messages = try chatMessages(from: fetched.opened.messages)
         } catch {
             await openFailed(error, id: id, ticket: ticket)
             return
@@ -152,6 +161,7 @@ extension ChatSession {
         }
         detachReply()
         stopSpeaking()
+        editingMessageID = nil
         conversationID = id
         landedOnNewConversation = false
         approvalMode = fetched.opened.approvalMode
@@ -163,7 +173,9 @@ extension ChatSession {
         isReadOnly = false
         cacheSavedAt = nil
         lastConnectionError = nil
+        lastUnreachableReason = nil
         reloadFailures = nil
+        markReached(at: .now)
         writeCache()
         resumeOpenChat()
     }
@@ -289,8 +301,9 @@ extension ChatSession {
     /// The cache on disk, read, decoded and mapped off the main actor.
     private func readChatCache() async -> LoadedChatCache {
         guard let cacheStore else { return LoadedChatCache(load: .none, messages: nil) }
+        let scope = client.pendingChatScope()
         return await Task.detached(priority: .userInitiated) {
-            loadedChatCache(from: cacheStore)
+            loadedChatCache(from: cacheStore, scope: scope)
         }.value
     }
 }
@@ -319,20 +332,21 @@ extension ChatCacheLoad {
     }
 }
 
-/// Reads one cache file and maps its messages. A cache that cannot be read
+/// Reads one cache file and maps its messages. A cache another pairing
+/// wrote is no cache (`scopedChatCacheLoad`). A cache that cannot be read
 /// is kept as the failure the start resolution shows; messages that do not
 /// map are logged and not painted, and the resolution reports them if the
 /// engine is unreachable.
-func loadedChatCache(from store: ChatCacheStore) -> LoadedChatCache {
+func loadedChatCache(from store: ChatCacheStore, scope: String) -> LoadedChatCache {
     let load: ChatCacheLoad
     do {
-        load = try store.load().map(ChatCacheLoad.cache) ?? .none
+        load = scopedChatCacheLoad(try store.load().map(ChatCacheLoad.cache) ?? .none, scope: scope)
     } catch {
         load = .failed(ownerFacingErrorText(for: error))
     }
     guard case .cache(let cache) = load else { return LoadedChatCache(load: load, messages: nil) }
     do {
-        return LoadedChatCache(load: load, messages: try cache.messages.map(chatMessage(from:)))
+        return LoadedChatCache(load: load, messages: try chatMessages(from: cache.messages))
     } catch {
         chatCacheLogger.warning(
             "Couldn't map the cached chat: \(ownerFacingErrorText(for: error), privacy: .public)"

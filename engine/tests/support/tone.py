@@ -18,7 +18,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from maxd.providers.base import Done, Error, StreamEvent, TextDelta, ToolCall, Usage
+from maxd.providers.base import Done, Error, RecoveryStep, StreamEvent, TextDelta, ToolCall, Usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,10 +196,12 @@ def reply_text(events: Sequence[StreamEvent]) -> str:
     return "".join(event.text for event in events if isinstance(event, TextDelta))
 
 
-def _event_line(event: ToolCall | Usage | Done | Error) -> str:
+def _event_line(event: ToolCall | RecoveryStep | Usage | Done | Error) -> str:
     match event:
         case ToolCall(name=name, arguments_json=arguments):
             return f"tool call: {name} {arguments}"
+        case RecoveryStep(channel=channel, failed=failed):
+            return f"recovery: {channel} {'failed' if failed else 'done'}"
         case Usage(input_tokens=sent, output_tokens=received):
             return f"usage: {sent} in, {received} out"
         case Done():

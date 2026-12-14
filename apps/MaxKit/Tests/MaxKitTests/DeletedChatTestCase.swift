@@ -52,7 +52,10 @@ class DeletedChatTestCase: StaleLoadTestCase {
     /// A second session on the same engine and the same stores, as a root
     /// makes when it replaces one or after the app was killed.
     func makeSuccessor(of session: ChatSession, store: ChatCacheStore) -> ChatSession {
-        let successor = ChatSession(client: session.client, speaker: StaleLoadSilentSpeaker(), cacheStore: store)
+        let successor = ChatSession(
+            client: session.client, speaker: StaleLoadSilentSpeaker(), cacheStore: store,
+            lastReached: nil
+        )
         successor.setForegroundActive(false)
         addTeardownBlock { @MainActor in successor.stopWatching() }
         return successor

@@ -25,7 +25,9 @@ extension ChatSession {
             )
         }
         do {
-            let locale = try dictationLocale(from: storedDictationLocaleIdentifier(defaults: .standard))
+            let locale = try dictationLocale(
+                from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+            )
             try await dictation.start(locale: locale)
         } catch let error as DictationError {
             dictationError = error

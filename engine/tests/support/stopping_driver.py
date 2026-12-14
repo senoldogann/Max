@@ -22,6 +22,9 @@ class StoppingDriver:
     def identify(self, app: str | None) -> str:
         return "test.editor"
 
+    def window_key(self, app: str | None) -> int | None:
+        return 42
+
     def resolve_open(self, app: str) -> ResolvedApp:
         return ResolvedApp(app, app)
 
@@ -32,7 +35,7 @@ class StoppingDriver:
         self.applied.append("focus")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append("open")
         return app
 
@@ -40,7 +43,9 @@ class StoppingDriver:
         self.applied.append("restore_focus")
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         def act() -> None:
             self.applied.append(step.action)
             self._stop()

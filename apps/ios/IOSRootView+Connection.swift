@@ -55,6 +55,17 @@ extension IOSRootView {
         // loses the connection before the task runs still takes it back.
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
+        // Pushes start on every usable connection too, so a token issued
+        // while maxd was away is sent on the next one.
+        Task { await startPush(client: client) }
+    }
+
+    /// This iPhone is no longer paired: the chat stops and waits for its
+    /// last cache write, so the app can then delete the old Mac's chat
+    /// from this device and show pairing.
+    func leavePairing() async {
+        await chatSession?.shutDown()
+        onUnpaired()
     }
 
     /// Retries once when the app comes back to the foreground in the
@@ -124,7 +135,7 @@ extension IOSRootView {
             // connect() never returns offline; the chat keeps its session.
             break
         case .unpaired:
-            onUnpaired()
+            await leavePairing()
             return true
         case .unavailable(let reason, let transition):
             becomeUnavailable(reason: reason, transition: transition)
