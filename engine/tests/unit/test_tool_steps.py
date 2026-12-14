@@ -63,6 +63,8 @@ EXPECTED_TOOLS = {
     "ask_owner",
     "calendar_events",
     "reminders_list",
+    "calendar_create_event",
+    "reminders_create",
     "web_fetch",
     "request_secret",
     "fill_secret",

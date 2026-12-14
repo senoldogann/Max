@@ -69,6 +69,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # Reminders have no read kind of their own; the list reads the same
     # Mac store the calendar does, so it shares the kind.
     "reminders_list": "calendar_read",
+    "calendar_create_event": "calendar_write",
+    "reminders_create": "reminder_write",
     "memory_recall": "memory_search",
     "memory_write": "memory_write",
     "memory_append": "memory_write",
