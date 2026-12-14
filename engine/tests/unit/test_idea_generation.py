@@ -156,8 +156,7 @@ def test_ideas_prompt_carries_the_chat_language_instruction(tmp_path: Path) -> N
     assert "Today: Friday, 11 December 2026" in launcher.jobs[0].system_prompt
     assert "Time zone: Europe/Istanbul (UTC+03:00)" in launcher.jobs[0].system_prompt
     assert "in UTC" not in launcher.jobs[0].system_prompt
-    for provider in ("claude-subscription", "opencode-go", "scripted"):
-        assert OWNER_LANGUAGE_INSTRUCTION in base_system_prompt(provider)
+    assert OWNER_LANGUAGE_INSTRUCTION in base_system_prompt()
 
 
 def test_a_full_list_does_not_spend_the_day(tmp_path: Path) -> None:

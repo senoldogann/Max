@@ -23,9 +23,9 @@ ActivityActionKind = Literal[
     "replied",
 ]
 
-#: Every tool the engine registers, mapped to the words the owner reads, plus
-#: ``web_search``: the Claude CLI's own search, as its parser names it. A search
-#: reads "Searched the web" in a row, like browsing, so it needs no new kind.
+#: Every tool the engine registers, mapped to the words the owner reads.
+#: ``web_search`` is Max's own search tool (task 351), not the Claude CLI's; a
+#: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "web_search": "browsed_web",
     "browser_navigate": "browsed_web",

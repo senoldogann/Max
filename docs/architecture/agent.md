@@ -10,14 +10,17 @@
   waits). An interrupted or malformed tool batch is not replayed. Tool schemas are defined
   once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
-  The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
-  searches use it instead of a search engine in Max's browser, and its call reaches the run events as
-  `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
-  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search,
-  and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
-  Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
-  The base prompt follows the provider: a provider without its own search keeps searching in the browser.
-  Go has no built-in search or browser tools; it may only read a public page with `web_fetch`.
+  Web search is Max's own `web_search` tool (task 351), served on the same endpoint as every other tool, so it
+  passes the approval gate as web browsing (Block refuses it, Ask asks, a Block set mid-run refuses the next
+  search) and its results go in the `web_content` fence. The backend is an adapter with one implementation,
+  DuckDuckGo's lite page (no key), read through the same `WebFetcher` network rules as `web_fetch`. Before the
+  tool returns results it awaits the run's `UntrustedContentHook` (`agent/tools/untrusted.py`), the one place
+  conversation taint marks a search: the mark is set before the model can read the results, and a hook that
+  fails withholds them. Until taint lands the daemon wires a hook that marks nothing. The CLI's own
+  `WebSearch`, `WebFetch` and every other built-in stay off: `--tools` carries only `ToolSearch` (a run with
+  Max's tools) or nothing. The memory tidy run's endpoint does not serve `web_search`, and tool-free text jobs
+  get no tools. Every provider gets the same base prompt and the same tool; Go has no browser tools, only
+  `web_search` and `web_fetch` for public reads.
 - **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
   `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
   only where an allowlisted extractor can name one without content (a site's host with port and userinfo
@@ -25,9 +28,8 @@
   its folder), a closed outcome and reason, counts the arguments carry, and timing. Typed values, queries
   and page text never enter a step; `browser_act`, `desktop_act` and memory queries name no target. Cards
   (the secret card included) and a question are part of the answer and record no step. An approval wait is its own `approval_ask`
-  step with the decision as its outcome, recorded before the call it gated. The CLI's own `WebSearch`
-  never reaches the MCP server, so its step is built from the stream's tool call with outcome `unknown`
-  and no duration. Steps ride the run-event stream like every other event: an older app skips the unknown
+  step with the decision as its outcome, recorded before the call it gated. `web_search` records its step
+  like any other tool, never its query. Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default

@@ -363,7 +363,7 @@ def test_scripted_temporary_fact_stores_nothing(tmp_path: Path) -> None:
         tmp_path,
         [[{"type": "text", "text": "İyi yolculuklar!"}]],
     )
-    prompt = build_system_prompt(base_system_prompt("scripted"), files.read(), "")
+    prompt = build_system_prompt(base_system_prompt(), files.read(), "")
     assert "never a temporary fact" in prompt
     before = files.read().memory
     reply, results = _run_turn(registry, provider, "bu hafta İstanbul'dayım")
