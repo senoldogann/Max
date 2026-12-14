@@ -19,11 +19,12 @@
 # Support/Max, Caches/Max and login item, so run the Mac suite only on a
 # Mac without an installed Max.
 #
-# The engine environment is built once, before the phases, as its own logged
-# step and before the simulator boot, and each phase starts maxd with --no-sync. Inside the first phase's
-# readiness wait that build took 27.5 s on a CI runner and the wait gave up
-# on a maxd that was still starting (task 475). Both start waits are deadline
-# checks of MAX_E2E_START_SECONDS (default 90) against the clock.
+# The engine environment is built once, before the phases and before the
+# simulator boot, as its own logged step, and each phase starts maxd with
+# --no-sync. Inside the first phase's readiness wait that build took 27.5 s
+# on a CI runner and the wait gave up on a maxd that was still starting
+# (task 475). Both start waits are deadline checks of MAX_E2E_START_SECONDS
+# (default 90) against the clock.
 #
 # Each scheme is built once (build-for-testing) into the derived data the
 # workflow uses, the simulator boots next to the iOS build, and every phase
