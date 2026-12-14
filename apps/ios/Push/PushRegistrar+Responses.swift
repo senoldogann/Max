@@ -74,22 +74,30 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
     /// when maxd answers 403 `needs_device_proof`; a deny never does. A
     /// failed or cancelled proof, or a 403 `needs_device_key` (this phone
     /// has no key while another device has one), leaves the approval
-    /// pending and opens Approvals, where allowing again shows the hint.
-    /// Any other failure, a 409 for an approval already decided
-    /// included, is logged and posts a local notice to open Max: nothing
-    /// is retried blindly against a possibly decided approval.
+    /// pending and opens Approvals, where allowing again shows the hint;
+    /// it is never queued, because a later send would need the same
+    /// foreground proof. A decision that could not reach a maxd that can
+    /// answer (the Mac unreachable, a 426 update screen, no pairing to
+    /// build a client from) is queued in `UserDefaults` and sent on the
+    /// next usable connection, so it survives this process; the failure
+    /// notice still posts, so the owner knows it has not landed yet. A
+    /// refusal, a 409 for an approval already decided included, drops
+    /// any queued entry and posts the same notice.
     private func decide(id: String, allow: Bool) async {
+        let decision = QueuedApprovalDecision(approvalID: id, allow: allow)
         do {
             let client = try decisionClient()
-            let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
-            _ = try await flow.deciding(
-                approvalID: id,
-                allow: allow,
-                reason: approvalDecisionReason(),
-                send: { proof in
-                    try await client.decideApproval(id: id, allow: allow, proof: proof)
-                }
-            )
+            switch try await send(decision, with: client) {
+            case .delivered:
+                decisionQueue.remove(approvalID: id)
+                removeDecisionFailureNotice(id: id)
+            case .refused:
+                decisionQueue.remove(approvalID: id)
+                await postDecisionFailure(id: id, allow: allow)
+            case .retryLater:
+                decisionQueue.enqueue(decision)
+                await postDecisionFailure(id: id, allow: allow)
+            }
         } catch let failure as DeviceProofFailure {
             // The approval stays pending: Face ID was cancelled or the key
             // is unusable. Open Approvals so the owner can decide there.
@@ -98,11 +106,84 @@ extension PushRegistrar: UNUserNotificationCenterDelegate {
             )
             open(.approvals)
         } catch {
+            // No client could be built from the stored pairing: queue
+            // the answer for the next usable connection instead of
+            // losing it with this process.
             logger.warning(
                 "deciding approval \(id, privacy: .public) from a push failed: \(error.localizedDescription, privacy: .public)"
             )
+            decisionQueue.enqueue(decision)
             await postDecisionFailure(id: id, allow: allow)
         }
+    }
+
+    /// Sends the queued notification answers through a usable
+    /// connection, oldest first, each once: delivered and refused
+    /// entries leave the queue, and the first answer that still cannot
+    /// reach maxd stops the pass with the rest queued. A queued allow
+    /// that needs a device proof asks for Face ID here, in the
+    /// foreground connection that called `start`; a failed proof drops
+    /// the entry and posts the failure notice, rather than prompting
+    /// again on every connection.
+    func flushQueuedDecisions(client: MaxClient) async {
+        guard !isFlushingQueuedDecisions, !decisionQueue.pending().isEmpty else { return }
+        isFlushingQueuedDecisions = true
+        defer { isFlushingQueuedDecisions = false }
+        await decisionQueue.flush { decision in
+            do {
+                let outcome = try await send(decision, with: client)
+                if outcome == .delivered {
+                    removeDecisionFailureNotice(id: decision.approvalID)
+                }
+                return outcome
+            } catch let failure as DeviceProofFailure {
+                logger.warning(
+                    "queued allow for approval \(decision.approvalID, privacy: .public) needs a proof that failed: \(String(describing: failure), privacy: .public)"
+                )
+                await postDecisionFailure(id: decision.approvalID, allow: decision.allow)
+                return .refused
+            } catch {
+                // `send` throws only the proof failure above.
+                return .retryLater
+            }
+        }
+    }
+
+    /// One send attempt: delivered, or the queue outcome its failure
+    /// means. Throws only `DeviceProofFailure`, which the caller
+    /// handles in the foreground and never queues.
+    private func send(
+        _ decision: QueuedApprovalDecision, with client: MaxClient
+    ) async throws -> ApprovalDecisionSendOutcome {
+        let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
+        do {
+            _ = try await flow.deciding(
+                approvalID: decision.approvalID,
+                allow: decision.allow,
+                reason: approvalDecisionReason(),
+                send: { proof in
+                    try await client.decideApproval(
+                        id: decision.approvalID, allow: decision.allow, proof: proof
+                    )
+                }
+            )
+            return .delivered
+        } catch let failure as DeviceProofFailure {
+            throw failure
+        } catch {
+            logger.warning(
+                "deciding approval \(decision.approvalID, privacy: .public) from a push failed: \(error.localizedDescription, privacy: .public)"
+            )
+            return approvalDecisionSendOutcome(for: error)
+        }
+    }
+
+    /// Takes down the failure notice for an approval whose queued
+    /// answer has now landed.
+    private func removeDecisionFailureNotice(id: String) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(
+            withIdentifiers: ["approval-failed-\(id)"]
+        )
     }
 
     /// The live client, else the one the stored pairing makes.

@@ -58,6 +58,14 @@ final class PushRegistrar: NSObject {
     private var isPaired = false
     /// The newest token iOS gave us that maxd has not accepted yet.
     private var pendingHexToken: String?
+    /// Notification answers that could not be sent yet, kept across the
+    /// process and sent on the next usable connection. Internal, not
+    /// private: the response handling in its own file queues into it.
+    let decisionQueue: ApprovalDecisionQueue
+    /// Guards the queued-decision flush against a second one starting
+    /// while the first is awaiting maxd, which would send an answer
+    /// twice. Internal for the flush in the responses file.
+    var isFlushingQueuedDecisions = false
 
     private let defaults: UserDefaults
     let logger = Logger(subsystem: "dev.senoldogan.max", category: "Push")
@@ -82,6 +90,7 @@ final class PushRegistrar: NSObject {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        decisionQueue = ApprovalDecisionQueue(defaults: defaults)
         super.init()
         let center = UNUserNotificationCenter.current()
         center.delegate = self
@@ -156,6 +165,9 @@ final class PushRegistrar: NSObject {
             showsPushUnavailable = false
             return
         }
+        // Answers tapped while no connection could take them go out
+        // first, before anything else this connection does.
+        await flushQueuedDecisions(client: client)
         await sendPendingToken()
         // The token still goes up when pushes are off: if the Mac gains
         // APNs later, the stored token makes pushes work without asking.
@@ -172,10 +184,12 @@ final class PushRegistrar: NSObject {
     }
 
     /// This iPhone unpaired itself: no more registration, no decisions
-    /// through the revoked token.
+    /// through the revoked token, and no queued answer goes out through
+    /// a later pairing.
     func stop() {
         client = nil
         isPaired = false
+        decisionQueue.clear()
         showsExplanation = false
         showsPushUnavailable = false
         pendingHexToken = nil
