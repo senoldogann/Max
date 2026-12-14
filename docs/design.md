@@ -360,9 +360,12 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   rounded fill (radius 8), never the accent: the open chat's row on Chat, else the destination's row. Every label
   starts at the same inset. A chat row's context menu renames it or deletes it ("Delete chat…"), and ⌫ asks the
   same only while that row has keyboard focus, never while typing in search or the composer; deleting the open
-  chat opens the newest remaining chat, or a new one.
-- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
-  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
+  chat opens the newest remaining chat, or a new one. Settings is one row pinned at the foot of the sidebar, below
+  the chats while they scroll above it: the `settings` glyph and its word at the destinations' metrics, opening
+  the Settings window.
+- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) at the trailing edge of the window toolbar, beside the
+  panel it opens in both its states, with a badge counting waiting approvals; opening it while approvals wait
+  shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
   others `surfaceMuted` with `textPrimary`.
