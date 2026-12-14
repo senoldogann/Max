@@ -20,6 +20,7 @@ from support.api_compat import api_version_of
 
 REPO = Path(__file__).parents[3]
 OPEN_FIELDS_PATH = "apps/MaxKit/Sources/MaxKit/Resources/open-response-fields.json"
+OPTIONAL_FIELDS_PATH = "apps/MaxKit/Sources/MaxKit/Resources/optional-response-fields.json"
 LIVE_SCHEMA_PATH = "engine/live-schema.json"
 #: Tags from before the schema carried x-max-api-version, and the API
 #: version each speaks. Nothing else is recorded per tag.
@@ -196,6 +197,24 @@ def open_fields(tag: str) -> frozenset[str]:
     except json.JSONDecodeError as error:
         raise AssertionError(f"{OPEN_FIELDS_PATH} at {tag} is not JSON ({error})") from error
     assert isinstance(entries, list)
+    return frozenset(str(_obj(entry)["field"]) for entry in entries)
+
+
+def new_app_optional_fields() -> frozenset[str]:
+    """Response fields HEAD's app decodes as optional (task 530).
+
+    Read from this checkout, never the tag: the pair it excuses is the
+    new app with the old engine, and the new app is HEAD. The list has
+    the open-response-fields shape (``field``, ``type``) and lands with
+    a MaxKit test decoding each listed row with the field absent. No
+    file yet reads as empty, so every required field added fails the
+    new-app pair until it is listed.
+    """
+    path = REPO / OPTIONAL_FIELDS_PATH
+    if not path.exists():
+        return frozenset()
+    entries: JsonValue = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(entries, list), f"{OPTIONAL_FIELDS_PATH} is not a JSON array"
     return frozenset(str(_obj(entry)["field"]) for entry in entries)
 
 

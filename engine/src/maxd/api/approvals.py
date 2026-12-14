@@ -16,6 +16,7 @@ from maxd.approvals.types import (
     DecidedCredentialKind,
 )
 from maxd.diagnostics.current import request_id_of
+from maxd.response_model import ResponseModel
 from maxd.schedules.models import ProofBody
 from maxd.store.approval_credential import DeviceKeyRequiredError
 from maxd.store.device_proof import DeviceProof, DeviceProofError
@@ -23,7 +24,7 @@ from maxd.store.device_proof import DeviceProof, DeviceProofError
 _LOG = logging.getLogger(__name__)
 
 
-class ApprovalDetailOut(BaseModel):
+class ApprovalDetailOut(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     label: str
@@ -31,7 +32,7 @@ class ApprovalDetailOut(BaseModel):
     sensitive: bool = False
 
 
-class ApprovalTitleArgsOut(BaseModel):
+class ApprovalTitleArgsOut(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     site: str = ""
@@ -41,7 +42,7 @@ class ApprovalTitleArgsOut(BaseModel):
     file: str = ""
 
 
-class ApprovalOut(BaseModel):
+class ApprovalOut(ResponseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: str
@@ -73,7 +74,7 @@ class ApprovalOut(BaseModel):
     title_key: ApprovalTitleKey = "generic"
     title_args: ApprovalTitleArgsOut = ApprovalTitleArgsOut()
     icon: ApprovalIcon = "generic"
-    details: list[ApprovalDetailOut] = []
+    details: list[ApprovalDetailOut] = []  # noqa: RUF012 - pydantic copies the default
 
 
 class DecisionBody(BaseModel):

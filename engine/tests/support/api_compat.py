@@ -43,6 +43,7 @@ the next tag is excused by that bump, correct while only
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_rules as _r
 from support import api_compat_schema as _s
+from support import api_compat_sent as _sent
 from support import api_compat_siblings as _k
 from support.api_compat_rules import NEW_APP, OLD_APP, Context, Difference, Direction
 
@@ -61,15 +62,26 @@ _SKIPPED_MEMBER_WHERES = frozenset(
 
 
 def classify(
-    baseline: JsonObject, head: JsonObject, open_response_fields: frozenset[str]
+    baseline: JsonObject,
+    head: JsonObject,
+    open_response_fields: frozenset[str],
+    new_app_optional: frozenset[str] = frozenset(),
 ) -> list[Difference]:
     """Every difference between the schemas, classified for both pairs.
 
     ``open_response_fields`` names response fields the baseline app
     reads openly, proven by the baseline build's own test; the list
     comes from the baseline tag, never HEAD (review item 12).
+    ``new_app_optional`` names response fields HEAD's app decodes as
+    optional, from HEAD (support.api_compat_sent, task 530).
     """
-    context = Context(_s.schemas(baseline), _s.schemas(head), open_response_fields)
+    context = Context(
+        _s.schemas(baseline),
+        _s.schemas(head),
+        open_response_fields,
+        new_app_optional,
+        _sent.sent_transition(baseline, head),
+    )
     differences: list[Difference] = []
     base_paths = _s.obj(baseline.get("paths"))
     head_paths = _s.obj(head.get("paths"))
@@ -383,10 +395,12 @@ def _object(
                     "compatible", "compatible", f"{field_where}: capability-gated field added"
                 )
             else:
-                differences += _r.field_added(field_where, direction, base, required)
+                differences += _sent.field_added(context, field_where, direction, base, required)
         else:
             if (field in base_required) != (field in head_required):
-                differences += _r.required_changed(field_where, direction, field in head_required)
+                differences += _sent.required_changed(
+                    context, field_where, direction, field in head_required
+                )
             differences += _schema(
                 context, field_where, direction, base_props[field], head_props[field], seen
             )

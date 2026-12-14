@@ -1,0 +1,98 @@
+"""Planted always-sent response fields against the real baseline (task 530).
+
+Found by the board: ``engine/openapi.json`` marked a response field
+required only when it had no default, so ``ScheduleOut`` left out six
+fields the engine always sends and the Swift ``Schedule`` requires, and
+a field added with a default read as compatible for the new app with
+the old engine. Each plant goes through the real chain: a pydantic
+model field declared with a default, its published schema, then the
+gate against the newest stable tag with this checkout's
+``engine/openapi.json`` as HEAD.
+"""
+
+import copy
+import json
+
+from pydantic import Field
+
+from maxd.api.responses import VersionOut
+from maxd.json_types import JsonObject, JsonValue
+from maxd.response_model import SENT_REQUIRED_KEY
+from support import api_compat_baseline as _b
+from support.api_compat import api_version_of, classify
+
+_FLAG = "GET /v1/version response 200.planted_flag"
+
+
+class _VersionWithFlag(VersionOut):
+    planted_flag: bool = False
+
+
+class _VersionWithOmitted(VersionOut):
+    planted_omitted: str | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+def _obj(value: JsonValue) -> JsonObject:
+    assert isinstance(value, dict), f"expected a JSON object, got {value!r}"
+    return value
+
+
+def _head() -> JsonObject:
+    text = (_b.REPO / "engine/openapi.json").read_text(encoding="utf-8")
+    return _obj(json.loads(text))
+
+
+def _with_version(head: JsonObject, model: type[VersionOut], field: str) -> JsonObject:
+    """HEAD with the model's new ``field`` and its ``required`` in ``VersionOut``."""
+    planted = copy.deepcopy(head)
+    generated = model.model_json_schema(mode="serialization")
+    version = _obj(_obj(_obj(planted["components"])["schemas"])["VersionOut"])
+    _obj(version["properties"])[field] = generated["properties"][field]
+    version["required"] = generated["required"]
+    return planted
+
+
+def _failures(head: JsonObject, optional: frozenset[str]) -> list[str]:
+    tag = _b.newest_stable_tag()
+    baseline, baseline_api = _b.baseline(tag)
+    differences = classify(baseline, head, _b.open_fields(tag), optional)
+    head_api = api_version_of(head)
+    bumped = head_api is not None and head_api > baseline_api
+    return [
+        item.line()
+        for item in differences
+        if item.verdict == "unclassified" or (item.verdict == "breaking" and not bumped)
+    ]
+
+
+def test_a_defaulted_field_added_fails_the_new_app_with_the_old_engine() -> None:
+    head = _with_version(_head(), _VersionWithFlag, "planted_flag")
+    assert _failures(head, frozenset()) == [
+        f"breaking (new_app_old_engine): {_FLAG}: field added (required)"
+    ]
+
+
+def test_a_capability_flag_the_new_app_reads_as_optional_passes() -> None:
+    head = _with_version(_head(), _VersionWithFlag, "planted_flag")
+    assert _failures(head, frozenset({_FLAG})) == []
+
+
+def test_a_field_the_engine_may_omit_stays_compatible() -> None:
+    """``exclude_if`` keeps a field optional: even this engine omits it,
+    so the new app must already read it as optional."""
+    head = _with_version(_head(), _VersionWithOmitted, "planted_omitted")
+    assert _failures(head, frozenset()) == []
+
+
+def test_without_the_stamp_re_baselining_reads_as_breaking() -> None:
+    """The stamp is what keeps the first comparison quiet: unstamped,
+    every always-sent field the tag published as optional reads as
+    "became required" for the new app."""
+    head = _head()
+    del _obj(head["info"])[SENT_REQUIRED_KEY]
+    failures = _failures(head, frozenset())
+    assert failures
+    assert all(
+        line.startswith("breaking (new_app_old_engine): ") and line.endswith(": became required")
+        for line in failures
+    ), failures

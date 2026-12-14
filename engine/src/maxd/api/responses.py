@@ -20,6 +20,7 @@ from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
+from maxd.response_model import ResponseModel
 from maxd.rich_items import MessageItem
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
@@ -59,7 +60,7 @@ class ConversationChangeOut(BaseModel):
     change_token: str
 
 
-class MessageFailureOut(BaseModel):
+class MessageFailureOut(ResponseModel):
     """The error that ended the run a user message started, when it left no reply."""
 
     code: ErrorCode
@@ -86,7 +87,7 @@ class MessageAttachmentOut(BaseModel):
     height: int | None
 
 
-class MessageOut(BaseModel):
+class MessageOut(ResponseModel):
     """One message, as returned by the message routes.
 
     ``failure`` is set on a user message whose run ended in error before an
@@ -169,7 +170,7 @@ class AttachmentLimitsOut(BaseModel):
     text_suffixes: list[str]
 
 
-class VersionOut(BaseModel):
+class VersionOut(ResponseModel):
     """The engine and API versions.
 
     ``engine_build`` identifies the exact installed engine source; it is null in a
@@ -244,7 +245,7 @@ class DoneEvent(BaseModel):
     type: Literal["done"]
 
 
-class ErrorEvent(BaseModel):
+class ErrorEvent(ResponseModel):
     """The run failed; no more events follow.
 
     ``resets_at`` is the epoch second a used-up usage window resets, when
@@ -258,13 +259,13 @@ class ErrorEvent(BaseModel):
     error_detail: RunErrorDetail | None = None
 
 
-class ApprovalDetailEvent(BaseModel):
+class ApprovalDetailEvent(ResponseModel):
     label: str
     value: str
     sensitive: bool = False
 
 
-class ApprovalTitleArgsEvent(BaseModel):
+class ApprovalTitleArgsEvent(ResponseModel):
     """The typed values a card title may name; empty means unnamed."""
 
     site: str = ""
@@ -274,7 +275,7 @@ class ApprovalTitleArgsEvent(BaseModel):
     file: str = ""
 
 
-class ApprovalRequestedEvent(BaseModel):
+class ApprovalRequestedEvent(ResponseModel):
     type: Literal["approval_requested"]
     approval_id: str
     category: ApprovalCategory
@@ -288,7 +289,7 @@ class ApprovalRequestedEvent(BaseModel):
     title_key: ApprovalTitleKey = "generic"
     title_args: ApprovalTitleArgsEvent = ApprovalTitleArgsEvent()
     icon: ApprovalIcon = "generic"
-    details: list[ApprovalDetailEvent] = []
+    details: list[ApprovalDetailEvent] = []  # noqa: RUF012 - pydantic copies the default
 
 
 class ApprovalResolvedEvent(BaseModel):
@@ -355,7 +356,7 @@ class SecretRequestedEvent(BaseModel):
     kind: SecretKind
 
 
-class SecretResolvedEvent(BaseModel):
+class SecretResolvedEvent(ResponseModel):
     type: Literal["secret_resolved"]
     request_id: str
     status: SecretResolution

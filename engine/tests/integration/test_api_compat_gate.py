@@ -47,8 +47,13 @@ def _gate_failures(
     baseline_api: int,
     head: JsonObject,
     open_fields: frozenset[str],
+    new_app_optional: frozenset[str] = frozenset(),
 ) -> list[str]:
-    return _failures(classify(baseline, head, open_fields), baseline_api, api_version_of(head))
+    return _failures(
+        classify(baseline, head, open_fields, new_app_optional),
+        baseline_api,
+        api_version_of(head),
+    )
 
 
 def _failures(differences: list[Difference], baseline_api: int, head_api: int | None) -> list[str]:
@@ -110,7 +115,9 @@ def test_head_against_the_stable_baseline() -> None:
     baseline, baseline_api = _b.baseline(tag)
     head = _head_schema("engine/openapi.json")
     open_fields = _b.open_fields(tag)
-    failures = _gate_failures(baseline, baseline_api, head, open_fields)
+    failures = _gate_failures(
+        baseline, baseline_api, head, open_fields, _b.new_app_optional_fields()
+    )
     live_baseline = _b.live_baseline(tag)
     if live_baseline is not None:
         # The live socket's messages under the same classes and the
