@@ -1,0 +1,18 @@
+{
+  "name": "browser_links",
+  "description": "List the current page's links: ref, text and absolute URL. Hidden links are left out; scroll to one marked [off view] before clicking it.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "limit": {
+        "default": 100,
+        "maximum": 200,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+      }
+    },
+    "title": "_Links",
+    "type": "object"
+  }
+}
