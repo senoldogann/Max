@@ -7,17 +7,21 @@ stopping before later waiting messages. Only those messages' files are sent
 as content. An earlier message's files become a
 fenced stub naming each file and its id: their content went with their own
 message's run, and resending it on every turn would spend the owner's tokens
-again (docs/composer-attachments.md, "Earlier turns").
+again (docs/composer-attachments.md, "Earlier turns"). Earlier turns also
+carry their tool digest, folding into the stored summary past the history
+budget (task 338).
 """
 
 import logging
 from collections.abc import Sequence
 from pathlib import Path
 
+from maxd.agent.history import HistoryTurn, build_history
 from maxd.attachments.records import AttachmentRecord, PromptAttachment
 from maxd.providers.base import ChatMessage
 from maxd.store import ConversationStore, Message
 from maxd.store.attachments import AttachmentStore
+from maxd.store.history import read_history_summary, store_history_summary
 
 log = logging.getLogger(__name__)
 
@@ -82,14 +86,23 @@ def load_attachments(
 def chat_history(
     database_path: Path, attachments_root: Path, conversation_id: str, run_id: str
 ) -> list[ChatMessage]:
-    """The provider prompt's history for a chat run, files and stubs included."""
+    """The provider prompt's history for a chat run, files and stubs included.
+
+    Earlier turns carry their tool digest, and past the history budget the
+    oldest fold into the conversation's stored summary (task 338); a fold
+    is stored before the run starts, so the next run reuses it instead of
+    folding the same turns again. A folded turn's files go with it: their
+    stubs named them while the turn travelled verbatim.
+    """
     turns = chat_turns(ConversationStore(database_path).list_messages(conversation_id), run_id)
     by_message = AttachmentStore(database_path, attachments_root).by_message(conversation_id)
-    return [
-        ChatMessage(
-            role=turn.role,
-            text=turn.text,
-            attachments=(
+    history_turns = [
+        HistoryTurn(
+            turn.id,
+            turn.role,
+            turn.text,
+            turn.tool_digest,
+            (
                 load_attachments(attachments_root, by_message.get(turn.id, ()))
                 if (turn.run_id == run_id and turn.role == "user") or turn.steered_into == run_id
                 else stub_attachments(by_message.get(turn.id, ()))
@@ -97,3 +110,31 @@ def chat_history(
         )
         for turn in turns
     ]
+    summary, through = read_history_summary(database_path, conversation_id)
+    window = build_history(history_turns, summary, through)
+    if window.folded:
+        store_history_summary(
+            database_path, conversation_id, window.summary, window.summary_through
+        )
+    return window.messages
+
+
+def current_chat_attachments(
+    database_path: Path, attachments_root: Path, conversation_id: str, run_id: str
+) -> tuple[PromptAttachment, ...]:
+    """The files the message this run answers carried, with their content.
+
+    The Go run plan sends only that one message, never the history
+    :func:`chat_history` built, so it needs that message's files on their
+    own: a text file then travels fenced and an image or PDF the provider
+    cannot read errors, instead of either being silently dropped.
+    """
+    messages = ConversationStore(database_path).list_messages(conversation_id)
+    current = next(
+        (message for message in messages if message.run_id == run_id and message.role == "user"),
+        None,
+    )
+    if current is None:
+        return ()
+    records = AttachmentStore(database_path, attachments_root).by_message(conversation_id)
+    return load_attachments(attachments_root, records.get(current.id, ()))

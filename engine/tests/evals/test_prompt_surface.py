@@ -1,10 +1,13 @@
 """The prompt surface snapshot: what Max tells the model is reviewed as a diff (task 337)."""
 
+import re
 from pathlib import Path
 
 from maxd.agent.tools.mcp_server import CORE_TOOLS
 from maxd.agent.tools.registry import ToolSpec
+from maxd.memory import DEFAULT_TEMPLATES_DIR
 from support.evals.surface import (
+    PROMPT_VERSION_FILE,
     REGENERATE_COMMAND,
     SURFACE_CEILING_CHARS,
     SURFACE_DIR,
@@ -55,7 +58,12 @@ def test_one_file_per_prompt_and_per_tool() -> None:
         ToolSpec("alpha", "First.", {"type": "object"}),
     )
     files = surface_files((PromptPart("run", "Prompt.", True),), specs)
-    assert sorted(files) == ["prompt-run.txt", "tool-alpha.txt", "tool-zeta.txt"]
+    assert sorted(files) == [
+        "prompt-run.txt",
+        PROMPT_VERSION_FILE,
+        "tool-alpha.txt",
+        "tool-zeta.txt",
+    ]
     assert files["prompt-run.txt"] == "Prompt.\n"
 
 
@@ -96,6 +104,9 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "calendar_events",
         "reminders_list",
         "web_fetch",
+        "vault_list",
+        "fill_secret",
+        "present_page",
         "request_secret",
         # Task 560: an extension is loaded on request, so its three tools wait
         # behind the ToolSearch lookup like the rest of the deferred set.
@@ -109,3 +120,18 @@ def test_only_the_core_tools_load_upfront_and_the_rest_stay_deferred() -> None:
         "browser_network",
         "browser_extract",
     }
+
+
+def test_the_soul_template_claims_only_access_max_has() -> None:
+    """Task 216, from the external review: the shipped SOUL.md template claimed
+    access Max did not have, so the model could claim abilities it lacks. Every
+    tool name it mentions must be served, and its access claims stay qualified
+    the way the lead ruled: calendar (task 286), files shared in chat or in
+    granted Mac folders, and messages the owner shares."""
+    template = (DEFAULT_TEMPLATES_DIR / "SOUL.md").read_text(encoding="utf-8")
+    mentioned = set(re.findall(r"\b[a-z]+(?:_[a-z]+)+\b", template))
+    served = {spec.name for spec in served_tools()}
+    assert mentioned <= served, f"SOUL.md mentions unserved tools: {sorted(mentioned - served)}"
+    assert "calendar" in template
+    assert "shared files and messages" in template
+    assert "granted Mac folders" in template

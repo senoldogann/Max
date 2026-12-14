@@ -3,9 +3,12 @@
 - **Live view:** one binary WebSocket carries both streams: browser = CDP screencast JPEG frames; desktop =
   ScreenCaptureKit → VideoToolbox H.264. Played with `AVSampleBufferDisplayLayer` on the phone; after returning from
   background the phone flushes and requests a key frame. The Mac app shows the same two streams in its inspector's
-  Live panel. Capture runs only while someone watches; it follows the newest run's tab, or the run a watch names with
-  `run_id`, and shows the idle state while no run has a tab. While the owner holds a run (below), the live view also forwards their pointer, wheel and key
-  input into the held page. The browser live preview is capped at 1024 × 640 and 42 fps; larger
+  Live panel. Capture runs only while someone watches; one capture is shared, and it follows the newest
+  watcher's request (the run its watch names with `run_id`, or the newest run's tab when it names none) at the
+  largest size any watcher asked for. A watcher that leaves gives the capture back to what the remaining
+  watchers asked for. It shows the idle state while the target run has no tab. While the owner holds a run
+  (below), the live view also forwards their pointer, wheel and key input into the held page. The browser
+  live preview is capped at 1024 × 640 and 42 fps; larger
   JPEGs slow delivery to target 1.96 Mbit/s of frame data, and a quiet page emits frames only when it changes.
   The browser preview does not resize the browser viewport.
   **Desktop wire:** after the existing device-token message, a connection sends `{"watch":"desktop"}` with
@@ -55,6 +58,15 @@
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
   A delta payload is one AVCC access unit. NAL lengths are four-byte big-endian. After a drop, the viewer
   waits for a new key frame. The first viewer's dimensions set the shared capture, capped at 1280 × 800.
+  **Full-screen viewer:** on both apps a tap on a live picture, or the expand control in its corner, shows that
+  one stream full screen: pinch zooms, drag pans, a double tap switches between fit and 100%, and the close
+  control goes back to the card. The viewer is one more viewer of the same connection rather than a stream of its
+  own: `DesktopLiveViewModel` counts its viewers the way `LiveViewModel` already did, so leaving the viewer leaves
+  the card's stream running, and closing the card still ends capture on the Mac. The zoom and pan rule is a pure
+  function of the gesture and the view's size (`LiveViewerZoom`). 100% cannot show more than the stream holds:
+  the host caps the desktop at 1280 × 800 and the browser at 1024 × 640, the client watches at the desktop cap
+  already, and a second watch does not enlarge a capture another viewer started. A 5K desktop therefore arrives
+  at a quarter of its width, so its text is still soft at full zoom on the phone.
   The desktop path checks the active display, lock state and Screen Recording without prompting; desktop
   errors send a JSON `code` and `error` before closing with 4501. Missing grants use `screen_recording_required`.
   Five seconds with no complete or explicit idle sample ends a frozen capture with `desktop_unavailable`.

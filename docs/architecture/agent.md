@@ -2,8 +2,13 @@
 
 - **Runs and the loop:** with the Claude subscription, `claude -p --output-format stream-json` owns the loop and
   calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs
-  inside those MCP handlers. maxd runs no tool loop of its own: `opencode-go` is chat only, and an API provider
-  with a maxd-owned loop is **planned**. Tool schemas are defined once in Python.
+  inside those MCP handlers. In an interactive OpenCode Go chat maxd owns the loop for public
+  read-only `web_fetch` only. It validates the whole completed batch before dispatching calls
+  sequentially, using the same gate, approval broker and call lifecycle as MCP but an in-process
+  run lease instead of a bearer token. Stop ends the run and its approval waits. One Go run
+  has at most five model rounds, eight tool calls, and 15 minutes total (including approval
+  waits). An interrupted or malformed tool batch is not replayed. Tool schemas are defined
+  once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
   The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
   searches use it instead of a search engine in Max's browser, and its call reaches the run events as
@@ -12,6 +17,7 @@
   and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
   Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+  Go has no built-in search or browser tools; it may only read a public page with `web_fetch`.
 - **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
   `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
   only where an allowlisted extractor can name one without content (a site's host with port and userinfo
@@ -80,6 +86,18 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
+  calls and short results are stored as a digest with its assistant message (migration 27) and
+  travel inside that turn in later histories, under a `[Tool record from that turn]` header the
+  prompt names as data, not instructions. The digest is engine-internal: the API never sends it,
+  and private runs (memory tidy, text jobs) never store one, because their tool results can hold
+  memory text or private input. History has a budget (24,000 characters, digests and summary
+  included): past it, older turns fold extractively — one short line each, tool record kept —
+  into a summary stored on the conversation with the last folded message as its watermark, and
+  the newest twelve turns stay verbatim unless they alone pass the budget; the latest turn never
+  folds. Folding is a pure function, no provider call. The summary carries no taint yet: that
+  arrives with task 319, and until then a summary is only as trusted as the turns it folded,
+  which the prompt rule above covers.
 - **Approval gate:** two modes per conversation and per schedule, under the owner's
   permission policy (see [Permissions](../permissions.md)). The gate reads the policy on
   every check: an explicit Ask or Block applies in every mode, Full Auto included,
@@ -89,7 +107,16 @@
   event loop, so a locked database waits in a thread instead of holding the loop.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
-  fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text
+  fields), not the bare call, using Dot's payment guard as the starting point. A browser button
+  no label pattern reads is judged deterministically by its form (`gate/judge.py`): icon-only in a
+  content form sends, in a search form it searches, and an unreadable label in a content form — or
+  an icon with no recognisable form — is unknown and asks instead of allowing. A known
+  non-sending label stays harmless in a form, including one that only opens a file chooser or
+  stages a file ("Attachment", "Dosya ekle"), because the upload itself has its own gate; a
+  label that also carries a commit word ("Upload and send") still asks. A model judge
+  would sit behind that same function, consulted only on unknown; it is not built because a
+  provider call per click breaks the 200 ms p50 gated-call budget, and if it ever is, its failure
+  must keep the unknown verdict, never fall back to allowing. Regardless of mode: web page text
   and desktop views enter the prompt tagged as untrusted data, and Max never types into password fields or
   operates system security prompts (macOS blocks most of that anyway).
   Max fixes the run ID, approval mode and schedule ID when execution starts. Each local Claude process receives
@@ -128,19 +155,39 @@
   at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
   values. The engine speaks one JSON object per invocation over stdin/stdout (see
   `engine/src/maxd/vault/protocol.py`); values never appear in argv or in any log line.
+  `vault_list` returns metadata for the current tab's top-level host only, and `fill_secret(ref, field)`
+  fills a saved password in an isolated world (`Page.createIsolatedWorld`, world `max-fill`) in the
+  element's own frame, which Python resolved and origin-checked first; the fill fails closed on any
+  setup failure, with no main-world fallback. The entry's metadata is read before the gate, so a
+  host mismatch refuses before the gate is asked, and the URL the gate judged travels into the fill
+  (a page that moved on refuses as changed). One check — owner control, then the gate's live check —
+  runs before the field is resolved and again immediately before the secret is sent, with no await
+  in between. The model never sees the value, its length or the account. A filled value and its
+  encoded forms (WHATWG form encoding, `quote_plus`, JSON-escaped, matched case-insensitively;
+  digits-only, spaced and dashed forms for card-like values only) are redacted out of every
+  model-bound string for the rest of the run — one run only, so a later run can see an echo left
+  behind, for example in a URL — password and card-field values are hidden in every page read,
+  `desktop_look` screenshots of the visible Max Chrome window are not masked after a fill (their
+  text is redacted, the image is not), maxd refuses to start with `DEBUG` containing `pw:`, a
+  non-empty `PWDEBUG` or `DEBUGP` present, and Playwright tracing is never enabled. Each fill writes one
+  `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
-  APNs environment of its build with its push token, so
-  the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
+  APNs environment of its build with its push token. Approval and blocked-run pushes are Time Sensitive when
+  iOS permits it; every other push stays Active. Pushes with a known chat group by its opaque ID, never by
+  preview text or run ID. Signed iPhone builds require the Time Sensitive Notifications capability and matching
+  provisioning; verify Focus delivery on a signed device.
+  The APNs host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
   (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
   run's event stream: a device reading the stream already has the reply on screen. A chat the owner stopped and a
   used-up usage window stay silent there, since the stop is the owner's own act and the window has its own push.
   A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
   push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
-  row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
+  row (a success or switching it on resets the count; a blocked, desktop-readiness or account/network
+  (`auth`/`entitlement`/`transient`) run never feeds it): the
   first failure after a success pushes once, the rest of the streak stays silent, and the tenth switches the
   schedule off and pushes the final message. The count is kept whether or not pushes are configured. A finished push carries the prompt
   excerpt as its title; when the run has no prompt left the phone looks the "Scheduled work" title up in its

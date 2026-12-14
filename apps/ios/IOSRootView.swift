@@ -48,6 +48,7 @@ struct IOSRootView: View {
     /// the one a tapped push names. The sheet reads the segment from the item, so it never
     /// opens on a stale one.
     @State var profileSheetSegment: ProfileSegmentedBar.Segment?
+    @State var profileReportSelection: ReportProfileSelection?
     @State var isSettingsPresented = false
     /// Problem reports: the outbox, the shake setting and the sheet.
     @State var reportCenter = IOSReportCenter(defaults: .standard)
@@ -120,6 +121,7 @@ struct IOSRootView: View {
             connection: connection,
             chatSession: chatSession,
             profileSheetSegment: $profileSheetSegment,
+            profileReportSelection: $profileReportSelection,
             isSettingsPresented: $isSettingsPresented,
             onOpenConversation: { openConversation($0) },
             onUnpaired: { Task { await leavePairing() } },
@@ -323,10 +325,11 @@ struct IOSRootView: View {
     /// Opens the screen a tapped push asked for: an approval opens the
     /// profile sheet on Approvals, a finished run its chat (and a new Feed
     /// row, so Feed reloads behind it), a blocked or failed run the profile
-    /// sheet on Activity, and a schedule that switched itself off the
-    /// profile sheet on Schedules. A notice that a 426 refused the
-    /// owner's answer opens Approvals through the version gate, as
-    /// `handleUpdateNoticeTap()` carries out.
+    /// sheet on Activity, a schedule that switched itself off the
+    /// profile sheet on Schedules, and a SOUL change the profile sheet
+    /// on Soul and Memory, which reloads SOUL.md as it opens. A notice
+    /// that a 426 refused the owner's answer opens Approvals through the
+    /// version gate, as `handleUpdateNoticeTap()` carries out.
     private func openPushedDestination(_ destination: PushDestination) {
         closeDrawer()
         switch destination {
@@ -344,6 +347,9 @@ struct IOSRootView: View {
         case .schedules:
             isSettingsPresented = false
             profileSheetSegment = .schedules
+        case .soulAndMemory:
+            isSettingsPresented = false
+            profileSheetSegment = .soulAndMemory
         case .approvalsAfterVersionGate:
             isSettingsPresented = false
             handleUpdateNoticeTap()

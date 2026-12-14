@@ -7,12 +7,14 @@ so that module keeps room for the tab readers the open pull requests add.
 
 from pathlib import Path
 
-from playwright.async_api import ElementHandle, FileChooser, FilePayload
+from playwright.async_api import ElementHandle, FileChooser, FilePayload, Page
 
 from maxd.browser.driver import ChromeSession, UploadRefusal
-from maxd.browser.driver.inputs import InputFrame
+from maxd.browser.driver.inputs import FileInputCheck, InputFrame
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import ElementRef, Screenshot
+from maxd.browser.labels import mark_placements
+from maxd.browser.snapshot import SnapshotLine
 
 
 class UploadsView:
@@ -24,6 +26,9 @@ class UploadsView:
 
     _session: ChromeSession
     _run_id: str
+    _mark_lines: tuple[SnapshotLine, ...]
+    _mark_viewport: tuple[int, int]
+    _mark_url: str
 
     async def screenshot(
         self, element: tuple[str, ElementRef] | None, approved: ApprovedRead
@@ -32,12 +37,44 @@ class UploadsView:
         what the view issued for it), saved in the run's folder; it never opens a tab."""
         files = self._session.files
         if element is None:
-            png = await self._session.approved_image(self._run_id, approved, files.screenshot)
+            # Marks only while the tab still shows the page the snapshot
+            # read; a page that moved on gets a plain picture, never badges
+            # standing on the wrong elements (task 559). The approved read
+            # guards the URL for the whole capture.
+            marks = (
+                mark_placements(self._mark_lines, *self._mark_viewport)
+                if self._mark_url and approved.url == self._mark_url
+                else ()
+            )
+            png = await self._session.approved_image(
+                self._run_id, approved, lambda page: files.screenshot(page, marks)
+            )
         else:
             ref, issued = element
             png = await self._session.approved_image(
                 self._run_id, approved, lambda page: files.element_screenshot(page, ref, issued)
             )
+        return Screenshot(png, files.save_screenshot(self._run_id, png))
+
+    async def screenshot_masked(
+        self, mask_refs: frozenset[str], approved: ApprovedRead
+    ) -> Screenshot:
+        """A PNG of the run's current tab with the secret fields covered (task 310).
+
+        The mask is built from the refs of the snapshot that just read
+        them, so a filled value never reaches the model through a
+        screenshot. The mask is required, never optional: an unmasked
+        shot is the plain :meth:`screenshot`, not a default. The shot
+        goes through the same approved-read guard as the plain one.
+        """
+        files = self._session.files
+
+        async def take(page: Page) -> bytes:
+            return await files.screenshot_masked(
+                page, [page.locator(f"aria-ref={ref}") for ref in sorted(mask_refs)]
+            )
+
+        png = await self._session.approved_image(self._run_id, approved, take)
         return Screenshot(png, files.save_screenshot(self._run_id, png))
 
     def downloads_dir(self) -> Path:
@@ -60,7 +97,11 @@ class UploadsView:
         return await self._session.files.chooser_frame(chooser)
 
     async def upload(
-        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
+        self,
+        chooser: FileChooser,
+        files: list[FilePayload],
+        refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         """Answer ``chooser`` with ``files``, if it is still on the run's current tab.
 
@@ -68,7 +109,8 @@ class UploadsView:
         """
         run_files = self._session.files
         await self._session.on_page(
-            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page, refusal)
+            self._run_id,
+            lambda page: run_files.answer(self._run_id, chooser, files, page, refusal, detached),
         )
 
     async def handle_frame_url(self, handle: ElementHandle) -> str:
@@ -79,8 +121,8 @@ class UploadsView:
         """Release the captured input handle when the upload call ends."""
         await self._session.files.dispose_handle(handle)
 
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless the handle is a file input; return its ``multiple``."""
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> FileInputCheck:
+        """Refuse unless the handle is a file input; return the check."""
         return await self._session.files.check_file_input(handle, ref)
 
     async def fill_file_input(

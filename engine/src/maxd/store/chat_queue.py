@@ -10,7 +10,8 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.diagnostics.current import write_run_end
-from maxd.providers.base import Done, Error, event_to_dict
+from maxd.providers.base import Done, Error
+from maxd.providers.events import event_to_dict
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -146,6 +147,20 @@ def existing_message_run(
     return row[3]
 
 
+def current_chat_text(path: Path, run: Run) -> str | None:
+    """Read only the authenticated user message accepted for this run, not its transcript."""
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str] | None",
+            db.execute(
+                "SELECT text FROM messages WHERE run_id = ? AND conversation_id = ? AND role"
+                " = 'user'",
+                (run.id, run.conversation_id),
+            ).fetchone(),
+        )
+    return row[0] if row is not None else None
+
+
 def message_id_taken(path: Path, message_id: str | None) -> bool:
     """Whether a message with this client id is already stored, in any chat."""
     if message_id is None:
@@ -155,13 +170,21 @@ def message_id_taken(path: Path, message_id: str | None) -> bool:
     return row is not None
 
 
-def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
+def claim_next_chat_message(
+    path: Path, conversation_id: str, *, include_scheduled: bool = True
+) -> Run | None:
     """Only the oldest waiting record may claim an idle chat.
 
     An owner message takes the chat's current approval mode; a
     scheduled run queued in its home chat keeps the schedule's own
     mode, whatever the chat's mode is (task 566).
+
+    ``include_scheduled`` is false while the scheduler-wide hold is on:
+    a scheduled row then stays queued for the next advance after the
+    hold lifts, instead of starting under it (task 448). Owner messages
+    are claimed either way: the hold pauses schedules, not chats.
     """
+    scheduled_filter = "" if include_scheduled else " AND schedule_id IS NULL"
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = cast(
@@ -172,7 +195,8 @@ def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
                 " ELSE (SELECT approval_mode FROM conversations"
                 " WHERE id = runs.conversation_id) END"
                 " WHERE rowid = (SELECT rowid FROM runs WHERE conversation_id = ?"
-                f" AND status = 'queued' AND {_QUEUE_OWNER} ORDER BY rowid LIMIT 1)"
+                f" AND status = 'queued' AND {_QUEUE_OWNER}{scheduled_filter}"
+                " ORDER BY rowid LIMIT 1)"
                 " AND NOT EXISTS (SELECT 1 FROM runs AS running"
                 " WHERE running.conversation_id = runs.conversation_id"
                 " AND running.status = 'running')"
@@ -279,6 +303,7 @@ def finish_chat_message(
     reply: str,
     items_json: str | None = None,
     items_schema: int | None = None,
+    tool_digest: str | None = None,
 ) -> bool:
     """Commit the transcript, terminal event and status as one outcome."""
     data = event_to_dict(event)
@@ -295,8 +320,8 @@ def finish_chat_message(
             folded, turkish = search_keys(reply)
             db.execute(
                 "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
-                " search_text, search_text_tr, items_json, items_schema)"
-                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?)",
+                " search_text, search_text_tr, items_json, items_schema, tool_digest)"
+                " VALUES (?, ?, 'assistant', ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     uuid4().hex,
                     run.conversation_id,
@@ -307,6 +332,7 @@ def finish_chat_message(
                     turkish,
                     items_json,
                     items_schema,
+                    tool_digest,
                 ),
             )
         db.execute(
