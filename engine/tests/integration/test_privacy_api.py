@@ -78,7 +78,9 @@ def test_privacy_summary_counts_what_max_keeps(tmp_path: Path) -> None:
         assert summary.status_code == 200, summary.text
         assert summary.headers["cache-control"] == "no-store"
         assert summary.json() == {
-            "conversations": 1,
+            # The owner's chat, and the home chat the schedule keeps its runs in
+            # (tasks 565-567 on main): both hold the owner's data and both are erased.
+            "conversations": 2,
             "messages": 1,
             "goals": 1,
             "schedules": 1,

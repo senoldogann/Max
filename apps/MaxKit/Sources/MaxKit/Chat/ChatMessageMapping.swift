@@ -67,6 +67,7 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     if let kind = message.textKind {
         mapped.engineCopy = EngineMessageCopy(kind: kind, rawText: message.text)
     }
+    mapped.isScheduledEvent = message.kind == .scheduledEvent
     mapped.runID = message.runID
     mapped.runState = message.runState
     mapped.rawRole = rawRole

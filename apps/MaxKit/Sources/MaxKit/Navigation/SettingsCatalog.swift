@@ -32,13 +32,14 @@ public struct SettingsItem: Identifiable, Hashable, Sendable {
 public enum SettingsCatalog {
 
     /// The one card of the settings sheet: Devices, Permissions, Appearance,
-    /// Dictation, Privacy.
+    /// Dictation, About, Privacy.
     public static let groups: [[SettingsItem]] = [
         [
             SettingsItem(id: "Devices", title: String(localized: "Devices", bundle: .module), icon: .smartphone),
             SettingsItem(id: "Permissions", title: String(localized: "Permissions", bundle: .module), icon: .hand),
             SettingsItem(id: "Appearance", title: String(localized: "Appearance", bundle: .module), icon: .brush),
             SettingsItem(id: "Dictation", title: String(localized: "Dictation", bundle: .module), icon: .microphone),
+            SettingsItem(id: "About", title: String(localized: "About", bundle: .module), icon: .info),
             SettingsItem(
                 id: "Privacy", title: String(localized: "Privacy", bundle: .module),
                 icon: .shieldCheck, feature: .dataExport

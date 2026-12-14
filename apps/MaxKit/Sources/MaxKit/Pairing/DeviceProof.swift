@@ -32,6 +32,9 @@ public enum DeviceProofTarget: Equatable, Sendable {
     /// Erasing Max: the whole owner data set, named by the same target
     /// (`docs/privacy.md`).
     case erase
+    /// A secret card being saved to the vault (task 576): the target
+    /// binds the card, never the value, which no signature covers.
+    case secretRequest(id: String)
 
     /// The `target` line of the canonical bytes.
     public var wireValue: String {
@@ -52,6 +55,7 @@ public enum DeviceProofTarget: Equatable, Sendable {
             )
         case .approval(let id): return "approval:\(id)"
         case .erase: return "erase"
+        case .secretRequest(let id): return "secret_request:\(id)"
         }
     }
 }
@@ -66,6 +70,7 @@ public enum DeviceProofPurpose: String, Equatable, Sendable {
     case approvalDecision = "approval_decision"
     /// A paired device erasing the owner's data (`docs/privacy.md`).
     case erase
+    case secretSave = "secret_save"
 }
 
 /// The exact bytes a loosening signature covers (section 3): UTF-8,

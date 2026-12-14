@@ -13,7 +13,7 @@ from maxd.api.auth import API_VERSION, require_api_version, require_device_token
 from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
-from maxd.api.goals import register_goals, register_schedules
+from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
@@ -34,6 +34,7 @@ from maxd.api.responses import (
 )
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import EngineClosing, RunLauncher
+from maxd.api.secret_requests import register_secret_requests
 from maxd.api.settings import RestartSignal, register_settings
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.diagnostics.current import request_id_of, write_line
@@ -54,7 +55,12 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: Optional capabilities this engine lists as ``features`` on ``GET
 #: /v1/version``. An app reaches a route behind one of them only when its name
 #: is listed, so adding such a route needs no API version bump.
-VERSION_FEATURES: tuple[str, ...] = ("message_edit", "data_export")
+VERSION_FEATURES: tuple[str, ...] = (
+    "message_edit",
+    "schedule_home_chat",
+    "claude_model_choice",
+    "data_export",
+)
 
 
 class MessageText(BaseModel):
@@ -89,7 +95,9 @@ def _created_run(launcher: RunLauncher, run_id: str) -> CreatedRun:
     """The answer both a send and a revision give: the run and its state."""
     run = RunStore(launcher.settings.database_path).get_run(run_id)
     state = cast(ChatRunState, run.status) if run else None
-    return CreatedRun(run_id=run_id, run_state=state)
+    return CreatedRun(
+        run_id=run_id, run_state=state, steered_into=run.steered_into if run else None
+    )
 
 
 def _admit_message(
@@ -257,11 +265,12 @@ def register_routes(
 
     register_conversations(protected, parts.conversation_store, parts.run_store)
     _register_message_route(protected, parts.launcher)
-    register_run_events(protected, parts.run_store, settings)
+    register_run_events(protected, parts.run_store, settings, parts.run_watchers)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_live_route(tailnet, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)
     register_approvals(protected, parts.approval_broker)
+    register_secret_requests(protected, parts.secret_broker)
     register_goals(protected, parts.goals)
     register_schedules(
         protected,
@@ -289,5 +298,8 @@ def register_routes(
         surface.include_router(protected)
     register_local_pairing(app.router, parts.pairing, settings.public_url)
     register_settings(app.router, settings, parts.run_store, restart)
+    register_local_claude_schedule(
+        app.router, parts.schedules, parts.schedules_changed, settings.provider
+    )
     register_exchange(app.router, parts.pairing, False)
     register_exchange(tailnet.router, parts.pairing, True)

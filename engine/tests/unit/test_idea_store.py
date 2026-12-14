@@ -4,8 +4,10 @@ import stat
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+import pytest
+
 from maxd.ideas.models import ChatIdea, ScheduleIdea
-from maxd.ideas.store import IdeaStore, Reservation, remember
+from maxd.ideas.store import IdeaStore, IdeaStoreError, Reservation, remember
 
 
 def test_daily_attempt_survives_reopen(tmp_path: Path) -> None:
@@ -130,3 +132,16 @@ def test_dismissed_keys_are_bounded_oldest_first() -> None:
     keys = [f"k{n}" for n in range(500)]
     assert remember(keys, "new") == [*keys[1:], "new"]
     assert remember(["a", "b"], "a") == ["b", "a"]
+
+
+def test_a_corrupt_file_is_a_store_error_not_a_validation_error(tmp_path: Path) -> None:
+    """Task 473 item 3, from the review of PR #338: a corrupt ideas.json
+    raised pydantic's ValidationError, the same type a malformed provider
+    reply raises, so the ideas run ended blaming the provider."""
+    path = tmp_path / "ideas.json"
+    _ = path.write_text('{"version":1,"ideas":[{"id":7}]}\n', encoding="utf-8")
+    with pytest.raises(IdeaStoreError):
+        _ = IdeaStore(path).list_open()
+    _ = path.write_bytes(b"\xff\xfe not json")
+    with pytest.raises(IdeaStoreError):
+        _ = IdeaStore(path).reserve(date(2026, 12, 12), False)

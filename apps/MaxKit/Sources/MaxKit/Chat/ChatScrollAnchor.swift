@@ -211,7 +211,9 @@ func chatScrollTail(_ transcript: ChatTranscript) -> ChatScrollTail {
         target: chatScrollTarget(transcript),
         lastRow: chatTimelineRows(transcript).last?.id,
         lastApprovalID: transcript.approvals.last?.id,
-        lastOwnerMessageID: transcript.messages.last { $0.role.isOwner }?.id
+        lastOwnerMessageID: transcript.messages.last {
+            $0.role.isOwner && !$0.isScheduledEvent
+        }?.id
     )
 }
 
