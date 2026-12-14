@@ -11,6 +11,7 @@ from typing import cast
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 
@@ -44,8 +45,10 @@ class _View:
         self.asked.append(("answer", number))
         return "answer body"
 
-    async def extract(self, records: str, fields: dict[str, str], limit: int) -> str:
-        self.asked.append(("extract", (records, fields, limit)))
+    async def extract(
+        self, records: str, fields: dict[str, str], limit: int, approved: ApprovedRead
+    ) -> str:
+        self.asked.append(("extract", (records, fields, limit, approved)))
         return "records body"
 
 
@@ -105,7 +108,7 @@ def test_each_reader_meets_the_same_gate_as_a_look() -> None:
             ("console", (None, 40)),
             ("network", ("api", 20)),
             ("answer", 3),
-            ("extract", ("", {"title": "h3"}, 20)),
+            ("extract", ("", {"title": "h3"}, 20, ApprovedRead(_URL, False))),
         ]
 
     asyncio.run(run())

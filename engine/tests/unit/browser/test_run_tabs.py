@@ -86,3 +86,16 @@ def test_a_released_hold_closes_the_tab_at_run_end() -> None:
         assert service.handoff_count == 0
 
     asyncio.run(run())
+
+
+def test_late_hold_does_not_resurrect_a_closed_run() -> None:
+    """M42 in the state-machine audit: a check can return after Stop closed its tab."""
+
+    async def run() -> None:
+        service = _service(_FakeSession(), 60)
+        await service.close_run("run-a")
+        service.hold_for_owner("run-a")
+        await service.close_run("run-a")
+        assert service.handoff_count == 0
+
+    asyncio.run(run())

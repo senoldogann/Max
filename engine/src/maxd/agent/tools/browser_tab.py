@@ -17,6 +17,7 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_read import gated_read
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.service import BrowserService
 from maxd.browser.view import BrowserView
 
@@ -52,12 +53,12 @@ def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
 
 
 def _text_read(
-    read: Callable[[BrowserView], Awaitable[str]],
-) -> Callable[[BrowserView], Awaitable[ToolResult]]:
+    read: Callable[[BrowserView, ApprovedRead], Awaitable[str]],
+) -> Callable[[BrowserView, ApprovedRead], Awaitable[ToolResult]]:
     """A gated read whose text is the whole result; a page's own words are no error."""
 
-    async def result(view: BrowserView) -> ToolResult:
-        text = await read(view)
+    async def result(view: BrowserView, approved: ApprovedRead) -> ToolResult:
+        text = await read(view, approved)
         return ToolResult(text, text.startswith("error ["))
 
     return result
@@ -121,7 +122,7 @@ class BrowserTabTools:
             run,
             "browser_console",
             _READ_REFUSAL,
-            _text_read(lambda view: view.console(asked.level, asked.limit)),
+            _text_read(lambda view, _approved: view.console(asked.level, asked.limit)),
         )
 
     async def network(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -139,7 +140,7 @@ class BrowserTabTools:
             )
         number = asked.number
 
-        async def read(view: BrowserView) -> str:
+        async def read(view: BrowserView, _approved: ApprovedRead) -> str:
             if number is not None:
                 return await view.network_answer(number)
             return await view.network(asked.needle, asked.limit)
@@ -163,5 +164,9 @@ class BrowserTabTools:
             run,
             "browser_extract",
             _READ_REFUSAL,
-            _text_read(lambda view: view.extract(asked.records, asked.fields, asked.limit)),
+            _text_read(
+                lambda view, approved: view.extract(
+                    asked.records, asked.fields, asked.limit, approved
+                )
+            ),
         )
