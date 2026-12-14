@@ -53,7 +53,8 @@ private struct DrawerViewPreview: View {
         chatSession: nil,
         initialSegment: .activity,
         onOpenConversation: { _ in },
-        unavailableButton: nil
+        unavailableButton: nil,
+        onVisibleSegment: { _ in }
     )
 }
 
@@ -63,7 +64,8 @@ private struct DrawerViewPreview: View {
         chatSession: nil,
         initialSegment: .activity,
         onOpenConversation: { _ in },
-        unavailableButton: nil
+        unavailableButton: nil,
+        onVisibleSegment: { _ in }
     )
         .preferredColorScheme(.dark)
 }

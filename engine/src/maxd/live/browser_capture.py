@@ -8,13 +8,13 @@ session is attached to, the identity check the watchdog uses to follow
 an adopted tab, and the stale-event drop in both handlers, so a frame
 or navigation from a replaced capture never reaches the watchers. The
 hub owns the watchers, the lock and the watchdog loop; it provides
-``_session``, ``_watched_run``, ``_watchers`` and ``_watch_capture``.
+``_session``, ``_watchers`` and ``_watch_capture``, and passes the
+derived target run to the capture calls.
 """
 
 import asyncio
 import base64
 import binascii
-import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -27,6 +27,7 @@ from maxd.browser.driver import BrowserDriverError, ChromeSession
 from maxd.live.browser_cdp import NoPage, cdp_call, cdp_send, stop_step
 from maxd.live.browser_stream import (
     JPEG_QUALITY,
+    LiveRequest,
     LiveSubscription,
     as_number,
     frame_interval,
@@ -35,6 +36,7 @@ from maxd.live.browser_stream import (
     next_send_time,
 )
 from maxd.live.frames import FrameType, LiveFrame, StreamKind, encode_frame
+from maxd.teardown import finish_teardown
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +44,10 @@ logger = logging.getLogger(__name__)
 class BrowserCapture:
     """The screencast capture state and lifecycle, mixed into the hub."""
 
-    # Provided by the hub: the session or its provider, the run the
-    # watcher follows, and the watchers frames are fanned out to.
+    # Provided by the hub: the session or its provider, and the
+    # watchers frames are fanned out to, with their requests.
     _session: ChromeSession | Callable[[], Awaitable[ChromeSession]]
-    _watched_run: str | None
-    _watchers: set[LiveSubscription]
+    _watchers: dict[LiveSubscription, LiveRequest]
 
     def __init__(self) -> None:
         self._cdp: CDPSession | None = None
@@ -56,6 +57,11 @@ class BrowserCapture:
         # page, so capture moves to it instead of showing the opener.
         self._resolved_session: ChromeSession | None = None
         self._captured_page: Page | None = None
+        # The run capture last started on (None: the newest run). The
+        # hub compares it with the target the remaining watchers ask
+        # for: a different target moves capture even when both runs
+        # happen to share a page.
+        self._captured_run: str | None = None
         self._capturing = False
         self._max_width = 0
         self._max_height = 0
@@ -78,8 +84,8 @@ class BrowserCapture:
         for watcher in list(self._watchers):
             watcher.offer_idle(idle)
 
-    def _capture_page_changed(self) -> bool:
-        """Whether the watched run's current page is not the captured one.
+    def _capture_page_changed(self, run_id: str | None) -> bool:
+        """Whether the target run's current page is not the captured one.
 
         Identity, not URL: an adopted popup is a new page even before it
         navigates, and the opener it replaces still answers CDP probes,
@@ -88,9 +94,9 @@ class BrowserCapture:
         session = self._resolved_session
         if session is None:
             return False
-        return session.live_page(self._watched_run) is not self._captured_page
+        return session.live_page(run_id) is not self._captured_page
 
-    async def _start_capture(self, width: int, height: int) -> None:
+    async def _start_capture(self, width: int, height: int, run_id: str | None) -> None:
         session = self._session
         if not isinstance(session, ChromeSession):
             try:
@@ -103,13 +109,14 @@ class BrowserCapture:
         # Read the page before attaching: if the run adopts a tab while
         # the CDP session opens, the stored page is the older one and
         # the next watchdog tick moves capture again, never the reverse.
-        page = session.live_page(self._watched_run)
+        page = session.live_page(run_id)
         try:
-            cdp = await session.new_cdp_session(self._watched_run)
+            cdp = await session.new_cdp_session(run_id)
         except BrowserDriverError as error:
             raise NoPage from error
         self._cdp = cdp
         self._captured_page = page
+        self._captured_run = run_id
 
         def on_frame(params: dict[str, object]) -> None:
             self._on_screencast_frame(cdp, params)
@@ -125,11 +132,18 @@ class BrowserCapture:
             await cdp_send(cdp, "Page.enable", {})
             await self._seed_blank_state(cdp)
             await self._send_start(cdp, width, height)
-        except BaseException:
+        except BaseException as error:
             self._cdp = None
             self._captured_page = None
-            with contextlib.suppress(PlaywrightError):
-                await cdp.detach()
+            self._captured_run = None
+            # Nobody references the session after this, so the detach
+            # runs to completion even if the caller is cancelled again
+            # while it waits, bounded like the stop teardown's detach.
+            await finish_teardown(
+                stop_step("live_browser_detach_failed", cdp.detach()),
+                pending=error,
+                on_failure=self._teardown_failed,
+            )
             raise
         self._capturing = True
         self._max_width = width
@@ -165,10 +179,10 @@ class BrowserCapture:
         if self._watchdog is None or self._watchdog.done():
             self._watchdog = asyncio.create_task(self._watch_capture())
 
-    async def _restart_capture(self, width: int, height: int) -> None:
+    async def _restart_capture(self, width: int, height: int, run_id: str | None) -> None:
         cdp = self._cdp
         if cdp is None:
-            await self._start_capture(width, height)
+            await self._start_capture(width, height, run_id)
             return
         try:
             await cdp_send(cdp, "Page.stopScreencast", {})
@@ -195,6 +209,7 @@ class BrowserCapture:
     async def _stop_capture(self) -> None:
         cdp, self._cdp = self._cdp, None
         self._captured_page = None
+        self._captured_run = None
         self._capturing = False
         self._blank = None
         self._no_page = False
@@ -206,27 +221,17 @@ class BrowserCapture:
             watchdog.cancel()
         if cdp is None:
             return
-        # The two teardown steps run as one task the caller waits
-        # for, even when it is cancelled, so the CDP session is
-        # always detached; the caller then sees its cancellation.
-        # stop_step bounds each step, so the wait is bounded too.
-        # asyncio.wait never cancels the teardown task and never
-        # raises its exception, so the wait needs no shield and
-        # the caller's cancel count is never touched.
-        teardown = asyncio.ensure_future(self._teardown_cdp(cdp))
-        cancelled = False
-        while not teardown.done():
-            try:
-                await asyncio.wait((teardown,))
-            except asyncio.CancelledError:
-                cancelled = True
-        if cancelled:
-            if not teardown.cancelled() and (error := teardown.exception()) is not None:
-                # The caller's cancellation is what it sees; an
-                # unexpected teardown failure is still named.
-                logger.warning("live_browser_teardown_failed", extra={"error": str(error)})
-            raise asyncio.CancelledError
-        teardown.result()
+        # The two teardown steps finish even when the caller is
+        # cancelled, so the CDP session is always detached; the
+        # caller then sees its cancellation. stop_step bounds each
+        # step, so the wait is bounded too.
+        await finish_teardown(self._teardown_cdp(cdp), on_failure=self._teardown_failed)
+
+    @staticmethod
+    def _teardown_failed(error: BaseException) -> None:
+        # The caller's cancellation is what it sees; an unexpected
+        # teardown failure is still named.
+        logger.warning("live_browser_teardown_failed", extra={"error": str(error)})
 
     async def _teardown_cdp(self, cdp: CDPSession) -> None:
         await stop_step("live_browser_stop_failed", cdp_send(cdp, "Page.stopScreencast", {}))

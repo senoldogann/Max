@@ -41,7 +41,7 @@ async def gated_read(
     """
     async with browser.actions(run.run_id):
         view = browser.view(run.run_id)
-        previous_epoch = view.epoch
+        previous = view.token()
         try:
             url = await view.current_url()
             served_locally = await view.served_locally()
@@ -53,14 +53,14 @@ async def gated_read(
     target = ToolTarget(url or "about:blank", "look", local_network=served_locally)
     decision = await gate.check(run, tool, target)
     async with browser.actions(run.run_id):
-        if view.epoch != previous_epoch:
+        if view.changed_since(previous):
             return changed()
         try:
             if denied := await refusal_off_loop(decision, refusal):
                 return ToolResult(denied, True)
             await browser.session_for(run.run_id)
             if url is not None and (
-                view.epoch != previous_epoch or await view.current_url() != url
+                view.changed_since(previous) or await view.current_url() != url
             ):
                 return changed()
             if denied := await refusal_off_loop(decision, refusal):

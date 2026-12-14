@@ -27,7 +27,7 @@ from maxd.browser.driver.page_events import PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, close_pages, guard_read, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
-from maxd.browser.driver.shutdown import bounded_step, close_chrome
+from maxd.browser.driver.shutdown import close_chrome
 from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.tabs import TabBookkeeping
 from maxd.browser.driver.types import (
@@ -48,9 +48,7 @@ from maxd.browser.watch.extract import extract_records, field_spec
 from maxd.browser.watch.network import CallGoneError, Fetched, answer_text
 from maxd.json_types import JsonValue
 from maxd.local_network import is_engine_url
-
-#: Budget for detaching the browser CDP session at shutdown (task 198).
-DRIVER_STOP_TIMEOUT_SECONDS = 1.0
+from maxd.teardown import finish_teardown
 
 _LOG = logging.getLogger(__name__)
 
@@ -168,14 +166,32 @@ class ChromeSession(TabBookkeeping):
         self._events = PageEvents(self._on_popup, self._pages)
         self._records.clear()
         self._files.clear()
+        # Every step finishes even if the caller is cancelled: the
+        # references above are already gone, so nothing could retry
+        # a skipped driver stop (task 502).
+        await finish_teardown(self._close_steps(browser, context, playwright, cdp, owned))
+
+    async def _close_steps(
+        self,
+        browser: Browser | None,
+        context: BrowserContext | None,
+        playwright: Playwright | None,
+        cdp: CDPSession | None,
+        owned: tuple[Page, ...],
+    ) -> None:
+        # A clean end leaves no ledger entry, and a failed forget
+        # never skips the closes after it. Owner mode must not erase
+        # the own-mode record in the shared file (task 554). The
+        # forget is a local file write with no peer to wedge, so it
+        # keeps main's unbounded wait; bounding it would abandon the
+        # write mid-flight to race a later record.
         if self._config.mode == MODE_OWN:
-            # A clean end leaves no ledger entry (task 559); owner mode must
-            # not erase the own-mode record in the shared file.
-            await self._ledger.forget()
-        if cdp is not None:
-            await bounded_step("browser_cdp_detach", cdp.detach(), DRIVER_STOP_TIMEOUT_SECONDS)
+            try:
+                await self._ledger.forget()
+            except Exception as error:
+                _LOG.warning("browser_ledger_forget_failed", extra={"error": str(error)})
         # Own: close all. Owner: close Max's tabs, then detach (task 554).
-        await close_chrome(browser, context, playwright, owned, close_pages)
+        await close_chrome(browser, context, playwright, cdp, owned, close_pages)
 
     async def browser_cdp(self) -> CDPSession:
         """The browser CDP session, starting Chrome first (task 554)."""

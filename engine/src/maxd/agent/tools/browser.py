@@ -33,7 +33,7 @@ from maxd.browser.replay_recipe import ReplayBatch
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
-from maxd.browser.view import BrowserView
+from maxd.browser.view import BrowserView, ViewToken
 from maxd.local_network import is_engine_url
 
 _LOG = logging.getLogger(__name__)
@@ -86,7 +86,7 @@ def text_result(text: str) -> ToolResult:
 
 @dataclass(frozen=True, slots=True)
 class _Plan:
-    epoch: int
+    token: ViewToken
     targets: tuple[ToolTarget, ...]
     identities: tuple[ActionIdentity, ...]
 
@@ -188,10 +188,10 @@ class BrowserTools:
             return ToolResult(ENGINE_PAGE, True)
         async with self._browser.actions(run.run_id):
             view = self._view(run.run_id)
-            previous_epoch = view.epoch
+            previous = view.token()
         decision = await self._gate.check(run, "browser_navigate", ToolTarget(url, "navigate"))
         async with self._browser.actions(run.run_id):
-            if view.epoch != previous_epoch:
+            if view.changed_since(previous):
                 return changed()
             try:
                 if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
@@ -235,6 +235,9 @@ class BrowserTools:
         )
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
+        # Recorded before the planning awaits: a page change
+        # during them is reported, not absorbed into the plan.
+        token = view.token()
         url = view.issued_url()
         if url == "about:blank":
             return ToolResult("Open or look at a page before using browser_act.", True)
@@ -261,7 +264,9 @@ class BrowserTools:
                     fields=live.fields,
                 )
             )
-        return _Plan(view.epoch, tuple(targets), tuple(identities))
+        if view.changed_since(token):
+            return changed()
+        return _Plan(token, tuple(targets), tuple(identities))
 
     @staticmethod
     async def _still_replay(view: BrowserView, batch: ReplayBatch, steps: list[Step]) -> bool:
@@ -309,7 +314,7 @@ class BrowserTools:
                 for target in planned.targets
             ]
             async with self._browser.actions(run.run_id):
-                if view.epoch != planned.epoch:
+                if view.changed_since(planned.token):
                     return changed()
                 if replay is not None and not await self._still_replay(view, replay, steps):
                     return changed()
@@ -328,11 +333,14 @@ class BrowserTools:
             log_browser_failure("browser_act", error)
             return ToolResult("The browser could not complete these steps. Look again.", True)
 
-    async def _probe_check(self, view: BrowserView, url: str, epoch: int) -> Reading | ToolResult:
-        """Checks on the last-seen page; a page that moved on is changed."""
+    async def _probe_check(
+        self, view: BrowserView, url: str, token: ViewToken
+    ) -> Reading | ToolResult:
+        """The checks on the page the model last saw, read under the actions
+        lock; a page that moved on since then is reported as changed."""
         try:
             async with self._browser.actions(view.run_id):
-                if view.epoch != epoch:
+                if view.changed_since(token):
                     return changed()
                 await self._browser.session_for(view.run_id)
                 if await view.current_url() != url:
@@ -354,11 +362,11 @@ class BrowserTools:
             return ToolResult("Give browser_check a timeout in seconds.", True)
         view = self._view(run.run_id)
         async with self._browser.actions(run.run_id):
-            previous_epoch = view.epoch
+            previous = view.token()
             url = view.issued_url()
         if url == "about:blank":
             return ToolResult("Open or look at a page before using browser_check.", True)
-        reading = await self._probe_check(view, url, previous_epoch)
+        reading = await self._probe_check(view, url, previous)
         if isinstance(reading, ToolResult):
             return reading
         # Gate first, outside the actions lock; re-check ``live`` per press.
@@ -375,7 +383,7 @@ class BrowserTools:
             live = decision.live
         try:
             async with self._browser.actions(run.run_id):
-                if view.epoch != previous_epoch or await view.current_url() != url:
+                if view.changed_since(previous) or await view.current_url() != url:
                     return changed()
                 outcome = await view.check(timeout_s, authorized, live)
         except CheckRefusedError as error:

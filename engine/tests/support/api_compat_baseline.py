@@ -20,6 +20,7 @@ from support.api_compat import api_version_of
 
 REPO = Path(__file__).parents[3]
 OPEN_FIELDS_PATH = "apps/MaxKit/Sources/MaxKit/Resources/open-response-fields.json"
+LIVE_SCHEMA_PATH = "engine/live-schema.json"
 #: Tags from before the schema carried x-max-api-version, and the API
 #: version each speaks. Nothing else is recorded per tag.
 _UNSTAMPED_TAGS: dict[str, int] = {"stable-20261212": 3}
@@ -115,6 +116,26 @@ def newest_stable_tag() -> str:
     return select_stable_tag(list_stable_tags())
 
 
+def _json_object_at(tag: str, path: str, text: str) -> JsonObject:
+    """``text`` as a JSON object, or an assertion naming the next step."""
+    try:
+        parsed: JsonValue = json.loads(text)
+    except (ValueError, RecursionError) as error:
+        # ValueError covers JSONDecodeError and an integer past
+        # Python's digit limit; RecursionError a file nested too
+        # deep to parse. Either hand-made input is reported here
+        # instead of stopping pytest with an INTERNALERROR
+        # (task 472 item 3).
+        raise AssertionError(
+            f"{path} at {tag} is not JSON ({error}); "
+            "fetch the tags (git fetch --tags) and check the tag"
+        ) from error
+    assert isinstance(parsed, dict), (
+        f"{path} at {tag} is not a JSON object; fetch the tags (git fetch --tags) and check the tag"
+    )
+    return parsed
+
+
 def baseline(tag: str) -> tuple[JsonObject, int]:
     """The tag's own committed schema and the API version it speaks."""
     shown = _git("show", f"{tag}:engine/openapi.json")
@@ -123,23 +144,7 @@ def baseline(tag: str) -> tuple[JsonObject, int]:
         "Fetch the tags (git fetch --tags); the gate never falls back "
         "to another baseline."
     )
-    try:
-        parsed: JsonValue = json.loads(shown.stdout)
-    except (ValueError, RecursionError) as error:
-        # ValueError covers JSONDecodeError and an integer past
-        # Python's digit limit; RecursionError a file nested too
-        # deep to parse. Either hand-made input is reported here
-        # instead of stopping pytest with an INTERNALERROR
-        # (task 472 item 3).
-        raise AssertionError(
-            f"engine/openapi.json at {tag} is not JSON ({error}); "
-            "fetch the tags (git fetch --tags) and check the tag"
-        ) from error
-    assert isinstance(parsed, dict), (
-        f"engine/openapi.json at {tag} is not a JSON object; "
-        "fetch the tags (git fetch --tags) and check the tag"
-    )
-    schema: JsonObject = parsed
+    schema = _json_object_at(tag, "engine/openapi.json", shown.stdout)
     version = api_version_of(schema)
     if version is None:
         version = _UNSTAMPED_TAGS.get(tag)
@@ -148,6 +153,25 @@ def baseline(tag: str) -> tuple[JsonObject, int]:
         "_UNSTAMPED_TAGS; record its API version there."
     )
     return schema, version
+
+
+def live_baseline(tag: str) -> JsonObject | None:
+    """The tag's own live-socket schema, or None before it existed.
+
+    ``engine/live-schema.json`` lands with task 391, so a tag older
+    than it (stable-20261213 and before) has no live baseline and
+    the gate compares only ``openapi.json`` against it, the way
+    ``open_fields`` reads empty for a tag predating its list; the
+    live comparison starts counting from the first stable tag that
+    carries the file. Only the path not existing in the tag reads
+    as None; any other git failure raises.
+    """
+    shown = _git("show", f"{tag}:{LIVE_SCHEMA_PATH}")
+    if shown.returncode != 0:
+        if "does not exist in" in shown.stderr or "exists on disk, but not in" in shown.stderr:
+            return None
+        raise AssertionError(f"cannot read {LIVE_SCHEMA_PATH} at {tag}: {shown.stderr.strip()}")
+    return _json_object_at(tag, LIVE_SCHEMA_PATH, shown.stdout)
 
 
 def open_fields(tag: str) -> frozenset[str]:

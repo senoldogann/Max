@@ -6,6 +6,7 @@ in for APNs, so nothing here needs a key or a network.
 
 import asyncio
 from pathlib import Path
+from typing import cast
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.memory import MemoryTools
@@ -72,6 +73,9 @@ def test_a_run_that_changes_soul_pushes_once_without_its_text(tmp_path: Path) ->
 
         assert [payload["run_id"] for payload in sender.sent] == ["run-1", "run-2"]
         assert all(payload["kind"] == "soul_changed" for payload in sender.sent)
+        envelopes = [cast(JsonObject, payload["aps"]) for payload in sender.sent]
+        assert [aps["thread-id"] for aps in envelopes] == ["fixture-chat", "fixture-chat"]
+        assert all(aps["interruption-level"] == "active" for aps in envelopes)
         assert "Secret" not in str(sender.sent)
 
     asyncio.run(scenario())

@@ -86,9 +86,15 @@
   ones the decision saw, reads the owner-control/Stop refusal last, and fills the same handle, so no ref
   is resolved after the gate and an iframe that navigated to another origin cannot receive the file under
   the same ref. Several files to an input that takes one and a folder (`webkitdirectory`) input are
-  refused before the card (the input check runs at capture on both paths and again in the recheck,
-  where an input re-rendered while the card waited is target-changed), because Playwright raises those
-  errors before setting anything and they must not read as "the page may already have the files". The
+  refused before the card (the input check runs at capture on both paths and again in the recheck),
+  because Playwright raises those errors before setting anything and they must not read as "the page
+  may already have the files". A detached input by ref is refused saying why -- a ref points at what
+  the owner can see -- at capture and again in the recheck, where an input re-rendered while the card
+  waited is refused the same way. A chooser's input is the page's own element: when it is already out
+  of the page at capture (the common shape is an input the page creates, listens on and clicks without
+  ever attaching it) it takes the files, and the card and the result name what is known -- the page
+  opened the chooser, its input is not in the page, the files went to it. A chooser input that was in
+  the page at capture and is out of it at the recheck is not that case and is refused saying why. The
   fill's two steps are bounded separately and the refusal is read again between them; after that last
   check a file can still land within one bounded step (the action timeout, 5 s by default). A take-over
   during that step puts its note on the result. A Stop cancels the call (the file may still land). A
@@ -105,7 +111,11 @@
   given: a page that takes the files and then removes or replaces the input (the ordinary upload
   widget) is a success, an input already out of the page at that moment is its own result telling
   the agent to look and to upload again only if the page does not show the files, and no record or a
-  failed read is the unconfirmed result. What the record still cannot tell: a page that stops the
+  failed read is the unconfirmed result. The one exception is the chooser input already out of the
+  page at capture: its record reads out of the page by construction, and that is a success, because
+  the files went to the element the page opened the chooser from; a chooser input in the page at
+  capture and out of it when the files are given still reads as replaced. What the record still
+  cannot tell: a page that stops the
   fill's `input` event before the record's listener (a capture listener on an ancestor, or an
   earlier capture listener on the input itself), or that clears the files before the record's
   listener runs, leaves no record, so that upload reads as unconfirmed even though the page may have

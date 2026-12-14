@@ -220,4 +220,4 @@ def test_live_capture_attach_failure_is_no_page() -> None:
     capture = BrowserCapture()
     capture._session = provider  # type: ignore[assignment]  # pyright: ignore[reportPrivateUsage]
     with pytest.raises(NoPage):
-        asyncio.run(capture._start_capture(640, 400))  # pyright: ignore[reportPrivateUsage]
+        asyncio.run(capture._start_capture(640, 400, None))  # pyright: ignore[reportPrivateUsage]
