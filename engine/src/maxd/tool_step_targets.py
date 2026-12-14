@@ -1,0 +1,329 @@
+"""Which kind each tool records, and the target and counts it may name.
+
+The table and the extractors are the allowlist: a step's target comes
+only from here, one named argument of one named tool, so typed values,
+queries and page text never enter a step. See ``maxd.tool_steps`` for
+the step itself.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import logging
+import re
+from collections.abc import Mapping
+from time import perf_counter
+from typing import TYPE_CHECKING, cast
+from urllib.parse import urlsplit
+from uuid import uuid4
+
+from maxd.tool_steps import (
+    ToolStepCounts,
+    ToolStepEvent,
+    ToolStepKind,
+    ToolStepOutcome,
+    ToolStepReason,
+    approval_step,
+)
+
+if TYPE_CHECKING:
+    from maxd.agent.run_context import RunContext
+    from maxd.agent.tools.gate import ToolTarget
+    from maxd.approvals.types import ApprovalResolution
+
+_LOG = logging.getLogger(__name__)
+
+#: Every registered tool's step kind; ``None`` records no step. The tidy
+#: registry serves ``memory_write`` alone, under the same name and kind.
+#: ``memory_write`` is refined by its ``file`` argument in ``step_kind``:
+#: a SOUL.md write is a ``soul_write``, not a memory write.
+TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
+    "web_search": "web_search",
+    "browser_navigate": "page_open",
+    "browser_look": "page_read",
+    "browser_find": "page_search",
+    "browser_act": "page_act",
+    "browser_check": "page_act",
+    "browser_screenshot": "page_read",
+    "browser_upload": "page_act",
+    "browser_console": "page_read",
+    "browser_network": "page_read",
+    "browser_extract": "page_read",
+    # An extension list reads the browser's loaded code; loading and
+    # removing change it. The folder path and the extension id are
+    # never a step's target.
+    "browser_extension_list": "page_read",
+    "browser_extension_load": "page_act",
+    "browser_extension_remove": "page_act",
+    # A saved recipe is Max's own record of a sequence, like memory; a
+    # replay drives the page as browser_act does, step by step.
+    "browser_action_save": "memory_write",
+    "browser_action_run": "page_act",
+    "web_fetch": "web_fetch",
+    "desktop_look": "app_read",
+    "desktop_act": "app_act",
+    "calendar_events": "calendar_read",
+    # Reminders have no read kind of their own; the list reads the same
+    # Mac store the calendar does, so it shares the kind.
+    "reminders_list": "calendar_read",
+    "memory_recall": "memory_search",
+    "memory_write": "memory_write",
+    "memory_append": "memory_write",
+    "goal_list": "goal_read",
+    "goal_create": "goal_write",
+    "goal_update_progress": "goal_write",
+    "schedule_list": "schedule_read",
+    "schedule_create": "schedule_write",
+    # Cards and a question are part of the answer itself, so they record
+    # no step, like the activity feed reads them as a reply. The secret
+    # card is one of those cards, and its label, reason and site never
+    # enter a step.
+    "present_items": None,
+    "ask_owner": None,
+    "request_secret": None,
+}
+
+
+def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None:
+    """The kind of one call, or ``None`` when it records no step.
+
+    Raises ``KeyError`` for a tool the table does not know: there is no
+    catch-all kind, so an unclassified tool is a bug, not a fallback.
+    Callers that meet a model-chosen name check the registry first.
+    """
+    kind = TOOL_STEP_TOOLS[tool]
+    if tool == "memory_write" and arguments.get("file") == "soul":
+        return "soul_write"
+    return kind
+
+
+_HOST_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?\Z")
+
+
+def host_target(value: object) -> str | None:
+    """The host a URL names, or ``None`` when naming it would say too much.
+
+    Only http and https give a target: ``file:``, ``data:`` and every
+    other scheme give ``None``. The port and any userinfo are stripped,
+    the name is punycoded, and an IP literal or a single-label name
+    (``localhost``, an intranet host) gives ``None``: a step may name a
+    site, never an address on the owner's network.
+    """
+    if not isinstance(value, str) or not value or "\\" in value:
+        return None
+    if any(ord(char) < 33 or ord(char) == 127 for char in value):
+        return None
+    try:
+        split = urlsplit(value)
+        host = split.hostname
+    except ValueError:
+        return None
+    if split.scheme not in ("http", "https") or not host:
+        return None
+    host = host.rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return None
+    try:
+        ascii_host = host.encode("idna").decode("ascii")
+    except (UnicodeError, ValueError):
+        return None
+    labels = ascii_host.split(".")
+    if len(labels) < 2 or not all(_HOST_LABEL.match(label) for label in labels):
+        return None
+    if labels[-1] in ("local", "internal", "home", "lan", "intranet", "corp"):
+        # A name that only resolves on the owner's network is an address
+        # there, like the single-label names above.
+        return None
+    return ascii_host
+
+
+def file_target(value: object) -> str | None:
+    """A file's name without its folder, or ``None`` for anything else."""
+    if not isinstance(value, str) or not value:
+        return None
+    name = value.replace("\\", "/").rsplit("/", 1)[-1]
+    if name in ("", ".", "..") or len(name) > 255:
+        return None
+    if any(ord(char) < 32 or ord(char) == 127 for char in name):
+        return None
+    return name
+
+
+def app_target(value: object) -> str | None:
+    """An app's name as the call named it, or ``None``.
+
+    A name or a bundle id is the target; a path is a folder on the
+    owner's Mac, so anything with a separator gives ``None``.
+    """
+    if not isinstance(value, str):
+        return None
+    name = value.strip()
+    if not name or len(name) > 200 or "/" in name or "\\" in name:
+        return None
+    if any(ord(char) < 32 or ord(char) == 127 for char in name):
+        return None
+    return name
+
+
+def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
+    """The target one call may name, through the per-tool allowlist.
+
+    Everything not listed gives ``None``: ``browser_act`` and
+    ``desktop_act`` act on refs whose labels are page and screen text, a
+    memory query is the owner's words, and goals, schedules, calendar
+    ranges and search queries are content, not targets.
+    """
+    match tool:
+        case "browser_navigate" | "web_fetch":
+            return host_target(arguments.get("url"))
+        case "desktop_look":
+            return app_target(arguments.get("app"))
+        case "browser_upload":
+            files = arguments.get("files")
+            # One file names itself; several would need a list the step
+            # does not carry, so the count says how many instead.
+            if isinstance(files, list) and len(cast("list[object]", files)) == 1:
+                return file_target(cast("list[object]", files)[0])
+            return None
+        case "memory_write":
+            file = arguments.get("file")
+            return (
+                {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(file)
+                if isinstance(file, str)
+                else None
+            )
+        case "memory_append":
+            return "MEMORY.md"
+        case _:
+            return None
+
+
+def _list_len(value: object) -> int | None:
+    return len(cast("list[object]", value)) if isinstance(value, list) else None
+
+
+def step_counts(tool: str, arguments: Mapping[str, object]) -> ToolStepCounts:
+    """The counts one call's arguments carry; nothing is read back."""
+    match tool:
+        case "browser_upload":
+            return ToolStepCounts(files=_list_len(arguments.get("files")))
+        case "browser_act" | "desktop_act":
+            return ToolStepCounts(items=_list_len(arguments.get("steps")))
+        case _:
+            return ToolStepCounts()
+
+
+def call_step(
+    tool: str,
+    arguments: Mapping[str, object],
+    *,
+    outcome: ToolStepOutcome,
+    reason: ToolStepReason | None,
+    started_at: str,
+    duration_ms: int,
+) -> ToolStepEvent | None:
+    """The step for one MCP call, or ``None`` when the tool records none."""
+    kind = step_kind(tool, arguments)
+    if kind is None:
+        return None
+    return ToolStepEvent(
+        call_id=uuid4().hex,
+        kind=kind,
+        tool=tool,
+        target=step_target(tool, arguments),
+        outcome=outcome,
+        reason=reason,
+        started_at=started_at,
+        duration_ms=duration_ms,
+        counts=step_counts(tool, arguments),
+    )
+
+
+def _ask_outcome(
+    status: ApprovalResolution | None,
+) -> tuple[ToolStepOutcome, ToolStepReason | None]:
+    """The decision as the approval step's outcome."""
+    match status:
+        case "allowed":
+            return "ok", None
+        case "denied":
+            return "denied", "owner_denied"
+        case "expired":
+            return "timed_out", "approval_expired"
+        case None:
+            # The store refused to open a card: the run is not running.
+            return "stopped", "run_ended"
+
+
+def _ask_target(tool: str, target: ToolTarget) -> str | None:
+    """The target an approval step may name, through the same allowlist.
+
+    A control label, a goal title and a memory query ride in
+    ``target.name`` and never enter a step.
+    """
+    match tool:
+        case "browser_navigate" | "web_fetch":
+            return host_target(target.url)
+        case "desktop_look":
+            return app_target(target.app_bundle_id)
+        case "memory_write":
+            return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")
+        case _:
+            return None
+
+
+def record_approval_step(
+    run: RunContext,
+    tool: str,
+    target: ToolTarget,
+    status: ApprovalResolution | None,
+    started_at: str,
+    started: float,
+) -> None:
+    """Persist the approval wait as its own ``approval_ask`` step.
+
+    ``status`` is the broker's answer, or ``None`` when no card could
+    open. A wait cancelled while its card was open records through
+    ``record_cancelled_approval_step`` instead.
+    """
+    outcome, reason = _ask_outcome(status)
+    _record(run, tool, target, outcome, reason, started_at, started)
+
+
+def record_cancelled_approval_step(
+    run: RunContext, tool: str, target: ToolTarget, started_at: str, started: float
+) -> None:
+    """Persist an approval wait a stop cut short: stopped, run ended."""
+    _record(run, tool, target, "stopped", "run_ended", started_at, started)
+
+
+def _record(
+    run: RunContext,
+    tool: str,
+    target: ToolTarget,
+    outcome: ToolStepOutcome,
+    reason: ToolStepReason | None,
+    started_at: str,
+    started: float,
+) -> None:
+    try:
+        run.activity.record_step(
+            approval_step(
+                tool,
+                target=_ask_target(tool, target),
+                outcome=outcome,
+                reason=reason,
+                started_at=started_at,
+                duration_ms=round((perf_counter() - started) * 1000),
+            )
+        )
+    except Exception as error:
+        # The step is an account of the wait, never a reason to fail it.
+        _LOG.warning(
+            "tool_step_record_failed",
+            extra={"run_id": run.run_id, "error": type(error).__name__},
+        )

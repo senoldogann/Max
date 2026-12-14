@@ -1,10 +1,12 @@
 """Authorization data fixed when a run starts."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from threading import Lock
 
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
+from maxd.tool_steps import ToolStepEvent
 
 
 @dataclass
@@ -21,6 +23,14 @@ class RunActivity:
     """
 
     presented: list[MessageItem] = field(default_factory=list)
+    #: Where a finished tool call's step is persisted, set by the run's
+    #: executor, which owns the store. The MCP call and the approval gate
+    #: reach the run through its token, so this shared ledger is the one
+    #: channel both can record through; a run with no sink (a fixture)
+    #: records nothing.
+    step_sink: Callable[[ToolStepEvent], None] | None = field(
+        default=None, compare=False, repr=False
+    )
     _in_flight: int = 0
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
@@ -34,6 +44,11 @@ class RunActivity:
     def end(self) -> None:
         with self._lock:
             self._in_flight = max(0, self._in_flight - 1)
+
+    def record_step(self, step: ToolStepEvent) -> None:
+        """Persist one tool step, when the executor wired a sink."""
+        if self.step_sink is not None:
+            self.step_sink(step)
 
     def add(self, item: MessageItem) -> None:
         with self._lock:
@@ -68,3 +83,6 @@ class RunContext:
     #: The run's ledger (cards presented, calls in flight). It is state, not
     #: identity, so two contexts for the same run compare equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
+
+    #: Trusted runtime metadata, not part of the tool token identity.
+    schedule_goal: str | None = field(default=None, repr=False, compare=False)

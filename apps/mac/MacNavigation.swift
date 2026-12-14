@@ -28,13 +28,15 @@ enum InspectorPanel: String, CaseIterable, Identifiable, Equatable {
     }
 }
 
-/// The destinations in the sidebar, with the title and icon each row shows.
+/// The destinations in the rail, in rail order, with the title and icon
+/// each icon shows (`docs/mac-design.md`). Search sits between Chat and
+/// Feed in the rail but is an action, not a destination.
 enum Destination: String, CaseIterable, Identifiable {
     case chat
-    case activity
     case feed
     case ideas
     case goals
+    case activity
     case schedules
 
     var id: String { rawValue }
@@ -63,21 +65,21 @@ enum Destination: String, CaseIterable, Identifiable {
         }
     }
 
-    /// ⌘1 to ⌘6, in sidebar order.
+    /// ⌘1 to ⌘6, in rail order.
     var shortcut: KeyEquivalent {
         switch self {
         case .chat: return "1"
-        case .activity: return "2"
-        case .feed: return "3"
-        case .ideas: return "4"
-        case .goals: return "5"
+        case .feed: return "2"
+        case .ideas: return "3"
+        case .goals: return "4"
+        case .activity: return "5"
         case .schedules: return "6"
         }
     }
 }
 
 /// The diagnostics hook of the Mac root: a `screen` event on every
-/// sidebar destination change.
+/// rail destination change.
 struct MacScreenDiagnostics: ViewModifier {
     let selection: Destination?
 

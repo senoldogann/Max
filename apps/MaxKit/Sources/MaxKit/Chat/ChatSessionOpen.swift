@@ -48,10 +48,17 @@ extension ChatSession {
                 return round.server
             }
             engineHasQueue = info.chatQueue == true
+            engineServesChangeToken = info.supports(.conversationChange)
             enginePushAvailable = info.pushAvailable
             engineHasMessageEdit = info.features.map { $0.contains(EngineFeature.messageEdit.rawValue) }
             engineHasScheduleHomeChat = info.features.map {
                 $0.contains(EngineFeature.scheduleHomeChat.rawValue)
+            }
+            engineHasLiveRemoteInput = info.features.map {
+                $0.contains(EngineFeature.liveRemoteInput.rawValue)
+            }
+            if let liveBrowserModel {
+                syncLiveControl(to: liveBrowserModel)
             }
         }
         guard applies(ticket) else {

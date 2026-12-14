@@ -5,9 +5,10 @@ import Foundation
 public enum MaxClientError: Error, Equatable {
     case http(statusCode: Int, body: String)
     /// The engine answered 426: it no longer speaks this build's API
-    /// version, so this app must update. The same state the version gate
+    /// version, so one side must update. The same state the version gate
     /// shows at connect; never retried, since the answer cannot change
-    /// until the app does. `body` is the engine's own detail.
+    /// until the outdated side does. `body` is the engine's own detail,
+    /// whose `api_version` names which side is behind.
     case updateNeeded(body: String)
     /// This device could not resolve the Mac's address, because Tailscale
     /// is off and its MagicDNS name (`*.ts.net`) has no answer. The app
@@ -154,8 +155,12 @@ extension MaxClientError: LocalizedError {
         switch self {
         case .http(let statusCode, let body):
             return String(localized: "maxd returned HTTP \(statusCode): \(body)", bundle: .module)
-        case .updateNeeded:
-            return updateNeededMessage(side: .app)
+        case .updateNeeded(let body):
+            // The side comes from the engine's version in the body: an
+            // old engine asks for a Mac update, not an app update.
+            return updateNeededMessage(
+                side: updateNeededSide(body: body, client: .current)
+            )
         case .tailnetUnreachable:
             return TailnetUnreachableCopy.body
         case .invalidResponse:

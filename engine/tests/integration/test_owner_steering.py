@@ -48,7 +48,7 @@ def _chat(path: Path, *texts: str) -> tuple[str, list[str]]:
     chat = ConversationStore(path).create_conversation("chat")
     runs: list[str] = []
     for text in texts:
-        run_id = accept_chat_message(path, chat.id, text, _PROVIDER, None)
+        run_id = accept_chat_message(path, chat.id, text, _PROVIDER, None, ())
         assert run_id is not None
         runs.append(run_id)
     return chat.id, runs

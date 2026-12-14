@@ -38,7 +38,12 @@ struct GoalSectionHeader: View {
 /// answer to a 44 pt square each, without moving the glyphs off the margins.
 struct GoalRow: View {
     let goal: Goal
+    let depth: Int
+    let isChanging: Bool
     let onToggle: () -> Void
+    let onDiscuss: () -> Void
+    let onAddSubgoal: (() -> Void)?
+    let onDetach: (() -> Void)?
     let onEdit: () -> Void
     let onDelete: () -> Void
 
@@ -60,35 +65,61 @@ struct GoalRow: View {
             .buttonStyle(.plain)
             .padding(-Self.hitOutset(MaxTheme.Spacing.rowIconSize))
             .accessibilityLabel(toggleLabel)
+            .accessibilityIdentifier("goal-checkbox-\(goal.id)")
+            .disabled(isChanging)
             VStack(alignment: .leading, spacing: 4) {
                 MaxTheme.verbatim(goal.title, style: .rowTitle)
                 MaxTheme.verbatim(subtitle, style: .rowSubtitle)
                     .lineLimit(2)
             }
             Spacer(minLength: 8)
-            Menu {
-                Button(action: onEdit) { Text("Edit", bundle: .module) }
-                Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
-            } label: {
-                MaxIcon.moreVertical.image
-                    .renderingMode(.template)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 20, height: 20)
-                    .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-                    .frame(
-                        width: MaxTheme.Spacing.minTouchTarget,
-                        height: MaxTheme.Spacing.minTouchTarget
-                    )
-                    .contentShape(Rectangle())
-            }
-            .menuIndicator(.hidden)
-            .buttonStyle(.plain)
-            .padding(-Self.hitOutset(20))
-            .accessibilityLabel(Text(localized("Options for \(goal.title)")))
+            options
         }
+        // The layout keeps useful text width even for a deeply nested tree.
+        .padding(.leading, CGFloat(min(depth, 4)) * 14)
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("goal-row-\(goal.id)")
+    }
+
+    private var options: some View {
+        Menu {
+            Button(action: onDiscuss) { Text("Discuss in chat", bundle: .module) }
+                .accessibilityIdentifier("goal-discuss")
+            Button(action: onToggle) {
+                Text(goal.status == .done ? localized("Undo completion") : localized("Mark done"))
+            }
+            .disabled(isChanging)
+            .accessibilityIdentifier("goal-completion")
+            if let onAddSubgoal {
+                Button(action: onAddSubgoal) { Text("Add subgoal", bundle: .module) }
+                    .accessibilityIdentifier("goal-add-subgoal")
+            }
+            if let onDetach {
+                Button(action: onDetach) { Text("Detach subgoal", bundle: .module) }
+                    .disabled(isChanging)
+                    .accessibilityIdentifier("goal-detach-subgoal")
+            }
+            Button(action: onEdit) { Text("Edit", bundle: .module) }
+            Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
+        } label: {
+            MaxIcon.moreVertical.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
+                .frame(
+                    width: MaxTheme.Spacing.minTouchTarget,
+                    height: MaxTheme.Spacing.minTouchTarget
+                )
+                .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .padding(-Self.hitOutset(20))
+        .accessibilityLabel(Text(localized("Options for \(goal.title)")))
+        .accessibilityIdentifier("goal-options-\(goal.id)")
     }
 
     /// The progress note, or the category when the agent left no note yet.
