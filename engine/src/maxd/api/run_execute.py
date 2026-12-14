@@ -169,6 +169,53 @@ def _step_sink(database_path: Path, run_id: str) -> Callable[[ToolStepEvent], No
     return record
 
 
+async def _run_outcome(
+    settings: Settings,
+    provider: Provider | None,
+    broker: ApprovalBroker,
+    secret_broker: SecretBroker | None,
+    record: Run,
+    run: RunContext,
+    plan: RunPlan,
+    failure: StartFailure | None,
+) -> tuple[RunOutcome, ScheduleAttempt | None]:
+    """The run's outcome from its provider, or why it never started (task 482).
+
+    The broker state ends in the ``finally``, so the terminal commit
+    never publishes while a tool token is still authorized.
+    """
+    scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
+    if provider is None or failure is not None:
+        reason = failure.message if failure is not None else "no provider is configured"
+        return RunOutcome(Error("unavailable", reason), ""), None
+    if not valid_go_plan(settings, provider, record, plan):
+        return RunOutcome(Error("unavailable", "This run cannot use OpenCode Go.")), None
+    try:
+        prompt = plan.prompt()
+        return await _stream_with_lease(settings, provider, run, plan, prompt, scheduled)
+    except TextJobInvalid as error:
+        logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
+        return RunOutcome(Error("malformed", str(error)), ""), None
+    except LocalTimeUnavailable as error:
+        # Its message says how to fix the zone; it holds no prompt data.
+        logger.warning("run_local_time_unavailable", extra={"run_id": run.run_id})
+        return RunOutcome(Error("unavailable", str(error)), ""), None
+    except Exception as error:
+        # Provider failures may include prompt data or credentials in their text.
+        kind = type(error).__name__
+        safe = RuntimeError(f"Provider failure: {kind}")
+        logger.error(
+            "run_failed",
+            extra={"run_id": run.run_id, "error": kind},
+            exc_info=(RuntimeError, safe, error.__traceback__),
+        )
+        return RunOutcome(Error("transient", "provider failed"), ""), None
+    finally:
+        broker.end_run(run.run_id)
+        if secret_broker is not None:
+            secret_broker.end_run(run.run_id)
+
+
 async def execute_run(
     settings: Settings,
     provider: Provider | None,
@@ -190,39 +237,9 @@ async def execute_run(
     )
     run.activity.step_sink = _step_sink(settings.database_path, record.id)
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
-    attempt = None
-    if provider is None or failure is not None:
-        reason = failure.message if failure is not None else "no provider is configured"
-        outcome = RunOutcome(Error("unavailable", reason), "")
-    elif not valid_go_plan(settings, provider, record, plan):
-        outcome = RunOutcome(Error("unavailable", "This run cannot use OpenCode Go."))
-    else:
-        try:
-            prompt = plan.prompt()
-            outcome, attempt = await _stream_with_lease(
-                settings, provider, run, plan, prompt, scheduled
-            )
-        except TextJobInvalid as error:
-            logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
-            outcome = RunOutcome(Error("malformed", str(error)), "")
-        except LocalTimeUnavailable as error:
-            # Its message says how to fix the zone; it holds no prompt data.
-            logger.warning("run_local_time_unavailable", extra={"run_id": run.run_id})
-            outcome = RunOutcome(Error("unavailable", str(error)), "")
-        except Exception as error:
-            # Provider failures may include prompt data or credentials in their text.
-            kind = type(error).__name__
-            safe = RuntimeError(f"Provider failure: {kind}")
-            logger.error(
-                "run_failed",
-                extra={"run_id": run.run_id, "error": kind},
-                exc_info=(RuntimeError, safe, error.__traceback__),
-            )
-            outcome = RunOutcome(Error("transient", "provider failed"), "")
-        finally:
-            broker.end_run(run.run_id)
-            if secret_broker is not None:
-                secret_broker.end_run(run.run_id)
+    outcome, attempt = await _run_outcome(
+        settings, provider, broker, secret_broker, record, run, plan, failure
+    )
     desktop_failure = failure is not None and failure.desktop
     outcome, finalized, schedule_failures = await _commit_shielded(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure

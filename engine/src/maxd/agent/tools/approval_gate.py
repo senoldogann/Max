@@ -16,8 +16,7 @@ a locked database waits in a thread and never holds the loop
 
 import asyncio
 from collections.abc import Callable
-from contextvars import ContextVar
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from time import perf_counter
 from typing import Protocol
 
@@ -73,15 +72,24 @@ _STEP_REASONS: dict[GateReason, ToolStepReason] = {
     "hard_deny": "hard_denied",
 }
 
-#: Set while a check is showing the owner a card, so the sink's line can say
-#: ``asked`` rather than a plain ``allowed`` or ``refused``.
-_ASKED: ContextVar[bool] = ContextVar("max_gate_asked", default=False)
-#: The broker's answer when a card was shown: allow, deny or expired. A support
-#: reader needs it to tell "I said no" from "it timed out".
-_RESOLUTION: ContextVar[ApprovalResolution | None] = ContextVar("max_gate_resolution", default=None)
-#: Why this check refused, so a refusal reads as a Block, an unreadable policy,
-#: a run that ended, a hard denial or the owner's own decision.
-_REASON: ContextVar[GateReason | None] = ContextVar("max_gate_reason", default=None)
+
+@dataclass(frozen=True, slots=True)
+class _Outcome:
+    """One check's answer and what its sink line says about it.
+
+    ``asked`` is whether the owner was shown a card, so the line can say
+    ``asked`` rather than a plain ``allowed`` or ``refused``; ``resolution``
+    is the broker's answer when a card was shown (a support reader needs
+    it to tell "I said no" from "it timed out"), ``request_id`` the device
+    request that decided it, and ``reason`` why the check refused.
+    """
+
+    decision: GateDecision
+    asked: bool = False
+    resolution: ApprovalResolution | None = None
+    request_id: str | None = None
+    reason: GateReason | None = None
+
 
 _MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
 _PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
@@ -231,6 +239,23 @@ def _redacted_details(run: RunContext, details: JsonObject) -> JsonObject:
     return redacted
 
 
+def _card(
+    run: RunContext, tool: str, target: ToolTarget, primary: CategoryId
+) -> tuple[str, JsonObject, ApprovalPresentation]:
+    """The card's summary, details and presentation, secrets redacted.
+
+    The summary and details are owner-facing, and the target can
+    carry a filled secret (a page echo, a field name): redact them
+    — and the card built from the same target — through the run's
+    ledger before they reach a card or the trail.
+    """
+    details = _redacted_details(run, target_details(target))
+    summary = run.activity.redact(approval_summary(primary, details))
+    presentation = _redacted_presentation(run, approval_presentation(tool, primary, target))
+    details["presentation"] = presentation_json(presentation)
+    return summary, details, presentation
+
+
 class ApprovalGate:
     def __init__(self, broker: ApprovalBroker, tokens: RunLiveness, policy: PolicyStore) -> None:
         self.broker = broker
@@ -280,42 +305,74 @@ class ApprovalGate:
 
         A check cancelled while it waits (a stop, the watchdog or shutdown
         ends the run; the broker expires the open card) still writes its
-        line: resolution ``expired`` when a card was open, reason ``ended``.
+        line, from the answer the broker left behind: the owner's own
+        answer when the card was already decided, ``expired`` when it was
+        still open, and reason ``ended`` either way.
         """
-        tokens = (_ASKED.set(False), _RESOLUTION.set(None), _REASON.set(None))
         try:
-            decision = await self._decide(run, tool, target)
+            outcome = await self._decide(run, tool, target)
         except asyncio.CancelledError:
-            if _ASKED.get():
-                _RESOLUTION.set("expired")
-            _REASON.set("ended")
-            self._write_line(run, tool, target, False)
+            answer = self.broker.take_cancelled_answer(run.run_id)
+            self._write_line(
+                run,
+                tool,
+                target,
+                _Outcome(
+                    GateDecision(False, _ENDED),
+                    asked=answer is not None,
+                    resolution=answer.resolution if answer is not None else None,
+                    request_id=answer.request_id if answer is not None else None,
+                    reason="ended",
+                ),
+            )
             raise
-        else:
-            if not decision.allowed and (reason := _REASON.get()) is not None:
-                note_step_refusal(_STEP_REASONS[reason])
-            self._write_line(run, tool, target, decision.allowed)
-        finally:
-            _ASKED.reset(tokens[0])
-            _RESOLUTION.reset(tokens[1])
-            _REASON.reset(tokens[2])
-        return decision
+        if not outcome.decision.allowed and outcome.reason is not None:
+            note_step_refusal(_STEP_REASONS[outcome.reason])
+        self._write_line(run, tool, target, outcome)
+        return outcome.decision
 
-    def _write_line(self, run: RunContext, tool: str, target: ToolTarget, allowed: bool) -> None:
-        """The sink's gate line, from what this check recorded in its context."""
+    def _write_line(
+        self, run: RunContext, tool: str, target: ToolTarget, outcome: _Outcome
+    ) -> None:
+        """The sink's gate line, from what this check decided."""
         write_line(
             GateDecisionLine(
                 run.run_id,
-                self.broker.take_decision_request(run.run_id),
+                outcome.request_id,
                 tool,
-                "asked" if _ASKED.get() else ("allowed" if allowed else "refused"),
+                "asked"
+                if outcome.asked
+                else ("allowed" if outcome.decision.allowed else "refused"),
                 _line_category(tool, target),
-                _RESOLUTION.get(),
-                _REASON.get(),
+                outcome.resolution,
+                outcome.reason,
             )
         )
 
-    async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+    def _hard_deny(self, tool: str, target: ToolTarget) -> _Outcome | None:
+        """A refusal no policy choice or approval overrides, or ``None``.
+
+        Bundle IDs compare case-folded: Launch Services resolves them
+        case-insensitively, so a wrong-case ID is the same app (task 323).
+        """
+        bundle = (target.app_bundle_id or "").casefold()
+        if tool != "desktop_act":
+            return None
+        if bundle in _MAX_FOLDED:
+            return _Outcome(GateDecision(False, SELF_CONTROL_DENIED), reason="hard_deny")
+        if bundle in _PROTECTED_FOLDED:
+            return _Outcome(GateDecision(False, PROTECTED_INPUT_DENIED), reason="hard_deny")
+        if target.app_bundle_id and bundle in _REFUSED_FOLDED:
+            # A refused system agent never reaches a card, so Ask mode
+            # cannot approve what the driver would refuse anyway (task 323
+            # round 2). One message with the driver.
+            return _Outcome(
+                GateDecision(False, refused_app_message(target.app_bundle_id)),
+                reason="hard_deny",
+            )
+        return None
+
+    async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> _Outcome:
         categories, primary = _applicable(tool, target)
         mode = run.approval_mode
 
@@ -332,37 +389,23 @@ class ApprovalGate:
             return state.running and _blocking_category(state, categories, mode) is None
 
         if not self.tokens.is_live(run):
-            _REASON.set("ended")
-            return GateDecision(False, _ENDED)
-        # Bundle IDs compare case-folded: Launch Services resolves them
-        # case-insensitively, so a wrong-case ID is the same app (task 323).
-        bundle = (target.app_bundle_id or "").casefold()
-        if tool == "desktop_act" and bundle in _MAX_FOLDED:
-            # Hard deny: no policy choice or approval overrides it.
-            _REASON.set("hard_deny")
-            return GateDecision(False, SELF_CONTROL_DENIED)
-        if tool == "desktop_act" and bundle in _PROTECTED_FOLDED:
-            # Hard deny: native input into a protected app, always (task 226).
-            _REASON.set("hard_deny")
-            return GateDecision(False, PROTECTED_INPUT_DENIED)
-        if tool == "desktop_act" and target.app_bundle_id and bundle in _REFUSED_FOLDED:
-            # Hard deny: a refused system agent never reaches a card, so
-            # Ask mode cannot approve what the driver would refuse anyway
-            # (task 323 round 2). One message with the driver.
-            _REASON.set("hard_deny")
-            return GateDecision(False, refused_app_message(target.app_bundle_id))
+            return _Outcome(GateDecision(False, _ENDED), reason="ended")
+        if (denied := self._hard_deny(tool, target)) is not None:
+            return denied
         if primary is None:
-            return GateDecision(True, live=live)
+            return _Outcome(GateDecision(True, live=live))
         # One snapshot, off the loop: the policy and the run state the
         # decision below rests on. ``live`` re-reads before each step,
         # so a Block landing after this snapshot still refuses there.
         state = await asyncio.to_thread(self._snapshot, run)
         if state.policy is None:
-            _REASON.set("policy_unreadable")
-            return GateDecision(
-                False,
-                "The permission policy is unreadable, so this is blocked "
-                f"({categories[0]}). Do not retry this or an equivalent action.",
+            return _Outcome(
+                GateDecision(
+                    False,
+                    "The permission policy is unreadable, so this is blocked "
+                    f"({categories[0]}). Do not retry this or an equivalent action.",
+                ),
+                reason="policy_unreadable",
             )
         results: dict[CategoryId, EffectiveResult] = {
             category: effective_result(category, state.policy.choice_for(category), mode)
@@ -370,12 +413,11 @@ class ApprovalGate:
         }
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
-            _REASON.set("block")
-            return GateDecision(False, _blocked_reason(blocking))
+            return _Outcome(GateDecision(False, _blocked_reason(blocking)), reason="block")
         if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
             if not self.tokens.is_live(run) or not state.running:
-                return GateDecision(False, _ENDED)
-            return GateDecision(True, live=live)
+                return _Outcome(GateDecision(False, _ENDED), reason="ended")
+            return _Outcome(GateDecision(True, live=live))
         return await self._ask(run, tool, target, categories, primary, live)
 
     async def _ask(
@@ -386,20 +428,12 @@ class ApprovalGate:
         categories: tuple[CategoryId, ...],
         primary: CategoryId,
         live: Callable[[], bool],
-    ) -> GateDecision:
-        _ASKED.set(True)
+    ) -> _Outcome:
         started = perf_counter()
         started_at = utc_now_iso()
-        # The summary and details are owner-facing, and the target can
-        # carry a filled secret (a page echo, a field name): redact them
-        # — and the card built from the same target — through the run's
-        # ledger before they reach a card or the trail.
-        details = _redacted_details(run, target_details(target))
-        summary = run.activity.redact(approval_summary(primary, details))
-        presentation = _redacted_presentation(run, approval_presentation(tool, primary, target))
-        details["presentation"] = presentation_json(presentation)
+        summary, details, presentation = _card(run, tool, target, primary)
         try:
-            status = await self.broker.request(
+            answer = await self.broker.request(
                 ApprovalRequest(
                     run.run_id,
                     tool,
@@ -416,37 +450,48 @@ class ApprovalGate:
         except asyncio.CancelledError:
             record_cancelled_approval_step(run, tool, target, started_at, started)
             raise
-        if status not in ("allowed", "denied", "expired"):
+        status = answer.resolution
+        if status is None:
             # No card opened, so the owner was never asked: the line must
             # not say ``asked`` and the answer must not claim a decision.
             # There was no wait to record either, except a card that could
             # not open because the run ended: that records as stopped,
             # like the refusal it answers with.
-            _ASKED.set(False)
-            if status == "not_running":
+            refusal = answer.refusal if answer.refusal is not None else "not_running"
+            if refusal == "not_running":
                 record_approval_step(run, tool, target, None, started_at, started)
-            return await self._refused_without_card(run, categories, primary, summary, status)
-        _RESOLUTION.set(status)
-        record_approval_step(run, tool, target, status, started_at, started)
-        # One fresh snapshot after the wait, off the loop. A Block that
-        # landed while waiting (expiring this card) refuses as a Block,
-        # not as an owner decision, and never dispatches.
-        state = await asyncio.to_thread(self._snapshot, run)
+            return await self._refused_without_card(run, categories, primary, summary, refusal)
+
+        def outcome(decision: GateDecision, reason: GateReason | None) -> _Outcome:
+            return _Outcome(decision, True, status, answer.request_id, reason)
+
+        try:
+            record_approval_step(run, tool, target, status, started_at, started)
+            # One fresh snapshot after the wait, off the loop. A Block that
+            # landed while waiting (expiring this card) refuses as a Block,
+            # not as an owner decision, and never dispatches.
+            state = await asyncio.to_thread(self._snapshot, run)
+        except asyncio.CancelledError:
+            # Cancelled after the owner answered: leave the answer for
+            # ``check`` so its line still says what was decided.
+            self.broker.note_cancelled_answer(run.run_id, answer)
+            raise
         blocking = _blocking_category(state, categories, run.approval_mode)
         if blocking is not None:
-            _REASON.set("block")
-            return GateDecision(False, _blocked_reason(blocking))
+            return outcome(GateDecision(False, _blocked_reason(blocking)), "block")
         if status != "allowed":
-            _REASON.set("owner" if status == "denied" else "expired")
-            return GateDecision(
-                False,
-                f"The owner did not approve this: {summary}. "
-                "Do not retry this or an equivalent action.",
+            reason: GateReason = "owner" if status == "denied" else "expired"
+            return outcome(
+                GateDecision(
+                    False,
+                    f"The owner did not approve this: {summary}. "
+                    "Do not retry this or an equivalent action.",
+                ),
+                reason,
             )
         if not self.tokens.is_live(run) or not state.running:
-            _REASON.set("ended")
-            return GateDecision(False, _ENDED)
-        return GateDecision(True, live=live)
+            return outcome(GateDecision(False, _ENDED), "ended")
+        return outcome(GateDecision(True, live=live), None)
 
     async def _refused_without_card(
         self,
@@ -455,42 +500,48 @@ class ApprovalGate:
         primary: CategoryId,
         summary: str,
         refusal: ApprovalOpenRefusal,
-    ) -> GateDecision:
+    ) -> _Outcome:
         """The truthful refusal when no card opened (task 424)."""
         match refusal:
             case "blocked":
                 # A Block landed between the policy read and the card
                 # opening; the store left no pending card to allow.
-                _REASON.set("block")
                 # One fresh snapshot, off the loop (task 397).
                 state = await asyncio.to_thread(self._snapshot, run)
                 blocking = _blocking_category(state, categories, run.approval_mode)
-                return GateDecision(False, _blocked_reason(blocking or primary))
+                return _Outcome(
+                    GateDecision(False, _blocked_reason(blocking or primary)), reason="block"
+                )
             case "not_running":
-                _REASON.set("ended")
-                return GateDecision(False, _ENDED)
+                return _Outcome(GateDecision(False, _ENDED), reason="ended")
             case "already_pending":
-                _REASON.set("already_asking")
-                return GateDecision(
-                    False,
-                    "Another approval card for this run is already waiting for "
-                    "the owner, so this action was not shown to them and was "
-                    f"not taken: {summary}. Do not retry it until that card "
-                    "is decided.",
+                return _Outcome(
+                    GateDecision(
+                        False,
+                        "Another approval card for this run is already waiting for "
+                        "the owner, so this action was not shown to them and was "
+                        f"not taken: {summary}. Do not retry it until that card "
+                        "is decided.",
+                    ),
+                    reason="already_asking",
                 )
             case "earlier_denied":
-                _REASON.set("owner")
-                return GateDecision(
-                    False,
-                    "The owner denied an earlier approval in this run, so no "
-                    f"new card was shown for this action: {summary}. "
-                    "Do not retry this or an equivalent action.",
+                return _Outcome(
+                    GateDecision(
+                        False,
+                        "The owner denied an earlier approval in this run, so no "
+                        f"new card was shown for this action: {summary}. "
+                        "Do not retry this or an equivalent action.",
+                    ),
+                    reason="owner",
                 )
             case "earlier_expired":
-                _REASON.set("expired")
-                return GateDecision(
-                    False,
-                    "An earlier approval in this run expired unanswered, so "
-                    f"no new card was shown for this action: {summary}. "
-                    "Do not retry this or an equivalent action.",
+                return _Outcome(
+                    GateDecision(
+                        False,
+                        "An earlier approval in this run expired unanswered, so "
+                        f"no new card was shown for this action: {summary}. "
+                        "Do not retry this or an equivalent action.",
+                    ),
+                    reason="expired",
                 )
