@@ -229,6 +229,17 @@ public enum ChatRunState: OpenEnum, Hashable {
         if case .unknown = self { return true }
         return false
     }
+
+    /// Whether a reply for this run may still be coming, so the chat follows
+    /// its run. A state from a newer engine counts like `.running`: it can
+    /// name a run that is still going, and the stream ends on `done` or
+    /// `error` either way.
+    public var isUnfinished: Bool {
+        switch self {
+        case .queued, .running, .unknown: return true
+        case .done, .error: return false
+        }
+    }
 }
 
 public struct CreatedRun: Codable, Equatable, Sendable {
