@@ -24,6 +24,8 @@ from cryptography.hazmat.primitives.serialization import (
     load_der_public_key,
 )
 
+from maxd.store.device_status import is_active
+
 #: A policy challenge lives this long; the client fetches a fresh one per edit.
 CHALLENGE_TTL_SECONDS = 120
 _NONCE_BYTES = 32
@@ -154,7 +156,7 @@ def _enrolled_key(connection: sqlite3.Connection, device_id: int) -> bytes:
     key, revoked_at, pending_until = key_row
     if revoked_at is not None:
         raise DeviceProofError("device is revoked")
-    if pending_until is not None:
+    if not is_active(pending_until, revoked_at):
         raise DeviceProofError("device is still pending")
     if key is None:
         raise DeviceProofError("device has no enrolled proof key")

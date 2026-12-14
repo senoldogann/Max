@@ -14,7 +14,7 @@ Mac: the same code path on Apple silicon Macs and on Touch ID Macs. "No Touch ID
 
 ## 2. Enrollment
 
-The public key reaches maxd only inside the existing owner pairing flow: `ExchangeBody` (`api/pairing.py`) takes an optional `proof_public_key` next to `code` and `device_name`, and the pending row holds it until the owner decides. New device: the phone creates its proof key first, then sends the public key (DER SubjectPublicKeyInfo, base64url without padding) as an extra field of POST /v1/pairing/exchange. The exchange returns a pending device; the owner approves it on the Mac (POST /v1/pairing/pending/{id}/decision). maxd writes the public key to the device row only when the owner allows the pairing; a denied or expired pairing stores nothing. The owner sees it on the pending prompt: pending offers, the pairing events stream, and the device list all carry `proof_key`, true when the device enrolled a proof key, so the owner knows before approving whether that device will later be able to loosen permissions; the key itself is never sent.
+The public key reaches maxd only inside the existing owner pairing flow: `ExchangeBody` (`api/pairing.py`) takes an optional `proof_public_key` next to `code` and `device_name`, and the pending row holds it until the owner decides. New device: the phone creates its proof key first, then sends the public key (DER SubjectPublicKeyInfo, base64url without padding) as an extra field of POST /v1/pairing/exchange. The exchange returns a pending device; the owner approves it on the Mac (POST /v1/pairing/pending/{id}/decision). maxd stores the public key on the pending device row at exchange, and the device can sign with it only once the owner allows the pairing; a denied or expired pairing clears it. The owner sees it on the pending prompt: pending offers, the pairing events stream, and the device list all carry `proof_key`, true when the device enrolled a proof key, so the owner knows before approving whether that device will later be able to loosen permissions; the key itself is never sent.
 
 Existing paired devices enroll later without a weaker path: the owner removes the device (DELETE /v1/devices/{id}) and pairs it again; the new pairing carries the public key. A bearer-only enrollment endpoint is explicitly rejected: a stolen bearer could enroll an attacker's key.
 
@@ -104,7 +104,7 @@ What this design does not protect against: a coerced owner (biometrics authentic
 Engine (`engine/src/maxd/`):
 
 - `api/pairing.py`: `ExchangeBody` carries an optional `proof_public_key` (DER SPKI, base64url without padding); `register_exchange` passes it to `Pairing.exchange`; revoking a device also clears the proof key.
-- `pairing/state.py`: `Pairing.exchange` holds the key on the pending row; `decide(allow=True)` writes it; deny and expiry discard it.
+- `pairing/state.py`: `Pairing.exchange` holds the key on the pending row; `decide(allow=True)` keeps it; deny and expiry discard it.
 - `store/tokens.py`: the `devices` table has `proof_public_key`; `DeviceTokenStore.revoke` clears it.
 - `store/migrations.py`: one migration adds the column above plus a `policy_challenges` table (`challenge_id`, `device_id`, `nonce`, `expires_at`, `consumed_at`).
 - `api/policy.py` and `store/policy.py`: POST /v1/policy/challenges; PATCH /v1/policy/categories/{id} takes the `proof` field and runs the verify-and-consume step in the same transaction as the revision bump.
