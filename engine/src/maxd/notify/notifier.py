@@ -190,13 +190,13 @@ class PushNotifier:
             lambda: finished_payload(record.id, record.conversation_id, title, summary), PLAIN
         )
 
-    def soul_changed(self, run_id: str) -> None:
+    def soul_changed(self, run_id: str, conversation_id: str) -> None:
         """Tell the owner once per run that it changed SOUL.md; later writes in
         the same run send nothing."""
         if run_id in self._soul_runs:
             return
         self._soul_runs.append(run_id)
-        self._start(lambda: soul_changed_payload(run_id), PLAIN)
+        self._start(lambda: soul_changed_payload(run_id, conversation_id), PLAIN)
 
     async def wait_idle(self) -> None:
         """Wait for the pushes still in flight; tests and close use this."""

@@ -126,10 +126,12 @@ struct MacInspector: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         case .live:
-            // The segment task 579 extends with the watch controls;
-            // today it hosts the shared live panel as it stands.
             if isShown {
-                LivePanelView(browser: live, desktop: desktop, choice: .browser)
+                LivePanelView(
+                    browser: live, desktop: desktop, choice: .browser,
+                    chatBrowser: showsLiveBrowserCard(chatSession.transcript)
+                        ? chatSession.liveBrowserModel : nil
+                )
                     .padding(.horizontal, MaxTheme.Spacing.screenMargin)
                     .padding(.bottom, MaxTheme.Spacing.screenMargin)
                     .accessibilityIdentifier("inspector-live")
@@ -170,7 +172,7 @@ private struct MacInspectorAvatar: View {
             background: appearance.tokens.avatarBackground.map { Color(pair: $0) },
             onReactionFinished: { state in session.reactionFinished(state) }
         )
-        .accessibilityHidden(true)
+        .accessibilityIdentifier(ChatMascotPlacement.inspector.accessibilityIdentifier)
     }
 }
 

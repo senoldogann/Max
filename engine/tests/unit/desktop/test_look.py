@@ -222,6 +222,10 @@ def test_expanding_a_region_with_dense_sub_regions_returns_its_skeleton() -> Non
                         title="Wrap",
                         children=(panel(1000, "Left"), panel(2000, "Right")),
                     ),
+                    # A sibling, so Wrap is a region of its own rather than a wrapper of
+                    # Main (a wrapper uses no skeleton level) and Left and Right sit
+                    # below the first skeleton's three levels.
+                    panel(4000, "Side"),
                 ),
             ),
             AxNode(role="AXToolbar", key=3, children=(panel(3000, "Tools"),)),
