@@ -203,6 +203,7 @@ def _apply_patch(
             """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
                cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
                approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
+               model=:model, effort=:effort,
                last_slot=CASE WHEN :clear_slot THEN NULL ELSE :kept_slot END,
                consecutive_failures=CASE WHEN :reset_failures THEN 0
                    ELSE consecutive_failures END
@@ -231,10 +232,10 @@ def _insert_schedule(db: sqlite3.Connection, spec: ScheduleSpec) -> ScheduleOut:
         row = db.execute(
             """INSERT INTO schedules (
                 id, goal_id, prompt, kind, cron, run_at, timezone, needs_desktop,
-                approval_mode, provider, enabled, created_at
+                approval_mode, provider, enabled, model, effort, created_at
             ) VALUES (
                 :id, :goal_id, :prompt, :kind, :cron, :run_at, :timezone, :needs_desktop,
-                :approval_mode, :provider, :enabled, :created_at
+                :approval_mode, :provider, :enabled, :model, :effort, :created_at
             ) RETURNING *""",
             args,
         ).fetchone()

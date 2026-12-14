@@ -5,8 +5,8 @@ import SwiftUI
 /// The Mac Settings window: a sidebar of sections, opening on the first
 /// one. The first sections are the iOS Settings list exactly — same
 /// items, same order, same names, from `SettingsCatalog` — and the
-/// Mac-only built sections, Dictation, Reports and Setup, follow after
-/// a separator. Nothing unbuilt is listed.
+/// Mac-only built sections, Claude, Dictation, Reports and Setup, follow
+/// after a separator. Nothing unbuilt is listed.
 ///
 /// Every pane is a grouped form; the pane's name is the window's title.
 /// Devices and Permissions share one client to Max on this Mac, read
@@ -34,7 +34,8 @@ struct MacSettingsView: View {
                     }
                 }
                 Section {
-                    ForEach([MacSettingsPane.dictation, .reports, .setup]) { pane in
+                    ForEach([MacSettingsPane.claude, .dictation, .reports, .setup]) { pane in
+
                         sidebarRow(pane)
                     }
                 }
@@ -88,6 +89,11 @@ struct MacSettingsView: View {
             }
         case .appearance:
             AppearanceSettingsScreen()
+        case .claude:
+            connected { client, token in
+                MacClaudeSettingsPane(client: client)
+                    .id(token)
+            }
         case .dictation:
             dictationPane
         case .reports:
@@ -179,11 +185,12 @@ struct MacSettingsView: View {
 }
 
 /// One sidebar section. The first three mirror the iOS Settings rows;
-/// Dictation, Reports and Setup exist only on the Mac.
+/// Claude, Dictation, Reports and Setup exist only on the Mac.
 enum MacSettingsPane: String, CaseIterable, Identifiable {
     case devices
     case permissions
     case appearance
+    case claude
     case dictation
     case reports
     case setup
@@ -195,7 +202,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .devices, .permissions, .appearance:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
-        case .dictation, .reports, .setup:
+        case .claude, .dictation, .reports, .setup:
             nil
         }
     }
@@ -205,6 +212,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.title
         }
         switch self {
+        case .claude:
+            return String(localized: "Claude")
         case .dictation:
             return String(localized: "Dictation")
         case .reports:
@@ -221,6 +230,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return catalogItem.icon
         }
         switch self {
+        case .claude:
+            return .zap
         case .dictation:
             return .microphone
         case .reports:

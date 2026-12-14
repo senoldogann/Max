@@ -111,7 +111,7 @@ private struct FakeOpeningEngine {
         return ChatOpeningCalls(
             serverInfo: {
                 await log.run(
-                    "version", VersionOut(apiVersion: 3, engineVersion: "test")
+                    "version", VersionOut(apiVersion: 4, engineVersion: "test")
                 )
             },
             conversations: { await log.run("list", listed) },

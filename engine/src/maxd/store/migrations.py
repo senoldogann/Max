@@ -350,4 +350,13 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    # Migration 21 (task 341): the Claude model and effort one schedule may
+    # pin for its runs. NULL follows the settings; an empty model and
+    # 'default' ask the CLI for its own choice. Additive only.
+    """
+    ALTER TABLE schedules ADD COLUMN model TEXT
+        CHECK (model IS NULL OR length(model) <= 100);
+    ALTER TABLE schedules ADD COLUMN effort TEXT
+        CHECK (effort IS NULL OR effort IN ('default', 'low', 'medium', 'high'));
+    """,
 )

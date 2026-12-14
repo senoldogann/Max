@@ -21,6 +21,7 @@ from fastapi import FastAPI
 
 from maxd.api import create_app
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -40,7 +41,11 @@ class SlowProvider:
     """Streams one text delta, then stalls until the run is cancelled."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert messages[-1].role == "user"
         yield TextDelta(text="Hello")
@@ -52,7 +57,11 @@ class FastProvider:
     """Streams two text deltas, usage, then done."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert messages[-1].role == "user"
         yield TextDelta(text="Hello")
@@ -92,7 +101,7 @@ def _stop_server(client: httpx.Client, server: uvicorn.Server, thread: threading
 
 
 def _auth_headers(token: str) -> dict[str, str]:
-    return {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    return {"X-Max-API": "4", "Authorization": f"Bearer {token}"}
 
 
 def _parse_frames(lines: Iterator[str]) -> Iterator[tuple[int, JsonObject]]:

@@ -14,6 +14,7 @@ from maxd.api import create_app
 from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
 from maxd.ideas.store import IdeaStore
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
@@ -40,7 +41,11 @@ class FakeIdeas:
         self.calls: list[tuple[list[ChatMessage], str, McpConnection | None]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.calls.append((messages, system_prompt, mcp))
         yield TextDelta(self.reply)
@@ -68,7 +73,7 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
     )
     with client:
         goals = GoalStore(settings.database_path)
@@ -77,7 +82,7 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         _ = (tmp_path / "MEMORY.md").write_text("The owner likes tea.", encoding="utf-8")
         assert (
             client.get(
-                "/v1/ideas", headers={"X-Max-API": "3", "Authorization": "Bearer invalid"}
+                "/v1/ideas", headers={"X-Max-API": "4", "Authorization": "Bearer invalid"}
             ).status_code
             == 401
         )
@@ -145,12 +150,12 @@ def test_accept_dispatches_once_with_safe_permissions(
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
     )
     with client:
         _finish(client, cast(str, client.post("/v1/ideas/refresh").json()["run_id"]), "done")
         first, second, _ = _model_ideas(client)
-        unauthorized = {"X-Max-API": "3", "Authorization": "Bearer invalid"}
+        unauthorized = {"X-Max-API": "4", "Authorization": "Bearer invalid"}
         first_path = f"/v1/ideas/{first['id']}/accept"
         assert client.post(first_path, headers=unauthorized).status_code == 401
         accepted = client.post(first_path)
@@ -189,7 +194,7 @@ def test_refresh_with_an_unreadable_zone_says_why(
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
     )
     with client:
         refused = client.post("/v1/ideas/refresh")
@@ -205,7 +210,11 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
 
     class WaitingProvider:
         async def stream(
-            self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+            self,
+            messages: list[ChatMessage],
+            system_prompt: str,
+            mcp: McpConnection | None,
+            choice: ModelChoice,
         ) -> AsyncIterator[StreamEvent]:
             try:
                 entered.set()
@@ -221,7 +230,7 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://max.test",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
         ) as client:
             start = await client.post("/v1/ideas/refresh")
             assert start.status_code == 202
@@ -274,7 +283,7 @@ def test_idea_routes_write_the_idea_file_off_the_event_loop(
         httpx.Client,
         TestClient(
             app,
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
             raise_server_exceptions=False,
         ),
     )

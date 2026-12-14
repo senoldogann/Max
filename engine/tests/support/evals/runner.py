@@ -29,6 +29,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Error,
@@ -113,7 +114,7 @@ def append_command(
 ) -> list[str]:
     """The product's CLI invocation with Max's prompt appended to Claude Code's
     own system prompt instead of replacing it; everything else is identical."""
-    command = build_command(executable, prompt_file, mcp_url, built_in_tools)
+    command = build_command(executable, prompt_file, mcp_url, built_in_tools, CLI_DEFAULT)
     return [
         "--append-system-prompt-file" if part == "--system-prompt-file" else part
         for part in command
@@ -130,7 +131,11 @@ class AppendPromptProvider:
         self._cwd = cwd
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         handle, name = tempfile.mkstemp(dir=self._cwd, prefix="eval-prompt-", suffix=".md")
         prompt_file = Path(name)
@@ -253,7 +258,7 @@ async def run_case(provider: Provider, case: ToolCase, scratch: Path) -> tuple[T
         token = mcp.tokens.mint(RunContext(f"eval-{case.id}", "full_auto", None))
         connection = McpConnection(url, token, web_search=True)
         async with _served(listener, mcp), asyncio.timeout(CASE_TIMEOUT_SECONDS):
-            events = provider.stream(case_history(case), system, connection)
+            events = provider.stream(case_history(case), system, connection, CLI_DEFAULT)
             return await _first_call(events)
 
 

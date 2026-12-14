@@ -19,6 +19,7 @@ from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.ideas.routine import MORNING_SUMMARY_CRON, has_morning_summary, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.schedules.models import ScheduleOut, ScheduleSpec
 from maxd.schedules.scheduler import SystemClock
@@ -126,7 +127,11 @@ class _NoRuns:
     """The accept route needs a provider; accepting a schedule starts no run."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         raise AssertionError("accepting a schedule idea must not start a run")
         yield Done()
@@ -144,7 +149,7 @@ def test_an_accepted_starter_is_never_offered_again_even_after_its_schedule_is_d
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
     client = cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
     )
     with client:
         accepted = client.post(f"/v1/ideas/{offered.id}/accept")

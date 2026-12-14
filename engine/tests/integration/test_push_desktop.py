@@ -22,6 +22,7 @@ from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.desktop.service import DesktopError
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.notify.notifier import PushNotifier, drain
 from maxd.notify.sender import Delivery, PushOptions
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
@@ -56,7 +57,11 @@ class _FinishingProvider:
         self._event = event
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("Replied to the invoice.")
         yield self._event

@@ -179,7 +179,7 @@ def test_owner_control_refuses_actions_until_released_and_looked_again(tmp_path:
                 before = _add_ref(opened.text)
                 assert not (await tools.call(RUN, "desktop_look", {})).is_error
                 async with connect(
-                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "4"}
                 ) as live:
                     await live.send(json.dumps({"token": token}))
                     await _hand(live, Holder.OWNER)
@@ -227,7 +227,7 @@ def test_a_live_connection_that_ends_hands_its_runs_back(tmp_path: Path) -> None
             async with _running(app) as port:
                 assert not (await tools.call(RUN, "desktop_look", {})).is_error
                 async with connect(
-                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "3"}
+                    f"ws://127.0.0.1:{port}/v1/live", additional_headers={"X-Max-API": "4"}
                 ) as live:
                     await live.send(json.dumps({"token": token}))
                     await _hand(live, Holder.OWNER)

@@ -21,6 +21,7 @@ from pydantic import (
 from pydantic.config import JsonDict
 from pydantic_core import PydanticCustomError
 
+from maxd.model_choice import MAX_MODEL_LENGTH, Effort, valid_model
 from maxd.schedules.rules import cron_respects_min_gap
 from maxd.schedules.slots import valid_cron
 
@@ -33,6 +34,12 @@ type ProviderName = Literal["claude-subscription", "claude-api", "opencode-go"]
 def _one_line(value: str) -> str:
     if len(value.splitlines()) > 1:
         raise ValueError("Use one line.")
+    return value
+
+
+def _model_name(value: str) -> str:
+    if not valid_model(value):
+        raise ValueError("Use a model name or alias such as sonnet, opus or haiku.")
     return value
 
 
@@ -56,6 +63,13 @@ SPEC_WHITESPACE = (
 Prompt = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=8192)]
 Cron = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 Zone = Annotated[str, StringConstraints(min_length=1, max_length=100)]
+#: A Claude model for one schedule: an alias or a full name, empty for the
+#: CLI's own choice. Absent means the settings' model.
+ModelName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, max_length=MAX_MODEL_LENGTH),
+    AfterValidator(_model_name),
+]
 
 
 class _Model(BaseModel):
@@ -123,6 +137,10 @@ class ScheduleSpec(_Model):
     needs_desktop: StrictBool = False
     approval_mode: ApprovalMode = "ask_risky"
     provider: ProviderName = "claude-subscription"
+    #: The Claude model and effort this schedule's runs use. Absent follows the
+    #: settings; an empty model and ``default`` effort ask the CLI for its own.
+    model: ModelName | None = None
+    effort: Effort | None = None
     enabled: StrictBool = True
 
     @field_validator("run_at", mode="before")
@@ -295,6 +313,8 @@ class SchedulePatch(_Model):
     needs_desktop: StrictBool | None = None
     approval_mode: ApprovalMode | None = None
     provider: ProviderName | None = None
+    model: ModelName | None = None
+    effort: Effort | None = None
     enabled: StrictBool | None = None
     proof: ProofBody | None = None
 

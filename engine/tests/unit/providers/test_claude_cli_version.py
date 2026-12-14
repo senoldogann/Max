@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from maxd.json_logging import JsonFormatter
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.claude_cli.parse import MINIMUM_CLAUDE_VERSION, format_cli_version
@@ -47,7 +48,12 @@ def _collect(executable: Path, tmp_path: Path) -> list[StreamEvent]:
     provider = ClaudeSubscriptionProvider(executable, tmp_path)
 
     async def collect() -> list[StreamEvent]:
-        return [event async for event in provider.stream([ChatMessage("user", "hello")], "", None)]
+        return [
+            event
+            async for event in provider.stream(
+                [ChatMessage("user", "hello")], "", None, CLI_DEFAULT
+            )
+        ]
 
     return asyncio.run(collect())
 

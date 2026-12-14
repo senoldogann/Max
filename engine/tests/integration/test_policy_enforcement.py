@@ -33,6 +33,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.store import DeviceTokenStore
 from maxd.store.policy import CategoryId
@@ -231,7 +232,11 @@ def test_self_control_is_hard_denied_at_the_gate(tmp_path: Path) -> None:
 
 class _Provider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         yield Done()
 
@@ -268,7 +273,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
                 "/v1/policy/categories/send",
                 json={"choice": "block"},
                 headers={
-                    "X-Max-API": "3",
+                    "X-Max-API": "4",
                     "Authorization": f"Bearer {token}",
                     "If-Match": f'"{revision}"',
                 },

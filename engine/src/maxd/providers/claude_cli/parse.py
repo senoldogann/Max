@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+from maxd.model_choice import ModelChoice, choice_arguments
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -82,6 +83,7 @@ def build_command(
     system_prompt_file: Path,
     mcp_url: str | None,
     built_in_tools: Sequence[str],
+    choice: ModelChoice,
 ) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
     prompt from a private file (never argv, where any local process could read
@@ -90,6 +92,7 @@ def build_command(
 
     Print mode denies any tool that is not allowed, so each built-in tool is both made
     available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
+    The run's model and effort are flags of their own: an unset one is left to the CLI.
     """
     command = [
         str(executable),
@@ -98,6 +101,7 @@ def build_command(
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        *choice_arguments(choice),
         "--system-prompt-file",
         str(system_prompt_file),
         "--tools",

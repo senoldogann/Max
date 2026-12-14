@@ -3,7 +3,7 @@
   "info": {
     "title": "Max engine",
     "version": "0.1.0",
-    "x-max-api-version": 3
+    "x-max-api-version": 4
   },
   "paths": {
     "/v1/health": {
@@ -3150,6 +3150,15 @@
           "block"
         ]
       },
+      "Effort": {
+        "type": "string",
+        "enum": [
+          "default",
+          "low",
+          "medium",
+          "high"
+        ]
+      },
       "ErrorEvent": {
         "properties": {
           "type": {
@@ -4239,6 +4248,28 @@
             "$ref": "#/components/schemas/ProviderName",
             "default": "claude-subscription"
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "enabled": {
             "type": "boolean",
             "title": "Enabled",
@@ -4340,6 +4371,28 @@
           "provider": {
             "$ref": "#/components/schemas/ProviderName",
             "default": "claude-subscription"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "enabled": {
             "type": "boolean",
@@ -4503,6 +4556,28 @@
               }
             ]
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "enabled": {
             "anyOf": [
               {
@@ -4563,6 +4638,28 @@
               }
             ],
             "title": "Opencode Go Model"
+          },
+          "claude_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Model"
+          },
+          "claude_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Effort"
           },
           "public_url": {
             "anyOf": [

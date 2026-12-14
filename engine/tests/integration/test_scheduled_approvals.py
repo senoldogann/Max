@@ -33,6 +33,7 @@ from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval, ApprovalRequest
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
@@ -74,7 +75,11 @@ class _FakeProvider:
         return ToolResult("sent in fixture", False)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         run = self.tokens.resolve(mcp.token)
@@ -355,7 +360,7 @@ def test_the_activity_api_shows_one_row_while_a_scheduled_run_waits(tmp_path: Pa
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture phone")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "4", "Authorization": f"Bearer {token}"}
     client = cast(httpx.Client, TestClient(app, headers=headers))
     # Seed before the lifespan starts the scheduler: its first tick can land
     # after the schedule row exists but before the seed claims the slot, and

@@ -24,6 +24,8 @@ FULL: dict[str, object] = {
     "version": 1,
     "provider": "opencode-go",
     "opencode_go_model": "glm-file",
+    "claude_model": "haiku",
+    "claude_effort": "low",
     "public_url": "https://max.example.test:8443",
     "tailnet_port": 9000,
     "apns_key_id": "KEY1234567",
@@ -36,7 +38,7 @@ def _app(tmp_path: Path) -> tuple[FastAPI, dict[str, str]]:
     settings = Settings.load({"MAX_DATA_DIR": str(tmp_path)})
     application = create_app(settings, None)
     token = ensure_local_token(DeviceTokenStore(settings.database_path), tmp_path)
-    return application, {"X-Max-API": "3", "Authorization": f"Bearer {token.read_text().strip()}"}
+    return application, {"X-Max-API": "4", "Authorization": f"Bearer {token.read_text().strip()}"}
 
 
 def _client(app: FastAPI) -> httpx.AsyncClient:
@@ -92,7 +94,7 @@ def _put_restarts(tmp_path: Path, local: socket.socket, phone: socket.socket) ->
             time.sleep(0.05)
         response = client.put(
             "/v1/settings",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token.read_text().strip()}"},
+            headers={"X-Max-API": "4", "Authorization": f"Bearer {token.read_text().strip()}"},
             json={"apns_topic": "prod.max.engine"},
             timeout=HANG_GUARD_SECONDS,
         )
@@ -116,6 +118,8 @@ def test_get_reports_values_and_masks_the_apns_ids(tmp_path: Path) -> None:
             assert body["values"] == {
                 "provider": "opencode-go",
                 "opencode_go_model": "glm-file",
+                "claude_model": "haiku",
+                "claude_effort": "low",
                 "public_url": "https://max.example.test:8443",
                 "tailnet_port": 9000,
                 "apns_key_id": "***4567",
@@ -135,7 +139,7 @@ def test_only_the_mac_listener_and_the_local_device_reach_settings(tmp_path: Pat
     tail = cast(FastAPI, app.state.tailnet_app)
     paired = DeviceTokenStore(cast(Settings, app.state.settings).database_path)
     paired_auth = {
-        "X-Max-API": "3",
+        "X-Max-API": "4",
         "Authorization": f"Bearer {paired.create_device_token('phone')}",
     }
 
@@ -186,6 +190,8 @@ def test_invalid_values_change_nothing(tmp_path: Path) -> None:
         {"provider": "scripted"},
         {"apns_key_id": "***4567"},
         {"tailnet_port": 443},
+        {"claude_effort": "max"},
+        {"claude_model": "opus; rm -rf /"},
         {"host": "0.0.0.0"},
         {"version": 2},
     )
@@ -275,3 +281,33 @@ def test_message_after_settings_restart_is_refused(tmp_path: Path) -> None:
     asyncio.run(check())
     assert RunStore(settings.database_path).list_runs(conversation.id) == []
     assert ConversationStore(settings.database_path).list_messages(conversation.id) == []
+
+
+def test_put_saves_the_claude_model_and_effort(tmp_path: Path) -> None:
+    app, auth = _app(tmp_path)
+    calls = _restarts(app)
+    path = tmp_path / FILE
+
+    async def check() -> None:
+        async with _client(app) as mac:
+            saved = await mac.put(
+                "/v1/settings",
+                headers=auth,
+                json={"claude_model": "haiku", "claude_effort": "high"},
+            )
+            assert saved.status_code == 200
+            # A JSON null puts both back to the CLI's own choice.
+            cleared = await mac.put(
+                "/v1/settings",
+                headers=auth,
+                json={"claude_model": None, "claude_effort": None},
+            )
+            assert cleared.status_code == 200
+
+    asyncio.run(check())
+    assert calls == [True, True]
+    assert json.loads(path.read_text(encoding="utf-8")) == {
+        "version": 1,
+        "claude_model": "",
+        "claude_effort": "default",
+    }

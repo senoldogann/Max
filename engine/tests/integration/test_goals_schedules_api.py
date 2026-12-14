@@ -20,7 +20,7 @@ def _client(tmp_path: Path, provider: ProviderName) -> httpx.Client:
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     return cast(
         httpx.Client,
-        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+        TestClient(app, headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"}),
     )
 
 
@@ -310,3 +310,32 @@ def test_a_too_frequent_cron_and_a_twenty_first_enabled_schedule_are_refused(
             client.patch(f"/v1/schedules/{first['id']}", json={"enabled": False}).status_code == 200
         )
         assert client.patch(paused_url, json={"enabled": True}).status_code == 200
+
+
+def test_a_schedule_can_pin_the_model_and_effort_its_runs_use(tmp_path: Path) -> None:
+    with _client(tmp_path, "claude-subscription") as client:
+        created = client.post(
+            "/v1/schedules",
+            json={
+                "prompt": "Review the notes",
+                "kind": "cron",
+                "cron": "0 9 * * 1",
+                "model": "haiku",
+                "effort": "high",
+            },
+        )
+        assert created.status_code == 201
+        assert created.json()["model"] == "haiku"
+        assert created.json()["effort"] == "high"
+        schedule_url = f"/v1/schedules/{created.json()['id']}"
+        assert client.get(schedule_url).json()["model"] == "haiku"
+        # An empty model asks the CLI for its own choice, not the settings one.
+        cleared = client.patch(schedule_url, json={"model": "", "effort": "default"})
+        assert cleared.status_code == 200
+        assert cleared.json()["model"] == ""
+        assert cleared.json()["effort"] == "default"
+        assert client.get(schedule_url).json()["effort"] == "default"
+        # An unknown level and a model that could be another argv word never reach the row.
+        assert client.patch(schedule_url, json={"effort": "max"}).status_code == 422
+        assert client.patch(schedule_url, json={"model": "opus; rm -rf /"}).status_code == 422
+        assert client.get(schedule_url).json()["model"] == ""

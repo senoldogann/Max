@@ -29,6 +29,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.api import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
 from maxd.providers.base import ChatMessage, Done, Provider, StreamEvent, TextDelta, ToolCall
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
@@ -216,7 +217,10 @@ async def _live(tmp_path: Path, executable: Path) -> None:
             events = [
                 event
                 async for event in provider.stream(
-                    [ChatMessage("user", prompt)], "Use only Max's MCP browser tools.", connection
+                    [ChatMessage("user", prompt)],
+                    "Use only Max's MCP browser tools.",
+                    connection,
+                    CLI_DEFAULT,
                 )
             ]
     assert isinstance(events[-1], Done)
@@ -246,7 +250,11 @@ class _McpProvider:
         self.finish = asyncio.Event()
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         async with (
@@ -329,7 +337,7 @@ async def _concurrent_runs(tmp_path: Path) -> None:
             asyncio.timeout(HANG_GUARD_SECONDS),
             httpx.AsyncClient(
                 base_url=f"http://127.0.0.1:{settings.port}",
-                headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+                headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
                 timeout=HANG_GUARD_SECONDS,
                 trust_env=False,
             ) as client,
@@ -402,6 +410,7 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
                             ],
                             "This is a test. Use the named fixture tool exactly once.",
                             connection,
+                            CLI_DEFAULT,
                         )
                     ]
                 assert went_the_distance.is_set(), "The CLI ended before the 11-minute tool reply."

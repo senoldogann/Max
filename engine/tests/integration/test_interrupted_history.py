@@ -18,6 +18,7 @@ from fastapi import FastAPI
 
 from maxd.api import create_app
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
@@ -28,7 +29,11 @@ class FakeProvider:
     """Streams one text delta, then done."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta(text="Hello")
         yield Done()
@@ -87,7 +92,7 @@ def test_a_recovered_run_marks_the_message_it_never_replied_to(tmp_path: Path) -
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     try:
         messages = _messages(
-            client, {"X-Max-API": "3", "Authorization": f"Bearer {token}"}, conversation.id
+            client, {"X-Max-API": "4", "Authorization": f"Bearer {token}"}, conversation.id
         )
         assert [message["role"] for message in messages] == ["user"]
         assert messages[0]["failure"] == {
@@ -111,7 +116,7 @@ def test_a_replied_run_leaves_the_message_without_a_failure(tmp_path: Path) -> N
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
     client, server, thread = _start_server(create_app(settings, FakeProvider()))
     try:
-        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+        headers = {"X-Max-API": "4", "Authorization": f"Bearer {token}"}
         created = client.post(
             "/v1/conversations", json={}, headers=headers, timeout=HANG_GUARD_SECONDS
         )

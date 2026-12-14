@@ -23,6 +23,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -53,7 +54,11 @@ class WaitingProvider:
         self.finish = asyncio.Event()
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.prompts.append(messages[-1].text)
         self.connections.append(mcp)
@@ -101,7 +106,7 @@ async def _scenario(tmp_path: Path) -> None:
     setup = _Setup(tmp_path, provider)
     app = setup.app
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
-    headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    headers = {"X-Max-API": "4", "Authorization": f"Bearer {token}"}
 
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://max"
@@ -193,9 +198,9 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         listing = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         connection = provider.connections[0]
         assert connection is not None
-        limited = {"X-Max-API": "3", "Authorization": f"Bearer {connection.token}"}
+        limited = {"X-Max-API": "4", "Authorization": f"Bearer {connection.token}"}
         chat_token = setup.mcp.tokens.mint(RunContext("chat-run", "full_auto", None))
-        broad = {"X-Max-API": "3", "Authorization": f"Bearer {chat_token}"}
+        broad = {"X-Max-API": "4", "Authorization": f"Bearer {chat_token}"}
         assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
         assert (await client.post(MEMORY_MCP_PATH, json=listing, headers=broad)).status_code == 401
         assert (await client.post(MCP_PATH, json=listing, headers=limited)).status_code == 401

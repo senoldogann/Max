@@ -201,7 +201,7 @@ final class RunEventTests: XCTestCase {
         XCTAssertNil(version.engineBuild)
         let built = try decoder.decode(
             VersionOut.self,
-            from: Data(#"{"api_version":3,"engine_version":"0.1.0","engine_build":"abc"}"#.utf8)
+            from: Data(#"{"api_version":4,"engine_version":"0.1.0","engine_build":"abc"}"#.utf8)
         )
         XCTAssertEqual(built.engineBuild, "abc")
 

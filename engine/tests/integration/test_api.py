@@ -21,6 +21,7 @@ from maxd.api import create_app
 from maxd.api.app import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -63,19 +64,19 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
 
         wrong_token = client.get(
             "/v1/version",
-            headers={"X-Max-API": "3", "Authorization": "Bearer wrong"},
+            headers={"X-Max-API": "4", "Authorization": "Bearer wrong"},
             timeout=HANG_GUARD_SECONDS,
         )
         assert wrong_token.status_code == 401
 
         version = client.get(
             "/v1/version",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            headers={"X-Max-API": "4", "Authorization": f"Bearer {token}"},
             timeout=HANG_GUARD_SECONDS,
         )
         assert version.status_code == 200
         assert version.json() == {
-            "api_version": 3,
+            "api_version": 4,
             "engine_version": __version__,
             # A development checkout has no build-id file.
             "engine_build": None,
@@ -104,16 +105,16 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
         # Version discovery: header-exempt, still device-authenticated.
         assert http.get("/v1/version").status_code == 401
         version = http.get("/v1/version", headers=auth)
-        assert version.status_code == 200 and version.json()["api_version"] == 3
+        assert version.status_code == 200 and version.json()["api_version"] == 4
         wrong = http.get("/v1/version", headers={**auth, "X-Max-API": "2"})
         assert wrong.status_code == 200
-        # Protected routes require exactly X-Max-API: 3.
+        # Protected routes require exactly X-Max-API: 4.
         for headers in (auth, {**auth, "X-Max-API": "2"}, {**auth, "X-Max-API": "03"}):
             refused = http.get("/v1/conversations", headers=headers)
             assert refused.status_code == 426
             assert refused.json()["detail"]["code"] == "api_version_mismatch"
             assert "Update Max" in refused.json()["detail"]["error"]
-            assert refused.json()["detail"]["api_version"] == 3
+            assert refused.json()["detail"]["api_version"] == 4
         # A newer app names the Mac as the side to update (task 365);
         # an unparseable value keeps the app-too-old sentence.
         newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "5"})
@@ -122,7 +123,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
         garbage = http.get("/v1/conversations", headers={**auth, "X-Max-API": "four"})
         assert garbage.status_code == 426
         assert "too old" in garbage.json()["detail"]["error"]
-        ok = http.get("/v1/conversations", headers={**auth, "X-Max-API": "3"})
+        ok = http.get("/v1/conversations", headers={**auth, "X-Max-API": "4"})
         assert ok.status_code == 200
         # SSE streams are protected routes too.
         stream = http.get("/v1/runs/any-run/events", headers=auth)
@@ -151,7 +152,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
         with client.websocket_connect("/v1/live") as websocket:
             message = websocket.receive_json()
             assert message["code"] == "api_version_mismatch"
-            assert message["api_version"] == 3
+            assert message["api_version"] == 4
             try:
                 websocket.receive_json()
                 raise AssertionError("socket stayed open")
@@ -161,6 +162,10 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
 
 class _NullProvider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         yield Done()

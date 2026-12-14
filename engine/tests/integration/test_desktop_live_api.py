@@ -42,14 +42,14 @@ def test_desktop_permission_error_is_typed_and_capture_is_lazy(
     token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
     with TestClient(app) as client:
         with (
-            client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as rejected,
+            client.websocket_connect("/v1/live", headers={"X-Max-API": "4"}) as rejected,
             pytest.raises(WebSocketDisconnect) as denied_device,
         ):
             rejected.send_json({"token": "invalid"})
             rejected.receive_json()
         assert denied_device.value.code == 4401
         assert calls == []
-        with client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as viewer:
+        with client.websocket_connect("/v1/live", headers={"X-Max-API": "4"}) as viewer:
             viewer.send_json({"token": token})
             viewer.send_json({"watch": "desktop", "max_width": 800})
             assert viewer.receive_json() == {
@@ -94,7 +94,7 @@ def test_device_revocation_ends_a_desktop_watch(
     assert device is not None
     with (
         TestClient(app) as client,
-        client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as viewer,
+        client.websocket_connect("/v1/live", headers={"X-Max-API": "4"}) as viewer,
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop", "max_width": False})
@@ -105,7 +105,7 @@ def test_device_revocation_ends_a_desktop_watch(
         assert decode_frame(viewer.receive_bytes()).frame_type is FrameType.H264_KEY
         removed = cast(httpx.Client, client).delete(
             f"/v1/devices/{device.id}",
-            headers={"X-Max-API": "3", "Authorization": f"Bearer {owner}"},
+            headers={"X-Max-API": "4", "Authorization": f"Bearer {owner}"},
         )
         assert removed.status_code == 204
         with pytest.raises(WebSocketDisconnect) as stopped:
@@ -142,7 +142,7 @@ def test_unexpected_desktop_sender_failure_closes_and_logs(
     token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
     with (
         TestClient(app) as client,
-        client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as viewer,
+        client.websocket_connect("/v1/live", headers={"X-Max-API": "4"}) as viewer,
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop"})
@@ -210,7 +210,7 @@ def test_bad_desktop_ack_closes_socket(
     token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
     with (
         TestClient(app) as client,
-        client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as viewer,
+        client.websocket_connect("/v1/live", headers={"X-Max-API": "4"}) as viewer,
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop"})
@@ -267,7 +267,7 @@ def test_two_key_frame_requests_inside_the_floor_ask_for_one_key(
     token = DeviceTokenStore(settings.database_path).create_device_token("desktop live test")
     with (
         TestClient(app) as client,
-        client.websocket_connect("/v1/live", headers={"X-Max-API": "3"}) as viewer,
+        client.websocket_connect("/v1/live", headers={"X-Max-API": "4"}) as viewer,
     ):
         viewer.send_json({"token": token})
         viewer.send_json({"watch": "desktop"})

@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from maxd.api.auth import require_local_device
+from maxd.model_choice import DEFAULT_EFFORT
 from maxd.settings import (
     SETTINGS,
     SETTINGS_FILE_VERSION,
@@ -92,6 +93,8 @@ class SettingsBody(BaseModel):
     version: int | None = None
     provider: str | None = None
     opencode_go_model: str | None = None
+    claude_model: str | None = None
+    claude_effort: str | None = None
     public_url: str | None = None
     tailnet_port: int | None = None
     apns_key_id: str | None = None
@@ -120,6 +123,11 @@ def _file_problem(settings: Settings) -> SettingsProblemOut | None:
     )
 
 
+def _cleared(key: str) -> str:
+    """What a JSON null in the body stores for one text setting."""
+    return DEFAULT_EFFORT if key == "claude_effort" else ""
+
+
 def _sent(body: SettingsBody) -> dict[str, object]:
     """The values the body sets; a JSON null clears a text setting."""
     sent: dict[str, object] = {}
@@ -127,7 +135,7 @@ def _sent(body: SettingsBody) -> dict[str, object]:
         if key == "version" or key == "restart_now":
             continue
         raw: object = getattr(body, key)
-        sent[key] = "" if raw is None and key != "tailnet_port" else raw
+        sent[key] = _cleared(key) if raw is None and key != "tailnet_port" else raw
     return sent
 
 

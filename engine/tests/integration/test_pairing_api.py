@@ -37,7 +37,7 @@ class _Clock:
 
 
 def _auth(token: str) -> dict[str, str]:
-    return {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
+    return {"X-Max-API": "4", "Authorization": f"Bearer {token}"}
 
 
 def _local(tmp_path: Path) -> tuple[FastAPI, dict[str, str]]:
