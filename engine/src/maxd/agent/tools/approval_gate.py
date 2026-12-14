@@ -14,10 +14,10 @@ multi-step act.
 import asyncio
 from collections.abc import Callable
 from contextvars import ContextVar
+from typing import Protocol
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
-from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
@@ -136,8 +136,12 @@ def _blocked_reason(category: CategoryId) -> str:
     return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
 
 
+class RunLiveness(Protocol):
+    def is_live(self, run: RunContext) -> bool: ...
+
+
 class ApprovalGate:
-    def __init__(self, broker: ApprovalBroker, tokens: RunTokens, policy: PolicyStore) -> None:
+    def __init__(self, broker: ApprovalBroker, tokens: RunLiveness, policy: PolicyStore) -> None:
         self.broker = broker
         self.tokens = tokens
         self.policy = policy

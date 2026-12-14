@@ -3,7 +3,7 @@ import unittest
 
 import httpx
 
-from maxd.providers.base import ChatMessage, Done, Error, Provider, TextDelta, ToolCall, Usage
+from maxd.providers.base import ChatMessage, Error, Provider, TextDelta
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import Secrets
 
@@ -19,7 +19,7 @@ _REPLY = (
 
 
 class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
-    async def test_protocol_events(self) -> None:
+    async def test_tool_free_wire_refuses_an_unsolicited_tool(self) -> None:
         sent: list[bytes] = []
 
         def reply(request: httpx.Request) -> httpx.Response:
@@ -40,9 +40,7 @@ class OpenCodeGoTests(unittest.IsolatedAsyncioTestCase):
             events,
             [
                 TextDelta("hi"),
-                ToolCall("call1", "weather", '{"city":"Oulu"}'),
-                Usage(12, 3),
-                Done(),
+                Error("malformed", "OpenCode Go requested a tool on a chat-only run."),
             ],
         )
 

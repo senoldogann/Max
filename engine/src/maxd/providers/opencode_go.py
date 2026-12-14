@@ -2,19 +2,39 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from contextlib import aclosing
+from dataclasses import dataclass
 from datetime import datetime
 
 import httpx
 
 from ._opencode_http import GoFailure, QuotaWindow, stream_go
-from ._opencode_stream import GoDone, GoText, GoTool
-from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, ToolCall, Usage
+from ._opencode_stream import GoDone, GoEvent, GoText, GoTool
+from .base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta, Usage
 from .secrets import SecretReadError, Secrets
 
 _ENV_KEY = "MAX_OPENCODE_GO_KEY"
+
+
+@dataclass(frozen=True, slots=True)
+class GoRound:
+    """A complete, validated wire round, never part of Max's public event stream."""
+
+    calls: tuple[GoTool, ...]
+    usage: Usage | None
+
+
+type GoRoundEvent = TextDelta | GoRound | Error
+
+
+def go_history(messages: list[ChatMessage], system_prompt: str) -> list[dict[str, object]]:
+    history: list[dict[str, object]] = [
+        {"role": message.role, "content": message.text} for message in messages
+    ]
+    if system_prompt:
+        history.insert(0, {"role": "system", "content": system_prompt})
+    return history
 
 
 class OpenCodeGo:
@@ -28,11 +48,59 @@ class OpenCodeGo:
         self._client = client
         self._secrets = secrets
         self._model = model
-        self._tools = [dict(tool) for tool in tools]
+        if tools:
+            raise ValueError("Go tools require Max's public-read run plan.")
 
     async def stream(
         self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
     ) -> AsyncIterator[StreamEvent]:
+        async with aclosing(self._wire(go_history(messages, system_prompt), ())) as wire:
+            async for event in wire:
+                match event:
+                    case GoText(text):
+                        yield TextDelta(text)
+                    case GoTool():
+                        yield Error("malformed", "OpenCode Go requested a tool on a chat-only run.")
+                        return
+                    case GoDone():
+                        for final_event in _finish(event):
+                            yield final_event
+                    case Error():
+                        yield event
+
+    async def stream_round(
+        self,
+        history: list[dict[str, object]],
+        tools: Sequence[Mapping[str, object]],
+        *,
+        continuing: bool,
+    ) -> AsyncGenerator[GoRoundEvent]:
+        calls: list[GoTool] = []
+        async with aclosing(self._wire(history, tools, retry=not continuing, bounded=True)) as wire:
+            async for event in wire:
+                match event:
+                    case GoText(text):
+                        yield TextDelta(text)
+                    case GoTool():
+                        calls.append(event)
+                    case GoDone():
+                        if event.finish_reason in {"stop", "tool_calls"}:
+                            yield GoRound(tuple(calls), _usage(event))
+                        else:
+                            error = _finish(event)[-1]
+                            assert isinstance(error, Error)
+                            yield error
+                    case Error():
+                        yield event
+
+    async def _wire(
+        self,
+        history: list[dict[str, object]],
+        tools: Sequence[Mapping[str, object]],
+        *,
+        retry: bool = True,
+        bounded: bool = False,
+    ) -> AsyncGenerator[GoEvent | Error]:
         try:
             key = await self._secrets.get("opencode-go", _ENV_KEY)
         except SecretReadError as error:
@@ -41,24 +109,15 @@ class OpenCodeGo:
         if key is None:
             yield Error("auth", "OpenCode Go API key is not configured.")
             return
-        chat_messages = [{"role": message.role, "content": message.text} for message in messages]
-        if system_prompt:
-            chat_messages.insert(0, {"role": "system", "content": system_prompt})
-        payload: dict[str, object] = {"model": self._model, "messages": chat_messages}
-        if self._tools:
-            payload["tools"] = self._tools
+        payload: dict[str, object] = {"model": self._model, "messages": history}
+        if tools:
+            payload["tools"] = tools
         try:
-            async with aclosing(stream_go(self._client, key, payload)) as stream:
+            async with aclosing(
+                stream_go(self._client, key, payload, retry=retry, bounded=bounded)
+            ) as stream:
                 async for event in stream:
-                    if isinstance(event, GoText):
-                        yield TextDelta(event.text)
-                    elif isinstance(event, GoTool):
-                        yield ToolCall(
-                            event.id, event.name, json.dumps(event.arguments, separators=(",", ":"))
-                        )
-                    else:
-                        for final_event in _finish(event):
-                            yield final_event
+                    yield event
         except GoFailure as failure:
             yield _error(failure)
 
@@ -68,12 +127,15 @@ def _count(usage: Mapping[str, object], key: str) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
 
 
+def _usage(event: GoDone) -> Usage | None:
+    if event.usage is None:
+        return None
+    return Usage(_count(event.usage, "prompt_tokens"), _count(event.usage, "completion_tokens"))
+
+
 def _finish(event: GoDone) -> tuple[StreamEvent, ...]:
-    usage: tuple[StreamEvent, ...] = ()
-    if event.usage is not None:
-        usage = (
-            Usage(_count(event.usage, "prompt_tokens"), _count(event.usage, "completion_tokens")),
-        )
+    counts = _usage(event)
+    usage = (counts,) if counts is not None else ()
     if event.finish_reason in {"stop", "tool_calls"}:
         return (*usage, Done())
     if event.finish_reason == "length":
