@@ -33,7 +33,7 @@ def _status(settings: Settings, run_id: str) -> str:
 
 
 def _accept(launcher: run_launch.RunLauncher, conversation_id: str, text: str) -> str:
-    run_id = launcher.interactive(conversation_id, text, None)
+    run_id = launcher.interactive(conversation_id, text, None, ())
     assert run_id is not None
     return run_id
 

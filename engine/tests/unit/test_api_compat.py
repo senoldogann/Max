@@ -376,3 +376,53 @@ def test_noise_keys_and_set_order_are_not_differences() -> None:
     base = get(required({"kind": {"type": "string", "enum": ["a", "b"], "description": "old"}}))
     head = get(required({"kind": {"type": "string", "enum": ["b", "a"], "description": "new"}}))
     assert classify(base, head, NO_OPEN) == []
+
+
+def _message_post(text_bound: int) -> JsonObject:
+    """The messages POST, whose ``text`` bound the attachments feature widens."""
+    body = required({"text": {"type": "string", "minLength": text_bound}})
+    path = "/v1/conversations/{conversation_id}/messages"
+    return schema({path: {"post": operation({"type": "object"}, body, None)}}, {})
+
+
+def test_a_widened_request_bound_behind_a_feature_is_compatible() -> None:
+    """``text`` may become empty beside ``attachment_ids``: the older app never
+    sends the wider shape, and the newer app sends it only after the version
+    answer listed the feature (docs/composer-attachments.md)."""
+    assert both(_message_post(1), _message_post(0)) == {
+        OLD_APP: {"compatible"},
+        NEW_APP: {"compatible"},
+    }
+    narrowed = both(_message_post(0), _message_post(1))
+    assert narrowed == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
+
+
+def test_a_widened_request_bound_on_any_other_route_breaks_the_new_app() -> None:
+    """Review M4: an old engine answers the wider value with 422, so the
+    exemption holds only for the guarded field."""
+    base = post(required({"text": {"type": "string", "minLength": 1, "maxLength": 10}}))
+    head = post(required({"text": {"type": "string", "minLength": 0, "maxLength": 20}}))
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"breaking"}}
+    narrowed = both(head, base)
+    assert narrowed == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
+
+
+def test_a_widened_response_bound_is_not_excused() -> None:
+    base = get(required({"name": {"type": "string", "maxLength": 10}}))
+    head = get(required({"name": {"type": "string", "maxLength": 20}}))
+    assert both(base, head) == {OLD_APP: {"unclassified"}, NEW_APP: {"unclassified"}}
+
+
+def test_a_request_that_refuses_unknown_fields_is_compatible() -> None:
+    """``extra="forbid"`` on a body: the older app sends only fields it knows."""
+    base = post(object_schema({"text": {"type": "string"}}, ["text"], {}))
+    head = post(
+        object_schema({"text": {"type": "string"}}, ["text"], {"additionalProperties": False})
+    )
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
+
+
+def test_a_free_form_map_that_starts_refusing_keys_is_not_excused() -> None:
+    base = post(required({"fields": {"type": "object"}}))
+    head = post(required({"fields": {"type": "object", "additionalProperties": False}}))
+    assert both(base, head) == {OLD_APP: {"unclassified"}, NEW_APP: {"unclassified"}}

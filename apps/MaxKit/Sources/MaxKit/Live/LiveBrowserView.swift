@@ -65,7 +65,38 @@ public final class LiveViewModel: Identifiable {
     /// The stream state folded from live events; the view renders its display.
     public private(set) var browserState = LiveBrowserStreamState()
 
-    private let client: LiveClient
+    /// The run the controls act on, named by the chat that shows this
+    /// view; nil where no run is in context (the profile preview).
+    public var controlRunID: String?
+    /// Whether the engine lists `live_remote_input`; without it no
+    /// control buttons show and no input is ever sent.
+    public var remoteInputAvailable = false
+    /// Why the last take-control, hand-back or input batch failed, in
+    /// the owner's words; the picture stays live beside it.
+    public internal(set) var controlErrorMessage: String?
+    var inputBatcher = LiveInputBatcher()
+    var inputFlushTask: Task<Void, Never>?
+    /// Control sends in the order they were asked for: a hand-back must
+    /// never overtake the input typed just before it.
+    var controlSendTask: Task<Void, Never>?
+
+    /// Whether the take-control buttons show for the named run.
+    public var canTakeControl: Bool {
+        liveCanTakeControl(
+            available: remoteInputAvailable, holder: browserState.holder,
+            holderRunID: browserState.holderRunID, runID: controlRunID
+        )
+    }
+
+    /// Whether input may travel now: only while the owner holds the run.
+    public var canSendInput: Bool {
+        liveInputAllowed(
+            available: remoteInputAvailable, holder: browserState.holder,
+            holderRunID: browserState.holderRunID, runID: controlRunID
+        )
+    }
+
+    let client: LiveClient
     private let baseURL: URL
     private let token: String
     private let maxWidth: Int
@@ -117,6 +148,10 @@ public final class LiveViewModel: Identifiable {
         // frozen frame of the stream that just ended, and never waits on
         // a decode of the old stream's frame.
         browserState = LiveBrowserStreamState()
+        controlErrorMessage = nil
+        inputBatcher = LiveInputBatcher()
+        inputFlushTask?.cancel()
+        inputFlushTask = nil
         latestFrameImage = nil
         latestFrame = nil
         decoding = false
@@ -182,6 +217,16 @@ public final class LiveViewModel: Identifiable {
 
     private func handle(_ event: LiveStreamEvent, generation: Int) {
         browserState.apply(event)
+        switch event {
+        case .inputRefused:
+            controlErrorMessage = String(
+                localized: "The page cannot take input right now.", bundle: .module
+            )
+        case .control(.owner, _):
+            controlErrorMessage = nil
+        default:
+            break
+        }
         guard case .frame(let frame) = event, frame.frameType == .jpeg, !decoding else { return }
         decoding = true
         let payload = frame.payload
@@ -221,14 +266,24 @@ public struct LiveBrowserView: View {
                             .resizable()
                             .scaledToFit()
                             .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.imageCard))
+                            .overlay {
+                                if model.canSendInput {
+                                    captureOverlay(image: image)
+                                }
+                            }
                             .contentShape(Rectangle())
-                            .onTapGesture { isViewerOpen = true }
+                            // While the owner holds the run, a tap goes to the
+                            // page through the capture overlay, not the viewer.
+                            .onTapGesture {
+                                if !model.canSendInput { isViewerOpen = true }
+                            }
                         if !isViewerOpen {
                             LiveExpandButton { isViewerOpen = true }
                                 .padding(8)
                         }
                     }
                     caption(frame: frame)
+                    LiveControlControls(model: model)
                 }
             } else if model.browserState.display == .ended {
                 // maxd closes the stream cleanly only when it shuts down, so
@@ -291,6 +346,23 @@ public struct LiveBrowserView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityElement(children: .combine)
+    }
+
+    /// Capture over the picture itself, not its letterbox, so a tap's
+    /// fraction is the place on the page the owner touched.
+    private func captureOverlay(image: CGImage) -> some View {
+        GeometryReader { geometry in
+            if let rect = livePictureRect(
+                imageSize: CGSize(width: image.width, height: image.height),
+                in: CGRect(origin: .zero, size: geometry.size)
+            ) {
+                LiveInputCaptureView { events in
+                    model.sendInput(events)
+                }
+                .frame(width: rect.width, height: rect.height)
+                .offset(x: rect.minX, y: rect.minY)
+            }
+        }
     }
 
     private func caption(frame: LiveFrame) -> some View {

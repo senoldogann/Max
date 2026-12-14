@@ -248,10 +248,12 @@ def test_a_scheduled_run_waits_then_runs_the_approved_action(tmp_path: Path) -> 
             assert finished.status == "done"
             assert scheduled.approvals.list(["pending"], 10) == []
             assert len(scheduled.approvals.list(["allowed"], 10)) == 1
-            # The stream carries the same approval events a chat run does.
+            # The stream carries the same approval events a chat run does,
+            # plus the approval wait's own tool step (task 548).
             assert _event_types(scheduled.settings, scheduled.run_id) == [
                 "approval_requested",
                 "approval_resolved",
+                "tool_step",
                 "text_delta",
                 "done",
             ]

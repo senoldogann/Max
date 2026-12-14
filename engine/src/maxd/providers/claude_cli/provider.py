@@ -1,7 +1,7 @@
 """The claude-subscription provider: the owner's own Claude Code CLI as a subprocess.
 
 Personal use on the owner's Mac only, signed in with the owner's plan. One process per run;
-the conversation travels in the prompt (see :func:`build_prompt`). ``ANTHROPIC_API_KEY`` is
+the conversation travels on stdin (see :func:`build_input`). ``ANTHROPIC_API_KEY`` is
 removed from the child's environment so a stray key never moves the run onto API billing.
 A used-up window ends the run with a ``quota`` error; nothing switches provider.
 """
@@ -15,9 +15,11 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, suppress
 from pathlib import Path
 
+from maxd.attachments.render import new_nonce
 from maxd.model_choice import ModelChoice
 from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent
+from maxd.providers.claude_cli.input import CliInput, build_input
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
@@ -25,7 +27,6 @@ from maxd.providers.claude_cli.parse import (
     WEB_SEARCH_TOOL,
     ReplyStream,
     build_command,
-    build_prompt,
     format_cli_version,
     parse_cli_version,
 )
@@ -170,7 +171,7 @@ class ClaudeSubscriptionProvider:
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
-        prompt: str = build_prompt(messages)
+        prompt: CliInput = build_input(messages, new_nonce())
         version = await self._version()
         if version is not None and version < MINIMUM_CLAUDE_VERSION:
             logger.error(
@@ -193,6 +194,7 @@ class ClaudeSubscriptionProvider:
                 mcp.url if mcp else None,
                 _built_in_tools(mcp),
                 choice,
+                prompt.stream_json,
             )
             process = await asyncio.create_subprocess_exec(
                 *command,
@@ -223,7 +225,7 @@ class ClaudeSubscriptionProvider:
             prompt_file.unlink(missing_ok=True)
 
     async def _events(
-        self, process: asyncio.subprocess.Process, prompt: str, mcp: McpConnection | None
+        self, process: asyncio.subprocess.Process, prompt: CliInput, mcp: McpConnection | None
     ) -> AsyncGenerator[StreamEvent]:
         stdin, stdout, stderr = process.stdin, process.stdout, process.stderr
         if stdin is None or stdout is None or stderr is None:
@@ -231,7 +233,7 @@ class ClaudeSubscriptionProvider:
         stderr_task: asyncio.Task[bytes] = asyncio.create_task(stderr.read())
         reply_stream = ReplyStream()
         try:
-            stdin.write(prompt.encode())
+            stdin.write(prompt.stdin.encode())
             await stdin.drain()
             stdin.close()
             async for raw in stdout:
