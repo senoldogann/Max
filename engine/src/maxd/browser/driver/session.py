@@ -24,17 +24,12 @@ from maxd.browser.driver.extensions import ExtensionLoader
 from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
-from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
+from maxd.browser.driver.page_events import PageEvents
 from maxd.browser.driver.pages import RunPages
-from maxd.browser.driver.read import (
-    ApprovedRead,
-    close_pages,
-    guard_read,
-    open_background_page,
-    read_snapshot,
-)
+from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
 from maxd.browser.driver.settle import SETTLE_MAX_MS, SETTLE_QUIET_MS, wait_dom_quiet, wait_opened
 from maxd.browser.driver.shutdown import bounded_step
+from maxd.browser.driver.tabs import TabBookkeeping
 from maxd.browser.driver.types import (
     ActResult,
     BrowserConfig,
@@ -61,7 +56,7 @@ DRIVER_STOP_TIMEOUT_SECONDS = 1.0
 _LOG = logging.getLogger(__name__)
 
 
-class ChromeSession:
+class ChromeSession(TabBookkeeping):
     """A Playwright persistent context on a given profile directory.
 
     Playwright drives Chrome over the pipe, so no remote debugging port is
@@ -161,48 +156,11 @@ class ChromeSession:
         self._startup_page = startup
         if startup is not None:
             startup.on("crash", self._mark_crashed)
-        # The extensions the owner approved load again at each start; one that
-        # will not is logged, never a failed start (task 560).
+        # Approved extensions load again at each start; a failure is logged (task 560).
         try:
             await self._extensions.reload_at_start()
         except BrowserDriverError as error:
             _LOG.warning("browser_extensions_start_failed", extra={"error": str(error)})
-
-    def _browser_up(self) -> bool:
-        context = self._context
-        if context is None:
-            return False
-        browser = context.browser
-        return browser is not None and browser.is_connected()
-
-    def _connected(self, page: Page) -> bool:
-        if self._is_dead(page):
-            return False
-        browser = page.context.browser
-        return browser is not None and browser.is_connected()
-
-    def _is_dead(self, page: Page) -> bool:
-        return page.is_closed() or any(page is item for item in self._crashed)
-
-    def _mark_crashed(self, page: Page) -> None:
-        self._crashed.append(page)
-
-    def _on_popup(self, run_id: str, opener: Page, popup: Page) -> None:
-        """A run's tab opened another: adopt it when the run's action did it."""
-        if not self._pages.owns(run_id, opener):
-            self._events.close_unowned(popup)
-            return
-        popup.on("crash", self._mark_crashed)
-        self._watch(run_id, popup)
-        self._events.track_opens_later(run_id, popup)
-        self._files.track_later(run_id, popup)
-        if self._pages.get(run_id) is opener and self._events.claim_expected(run_id):
-            self._pages.adopt(run_id, popup)
-            self._issued_refs.pop(run_id, None)
-            self._events.adopted(run_id, popup)
-            return
-        self._pages.keep(run_id, popup)
-        self._events.note(run_id, background_notice(popup.url))
 
     async def close(self) -> None:
         async with self._lock:
@@ -229,42 +187,14 @@ class ChromeSession:
             await bounded_step("driver_stop", playwright.stop(), DRIVER_STOP_TIMEOUT_SECONDS)
 
     async def _open_browser_cdp(self) -> CDPSession:
-        """A browser-level CDP session (the ``Extensions`` domain's target),
-        made on first use and detached at close. Never takes the session lock:
-        the start path calls it while it holds it."""
+        """The browser CDP session for ``Extensions``, made once; never locks (start holds it)."""
         if self._browser_cdp is not None:
             return self._browser_cdp
-        context = self._context
-        browser = context.browser if context is not None else None
+        browser = self._context.browser if self._context is not None else None
         if browser is None:
             raise BrowserDriverError("the browser is closed or has not started")
         self._browser_cdp = await browser.new_browser_cdp_session()
         return self._browser_cdp
-
-    async def close_page(self, run_id: str) -> None:
-        """Close the run's own tab, if it still has one."""
-        async with self._lock:
-            await self._close_page(run_id)
-
-    async def _close_page(self, run_id: str) -> None:
-        pages = self._pages.close(run_id)
-        self._issued_refs.pop(run_id, None)
-        self._events.forget(run_id, pages)
-        self._records.forget(run_id)
-        self._files.forget(run_id)
-        await close_pages(pages)
-
-    def _current(self, run_id: str) -> Page | None:
-        """The run's current live tab; when an adopted tab closed, the one under it."""
-        page = self._pages.get(run_id)
-        if page is not None and self._connected(page):
-            return page
-        back = self._pages.fall_back(run_id)
-        if back is None or not self._connected(back):
-            return None
-        self._issued_refs.pop(run_id, None)
-        self._events.note(run_id, fell_back_notice(back.url))
-        return back
 
     async def _page_for(self, run_id: str) -> Page:
         """The run's own page; open it on the run's first browser action."""
@@ -282,19 +212,6 @@ class ChromeSession:
         await self._events.track_opens(run_id, page)
         await self._files.track(run_id, page)
         return page
-
-    def _watch(self, run_id: str, page: Page) -> None:
-        self._events.watch(run_id, page)
-        self._records.watch(run_id, page)
-        self._files.watch(run_id, page)
-
-    async def _open_page(self) -> Page:
-        startup, self._startup_page = self._startup_page, None
-        if startup is not None and not self._is_dead(startup):
-            return startup
-        context = self._context
-        assert context is not None
-        return await open_background_page(context, self._config.action_timeout_ms)
 
     async def navigate(self, run_id: str, url: str) -> str:
         """Go to ``url``, settle, and return the final URL."""
@@ -480,10 +397,3 @@ class ChromeSession:
             if context is None:
                 raise BrowserDriverError("the browser page is closed or has not started")
             return await context.new_cdp_session(page)
-
-    def _require_page(self, run_id: str) -> Page:
-        """The run's own live page, never another run's and never a new one."""
-        page = self._current(run_id)
-        if page is None:
-            raise BrowserDriverError("the browser page is closed or has not started")
-        return page

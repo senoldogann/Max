@@ -69,7 +69,7 @@ async def check() -> None:
     try:
         await _prompt("Bring TextEdit forward (document with text open), then press Enter. ")
         step = await _look_at_textedit(service)
-        target = service.resolve(step)
+        target = service.resolve(step, None)
 
         await _prompt("Bring Max forward, then press Enter. ")
         front = await service.identify(None)
@@ -86,7 +86,7 @@ async def check() -> None:
 
         await _prompt("Bring TextEdit forward again, then press Enter. ")
         step = await _look_at_textedit(service)
-        await service.apply(service.resolve(step), step)
+        await service.apply(service.resolve(step, None), step)
         print("click went through in TextEdit.")
     finally:
         await service.close()
