@@ -175,6 +175,7 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
     ("GET", "/v1/attachments/{attachment_id}"): "no MaxKit call site reads an attachment yet",
+    ("GET", "/v1/media/{media_id}"): "no MaxKit call site reads a card picture yet",
     ("DELETE", "/v1/attachments/{attachment_id}"): (
         "no MaxKit call site deletes an attachment yet"
     ),

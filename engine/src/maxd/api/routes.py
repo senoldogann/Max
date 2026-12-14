@@ -21,6 +21,7 @@ from maxd.api.goals import register_goals, register_local_claude_schedule, regis
 from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
+from maxd.api.media import register_media
 from maxd.api.memory import register_memory
 from maxd.api.message_attachments import (
     UNAVAILABLE,
@@ -59,6 +60,7 @@ from maxd.store import RunStore
 from maxd.store.activity import ActivityStore
 from maxd.store.attachments import AttachmentStore, AttachmentUnavailable
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run, message_id_taken
+from maxd.store.media import MediaStore
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
 from maxd.store.run_resume import provider_supports_resume
@@ -438,6 +440,7 @@ def register_routes(
     register_proof_key(protected, parts.token_store)
     register_reports(protected, settings)
     register_attachments(protected, attachments)
+    register_media(protected, MediaStore(settings.database_path, settings.media_dir))
 
     register_devices(protected, parts.sessions, parts.pairing)
     for surface in (app, tailnet):

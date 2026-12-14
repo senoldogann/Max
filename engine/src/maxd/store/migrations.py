@@ -566,4 +566,19 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
     """,
+    # Task 626: a picture the engine fetched for a card. The id is the hash of
+    # the image URL, so the app never sees the third-party address; the file
+    # name is random and the row names it. Only successes are stored, so no
+    # status column: a failed fetch leaves no row to remember. Additive only.
+    """
+    CREATE TABLE media (
+        id TEXT PRIMARY KEY,
+        file TEXT NOT NULL UNIQUE,
+        media_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL CHECK (byte_size > 0),
+        sha256 TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+    );
+    CREATE INDEX media_fetched ON media(fetched_at);
+    """,
 )

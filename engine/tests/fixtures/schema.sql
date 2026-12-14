@@ -1,4 +1,4 @@
--- user_version 32
+-- user_version 33
 -- index approval_once_pending on approvals
 CREATE UNIQUE INDEX approval_once_pending ON approvals(run_id) WHERE status = 'pending';
 
@@ -31,6 +31,9 @@ CREATE INDEX conversations_kind_title_kind
 
 -- index goals_parent_id on goals
 CREATE INDEX goals_parent_id ON goals(parent_id);
+
+-- index media_fetched on media
+CREATE INDEX media_fetched ON media(fetched_at);
 
 -- index memory_changes_key on memory_changes
 CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
@@ -105,6 +108,12 @@ CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
 -- (implicit);
 
 -- index sqlite_autoindex_goals_1 on goals
+-- (implicit);
+
+-- index sqlite_autoindex_media_1 on media
+-- (implicit);
+
+-- index sqlite_autoindex_media_2 on media
 -- (implicit);
 
 -- index sqlite_autoindex_messages_1 on messages
@@ -242,6 +251,16 @@ CREATE TABLE goals (
     , parent_id TEXT REFERENCES goals(id) ON DELETE RESTRICT
         CHECK (parent_id IS NULL OR parent_id <> id), previous_status TEXT
         CHECK (previous_status IN ('tracking', 'active')));
+
+-- table media on media
+CREATE TABLE media (
+        id TEXT PRIMARY KEY,
+        file TEXT NOT NULL UNIQUE,
+        media_type TEXT NOT NULL,
+        byte_size INTEGER NOT NULL CHECK (byte_size > 0),
+        sha256 TEXT NOT NULL,
+        fetched_at TEXT NOT NULL
+    );
 
 -- table memory_changes on memory_changes
 CREATE TABLE memory_changes (
