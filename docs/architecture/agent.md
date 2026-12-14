@@ -76,9 +76,10 @@
   Max's own layer fails closed whatever type the CLI adds later. The MCP server reads the
   call's `tool_use` id from `_meta` (`claudecode/toolUseId`), and the run's ledger maps it to the agent the
   stream named and the type it recorded, so the call's `tool_step` and its `approval_ask` step carry that
-  agent; a finished call waits at most 250 ms for a stream reader that is a line behind. A call with a
-  provider id that is still unnamed after that wait is refused, and so is every Max tool call from an
-  agent whose type is not `max-worker`: only a call with no provider id (a non-CLI client) stays on the
+  agent. A call whose provider id is not yet named waits for the stream reader, which commits every
+  earlier event first and can lag seconds behind a busy database: it runs once named, and is refused
+  when the stream ends without naming it or after a 30 s cap (found in review 529 r3). So is every Max
+  tool call from an agent whose type is not `max-worker`: only a call with no provider id (a non-CLI client) stays on the
   main agent, whose calls the stream always names (found in review 529 r2). A sub-agent cannot show cards,
   ask the owner or request a secret: `present_items`, `present_page`, `ask_owner` and `request_secret`
   refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's

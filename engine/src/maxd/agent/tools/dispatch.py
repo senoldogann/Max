@@ -32,10 +32,13 @@ ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_s
 #: The memory writers a sub-agent may not use (task 547, review 529 r2): only Max
 #: saves memory, after the main agent's review of the worker's report.
 MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
-#: How long a finished call waits for the stream to name the agent that made
-#: it (task 547). The CLI writes the call's line before calling, so this is
-#: normally zero; it only covers a stream reader that is a line behind.
-_AGENT_WAIT_SECONDS = 0.25
+#: The most a call waits for the stream to name the agent that made it (task 547).
+#: The CLI writes the call's line before calling, so a named call never waits, and
+#: an unnamed one only means the reader is behind: it commits every earlier event
+#: first, each through SQLite's 5 s busy timeout. The wait ends the moment the call
+#: is named or the stream ends; this cap only bounds a stream that does neither,
+#: and is long so a busy database never refuses the main agent (review 529 r3).
+_AGENT_WAIT_SECONDS = 30.0
 #: A sub-agent's card, question or secret request: only the main agent talks to the owner.
 SUB_AGENT_ITEM_REFUSAL = (
     "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
@@ -112,13 +115,12 @@ async def _call_agent(run: RunContext, call_id: str | None) -> tuple[int, int, s
     """The agent the stream named for ``call_id``, or ``None`` when it named none.
 
     A call with no provider id is not a CLI call: it stays the main agent's. A call with
-    an id waits for the stream to name it; a stream that still has not named it leaves
-    ``None``, and the caller refuses the call (review 529 r2).
+    an id waits for the stream to name it; a stream that ended, or passed the cap,
+    without naming it leaves ``None``, and the caller refuses the call (review 529 r2).
     """
     if call_id is None:
         return None
-    if run.activity.agent_record(call_id) is None:
-        await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
+    await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
     return run.activity.agent_record(call_id)
 
 
@@ -149,9 +151,10 @@ async def _call(
     refused where only Max may act: a card, question or secret request (review 529 r1),
     a memory write, or any tool when its type is not ``max-worker`` (review 529 r2).
     """
+    # First, so the call's step names its agent whatever refuses it (review 529 r3).
+    record = await _call_agent(run, call_id)
     if name in ITEM_TOOLS and alongside:
         return ToolResult("draw it from the results", True)
-    record = await _call_agent(run, call_id)
     if call_id is not None and record is None:
         return ToolResult(UNTRACED_AGENT_REFUSAL, True)
     if record is not None and record[0] > 0:
@@ -188,10 +191,6 @@ async def dispatch_tool(
     finally:
         run.activity.end()
         _sink_step(run.run_id, registry, name, result, started)
-        try:
-            if call_id is not None and not cancelled and run.activity.agent_of(call_id) is None:
-                await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
-        finally:
-            # A stop during that wait must not drop the step of a call that already
-            # ran (found in review 529 r1): the step is recorded, then the stop goes on.
-            _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
+        # The agent wait came before the call, so the step names its agent here; a
+        # stop during that wait still records the step (found in review 529 r1).
+        _record_step(run, registry, name, arguments, result, started_at, started, cancelled)

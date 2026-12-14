@@ -46,6 +46,13 @@ class RunActivity:
     _call_agents: dict[str, tuple[int, int, str | None]] = field(
         default_factory=dict[str, tuple[int, int, str | None]]
     )
+    #: Calls waiting for the stream to name their agent, each woken on its
+    #: own loop when a call is named or the stream ends (review 529 r3).
+    _call_waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = field(
+        default_factory=list[tuple[asyncio.AbstractEventLoop, asyncio.Event]]
+    )
+    #: Set when the run's stream has ended: it names no further call.
+    _stream_closed: bool = False
     _in_flight: int = 0
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
@@ -90,6 +97,20 @@ class RunActivity:
         """
         with self._lock:
             self._call_agents[call_id] = (agent, depth, agent_type)
+        self._wake_call_waiters()
+
+    def close_stream(self) -> None:
+        """Mark the run's stream ended: a call it has not named by now never will be."""
+        with self._lock:
+            self._stream_closed = True
+        self._wake_call_waiters()
+
+    def _wake_call_waiters(self) -> None:
+        with self._lock:
+            waiters, self._call_waiters = self._call_waiters, []
+        for loop, event in waiters:
+            # Thread-safe: the stream and the MCP call may not share a thread.
+            loop.call_soon_threadsafe(event.set)
 
     def agent_of(self, call_id: str) -> tuple[int, int] | None:
         """The (index, depth) of the agent that made ``call_id``, once the stream named it."""
@@ -103,17 +124,23 @@ class RunActivity:
             return self._call_agents.get(call_id)
 
     async def wait_for_call(self, call_id: str, limit_seconds: float) -> None:
-        """Give the stream up to ``limit_seconds`` to name the agent of ``call_id``.
+        """Wait until the stream names the agent of ``call_id`` or ends, at most ``limit_seconds``.
 
-        The CLI writes a call's line before it calls the tool, so the stream
-        has named it by the time a call ends; this only covers a reader that
-        is a line behind. A call the stream never names stays unnamed, and
-        Max refuses its item, memory and other tools (review 529 r2).
+        The CLI writes a call's line before it calls the tool, so an unnamed id
+        means the stream reader is behind: it persists every earlier event first,
+        and a busy database can hold it for seconds (review 529 r3). Waking on each
+        named call, not a short timer, lets a lagged main-agent call run, while a
+        call the stream never names stays unnamed and Max refuses it.
         """
         try:
             async with asyncio.timeout(limit_seconds):
-                while self.agent_of(call_id) is None:
-                    await asyncio.sleep(0.005)
+                while True:
+                    event = asyncio.Event()
+                    with self._lock:
+                        if call_id in self._call_agents or self._stream_closed:
+                            return
+                        self._call_waiters.append((asyncio.get_running_loop(), event))
+                    await event.wait()
         except TimeoutError:
             return
 

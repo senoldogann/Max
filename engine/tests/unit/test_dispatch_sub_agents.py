@@ -7,7 +7,10 @@ stream named (``RunActivity.note_call_agent``).
 import asyncio
 from contextlib import suppress
 
+import pytest
+
 from maxd.agent.run_context import RunActivity, RunContext
+from maxd.agent.tools import dispatch
 from maxd.agent.tools.dispatch import (
     FOREIGN_AGENT_REFUSAL,
     SUB_AGENT_ITEM_REFUSAL,
@@ -17,6 +20,7 @@ from maxd.agent.tools.dispatch import (
 )
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.tool_steps import ToolStepEvent
+from support.waits import HANG_GUARD_SECONDS
 
 
 def _run(steps: list[ToolStepEvent]) -> RunContext:
@@ -47,14 +51,50 @@ def test_a_sub_agent_cannot_draw_a_card_ask_or_request_a_secret() -> None:
 def test_a_call_the_stream_never_names_is_refused() -> None:
     """Found in review 529 r2: a nested max-worker's stream lines never arrive, so its
     calls looked like the main agent's after the 250 ms wait and drew cards through
-    Max; every call with a provider id the stream never names is now refused."""
+    Max; every call with a provider id the stream never names is now refused, once the
+    stream has ended (review 529 r3)."""
     for tool in ("present_items", "browser_navigate", "memory_edit"):
         called: list[str] = []
-        result = asyncio.run(
-            dispatch_tool(_run([]), _registry(tool, called), tool, {}, "never-named")
-        )
+        run = _run([])
+        run.activity.close_stream()
+        result = asyncio.run(dispatch_tool(run, _registry(tool, called), tool, {}, "never-named"))
         assert result == ToolResult(UNTRACED_AGENT_REFUSAL, True)
         assert called == []
+
+
+def test_a_call_still_unnamed_at_the_cap_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Review 529 r3 (N1) waits for a lagged reader, but a stream that stays open and
+    never names the call still ends in a refusal, never in the main agent's name."""
+    monkeypatch.setattr(dispatch, "_AGENT_WAIT_SECONDS", 0.01)
+    called: list[str] = []
+    registry = _registry("present_items", called)
+    result = asyncio.run(dispatch_tool(_run([]), registry, "present_items", {}, "never-named"))
+    assert result == ToolResult(UNTRACED_AGENT_REFUSAL, True)
+    assert called == []
+
+
+def test_the_stream_ending_refuses_a_waiting_unnamed_call() -> None:
+    """Review 529 r3 (N1): the long wait for a lagged reader ends as soon as the run's
+    stream ends, so an id it never named is refused then, not after the cap."""
+    called: list[str] = []
+    assert asyncio.run(_closed_while_waiting(_run([]), called)) == ToolResult(
+        UNTRACED_AGENT_REFUSAL, True
+    )
+    assert called == []
+
+
+async def _closed_while_waiting(run: RunContext, called: list[str]) -> ToolResult:
+    registry = _registry("present_items", called)
+    task = asyncio.create_task(dispatch_tool(run, registry, "present_items", {}, "unnamed"))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert not task.done()
+    run.activity.close_stream()
+    # Woken by the close, not the 30 s cap: a few loop turns are enough.
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert task.done()
+    return task.result()
 
 
 def test_a_foreign_sub_agent_type_cannot_use_any_max_tool() -> None:
@@ -138,3 +178,25 @@ async def _stop_during_the_wait(run: RunContext, called: list[str]) -> None:
     task.cancel()
     with suppress(asyncio.CancelledError):
         await task
+
+
+def test_a_main_agent_call_the_reader_names_late_still_runs() -> None:
+    """Found in review 529 r3 (N1): the stream reader persists every earlier event
+    serially, so a contended database put it more than 250 ms behind, and the main
+    agent's own ``present_items`` was refused as untraced; the call now waits for the
+    reader instead of refusing on a short timer."""
+    called: list[str] = []
+    result = asyncio.run(_named_late(_run([]), called))
+    assert result == ToolResult("ok", False)
+    assert called == ["present_items"]
+
+
+async def _named_late(run: RunContext, called: list[str]) -> ToolResult:
+    """Dispatch a call, and name it as the main agent's only after the reader lagged."""
+    registry = _registry("present_items", called)
+    task = asyncio.create_task(dispatch_tool(run, registry, "present_items", {}, "lagged"))
+    # Longer than the old 250 ms wait: a reader stuck behind a busy database.
+    await asyncio.sleep(0.5)
+    run.activity.note_call_agent("lagged", 0, 0)
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        return await task

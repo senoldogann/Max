@@ -326,4 +326,6 @@ async def stream_run(
         code = "transient"
         raise
     finally:
+        # A call the stream has not named by now never will be: refuse it at once.
+        run.activity.close_stream()
         write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))
