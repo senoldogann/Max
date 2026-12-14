@@ -46,6 +46,8 @@ EXPECTED_TOOLS = {
     "browser_console",
     "browser_network",
     "browser_extract",
+    "browser_action_save",
+    "browser_action_run",
     "desktop_look",
     "desktop_act",
     "goal_list",

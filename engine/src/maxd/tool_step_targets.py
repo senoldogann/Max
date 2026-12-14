@@ -55,6 +55,10 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_extension_list": "page_read",
     "browser_extension_load": "page_act",
     "browser_extension_remove": "page_act",
+    # A saved recipe is Max's own record of a sequence, like memory; a
+    # replay drives the page as browser_act does, step by step.
+    "browser_action_save": "memory_write",
+    "browser_action_run": "page_act",
     "web_fetch": "web_fetch",
     "desktop_look": "app_read",
     "desktop_act": "app_act",
