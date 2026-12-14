@@ -49,8 +49,9 @@ func streaming(
         return ChatStreamStep(
             transcript: applying(event, at: date, to: transcript, locale: locale), pending: pending
         )
-    case .usage:
-        // Token counts change nothing on screen and complete no segment.
+    case .usage, .toolStep:
+        // Token counts and the step account change nothing on screen
+        // and complete no segment.
         return ChatStreamStep(transcript: transcript, pending: pending)
     case .started, .textDelta, .toolCall, .approvalRequested, .approvalResolved,
         .secretRequested, .secretResolved, .done, .error:

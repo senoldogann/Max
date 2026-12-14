@@ -40,6 +40,7 @@ extension ChatScreen {
                 // A second tap while the stop is in flight is ignored by the session.
                 onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
                 dictation: session.dictation.state,
+                coveredByDrawer: isBehindDrawer,
                 focusRequested: session.isComposerFocusRequested,
                 onFocused: { session.composerFocusHandled() },
                 isFocused: $composerFocused

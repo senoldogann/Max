@@ -406,7 +406,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved, .secretResolved, .recoveryStep:
+        case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep:
             break
         }
     }

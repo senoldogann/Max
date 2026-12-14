@@ -38,6 +38,7 @@ from maxd.secret_requests.types import (
     kind_of as secret_kind_of,
 )
 from maxd.secret_requests.types import resolution_of as secret_resolution_of
+from maxd.tool_steps import ToolStepEvent, tool_step_from_dict, tool_step_to_dict
 
 ErrorCode = Literal[
     "auth",
@@ -143,7 +144,14 @@ class Error:
 
 
 StreamEvent = TextDelta | ToolCall | RecoveryStep | Usage | Done | Error
-RunEvent = StreamEvent | ApprovalRequested | ApprovalResolved | SecretRequested | SecretResolved
+RunEvent = (
+    StreamEvent
+    | ApprovalRequested
+    | ApprovalResolved
+    | ToolStepEvent
+    | SecretRequested
+    | SecretResolved
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,6 +264,8 @@ def event_to_dict(event: RunEvent) -> JsonObject:
             }
         case ApprovalResolved(approval_id=key, status=status):
             return {"type": "approval_resolved", "approval_id": key, "status": status}
+        case ToolStepEvent() as step:
+            return tool_step_to_dict(step)
         case SecretRequested(request_id=key, label=label, reason=reason, site=site, kind=kind):
             # The card's copy only; the value the owner types is never
             # in an event, stored or streamed.
@@ -405,6 +415,8 @@ def event_from_dict(data: JsonObject) -> RunEvent:
             return ApprovalResolved(
                 _require_string(data, "approval_id"), resolution_of(data.get("status"))
             )
+        case "tool_step":
+            return tool_step_from_dict(data)
         case "secret_requested":
             return SecretRequested(
                 _require_string(data, "request_id"),

@@ -130,22 +130,22 @@
             captureMenuBar(in: app)
         }
 
-        /// One sidebar destination: its row must carry the selected trait, which
-        /// the row sets from the app's own selection, so the page is the one the
+        /// One rail destination: its icon must carry the selected trait, which
+        /// the icon sets from the app's own selection, so the page is the one the
         /// screenshot shows.
         @MainActor
         private func captureDestination(
             _ destination: String, _ page: String, in app: XCUIApplication
         ) {
-            E2EHarness.openSidebarDestination(destination, in: app)
-            let row = app.buttons[E2EHarness.ID.sidebar(destination)].firstMatch
+            E2EHarness.openRailDestination(destination, in: app)
+            let row = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
             XCTAssertTrue(
                 row.waitForExistence(timeout: 10),
-                "the sidebar row '\(destination)' is missing"
+                "the rail icon '\(destination)' is missing"
             )
             XCTAssertTrue(
                 row.isSelected,
-                "the sidebar row '\(destination)' is not the selected one"
+                "the rail icon '\(destination)' is not the selected one"
             )
             capture(page)
         }
@@ -231,8 +231,8 @@
             show.click()
         }
 
-        /// The toolbar toggle's other identifier while the inspector is open
-        /// (`MacRootView+Columns` sets one or the other).
+        /// The floating toggle's other identifier while the inspector is open
+        /// (`MacFloatingPill` sets one or the other).
         @MainActor
         private func closeInspector(_ app: XCUIApplication) {
             let hide = app.buttons["inspector-hide"].firstMatch
