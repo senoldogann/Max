@@ -89,6 +89,9 @@ struct MaxMacApp: App {
                 }
         }
         .defaultSize(width: 1100, height: 720)
+        // No title bar chrome: the traffic lights sit in the rail's top
+        // area over the background (`docs/mac-design.md`).
+        .windowStyle(.hiddenTitleBar)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commands {
