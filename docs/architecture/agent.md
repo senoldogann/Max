@@ -39,7 +39,7 @@
   `memory_*` tools, `ask_owner`, `present_items`, `desktop_look`) carry
   `_meta: {"anthropic/alwaysLoad": true}` in `tools/list` and load upfront, and the other nine
   (`desktop_act`, the goal and schedule tools, `calendar_events`, `reminders_list`, `web_fetch`)
-  stay deferred. Handlers do not change,
+  stay deferred, as do the three Messages tools added later (task 611). Handlers do not change,
   so a deferred tool is callable exactly as before once its schema is loaded, and the base prompt
   tells the model to load a name-only tool's definition before its first call and never guess
   parameters. A `ToolSearch` call is an internal lookup: the stream parser drops it, so it is not
@@ -86,6 +86,22 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **Messages (task 611):** `messages_read` reads the newest iMessage chats (or one by its chat id) from
+  `~/Library/Messages/chat.db`, opened read-only (`mode=ro`, so a code still in the write-ahead log is seen;
+  `immutable=1` only when that open fails) with `query_only` on; a body kept only in `attributedBody` is decoded
+  from its typedstream. Full Disk Access for MaxAgent is required and a missing grant is a typed refusal naming
+  the pane, never a hang (macOS never prompts for it). Chat text is fenced in `<messages>` with a nonce like web
+  content. `messages_send` takes a phone number, an email or a chat id, goes through the gate as `send` (the
+  card shows the recipient and the text), and asks in every mode while the chat is tainted; until taint lands
+  every chat counts as tainted, so every send asks (a Block still refuses). It sends through `osascript` with the
+  recipient and text as arguments, never in the script source, and reads back only an error number.
+  `one_time_code` returns only the newest code from the last ten minutes, its sender and age — never the message
+  — and while the run has a page open, only a code whose message or sender names that page's site, so a code
+  for one service is never handed to another's page. Mail has no reader on main; `incoming_since` is the seam
+  a Mail reader would fill. Contact names are a `NameLookup` seam that answers nothing until contact lookup
+  (PR #514) lands. Both reads report to `maxd.agent.taint.note_untrusted_read`, a no-op until task 319. No
+  message text reaches a log, a step, Activity or a diagnostics line; steps record `app_read`/`app_act` with
+  no target.
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
   calls and short results are stored as a digest with its assistant message (migration 27) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the

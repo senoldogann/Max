@@ -25,8 +25,10 @@ from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
+from maxd.agent.tools.messages import MessagesTools
 from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.page_files import PresentPage
+from maxd.agent.tools.page_host import BrowserPageHost
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
@@ -193,6 +195,7 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(MessagesTools.on_this_mac(gate, BrowserPageHost(browser)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))

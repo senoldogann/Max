@@ -23,6 +23,7 @@ from typing import Protocol
 
 from maxd.agent.gate.classifier import RiskCategory, classify
 from maxd.agent.run_context import RunContext
+from maxd.agent.taint import conversation_tainted
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.approvals.broker import ApprovalBroker
@@ -138,14 +139,21 @@ def _applicable(tool: str, target: ToolTarget) -> tuple[tuple[CategoryId, ...], 
     ``category`` older readers see.
     """
     own = _tool_category(tool)
+    risk = _risk(tool, target)
+    found = {category for category in (own, risk) if category is not None}
+    return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def _risk(tool: str, target: ToolTarget) -> CategoryId | None:
+    """The resolved risk category of one call, if any."""
     if tool == "memory_write" and target.name == "soul":
         # A SOUL.md write changes standing behavior: system settings on top
         # of memory, so a Block on either refuses it.
-        risk: CategoryId | None = "system_settings"
-    else:
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
-    found = {category for category in (own, risk) if category is not None}
-    return tuple(category for category in CATEGORIES if category in found), risk or own
+        return "system_settings"
+    if tool == "messages_send":
+        # An iMessage is a send by what the tool is, not by a control's label.
+        return "send"
+    return _RISK.get(classify(classifier_target(tool, target)).category)
 
 
 def _never_asks(tool: str) -> bool:
@@ -169,6 +177,14 @@ def _always_asks(tool: str, target: ToolTarget) -> bool:
     if tool == "browser_extension_load" and target.action in ("install", "persistence"):
         return True
     return tool == "browser_upload" and target.action == "upload"
+
+
+def _asks_when_tainted(run: RunContext, tool: str) -> bool:
+    """An iMessage sent from a tainted chat asks in every mode, Full Auto
+    included (task 611): the chat may hold someone else's words telling
+    Max to send. Until taint lands every chat counts as tainted, so today
+    every send asks. A Block still refuses it."""
+    return tool == "messages_send" and conversation_tainted(run)
 
 
 def _blocking_category(
@@ -264,7 +280,7 @@ class ApprovalGate:
         Inherit never asks, so its batches run whole. A Block or an
         unreadable policy is not an ask: ``check`` refuses that step.
         """
-        risk = _RISK.get(classify(classifier_target(tool, target)).category)
+        risk = _risk(tool, target)
         if risk is None:
             return False
         categories, _ = _applicable(tool, target)
@@ -375,7 +391,8 @@ class ApprovalGate:
         if blocking is not None:
             _REASON.set("block")
             return GateDecision(False, _blocked_reason(blocking))
-        if ("ask" not in results.values() or _never_asks(tool)) and not _always_asks(tool, target):
+        forced = _always_asks(tool, target) or _asks_when_tainted(run, tool)
+        if ("ask" not in results.values() or _never_asks(tool)) and not forced:
             if not self.tokens.is_live(run) or not state.running:
                 return GateDecision(False, _ENDED)
             return GateDecision(True, live=live)

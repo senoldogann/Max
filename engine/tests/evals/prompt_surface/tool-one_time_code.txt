@@ -1,0 +1,10 @@
+{
+  "name": "one_time_code",
+  "description": "The newest one-time code in Messages for the open page's site.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "title": "_NoArguments",
+    "type": "object"
+  }
+}
