@@ -51,19 +51,18 @@ struct MacRootView: View {
         // Control still name the page.
         .navigationTitle(Text(verbatim: selection?.title ?? "Max"))
         .toolbar {
-            if sideChatList != nil {
-                Button {
-                    startNewChat()
-                } label: {
-                    Label {
-                        Text("New chat")
-                    } icon: {
-                        MaxIcon.squarePen.image
-                    }
+            // The toolbar reads from the window title out: New chat, then the
+            // inspector's toggle declared last, so it sits at the trailing
+            // edge beside the panel it opens in both of its states (task 534).
+            ToolbarItem(placement: .primaryAction) {
+                if sideChatList != nil {
+                    newChatButton
                 }
-                .keyboardShortcut("n", modifiers: .command)
-                .help("New chat")
-                .accessibilityLabel("New chat")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                if showsInspectorToggle {
+                    inspectorToggle
+                }
             }
         }
         .task(id: engineConnectionGeneration) {
@@ -75,6 +74,9 @@ struct MacRootView: View {
             if approvalNotifier.consumeOpenRequest() {
                 openApprovalsPanel(approvalID: nil)
             }
+            if let request = approvalNotifier.consumeRunOpenRequest() {
+                openSideChat(request.conversationID, runID: request.runID)
+            }
         }
         .modifier(MacScreenDiagnostics(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
@@ -82,6 +84,11 @@ struct MacRootView: View {
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)
+        }
+        .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
+            if let request = approvalNotifier.consumeRunOpenRequest() {
+                openSideChat(request.conversationID, runID: request.runID)
+            }
         }
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
@@ -127,7 +134,7 @@ struct MacRootView: View {
                         list: sideChatList,
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
-                        onOpen: openSideChat,
+                        onOpen: { openSideChat($0) },
                         onRename: renameSideChat,
                         onDelete: deleteSideChat
                     )
@@ -139,11 +146,18 @@ struct MacRootView: View {
         .safeAreaInset(edge: .top) {
             MacSidebarLiveIdentity(session: connection.session)
         }
-        // Side chats scroll under the avatar; the soft edge fades them instead of
-        // cutting them off.
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        // Settings stays at the foot of the sidebar while the chats scroll
+        // above it, the way the avatar stays at the top (task 534).
+        .safeAreaInset(edge: .bottom) {
+            MacSidebarSettingsRow()
+        }
+        // Side chats scroll under the avatar and the Settings row; the soft
+        // edges fade them instead of cutting them off.
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .navigationSplitViewColumnWidth(min: 220, ideal: 240)
     }
+
+
 
     /// The open chat while Chat shows, so its row in the list carries the
     /// selection; nil on every other destination.
@@ -181,10 +195,10 @@ struct MacRootView: View {
 
     /// Opens one side chat in the Chat destination, then reloads so its
     /// title and preview are current.
-    func openSideChat(_ id: String) {
+    func openSideChat(_ id: String, runID: String? = nil) {
         selection = .chat
         Task {
-            await connection.session?.open(conversationID: id)
+            await connection.session?.open(conversationID: id, scrollToRunID: runID)
             await reloadSideChats()
         }
     }
@@ -198,7 +212,9 @@ struct MacRootView: View {
 
     /// Starts a new chat in the Chat destination and refreshes the list, so
     /// the chat it replaced shows up there once it has a message.
-    private func startNewChat() {
+    /// Internal, not private, because the toolbar buttons live in
+    /// `MacRootView+Columns.swift`.
+    func startNewChat() {
         selection = .chat
         connection.session?.startNewConversation()
         Task {
@@ -345,6 +361,7 @@ struct MacRootView: View {
         }
         showInspector = true
     }
+
 }
 
 #Preview {
