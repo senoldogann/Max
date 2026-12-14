@@ -2,9 +2,11 @@
 
 Downloads need no tool: a download a run's tab starts lands in the run's folder and is reported in
 the next result (see ``maxd.browser.driver.files``). An upload answers the page's file chooser, or
-fills a file input by its ref. Only a file the run itself downloaded goes as web browsing; any
-other file is a send the owner approves, one per call (see ``maxd.agent.tools.upload_plan``), and
-it always asks, Full Auto included. Hidden files and Max's own data are refused, a symbolic link
+fills a file input by its ref. Only a file the run itself downloaded, given back to the origin it
+came from, goes as web browsing; any other file, and a download given to a different origin or one
+whose origin is unknown, is a send the owner approves, one per call for a file outside the downloads
+(see ``maxd.agent.tools.upload_plan``), and it always asks, Full Auto included, with both sites on
+the card (task 398). Hidden files and Max's own data are refused, a symbolic link
 is judged by its target, and a file with more than one hard link is refused (task 395). The card
 names the origin of the frame holding the input, computed in Python from Playwright's frame URL
 (through the chooser's element or the ref), never from page script a page can overwrite; a frame
@@ -126,9 +128,15 @@ def _target(start: UploadStart, plan: UploadPlan) -> ToolTarget:
     """The gate's view of an upload: a send for any file outside the run's downloads.
 
     The card names the file's whole resolved path and its size; the origin
-    of the frame holding the input is the site the file goes to. A drop
-    (task 504) also names the drop zone, so the owner sees where it lands;
-    a chooser whose input is not in the page is named as what is known:
+    of the frame holding the input is the site the file goes to. A run
+    download is a send too when it goes anywhere but back to the origin
+    it came from (task 398): a page on another site may be the one
+    telling the run to hand it a file the run downloaded while signed
+    in elsewhere, so it reaches the gate as ``upload``, which always
+    asks, and the card names where each file came from. A download
+    whose origin is unknown counts as another site's. A drop (task 504)
+    also names the drop zone, so the owner sees where it lands; a
+    chooser whose input is not in the page is named as what is known:
     the page opened the chooser (task 503).
     """
     element = start.element
@@ -138,13 +146,20 @@ def _target(start: UploadStart, plan: UploadPlan) -> ToolTarget:
         role = "file chooser the page opened (its input is not in the page)"
     else:
         role = "file chooser"
-    action = "upload" if plan.other_files else "upload_run_file"
+    sources: list[str | None] = []
+    for file in plan.browsing_files:
+        source = start.download_origins.get(file.real.name)
+        if source not in sources:
+            sources.append(source)
+    elsewhere = any(source != start.origin for source in sources)
+    action = "upload" if plan.other_files or elsewhere else "upload_run_file"
     return ToolTarget(
         start.origin,
         action,
         role,
         _files_row(plan),
         drop_target=_drop_zone(element) if start.drop else None,
+        downloaded_from=tuple(sources),
     )
 
 
@@ -217,10 +232,12 @@ class BrowserFileTools:
                         "Give files to the page. With a ref, fill that file input directly; "
                         "without one, answer the file chooser the page opened (click its "
                         "upload control with browser_act first). Name files the run "
-                        "downloaded by their bare names; only those go without asking. "
-                        "Any other file needs its absolute path, goes on its own, and "
-                        "the owner approves it as a send. Hidden files and Max's own "
-                        "data are refused. For a drop zone, give its ref with drop.",
+                        "downloaded by their bare names; those go without asking only "
+                        "back to the site they came from, and to any other site the "
+                        "owner approves them as a send. Any other file needs its "
+                        "absolute path, goes on its own, and the owner approves it as "
+                        "a send. Hidden files and Max's own data are refused. "
+                        "For a drop zone, give its ref with drop.",
                         _Upload,
                     ),
                     self.upload,

@@ -81,6 +81,10 @@ class UploadsView:
         """Where this run's downloads land; it may not exist yet."""
         return self._session.files.downloads_dir(self._run_id)
 
+    def download_source_urls(self) -> dict[str, str]:
+        """Kept download name -> the URL the file came from (task 398)."""
+        return self._session.files.download_source_urls(self._run_id)
+
     def chooser(self) -> FileChooser | None:
         """The file chooser a page of this run opened and nobody answered yet."""
         return self._session.files.chooser(self._run_id)
