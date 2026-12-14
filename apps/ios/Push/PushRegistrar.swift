@@ -9,8 +9,9 @@ import os
 enum PushDestination: Equatable {
     /// The profile sheet on its Approvals segment.
     case approvals
-    /// The chat a finished scheduled run wrote to.
-    case conversation(String)
+    /// The home chat a finished scheduled run wrote to, scrolled to
+    /// that run when the payload names it.
+    case conversation(String, runID: String?)
     /// The profile sheet on its Activity segment.
     case activity
     /// The profile sheet on its Schedules segment.
@@ -21,7 +22,8 @@ enum PushDestination: Equatable {
 func pushTapDestination(_ kind: PushKind) -> PushDestination {
     switch kind {
     case .approval: return .approvals
-    case .runFinished(let conversationID): return .conversation(conversationID)
+    case .runFinished(let conversationID, let runID):
+        return .conversation(conversationID, runID: runID)
     case .runBlocked, .runFailed: return .activity
     case .scheduleDisabled: return .schedules
     }

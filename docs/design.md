@@ -190,7 +190,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the iPhone's token, the whole screen is the avatar with "Bağlı değil" and the pair-again state: no tabs, menu or
   profile. On the Mac the line sits under the sidebar avatar instead, until the Mac redesign places it for good.
 - **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
-  right-aligned `userBubble` bubbles. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
+  right-aligned `userBubble` bubbles. A scheduled run's turn in its home chat is neither: it is one quiet
+  centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
+  ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
+  ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
+  home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne

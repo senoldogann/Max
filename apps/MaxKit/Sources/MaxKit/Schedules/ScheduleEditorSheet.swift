@@ -12,6 +12,9 @@ struct ScheduleEditorSheet: View {
     let session: SchedulesSession
     /// The schedule being edited, or nil for a new one.
     let schedule: Schedule?
+    /// Opens the schedule's home chat (task 567); nil where the host
+    /// has no chat to open.
+    var onOpenChat: ((String) -> Void)? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ScheduleDraft
@@ -45,6 +48,7 @@ struct ScheduleEditorSheet: View {
                         .accessibilityAddTraits(.isHeader)
                     promptCard
                     ScheduleTimingCard(draft: $draft, timeZone: timeZone)
+                    openChatButton
                     notes
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -100,6 +104,34 @@ struct ScheduleEditorSheet: View {
                 }
                 .disabled(!canSave)
             }
+        }
+    }
+
+    /// "Open chat" for the schedule's home chat, where its runs land
+    /// (task 567). Only a stored schedule on an engine with home
+    /// chats has one; a deleted home or an older engine offers none,
+    /// as today.
+    @ViewBuilder
+    private var openChatButton: some View {
+        if let conversationID = schedule?.conversationID,
+            session.engineHasScheduleHomeChat, let onOpenChat
+        {
+            Button {
+                onOpenChat(conversationID)
+            } label: {
+                HStack(spacing: 8) {
+                    MaxIcon.chat.image
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 18, height: 18)
+                        .accessibilityHidden(true)
+                    Text(localized("Open chat"))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(MaxSecondaryCapsuleStyle())
+            .accessibilityIdentifier("schedule-open-chat")
         }
     }
 
