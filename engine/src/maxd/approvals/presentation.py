@@ -8,23 +8,25 @@ element names and field names arrive already resolved by the browser or
 desktop layer and are cleaned and bounded here, typed text is masked to
 its length, and form fields contribute their names only, never their values.
 A memory write is the exception: the owner approves the text itself, so its
-card shows that text, or a short diff for a rewrite, bounded.
+card shows that text, or a short diff for a rewrite, bounded. The stored
+form (JSON out and back) lives in :mod:`maxd.approvals.presentation_wire`
+(review-424-r2, the 400-line limit); its two entry points re-export here.
 """
 
-from dataclasses import dataclass
-
 from maxd.agent.tools.gate import ToolTarget
-from maxd.approvals.summary import clean_label, punycode_host, site_origin
+from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
+from maxd.approvals.presentation_wire import presentation_json as presentation_json
+from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
+    ApprovalDetailKind,
     ApprovalIcon,
+    ApprovalPresentation,
     ApprovalTitleArgs,
     ApprovalTitleKey,
-    icon_of,
-    title_key_of,
 )
-from maxd.json_types import JsonObject, JsonValue
+from maxd.json_types import JsonObject
 from maxd.memory.diff import LineChange, LineCounts, change_counts
 
 _MAIL_HOSTS = frozenset(
@@ -45,16 +47,10 @@ _CATEGORY_LABELS = {
 _EXCERPT_LIMIT = 280
 
 
-@dataclass(frozen=True, slots=True)
-class ApprovalPresentation:
-    title_key: ApprovalTitleKey
-    title_args: ApprovalTitleArgs
-    icon: ApprovalIcon
-    details: tuple[ApprovalDetail, ...]
-
-
-def _row(label: str, value: str, sensitive: bool = False) -> ApprovalDetail | None:
-    return ApprovalDetail(label, value, sensitive) if value else None
+def _row(
+    label: str, value: str, sensitive: bool = False, kind: ApprovalDetailKind = "detail"
+) -> ApprovalDetail | None:
+    return ApprovalDetail(label, value, sensitive, kind) if value else None
 
 
 def _rows(*rows: ApprovalDetail | None) -> tuple[ApprovalDetail, ...]:
@@ -208,6 +204,17 @@ def _memory_text(target: ToolTarget) -> tuple[ApprovalDetail | None, ...]:
 def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
     file = "SOUL.md" if target.name == "soul" else "MEMORY.md"
     key: ApprovalTitleKey = "memory_append" if target.action == "memory_append" else "memory_edit"
+    # A forget shows key and count only; the card is stored.
+    count = len(target.forgotten)
+    forgotten = (
+        _row(
+            "Forget",
+            f"{', '.join(clean_label(k, 40) for k in target.forgotten)} "
+            f"({count} {'entry' if count == 1 else 'entries'})",
+        )
+        if count
+        else None
+    )
     return ApprovalPresentation(
         key,
         ApprovalTitleArgs(file=file),
@@ -215,9 +222,40 @@ def _memory(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         _rows(
             _row("File", file),
             _row("Action", clean_label(target.action, 32)),
+            forgotten,
             *_memory_text(target),
             _category(category),
         ),
+    )
+
+
+def _shell(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentation:
+    """A shell command's card: the command itself, whole.
+
+    The owner approves the command, so it is shown in full, chunked
+    across rows under the stored-row limit; the tool caps its length so
+    the chunks always fit. The title stays generic until the apps word
+    a shell title (task 320's category brings its own card words).
+    """
+    # Visibly exact: newlines and tabs are markers, repeated spaces
+    # stay, and nothing is cut; the card scrolls (review-424).
+    command = visible_command(target.command)
+    chunks = [
+        command[index : index + _EXCERPT_LIMIT] for index in range(0, len(command), _EXCERPT_LIMIT)
+    ]
+    rows = [
+        _row(
+            "Command" if len(chunks) == 1 else f"Command {index + 1}/{len(chunks)}",
+            chunk,
+            kind="command",
+        )
+        for index, chunk in enumerate(chunks)
+    ]
+    return ApprovalPresentation(
+        "generic",
+        ApprovalTitleArgs(),
+        "generic",
+        _rows(*rows, _row("Folder", clean_label(target.cwd, _EXCERPT_LIMIT)), _category(category)),
     )
 
 
@@ -282,88 +320,16 @@ def approval_presentation(
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
-        case "memory_recall" | "memory_write" | "memory_append":
+        case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return _memory(category, target)
         case "goal_list" | "schedule_list":
             return _goal(category, target, update=False)
         case "goal_create" | "goal_update_progress" | "schedule_create":
             return _goal(category, target, update=True)
+        case "shell_run":
+            return _shell(category, target)
         case _:
             return _generic(category, target)
-
-
-def title_args_json(args: ApprovalTitleArgs) -> JsonObject:
-    return {
-        "site": args.site,
-        "app": args.app,
-        "control": args.control,
-        "goal": args.goal,
-        "file": args.file,
-    }
-
-
-def title_args_from_json(raw: JsonValue) -> ApprovalTitleArgs:
-    """Typed title arguments from stored or wire JSON; anything malformed
-    reads as unnamed, never as a sentence."""
-    if not isinstance(raw, dict):
-        return ApprovalTitleArgs()
-
-    def arg(key: str, limit: int) -> str:
-        value = raw.get(key)
-        return clean_label(value, limit) if isinstance(value, str) else ""
-
-    return ApprovalTitleArgs(
-        site=arg("site", 254),
-        app=arg("app", 160),
-        control=arg("control", 100),
-        goal=arg("goal", 100),
-        file=arg("file", 40),
-    )
-
-
-def presentation_json(presentation: ApprovalPresentation) -> JsonObject:
-    return {
-        "title_key": presentation.title_key,
-        "title_args": title_args_json(presentation.title_args),
-        "icon": presentation.icon,
-        "details": [
-            {"label": detail.label, "value": detail.value, "sensitive": detail.sensitive}
-            for detail in presentation.details
-        ],
-    }
-
-
-def presentation_from_json(raw: JsonValue) -> ApprovalPresentation | None:
-    """A stored presentation, or None when the row predates it or is malformed."""
-    if not isinstance(raw, dict):
-        return None
-    # A presentation stored before title kinds existed carries only an
-    # engine-worded title; it reads as absent so the caller derives a
-    # kind from the stored target instead of showing that sentence.
-    if not isinstance(raw.get("title_key"), str):
-        return None
-    icon = raw.get("icon")
-    details = raw.get("details")
-    if not isinstance(details, list):
-        return None
-    rows: list[ApprovalDetail] = []
-    for detail in details[:20]:
-        if not isinstance(detail, dict):
-            return None
-        label, value = detail.get("label"), detail.get("value")
-        if not isinstance(label, str) or not isinstance(value, str):
-            return None
-        rows.append(
-            ApprovalDetail(
-                clean_label(label, 40), clean_label(value, 300), detail.get("sensitive") is True
-            )
-        )
-    return ApprovalPresentation(
-        title_key_of(raw.get("title_key")),
-        title_args_from_json(raw.get("title_args")),
-        icon_of(icon),
-        tuple(rows),
-    )
 
 
 def presentation_from_stored(
@@ -391,5 +357,7 @@ def presentation_from_stored(
         fields=tuple(field for field in fields if isinstance(field, str))
         if isinstance(fields, list)
         else (),
+        command=str(target["command"]) if isinstance(target.get("command"), str) else None,
+        cwd=str(target["cwd"]) if isinstance(target.get("cwd"), str) else None,
     )
     return approval_presentation(tool, category, derived)

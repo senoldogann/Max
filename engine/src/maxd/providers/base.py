@@ -18,6 +18,7 @@ from maxd.approvals.types import ApprovalRequested, ApprovalResolved
 from maxd.attachments.records import PromptAttachment
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
+from maxd.step_refused import StepRefused
 from maxd.tool_steps import ToolStepEvent
 
 ErrorCode = Literal[
@@ -179,6 +180,7 @@ RunEvent = (
     | ApprovalResolved
     | VaultFill
     | ToolStepEvent
+    | StepRefused
     | SecretRequested
     | SecretResolved
 )
@@ -188,14 +190,14 @@ RunEvent = (
 class McpConnection:
     """One run's tool access: Max's loopback MCP endpoint and its run token.
 
-    ``web_search`` says whether the run may also search the web with the
-    provider's own search tool. Chat and scheduled runs may; the memory tidy
-    run may not, so it can never send memory text to a search engine.
+    Web search is one of Max's own tools behind that endpoint (task 351); the
+    provider's own search is never offered. The memory tidy endpoint does not
+    serve it, so a tidy run can never send memory text to a search engine.
     """
 
     url: str
     token: str = field(repr=False)
-    web_search: bool
+    private_diagnostics: bool = False
 
     def __post_init__(self) -> None:
         parsed = urlsplit(self.url)

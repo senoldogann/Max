@@ -9,9 +9,8 @@ queries and page text never enter a step: every extractor in
 drops everything else.
 
 The kind set is closed and has no catch-all. ``TOOL_STEP_TOOLS`` classifies
-every tool the engine registers, plus ``web_search``, the Claude CLI's own
-search, which never reaches the MCP server and is built from the stream's
-tool call instead. A tool mapped to ``None`` is part of the answer itself
+every tool the engine registers (``web_search`` is Max's own tool since
+task 351, recorded like any other). A tool mapped to ``None`` is part of the answer itself
 (cards, a question), the same reading ``activity/actions.py`` gives it, so
 it records no step; a tool missing from the table is a bug the unit test
 fails on, so a new tool has to choose its kind. Kinds no tool uses yet
@@ -232,26 +231,6 @@ def approval_step(
         reason=reason,
         started_at=started_at,
         duration_ms=duration_ms,
-    )
-
-
-def web_search_step(call_id: str, started_at: str, agent: int = 0, depth: int = 0) -> ToolStepEvent:
-    """The step for the CLI's own search, built from the stream's tool call.
-
-    The search never reaches the MCP server, so its outcome is
-    ``unknown`` and its duration is ``None``; the query never enters it.
-    """
-    return ToolStepEvent(
-        call_id=call_id,
-        kind="web_search",
-        tool="web_search",
-        target=None,
-        outcome="unknown",
-        reason=None,
-        started_at=started_at,
-        duration_ms=None,
-        agent=agent,
-        depth=depth,
     )
 
 

@@ -31,9 +31,13 @@ from maxd.activity.item import (
     ActivityKind,
     ActivityState,
     ActivityTitleKind,
+    refusal_of,
+    run_error,
 )
+from maxd.agent.resume_note import resumable_error
 from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
+from maxd.step_refused import StepRefusal
 from maxd.store.runs import Run, RunEvent
 
 TITLE_LIMIT = 60
@@ -96,25 +100,6 @@ def _tool_names(events: Iterable[RunEvent]) -> list[str]:
         if isinstance(name, str) and name and name not in names:
             names.append(name)
     return names
-
-
-def _error(events: Iterable[RunEvent]) -> tuple[str | None, str | None, int | None]:
-    """The run's terminal error code, message and quota reset, if it recorded one."""
-    code: str | None = None
-    message: str | None = None
-    resets_at: int | None = None
-    for event in events:
-        if event.type != "error":
-            continue
-        raw_code = event.data.get("code")
-        raw_message = event.data.get("message")
-        raw_resets = event.data.get("resets_at")
-        code = raw_code if isinstance(raw_code, str) else None
-        message = raw_message if isinstance(raw_message, str) else None
-        resets_at = (
-            raw_resets if isinstance(raw_resets, int) and not isinstance(raw_resets, bool) else None
-        )
-    return code, message, resets_at
 
 
 def _kind(run: Run, error_code: str | None) -> ActivityKind | None:
@@ -180,6 +165,7 @@ def _waiting_item(
     summary: str,
     conversation_title: str | None,
     is_main_chat: bool,
+    refusal: StepRefusal | None,
 ) -> ActivityItem:
     """The row for a scheduled run that is waiting for the owner's decision."""
     title_kind, title = _title(prompt, True)
@@ -201,6 +187,7 @@ def _waiting_item(
         actions=(),
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
+        refusal=refusal,
     )
 
 
@@ -239,6 +226,7 @@ def _running_item(
         actions=action_kinds(names) if names else (),
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
+        refusal=refusal_of(events),
     )
 
 
@@ -288,6 +276,7 @@ def _item(
     schedule_prompts: Mapping[str, str],
     conversation_titles: Mapping[str, str | None],
     main_chat_id: str | None,
+    resumable_ids: frozenset[str],
 ) -> ActivityItem | None:
     if run.steered_into is not None:
         # Steering (task 340): the message joined another run's reply, so
@@ -305,6 +294,7 @@ def _item(
             summary,
             conversation_title,
             is_main_chat,
+            refusal_of(events),
         )
     if run.status in ("queued", "running"):
         approval_id = waiting[0] if waiting is not None else None
@@ -316,7 +306,7 @@ def _item(
             conversation_title,
             is_main_chat,
         )
-    error_code, error_message, resets_at = _error(events)
+    error_code, error_message, resets_at = run_error(events)
     kind = _kind(run, error_code)
     if kind is None:
         return None
@@ -346,6 +336,12 @@ def _item(
         actions=actions,
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
+        can_resume=(
+            run.id in resumable_ids
+            and error_code is not None
+            and resumable_error(error_code, error_message or "")
+        ),
+        refusal=refusal_of(events),
         outcome=run.activity_outcome,
         narrative=run.activity_narrative,
     )
@@ -358,6 +354,7 @@ def activity_items(
     schedule_prompts: Mapping[str, str],
     conversation_titles: Mapping[str, str | None],
     main_chat_id: str | None,
+    resumable_ids: frozenset[str] = frozenset(),
 ) -> list[ActivityItem]:
     """One item per finished run, per run still in flight, and per scheduled
     run waiting on an approval.
@@ -383,6 +380,7 @@ def activity_items(
                 schedule_prompts,
                 conversation_titles,
                 main_chat_id,
+                resumable_ids,
             )
         )
         is not None

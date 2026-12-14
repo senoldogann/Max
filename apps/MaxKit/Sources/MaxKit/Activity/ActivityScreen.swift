@@ -233,6 +233,12 @@ private struct ActivityRow: View {
                     MaxTheme.verbatim(detailText, style: .rowSubtitle)
                         .lineLimit(2)
                 }
+                if let refusalText {
+                    // The last refused step, quiet under what Max did,
+                    // like the resolved card's caption in the chat.
+                    MaxTheme.verbatim(refusalText, style: .caption, color: .textSecondary)
+                        .lineLimit(2)
+                }
             }
             // Centers a one-line row on its circle; a taller row starts level with it.
             .frame(maxWidth: .infinity, minHeight: ActivityRowMetrics.circle, alignment: .leading)
@@ -248,6 +254,11 @@ private struct ActivityRow: View {
         activityTitleText(for: item, locale: .current)
     }
 
+    /// The last step refused in the run, when one was.
+    private var refusalText: String? {
+        activityRefusalText(for: item, locale: .current)
+    }
+
     /// Which chat it came from and what Max did, else the row's detail.
     private var secondText: String {
         activitySecondaryText(for: item, locale: .current)
@@ -259,7 +270,8 @@ private struct ActivityRow: View {
     /// localized or dynamic, so the sentence itself is verbatim.
     private func accessibilityText(timeText: String) -> Text {
         let suffix = secondText.isEmpty ? "" : ", \(secondText)"
-        return Text(verbatim: "\(rowTitleText)\(suffix), \(timeText)")
+        let refusal = refusalText.map { ", \($0)" } ?? ""
+        return Text(verbatim: "\(rowTitleText)\(suffix)\(refusal), \(timeText)")
     }
 }
 
