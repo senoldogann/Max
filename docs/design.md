@@ -11,6 +11,13 @@ branding: avatar, illustrations and colors for identity are Max's own.
 - Outline icons only, one stroke weight everywhere.
 - System font (SF Pro, Dynamic Type). Monospace (SF Mono) only for metadata: dates, codes, card subtitles.
 - No emoji in UI chrome.
+- One place per thing. A piece of information or a control shows in one place at a time. It moves elsewhere
+  only while its own place is out of sight. For example, the Approvals segment lists the approvals whose chat
+  card is not on screen; the rail's status dot shows on pages where the status pill is hidden. Before adding a
+  second copy, remove or reuse the first.
+- Simple, and never at the cost of use. Usability, accessibility (VoiceOver labels, Dynamic Type, contrast,
+  Reduce Motion, keyboard on the Mac), speed and performance come before looks. A visual idea that loses any of
+  them is changed until it does not.
 
 ## Color tokens
 
@@ -33,6 +40,9 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `onBadge` | `#111111` | same | the glyph on a `badgeYellow` badge |
 | `destructive` | `#E5484D` | same | unread dot, destructive actions |
 | `cardText` | `#FFFFFF` | same | text and glyphs on the Soul and Memory image cards |
+| `soulCardStart`, `soulCardMiddle`, `soulCardEnd` | `#5E4650`, `#7D5A66`, `#8C6B7A` | same | the Soul card's dusty-rose gradient stops; `cardText` clears 4.5:1 on all three |
+| `memoryCardStart`, `memoryCardMiddle`, `memoryCardEnd` | `#3F4626`, `#56602F`, `#6E7838` | same | the Memory card's olive gradient stops; `cardText` clears 4.5:1 on all three |
+| `cardGrainLight`, `cardGrainDark` | `#FFFFFF`, `#000000` | same | the light and dark specks of a card's grain, drawn at 8% over its gradient |
 | `groupedBackground` | `#F2F2F3` | `#1C1C1E` | the page behind grouped settings cards (settings sheet, its pages, report sheet) |
 | `groupedSurface` | `#FFFFFF` | `#2C2C2E` | grouped settings cards, lighter than their page in dark mode too |
 | `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
@@ -90,7 +100,7 @@ same text styles, which resolve to the smaller Mac sizes.
 | `caption` | 13 regular (`.footnote`), `textSecondary` | timestamps, "Every day 10:16" |
 | `sectionHeader` | 13 medium (`.footnote`), uppercase, tracking +0.5, `textSecondary` | "TABS", "CHANNELS" |
 | `cardTitle` | 22 bold (`.title2`), uppercase, white | "SOUL", "MEMORY" |
-| `cardMeta` | 12 regular SF Mono (`.caption`), uppercase, tracking +1.5, white 70% | card subtitle and date |
+| `cardMeta` | 12 regular SF Mono (`.caption`), uppercase, tracking +1.5, `cardText` at full opacity (dimming it drops the lightest card stops under 4.5:1) | card subtitle and date |
 | `code` | 15 regular SF Mono (`.subheadline`) | inline code in chat |
 | `namePill` | 15 semibold (`.subheadline`) | avatar name pill |
 
@@ -150,13 +160,13 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   - Feed rows: `clock`, tinted by status (green done, destructive failed, badge yellow interrupted).
     Ideas rows follow Activity: `message-circle` in `textSecondary` for a chat idea, `clock-3` in `statusBlue` for a
     schedule idea. "New ideas": `refresh-cw`. Goal row options: `ellipsis-vertical`.
-  - Menu bar status: `circle-dot` (idle), `zap` (working), `circle-alert` (not running). Menu rows: `app-window`
-    (Open Max), `panel-right` (Show live view).
+  - Menu bar status: `circle-dot` (idle), `zap` (working), `bell` (needs you), `circle-alert` (not running).
+    Menu rows: `app-window` (Open Max), `panel-right` (Show live view).
   - Settings: `plug` (connectors), `smartphone` (devices), `vibrate` (shake to report),
     `message-square-warning` (report a problem), `wallet`, `key-round` (credentials), `hand` (permissions),
     `message-circle` (channels), `bell`, `brush` (appearance), `globe` (browser), `scan-face` (app lock),
-    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `chevron-right`, `list-checks` (Mac
-    setup), `chevrons-up-down` (a choice row's pop-up on the phone).
+    `alarm-clock` (alarms), `user-plus` (invite), `lock` (data controls), `info` (about), `chevron-right`,
+    `list-checks` (Mac setup), `chevrons-up-down` (a choice row's pop-up on the phone).
   - Goal categories: `heart`, `users`, `dollar-sign`, `building-2`, `palette`, `laptop`, `circle-dot`.
   - Chrome: `menu`, `ellipsis`, `x`, `share`, `pencil`, `plus`, `mic`, `camera`, `paperclip`, `circle-play`,
     `settings`, `square-pen`, `sliders-horizontal`, `maximize-2`, `chevron-left` (settings back),
@@ -183,19 +193,26 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   the iPhone's token, the whole screen is the avatar with "Bağlı değil" and the pair-again state: no tabs, menu or
   profile. On the Mac the line sits under the sidebar's name pill instead, until the Mac redesign places it for good.
 - **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
-  right-aligned `userBubble` bubbles. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
+  right-aligned `userBubble` bubbles. A scheduled run's turn in its home chat is neither: it is one quiet
+  centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
+  ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
+  ask-again. The reply under it is the run's answer. A feed row and a finished run's notification open the
+  home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. An empty chat shows a spinner while it loads and a quiet "Bugün ne
   yapalım?" in a new chat; on the Mac the mascot sits centred above that line (see macOS). Composer is one `surface` shape with the chrome circles' hairline and shadow: a 48 pt
   capsule while the draft is one line, growing to five lines with the same 24 pt corners and the text at least
-  13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Max çevrimdışı" while
-  read-only), `mic` on the right, and while Max replies a 36 pt stop circle in the chat accent after the mic; every
+  13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
+  gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;
+  "Max çevrimdışı" only where it cannot take text), `mic` on the right, and while Max replies a 36 pt stop circle in
+  the chat accent after the mic; every
   control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
   safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
   the same way it does under the top chrome. While the
-  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, when the chat
-  was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
+  chat shows saved history, a `surface` row under the composer says Max on the Mac cannot be reached, why it
+  probably is (the phone offline, Tailscale off, the Mac asleep, or the Mac off the network, with the last time it
+  answered), when the chat was saved, and offers "Tekrar dene" as a state capsule. Each sentence of that line starts with a capital in the
   language's own casing, so a saved time such as "şimdi" never opens one. Action cards inside the chat (a
   connector added, a scheduled task created) are `surface` cards with a leading icon tile, title, caption and a
   full-width capsule button. If Max is busy, an owner message still appears immediately with a quiet
@@ -283,7 +300,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
   read-only as Custom until another choice replaces it),
   Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
-  speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly).
+  speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly). The Mac
+  inspector's Memory panel stacks the same two cards, one view shared from MaxKit (`MemoryCardView`).
 - **Settings:** sheet with a `groupedBackground` page, a centered title and a close circle (`groupedSurface` fill,
   hairline `groupedSeparator` border); `groupedSurface` cards 24 pt apart, 52 pt rows (at least the 44 pt touch
   target; a row with a subtitle adds 8 pt above and below), a 24 pt leading outline icon with a 12 pt gap, so labels
@@ -304,6 +322,8 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   Dictation lists the languages this iPhone's Speech models dictate in, each named in its own language, with an
   accent check on the current one, and a footer saying the speech becomes text on the device. The list is the
   device's own, so it is longer than the Mac's two-language picker; the choice is stored per device.
+  About is one card of value rows without icons or chevrons: the app's version and build, then the version of
+  Max on the Mac, which reads "Not available" while no engine answers.
 - **Document viewer (SOUL.md, MEMORY.md):** sheet with a collapse circle on the left (a "Done" capsule on the
   Mac), title centered in `sheetTitle`, an Edit capsule on the right; an italic `rowSubtitle` "About this file"
   note above the rendered Markdown. The editor page puts Cancel (`surfaceMuted`) and Save (`userBubble`)
@@ -340,7 +360,9 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   open one included. Selection is one quiet `surfaceMuted` rounded fill (radius 8), never the accent: the open
   chat's row on Chat, else the destination's row. Every label starts at the same inset. A chat row's context menu
   renames it or deletes it ("Delete chat…"), and ⌫ asks the same only while that row has keyboard focus, never
-  while typing in search or the composer; deleting the open chat opens the newest remaining chat, or a new one.
+  while typing in search or the composer; deleting the open chat opens the newest remaining chat, or a new one. Settings is one row pinned at the foot of
+  the sidebar, below the chats while they scroll above it: the `settings` glyph and its word at the destinations'
+  metrics, opening the Settings window.
 - **Mascot:** one at a time, never two, and never in the sidebar. The chat's inspector is open: it sits centred at
   the top of the inspector, above the panel bar. The inspector is closed: it sits in the chat column — centred
   above the "Bugün ne yapalım?" line in an empty chat, and centred at the top of the transcript in a chat with
@@ -349,8 +371,9 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
   the transcript's top edge, so opening and closing the panel moves it sideways rather than up or down. It is the
   same `AvatarView` at the Appearance size and disc, fed by the open chat's avatar state, and no other destination
   shows one.
-- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) with a badge counting waiting approvals; opening it while
-  approvals wait shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`,
+- **Inspector:** one toolbar toggle (`panel-right`, ⌥⌘I) at the trailing edge of the window toolbar, beside the
+  panel it opens in both its states, with a badge counting waiting approvals; opening it while approvals wait
+  shows them. The panel choice is an icon capsule bar at the top of the inspector, on `background`,
   under the mascot.
 - **Rows and actions:** feed and idea rows use a 40 pt tile with an 18 pt glyph; an idea's actions sit under its
   text. Row actions are 28 pt capsules: the primary one in the chat theme's accent with its on-accent label, the
@@ -360,20 +383,23 @@ detail column, and the chat's panels (Approvals, Live view, Soul and Memory) in 
 
 Settings is a `Settings` scene with a
 sidebar of sections — Devices, Permissions, Appearance and Dictation first, matching the iOS Settings list,
-then the Mac-only Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
+then the Mac-only Claude, Reports and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
 The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt
 circles or 52 pt settings rows on the Mac; use standard toolbar buttons, list rows and pop-up menus. A device row's
 actions sit in a trailing `ellipsis` menu and in its context menu.
 
-The onboarding window is the same grouped form as Setup: background, macOS permissions and dictation, each
+The onboarding window is the same grouped form as Setup: background, macOS permissions, power and dictation, each
 grant with its status and "Open System Settings" only while it is missing. "Done" turns on once Accessibility
-and Screen Recording are granted; "Not now" only closes the window.
+and Screen Recording are granted; "Not now" only closes the window. The power row says whether the Mac sleeps
+while it is plugged in, since a sleeping Mac cannot answer the iPhone, and offers System Settings while it does.
 
 A menu bar item shows status, the live view and the kill switch: a status line with a Lucide glyph in its tint
-and the words in `textPrimary` (idle, working with a task count, or not running), a warning row with "Fix" only
-while Max is not running in the background, "Open Max" and "Show live view" as Lucide menu rows, and a
-destructive "Stop everything" that asks before it stops every task. The question is inline in the panel, not a
-sheet: no dialog over a menu bar panel, so a mouse click always lands. The item reads the active runs only while
-its menu is open, so a closed menu sends no traffic. Before the first poll, and again after the menu closes, the
-status line says "Max" with a neutral glyph, because an unknown state is not "not running".
+and the words in `textPrimary` (idle, working with a task count, needs you with a waiting-approval count, or not
+running), a warning row with "Fix" only while Max is not running in the background, "Open Max" and "Show live
+view" as Lucide menu rows, and a destructive "Stop everything" that asks before it stops every task. The question
+is inline in the panel, not a sheet: no dialog over a menu bar panel, so a mouse click always lands. The item's
+state is the app's own, polled for as long as Max runs, so the glyph in the bar and the Dock badge (the needs-you
+count) follow work that ends or waits with no window and no menu open; the panel adds the kill switch and refreshes
+the agent and install rows only while it is up. Before the first poll the status line says "Max" with a neutral
+glyph, because an unknown state is not "not running".

@@ -24,8 +24,8 @@ public func hexPushToken(_ token: Data) -> String {
 ///
 /// The keys are the contract with maxd's push builder (task 85), fixed by
 /// the lead in the post office decision on payload keys: every payload carries `kind`
-/// (`approval`, `run_finished`, `run_blocked`, `run_failed` or
-/// `schedule_disabled`) at the top level, next to
+/// (`approval`, `secret_request`, `run_finished`, `run_blocked`,
+/// `run_failed` or `schedule_disabled`) at the top level, next to
 /// `aps`; an approval also carries a string `approval_id` and `summary`,
 /// and its `aps.category` is `APPROVAL`; the run kinds carry a string
 /// `run_id`, and a finished run also the string `conversation_id` of the
@@ -38,8 +38,13 @@ public func hexPushToken(_ token: Data) -> String {
 /// the engine side is a one-file change.
 public enum PushKind: Equatable, Sendable {
     case approval(id: String, summary: String?)
-    /// A scheduled run finished; tapping it opens its chat.
-    case runFinished(conversationID: String)
+    /// A secret card waits in a chat; tapping opens that chat. The
+    /// payload names the site that asked and never carries a value.
+    case secretRequest(conversationID: String?)
+    /// A scheduled run finished; tapping it opens its home chat
+    /// scrolled to that run (task 567). The run id is nil only from a
+    /// payload that predates it, and the chat then opens at its end.
+    case runFinished(conversationID: String, runID: String?)
     /// A run blocked on a used-up usage window: the reset second is nil
     /// when the provider did not say, or the block is a desktop one.
     /// The owner reads it from the blocked run's activity row, which
@@ -72,6 +77,8 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
         return .scheduleDisabled
     case "approval":
         return approvalKind(userInfo: userInfo)
+    case "secret_request":
+        return .secretRequest(conversationID: userInfo["conversation_id"] as? String)
     default:
         return nil
     }
@@ -79,7 +86,8 @@ public nonisolated func pushKind(userInfo: [String: Any]) -> PushKind? {
 
 private nonisolated func finishedKind(userInfo: [String: Any]) -> PushKind? {
     guard let id = userInfo["conversation_id"] as? String, !id.isEmpty else { return nil }
-    return .runFinished(conversationID: id)
+    let runID = (userInfo["run_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    return .runFinished(conversationID: id, runID: runID)
 }
 
 private nonisolated func approvalKind(userInfo: [String: Any]) -> PushKind? {

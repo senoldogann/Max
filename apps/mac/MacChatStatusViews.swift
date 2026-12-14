@@ -14,14 +14,20 @@ struct MacSidebarLiveIdentity: View {
     let session: ChatSession?
 
     var body: some View {
-        MacSidebarIdentity(avatarState: session?.avatarState ?? .sleeping, statusLine: statusLine)
+        MacSidebarIdentity(
+            avatarState: session?.avatarState ?? .sleeping, statusLine: statusLine,
+            onCaptionTap: session.map { session in { session.scrollToPendingCard() } }
+        )
     }
 
     /// The chat run's status line, under the name pill for now: the Mac
     /// redesign will place it for good once the owner approves it.
     private var statusLine: ChatStatusLine? {
         guard let session else { return nil }
-        return chatStatusLine(for: session.transcript, locale: .current)
+        return chatStatusLine(
+            for: session.transcript, pendingCardVisible: session.pendingCardVisible,
+            locale: .current
+        )
     }
 }
 

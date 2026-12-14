@@ -215,13 +215,13 @@ final class MaxMacPairingUITests: XCTestCase {
         return try PairingAPI()
     }
 
-    /// Opens the Settings window with its standard shortcut and selects
-    /// the Appearance section. The window remembers the last section, so
-    /// an earlier test that left it on Devices must not decide where this
+    /// Opens the Settings window from the row at the foot of the sidebar and
+    /// selects the Appearance section. The window remembers the last section,
+    /// so an earlier test that left it on Devices must not decide where this
     /// one starts.
     @MainActor
     private func openSettings(in app: XCUIApplication) {
-        app.typeKey(",", modifierFlags: .command)
+        E2EHarness.openSettings(in: app)
         selectSettingsSection("appearance", in: app)
         XCTAssertTrue(
             app.descendants(matching: .any)["appearance-settings"].waitForExistence(timeout: 10),

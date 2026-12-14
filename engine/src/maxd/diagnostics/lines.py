@@ -36,9 +36,12 @@ type GateOutcome = Literal["allowed", "asked", "refused"]
 """What one approval check decided."""
 type StepOutcome = Literal["ok", "error"]
 """How one tool call ended."""
-type GateReason = Literal["owner", "block", "expired", "policy_unreadable", "ended", "hard_deny"]
+type GateReason = Literal[
+    "owner", "block", "expired", "policy_unreadable", "ended", "hard_deny", "already_asking"
+]
 """Why the gate refused: the owner said no, a Block, a card that expired, an
-unreadable policy, a run that ended, or a denial no policy can relax."""
+unreadable policy, a run that ended, a denial no policy can relax, or another
+card already waiting for the same run (task 424)."""
 type FinalStatus = Literal["finished", "failed", "cancelled", "timed_out"]
 """Every end state a run has; a new one is a type error here."""
 

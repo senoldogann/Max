@@ -1,0 +1,37 @@
+{
+  "name": "browser_console",
+  "description": "Read the console lines and uncaught errors of the current page, newest first. Use it when a page does not work and you need the site's own errors.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "level": {
+        "anyOf": [
+          {
+            "enum": [
+              "error",
+              "warning",
+              "info",
+              "log",
+              "debug"
+            ],
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Level"
+      },
+      "limit": {
+        "default": 40,
+        "maximum": 100,
+        "minimum": 1,
+        "title": "Limit",
+        "type": "integer"
+      }
+    },
+    "title": "_Console",
+    "type": "object"
+  }
+}

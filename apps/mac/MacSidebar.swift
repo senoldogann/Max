@@ -62,6 +62,51 @@ struct MacDestinationRow: View {
     }
 }
 
+/// Settings, pinned at the foot of the sidebar: the destinations and the
+/// chats scroll above it, and the footer stays.
+///
+/// It is a `SettingsLink`, so it opens the app's one `Settings` scene window —
+/// the same window the app menu's Settings item opens — instead of adding a
+/// second settings entry point with behaviour of its own.
+struct MacSidebarSettingsRow: View {
+    var body: some View {
+        SettingsLink {
+            HStack(spacing: MacSidebarMetrics.iconGap) {
+                MaxIcon.settings.image
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: MacSidebarMetrics.iconSize, height: MacSidebarMetrics.iconSize)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .accessibilityHidden(true)
+                MaxTheme.verbatim(title, style: .body)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, MacSidebarMetrics.rowPadding)
+            // The destinations set the Mac row size; this one keeps the design
+            // language's 44 pt target as well, with the whole row as its hit
+            // area, so the foot of the sidebar is as easy to click as the rows
+            // above it.
+            .frame(
+                maxWidth: .infinity, minHeight: MaxTheme.Spacing.minTouchTarget,
+                alignment: .leading
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(title)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityIdentifier("sidebar-settings")
+        .padding(.bottom, 6)
+    }
+
+    /// The one word the row says, in the owner's language.
+    private var title: String {
+        String(localized: "Settings")
+    }
+}
+
 /// The top of the sidebar: the name pill with the avatar state's dot, and the
 /// run's status line in its own capsule under it.
 ///
@@ -70,29 +115,51 @@ struct MacDestinationRow: View {
 struct MacSidebarIdentity: View {
     let avatarState: AvatarState
     let statusLine: ChatStatusLine?
+    /// Scrolls to the pending card; only the waiting caption calls it,
+    /// and only while that caption shows (decision 3317).
+    let onCaptionTap: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 6) {
             namePill
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text("Max"))
             if let statusLine {
-                MaxTheme.verbatim(
-                    statusLine.text, style: .caption,
-                    color: statusLine.needsApproval ? .link : .textSecondary
-                )
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .background(MaxTheme.ColorToken.surface.color, in: Capsule())
-                .overlay {
-                    Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
-                }
+                statusPill(statusLine)
             }
         }
         .padding(.top, 8)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(statusLine.map { "Max, \($0.text)" } ?? "Max"))
+    }
+
+    /// The status pill under the name. The waiting caption is a button
+    /// that scrolls to the pending card it stands for; any other status
+    /// is plain text.
+    @ViewBuilder
+    private func statusPill(_ statusLine: ChatStatusLine) -> some View {
+        let pill = MaxTheme.verbatim(
+            statusLine.text, style: .caption,
+            color: statusLine.needsApproval ? .link : .textSecondary
+        )
+        .lineLimit(1)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 3)
+        .background(MaxTheme.ColorToken.surface.color, in: Capsule())
+        .overlay {
+            Capsule().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
+        if statusLine.scrollsToPendingCard, let onCaptionTap {
+            Button(action: onCaptionTap) { pill }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(statusLine.text))
+                .accessibilityHint(Text("Scrolls to the card"))
+                .accessibilityIdentifier("sidebar-waiting-caption")
+        } else {
+            pill
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(statusLine.text))
+        }
     }
 
     private var namePill: some View {
