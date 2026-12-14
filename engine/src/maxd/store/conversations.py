@@ -281,7 +281,7 @@ class ConversationStore:
                 db.execute(
                     "SELECT m.id, m.conversation_id, m.role, m.text, m.created_at, m.run_id,"
                     " r.status, coalesce(r.chat_started, 0), m.rowid, m.items_json,"
-                    " m.items_schema, m.kind, r.steered_into FROM messages m"
+                    " m.items_schema, m.tool_digest, m.kind, r.steered_into FROM messages m"
                     " LEFT JOIN runs r ON r.id = m.run_id"
                     " WHERE m.conversation_id = ? ORDER BY m.created_at, m.id",
                     (conversation_id,),
@@ -293,8 +293,8 @@ class ConversationStore:
             # A steered owner message (task 340) sits between the message
             # that started the run it joined and that run's reply, which
             # answers it too; the stable sort keeps several in send order.
-            if row[12] is not None and row[12] in owner_row:
-                return (1, "", "", owner_row[row[12]], 1)
+            if row[13] is not None and row[13] in owner_row:
+                return (1, "", "", owner_row[row[13]], 1)
             owner = owner_row.get(row[5]) if row[5] is not None else None
             if owner is None:
                 return (0, row[4], row[0], 0, 0)

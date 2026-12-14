@@ -177,6 +177,7 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
         reply: str,
         items_json: str | None = None,
         items_schema: int | None = None,
+        tool_digest: str | None = None,
     ) -> bool:
         finishes.append(run.id)
         if len(finishes) == 1:
