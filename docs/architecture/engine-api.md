@@ -327,7 +327,8 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   the new app against the old engine, unless the app decodes it as optional and lists it in
   `apps/MaxKit/Sources/MaxKit/Resources/optional-response-fields.json`, read from the checkout and
   proven entry by entry by `OptionalResponseFieldsTests`; capability flags on `GET /v1/version`
-  take that path. A response model is never a request body.
+  take that path. A field the app never decodes is listed too, with a check that the row decodes
+  without it (`can_resume` on the messages and activity routes). A response model is never a request body.
   The optional `goal_hierarchy` capability enables goal create and patch requests
   with `parent_id`; a client must omit that field unless the capability is true (including an explicit
   null when detaching). `GoalOut` can add nullable `parent_id` and `previous_status` even for old clients.

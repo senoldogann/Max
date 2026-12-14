@@ -238,7 +238,7 @@ The review accepted option A with changes. What changed from the prototype above
   A second test proves the walk covers the served schema: every object component a response reaches
   must belong to a walked model, or it fails. Removing `ScheduleOut`'s setting fails the guard
   naming its 12 fields.
-- **MaxKit ships the list.** `optional-response-fields.json` ships as `[]`, with
+- **MaxKit ships the list.** `optional-response-fields.json` shipped as `[]` (entries since: see "After merging main"), with
   `OptionalResponseFieldsTests`: each entry needs a row check that decodes the route's own model
   without the field and finds the property nil; an entry without one fails. The gate reads the list
   from the checkout and refuses an entry outside a response.
@@ -250,4 +250,24 @@ The review accepted option A with changes. What changed from the prototype above
   and the approval run events from `api/responses.py` to `api/approval_events.py`.
 
 `openapi.json`, `live-schema.json` and the prompt surface regenerate unchanged by these changes.
+
+## After merging main
+
+Main added defaulted response fields after `stable-20261214`, and the gate read four lines as
+"field added (required)" for the new app with the old engine. Main also added two response models on
+`BaseModel`, `TeachState` (the browser teach routes) and `ActivityItemOut`, and the guard named them;
+both now derive from `ResponseModel`. That made `GET /v1/activity 200[].can_resume` a fifth line (the
+teach routes are new since the tag, so compatible). Each line is now a list entry with its row check;
+nothing else was loosened.
+
+- **`ApprovalDetail.kind`** (task 424), on `GET /v1/approvals`, the decision answer and the
+  `approval_requested` run event. All three decode `details[]` through MaxKit's `ApprovalDetail`,
+  whose `kind` is `decodeIfPresent` and reads nil from an older engine. One check per route decodes
+  a detail without `kind` and finds it nil.
+- **`can_resume`** (task 491), on `MessageFailureOut` (the messages route) and `ActivityItemOut`
+  (`GET /v1/activity`). MaxKit has no property for either: Swift's synthesized decoding ignores the key, so the old engine's answer without it cannot break
+  the app. A field the app never reads is still listed, never excused by the gate: the list stays
+  the one place the claim "the new app tolerates its absence" is made, and the check decodes the row
+  without the key and compares it with the expected value, so a later non-optional `canResume`
+  throws there and fails the entry.
 

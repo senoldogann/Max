@@ -3,7 +3,6 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel
 
 from maxd.activity import (
     ActivityActionKind,
@@ -12,12 +11,13 @@ from maxd.activity import (
     ActivityState,
     ActivityTitleKind,
 )
+from maxd.response_model import ResponseModel
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.store.activity import ActivityStore
 from maxd.store.conversations import EngineTitleKind
 
 
-class ActivityItemOut(BaseModel):
+class ActivityItemOut(ResponseModel):
     """One activity timeline row: what Max did in a run, or is doing.
 
     ``approval_id`` names the approval a waiting or running run asked for

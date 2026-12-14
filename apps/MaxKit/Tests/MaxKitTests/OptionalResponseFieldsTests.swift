@@ -50,8 +50,42 @@ final class OptionalResponseFieldsTests: XCTestCase {
     ///             let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
     ///             return row.someFlag == nil
     ///         }
+    ///
+    /// A field this build never decodes (no property at all) is listed
+    /// too: its check decodes the row without the key and compares it
+    /// with the expected value, so a later non-optional property for the
+    /// field throws here and fails the entry.
     private func rowCheck(_ field: String) -> (() throws -> Bool)? {
         switch field {
+        case "GET /v1/approvals response 200[].details[].kind",
+            "POST /v1/approvals/{approval_id}/decision response 200.details[].kind",
+            "GET /v1/runs/{run_id}/events response 200<approval_requested>.details[].kind":
+            // All three routes decode `details[]` through ApprovalDetail.
+            return {
+                let json = #"{"label":"Command","value":"ls","sensitive":false}"#
+                let row = try JSONDecoder().decode(ApprovalDetail.self, from: Data(json.utf8))
+                return row.label == "Command" && row.value == "ls" && row.kind == nil
+            }
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.can_resume":
+            // MessageFailureOut has no can_resume property: the app never
+            // reads it, so its absence cannot break the row.
+            return {
+                let json = #"{"code":"interrupted","message":"Stopped","error_detail":null}"#
+                let row = try JSONDecoder().decode(MessageFailureOut.self, from: Data(json.utf8))
+                return row == MessageFailureOut(code: .interrupted, message: "Stopped", errorDetail: nil)
+            }
+        case "GET /v1/activity response 200[].can_resume":
+            // ActivityItem has no can_resume property: the app never
+            // reads it, so its absence cannot break the row.
+            return {
+                let json =
+                    #"[{"id":"activity-1","conversation_id":"conversation-1","kind":"chat","#
+                    + #""title":"Title","title_kind":"prompt","detail":"Detail","icon":"chat","#
+                    + #""time":"2026-12-12T10:00:00+00:00","state":"finished","#
+                    + #""engine_title_kind":"literal","actions":["browsed_web"]}]"#
+                let rows = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
+                return rows.count == 1 && rows.first?.id == "activity-1"
+            }
         default:
             return nil
         }

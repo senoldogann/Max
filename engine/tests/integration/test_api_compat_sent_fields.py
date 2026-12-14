@@ -54,9 +54,14 @@ def _with_version(head: JsonObject, model: type[VersionOut], field: str) -> Json
 
 
 def _failures(head: JsonObject, optional: frozenset[str]) -> list[str]:
+    """The gate's failing lines for ``head``, the plant's ``optional``
+    entries on top of the checkout's own list: HEAD's real fields that
+    MaxKit lists (main's ``details[].kind``, ``failure.can_resume``)
+    must not read as the plant's lines."""
     tag = _b.newest_stable_tag()
     baseline, baseline_api = _b.baseline(tag)
-    differences = classify(baseline, head, _b.open_fields(tag), optional, _rb.read().fields)
+    listed = _b.new_app_optional_fields() | optional
+    differences = classify(baseline, head, _b.open_fields(tag), listed, _rb.read().fields)
     head_api = api_version_of(head)
     bumped = head_api is not None and head_api > baseline_api
     return [
