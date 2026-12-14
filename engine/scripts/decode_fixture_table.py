@@ -23,14 +23,8 @@ that way rather than by driving a real run for each one.
 
 from dataclasses import dataclass
 
-
-@dataclass(frozen=True)
-class Route:
-    name: str
-    method: str
-    template: str
-    swift_type: str
-    kind: str
+from decode_fixture_route import SKILL_ROUTES
+from decode_fixture_route import Route as Route
 
 
 def _route(name: str, method: str, template: str, swift_type: str, kind: str) -> Route:
@@ -101,6 +95,7 @@ ROUTES: tuple[Route, ...] = (
         "CreatedRun",
         "json",
     ),
+    *SKILL_ROUTES,
     _route("approvals", "GET", "/v1/approvals", "[Approval]", "json"),
     _route("approval-decision", "POST", "/v1/approvals/{approval_id}/decision", "Approval", "json"),
     _route("goals", "GET", "/v1/goals", "[Goal]", "json"),
@@ -158,6 +153,13 @@ ROUTES: tuple[Route, ...] = (
         "SecretRequest",
         "json",
     ),
+    _route("browser-teach", "GET", "/v1/browser-teach", "BrowserTeachState", "json"),
+    _route("browser-teach-start", "POST", "/v1/browser-teach/start", "BrowserTeachState", "json"),
+    _route("browser-teach-stop", "POST", "/v1/browser-teach/stop", "BrowserTeachState", "json"),
+    _route(
+        "browser-teach-discard", "POST", "/v1/browser-teach/discard", "BrowserTeachState", "json"
+    ),
+    _route("browser-teach-save", "POST", "/v1/browser-teach/save", "BrowserTeachState", "json"),
     _route("settings", "GET", "/v1/settings", "EngineSettingsOut", "json"),
     _route("settings-save", "PUT", "/v1/settings", "EngineSettingsSaved", "json"),
     _route("settings-claude", "PUT", "/v1/settings/claude", "Void", "void"),
@@ -170,6 +172,7 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/goals/{goal_id}"): "the goal list carries every goal the app shows",
     ("GET", "/v1/browser/mode"): "no MaxKit call site reads the browser mode yet",
     ("PUT", "/v1/browser/mode"): "no MaxKit call site sets the browser mode yet",
+    ("POST", "/v1/runs/{run_id}/resume"): "no MaxKit call site resumes a run yet",
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
@@ -259,6 +262,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("approvals", "[].category", _CATEGORIES),
     _slot("approvals", "[].categories[]", _CATEGORIES),
     _slot("approvals", "[].status", ("pending", "allowed", "denied", "expired")),
+    _slot("approvals", "[].details[].kind", ("detail", "command")),
     _slot(
         "approvals",
         "[].icon",
@@ -309,6 +313,23 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
     _slot("memory", ".file", ("soul", "memory")),
+    _slot("browser-teach", ".phase", ("recording", "review", "unsupported")),
+    _slot(
+        "browser-teach",
+        ".issue",
+        (
+            "address",
+            "sensitive",
+            "upload",
+            "popup",
+            "frame",
+            "ambiguous",
+            "limit",
+            "empty",
+            "interrupted",
+        ),
+    ),
+    _slot("browser-teach", ".review[]", ("click", "type", "scroll")),
     _slot("permissions", ".accessibility", ("granted", "denied")),
     _slot("permissions", ".screen_recording", ("granted", "denied")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),

@@ -55,5 +55,6 @@ extension ChatSession {
         lastDictatedDraft = text
         draft = text
         draftIsDictated = text != draftBeforeDictation
+        if draftIsDictated { markRestoredSkillDraftForReview() }
     }
 }

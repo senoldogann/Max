@@ -38,6 +38,10 @@ HANDOFF_KEEP_SECONDS = 600.0
 CLOSE_TIMEOUT_SECONDS = 7.0
 
 
+class BrowserServiceClosed(RuntimeError):
+    """The browser service has already shut down."""
+
+
 class BrowserService:
     def __init__(
         self,
@@ -92,7 +96,7 @@ class BrowserService:
         """
         async with self._lifecycle:
             if self._closed:
-                raise RuntimeError("Max browser service is closed")
+                raise BrowserServiceClosed("Max browser service is closed")
             if mode == MODE_OWNER:
                 await self._pool.session_for(mode).start()
             if self._mode_store is not None:
@@ -168,7 +172,7 @@ class BrowserService:
         """
         async with self._lifecycle:
             if self._closed:
-                raise RuntimeError("Max browser service is closed")
+                raise BrowserServiceClosed("Max browser service is closed")
             for made in self._pool.made():
                 if made.active_run() is not None:
                     await made.start()
@@ -187,10 +191,25 @@ class BrowserService:
         """
         async with self._lifecycle:
             if self._closed:
-                raise RuntimeError("Max browser service is closed")
+                raise BrowserServiceClosed("Max browser service is closed")
             session = self.view(run_id).session
             await session.start()
             return session
+
+    async def open_teach_tab(self) -> tuple[Page, CDPSession]:
+        """A lesson tab in Max's own Chrome, whatever the browser mode.
+
+        It isn't registered with any run or the live-browser selector.
+        Lessons record in Max's managed Chrome only (task 554 merge with
+        the teach feature): never a recorder in the owner's Chrome, and
+        never a tab a detach from the owner's Chrome would strand.
+        """
+        async with self._lifecycle:
+            if self._closed:
+                raise BrowserServiceClosed("Max browser service is closed")
+            session = self._pool.session_for(MODE_OWN)
+            await session.start()
+        return await session.new_teach_page()
 
     async def fill_secret(
         self,
@@ -274,7 +293,7 @@ class BrowserService:
         """The browser CDP session of Max's own Chrome, started on demand."""
         async with self._lifecycle:
             if self._closed:
-                raise RuntimeError("Max browser service is closed")
+                raise BrowserServiceClosed("Max browser service is closed")
             session = self._pool.session_for(MODE_OWN)
         return await session.browser_cdp()
 

@@ -1,6 +1,7 @@
 """The constructed pieces the app factory and the routes share."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from maxd.agent.tools.mcp_server import LocalMcp
@@ -8,10 +9,12 @@ from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.run_launch import RunLauncher
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.service import BrowserService
+from maxd.browser.teach_service import TeachService
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import DesktopLiveHub
 from maxd.live.handoff import OwnerControl
 from maxd.memory import MemoryFiles
+from maxd.memory.writer import MemoryWriter
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.run_watchers import RunWatchers
@@ -29,6 +32,7 @@ class EngineParts:
     live_hub: BrowserLiveHub
     desktop: DesktopLiveHub
     files: MemoryFiles
+    memory_writer: MemoryWriter
     token_store: DeviceTokenStore
     conversation_store: ConversationStore
     run_store: RunStore
@@ -50,3 +54,8 @@ class EngineParts:
     owner_control: OwnerControl
     #: Who holds each run's event stream; the push notifier reads it.
     run_watchers: RunWatchers
+    teach: TeachService
+    teach_enabled: bool
+    #: Called with a deleted chat's id, so its shell jobs die with it
+    #: (review-424-r3). None when no shell tools are wired (tests).
+    chat_deleted: Callable[[str], Awaitable[None]] | None = None

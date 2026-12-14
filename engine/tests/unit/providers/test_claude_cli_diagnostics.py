@@ -1,6 +1,7 @@
 """Offline diagnostics through a fake, local Claude executable."""
 
 import asyncio
+import json
 import shlex
 from pathlib import Path
 
@@ -12,9 +13,11 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_logging import JsonFormatter
+from maxd.json_types import JsonObject
 from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import ChatMessage, Done, Error, ProviderEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
+from maxd.providers.user_input import skill_user_input
 from support.gates import FullAutoGate
 
 _TOKEN = "private-fixture-mcp-token"
@@ -27,7 +30,7 @@ def _fake_run(tmp_path: Path, script: str) -> list[ProviderEvent]:
 
 
 def _fake_run_with(
-    tmp_path: Path, script: str, connection: McpConnection | None
+    tmp_path: Path, script: str, connection: McpConnection | None, *, prompt: str = "hello"
 ) -> list[ProviderEvent]:
     executable = tmp_path / "fake-claude"
     executable.write_text("#!/bin/sh\ncat >/dev/null\n" + script, encoding="utf-8")
@@ -38,7 +41,7 @@ def _fake_run_with(
         return [
             event
             async for event in provider.stream(
-                [ChatMessage("user", "hello")], "", connection, CLI_DEFAULT
+                [ChatMessage("user", prompt)], "", connection, CLI_DEFAULT
             )
         ]
 
@@ -153,3 +156,71 @@ def test_only_runs_whose_access_allows_it_can_search_the_web(
     [event] = _fake_run_with(tmp_path, _PRINT_TOOLS, connection)
     assert isinstance(event, Error)
     assert f"tools=[{tools}]" in event.message
+
+
+def test_skill_proposal_arguments_are_never_emitted_in_tool_events(tmp_path: Path) -> None:
+    """Task 236: proposal input belongs to MCP review, not the public run event."""
+    tool: JsonObject = {
+        "type": "tool_use",
+        "id": "skill",
+        "name": "mcp__max__skill_propose",
+        "input": {"instructions": "fixture private proposal instructions"},
+    }
+    frames: list[JsonObject] = [
+        {
+            "type": "stream_event",
+            "event": {"type": "content_block_start", "content_block": {**tool, "input": {}}},
+        },
+        {
+            "type": "stream_event",
+            "event": {
+                "type": "content_block_delta",
+                "delta": {
+                    "type": "input_json_delta",
+                    "partial_json": '{"instructions":"fixture private proposal instructions"}',
+                },
+            },
+        },
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    tool,
+                    {
+                        "type": "tool_use",
+                        "id": "other",
+                        "name": "mcp__max__browser_navigate",
+                        "input": {"url": "https://example.test/"},
+                    },
+                ]
+            },
+        },
+        {"type": "result", "is_error": False, "usage": {}},
+    ]
+    script = "cat <<'EOF'\n" + "\n".join(map(json.dumps, frames)) + "\nEOF\n"
+    assert _fake_run(tmp_path, script) == [
+        ToolCall("skill", "skill_propose"),
+        ToolCall("other", "browser_navigate", '{"url": "https://example.test/"}'),
+        Usage(0, 0),
+        Done(),
+    ]
+
+
+@pytest.mark.parametrize(
+    "script",
+    (
+        "cat <<'EOF'\nfixture private instructions\nEOF\n",
+        "printf 'fixture private instructions' >&2\nexit 3\n",
+    ),
+)
+def test_skill_input_error_never_echoes_a_private_diagnostic(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, script: str
+) -> None:
+    prompt = skill_user_input("fixture private instructions", "")
+    [event] = _fake_run_with(tmp_path, script, None, prompt=prompt)
+    assert isinstance(event, Error)
+    assert "fixture private instructions" not in event.message
+    assert all(
+        "fixture private instructions" not in JsonFormatter().format(record)
+        for record in caplog.records
+    )
