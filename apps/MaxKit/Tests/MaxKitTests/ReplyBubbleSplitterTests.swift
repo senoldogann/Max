@@ -62,7 +62,7 @@ final class ReplyBubbleSplitterTests: XCTestCase {
     }
 
     func testManyParagraphsBecomeAtMostThreeBubbles() {
-        let text = (0..<12).map { paragraph(40, "p\($0)") }.joined(separator: "\n\n")
+        let text = (0..<12).map { paragraph(60, "p\($0)") }.joined(separator: "\n\n")
         XCTAssertGreaterThan(text.count, 1800)
         let parts = ReplyBubbleSplitter.split(text, budget: 600)
         XCTAssertEqual(parts.count, 3)
