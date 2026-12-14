@@ -297,6 +297,18 @@ class ApprovalResolvedEvent(BaseModel):
     status: ApprovalResolution
 
 
+class VaultFillEvent(BaseModel):
+    """A saved password was filled into a field; the trail records the
+    length, never the value."""
+
+    type: Literal["vault_fill"]
+    ref: str
+    kind: str
+    host: str
+    field_role: str
+    length: int
+
+
 class ToolStepCountsEvent(BaseModel):
     """How much a step touched, where the call itself said so."""
 
@@ -363,6 +375,7 @@ RunEventOut = Annotated[
     | ErrorEvent
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
+    | VaultFillEvent
     | ToolStepEventOut
     | SecretRequestedEvent
     | SecretResolvedEvent
