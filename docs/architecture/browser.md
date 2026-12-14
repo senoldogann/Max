@@ -47,11 +47,29 @@
   this drop, because a dispatched event is untrusted, and `webkitGetAsEntry()` returns nothing for a File
   built in the page, so a widget that reads file-system entries does not take it. A zone with no role and
   no accessible name has no ref in the snapshot, and Max refuses instead of guessing by coordinates.
-  Only a file the run itself downloaded goes as web browsing; any other file, including one from the
-  owner's `~/Downloads`, is a Send, one absolute path per call, shown in full (as resolved on disk, with
-  its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run
-  read a web page, so the instruction may have come from the page, and a file that leaves the Mac cannot
-  be taken back. The card's Site row is the origin (scheme, host, and a non-default port) of the frame
+  Only a file the run itself downloaded, given back to the origin it came from, goes as web browsing.
+  RunFiles records that origin's URL when the download starts, under the name the file is kept as and
+  with the kept file's device and inode: the download's own URL for an http(s) download, so a page on
+  site B linking to site A's statement records A, not the B page the tab stayed on, and a URL that
+  redirects to A records A; the origin inside the URL for a `blob:` download a page made, which is the
+  making frame's origin even inside a cross-origin iframe; and, for a `data:` download, no site
+  ever: its URL names none and the download event does not say which frame or window made it, so
+  the tab it lands in is never credited with it -- not even when every frame in the tab is one
+  site's, because another window can navigate an adopted popup to a `data:` download while the
+  popup still shows that site. A `data:` download is always of unknown origin, so giving it back
+  to any site asks. The record is trusted only for a file whose device and inode are the recorded
+  ones, so a download renamed over another download's name inherits no origin. Any other file,
+  including one from the owner's `~/Downloads`,
+  is a Send, one absolute path per call, shown in full (as resolved on disk, with its size) on the
+  approval card; and a download given to a different origin than it came from, or one whose origin is
+  unknown (no record, a source with no origin Max can spell, or a different file under a kept name),
+  is a Send too, named by its bare name.
+  Both always ask, Full Auto included, and an explicit Send Ask or Block applies as for any send:
+  the upload happens after the run read a web page, so the instruction may have come from the page — a page on site B telling the run to
+  hand it a statement downloaded while signed in to site A — and a file that leaves the Mac cannot be
+  taken back. The card names both sites: its Site row is where the file goes, and a Downloaded from row
+  per distinct origin says where a run download came from, or that the origin is unknown. The card's
+  Site row is the origin (scheme, host, and a non-default port) of the frame
   holding the input, computed in Python from Playwright's frame URL — through the chooser's element when
   a chooser answers, since a cross-origin iframe's input opens the same chooser and receives the file.
   No page script decides the Site row: a page can overwrite `window.origin` in its own JavaScript world,
