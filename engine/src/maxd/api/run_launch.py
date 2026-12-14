@@ -60,6 +60,7 @@ from maxd.store.chat_queue import (
     finish_chat_message,
     waiting_chats,
 )
+from maxd.store.goals import ScheduleStore
 from maxd.store.history import read_history_summary, store_history_summary
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
@@ -121,7 +122,10 @@ class RunLauncher:
         )
         self._watchdogs = RunWatchdogs(limits, self._end)
         self._scheduled = ScheduledQueue(
-            limits.scheduled_concurrency, self._launch_scheduled, self._paused
+            limits.scheduled_concurrency,
+            self._launch_scheduled,
+            self._paused,
+            self._scheduler_held,
         )
         self._closing = False
         self._stopping_all = 0
@@ -142,6 +146,19 @@ class RunLauncher:
 
     def _paused(self) -> bool:
         return self._closing or self._stopping_all > 0
+
+    def _scheduler_held(self) -> bool:
+        """Whether the scheduler-wide hold is on, read fresh on every call.
+
+        A read that fails counts as held, as in the scheduler: starting work
+        the owner paused is worse than waiting for the next advance (review
+        400, item 1).
+        """
+        try:
+            return ScheduleStore(self.settings.database_path).scheduler_hold().paused
+        except Exception:
+            logger.exception("scheduler_hold_unavailable")
+            return True
 
     def _task_done(self, run: Run, task: asyncio.Task[None]) -> None:
         shutdown_cancelled = task in self._shutdown_cancelled
@@ -293,9 +310,9 @@ class RunLauncher:
         waiting message of a chat it had not reached, and the messages
         still waiting started after the restart, against the owner's
         Stop everything. The clients do not retry this request (the Mac
-        menu bar shows the error and refreshes its list; the iPhone has
-        no stop-everything caller), so the remaining stops finish here
-        and ``close`` waits for them. Cancelling abandons only the
+        menu bar shows the error and refreshes its list; the iPhone's
+        Stop everything card shows the failed count), so the remaining
+        stops finish here and ``close`` waits for them. Cancelling abandons only the
         answer: a stop that fails afterwards is logged and nobody gets
         its error, and messages accepted after the snapshot start once
         the stops have finished, as after an uncancelled stop everything.
@@ -657,7 +674,13 @@ class RunLauncher:
         # is ended here, never claimed.
         self._end_held_waiting(conversation_id)
         path = self.settings.database_path
-        while (run := claim_next_chat_message(path, conversation_id)) is not None:
+        # A scheduled row waiting in its home chat stays queued while the
+        # hold is on; releasing it resumes the chat (the hold route calls
+        # ``resume_queue``), so the row is held, never lost (review 400).
+        held = self._scheduler_held()
+        while (
+            run := claim_next_chat_message(path, conversation_id, include_scheduled=not held)
+        ) is not None:
             try:
                 self._start_claimed(run)
             except QueuedStartFailed as error:
@@ -844,6 +867,12 @@ class RunLauncher:
 
     def _launch_scheduled(self, due: DueSlot) -> str | None:
         schedule = due.schedule
+        if self._scheduler_held():
+            # The hold was set after this slot left the queue: start nothing.
+            # No row is stored, so the slot is not consumed and the next
+            # tick after the hold lifts fires it (review 400, item 1).
+            logger.info("schedule_held", extra={"schedule_id": schedule.id})
+            return None
         if slot_too_late(schedule.kind, due.at, self._now()):
             # A cron slot this late is dropped (due_slots already
             # filters it; a slot that waited in the queue past the

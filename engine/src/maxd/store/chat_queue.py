@@ -170,13 +170,21 @@ def message_id_taken(path: Path, message_id: str | None) -> bool:
     return row is not None
 
 
-def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
+def claim_next_chat_message(
+    path: Path, conversation_id: str, *, include_scheduled: bool = True
+) -> Run | None:
     """Only the oldest waiting record may claim an idle chat.
 
     An owner message takes the chat's current approval mode; a
     scheduled run queued in its home chat keeps the schedule's own
     mode, whatever the chat's mode is (task 566).
+
+    ``include_scheduled`` is false while the scheduler-wide hold is on:
+    a scheduled row then stays queued for the next advance after the
+    hold lifts, instead of starting under it (task 448). Owner messages
+    are claimed either way: the hold pauses schedules, not chats.
     """
+    scheduled_filter = "" if include_scheduled else " AND schedule_id IS NULL"
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         row = cast(
@@ -187,7 +195,8 @@ def claim_next_chat_message(path: Path, conversation_id: str) -> Run | None:
                 " ELSE (SELECT approval_mode FROM conversations"
                 " WHERE id = runs.conversation_id) END"
                 " WHERE rowid = (SELECT rowid FROM runs WHERE conversation_id = ?"
-                f" AND status = 'queued' AND {_QUEUE_OWNER} ORDER BY rowid LIMIT 1)"
+                f" AND status = 'queued' AND {_QUEUE_OWNER}{scheduled_filter}"
+                " ORDER BY rowid LIMIT 1)"
                 " AND NOT EXISTS (SELECT 1 FROM runs AS running"
                 " WHERE running.conversation_id = runs.conversation_id"
                 " AND running.status = 'running')"

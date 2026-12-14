@@ -34,7 +34,11 @@
   chats keep a null pointer, with no backfill, and get a dedicated home on their next run. A
   scheduled run's user turn is stored with `kind = scheduled_event`, exposed as the message's
   open `kind` field under the `schedule_home_chat` version feature, as is the schedule's optional
-  `conversation_id`; API stays 3. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  `conversation_id`; API stays 3. A scheduler-wide hold, `GET` and `PUT /v1/schedules/hold`, pauses every schedule at once and
+  survives a restart: while it is on the scheduler starts nothing, built-in checks included, and each
+  schedule keeps its own on/off state. Releasing it fires only the latest missed slot, like a wake.
+  A hold that cannot be read counts as on (the tick is logged) rather than starting work the owner
+  paused. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its
   cron, time zone or kind, spends every slot up to that moment, so the first slot after the change is the first

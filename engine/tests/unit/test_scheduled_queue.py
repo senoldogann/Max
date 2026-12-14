@@ -65,7 +65,7 @@ def test_replay_binding_belongs_to_the_original_claim_only(tmp_path: Path) -> No
     initialize_database(db)
     due = _scheduled(db).due
     assert due is not None
-    queue = ScheduledQueue(2, lambda _due: None, lambda: False)
+    queue = ScheduledQueue(2, lambda _due: None, lambda: False, lambda: False)
     queue.track("original", due)
     queue.track("recovered")
     assert queue.take_due("recovered") is None

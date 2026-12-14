@@ -76,7 +76,7 @@ def _fail_first_claim(monkeypatch: pytest.MonkeyPatch, error: Exception) -> list
     calls: list[str] = []
     original = run_launch.claim_next_chat_message
 
-    def claim(path: Path, conversation_id: str) -> Run | None:
+    def claim(path: Path, conversation_id: str, *, include_scheduled: bool) -> Run | None:
         calls.append(conversation_id)
         if len(calls) == 1:
             raise error
