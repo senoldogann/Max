@@ -138,7 +138,8 @@ exit 3
     [
         (
             McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True),
-            "WebSearch,ToolSearch",
+            # A run that may search may also start sub-agents (task 547).
+            "WebSearch,Agent,ToolSearch",
         ),
         # A run with Max's tools but no web search still gets ToolSearch, so its
         # rarely used definitions stay deferred (task 343).
