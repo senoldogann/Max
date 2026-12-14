@@ -235,6 +235,15 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   "Open browser" `surfaceMuted` capsule that opens the full browser sheet on the same shared stream. The card shows only while the run is active
   or waiting on the owner, and goes away when the reply pops in; a run from another chat never shows its card here.
   The card has no animated transitions, and VoiceOver reads its header as "Browser, \<step\>".
+- **Result cards:** a reply that lists products or other results draws them under its text. Two or more
+  cards sit side by side in one horizontal row: a picture on top (the card's image, or the site's initial on
+  `surfaceMuted` until the engine sends one), the title at most two lines in `rowTitle`, the price under it,
+  and the site name in `caption`; the card keeps the bubble's fill and a hairline `controlStroke` outline. The
+  next card peeks past the trailing edge, the phone settles on one card when the drag ends, and the Mac shows
+  a chrome circle arrow at each side on hover and scrolls with the trackpad. A single card keeps the full-width
+  row: a 64 pt letter tile, the title, the site, the price and a chevron. Every card is one button that opens
+  its link in the system browser; the row announces "Cards, N" and VoiceOver reads each card as title, site,
+  price, "Open browser". The row's identifiers are `chat-cards-row` and `chat-card-<index>`.
 - **Drawer (menu):** slides in from the left, with the chat at the right edge. Title = assistant name
   (22 semibold, `profileName`), 16 pt below the status bar; the five tabs as 40 pt rows in a 44 pt touch target
   under "TABS", the current one in a `surfaceMuted` capsule that overhangs the row content by 10 pt on both sides

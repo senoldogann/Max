@@ -1,22 +1,64 @@
 import SwiftUI
 
-/// The result cards under a reply: one tappable row per card.
+/// The result cards under a reply (`docs/design.md`, "Result cards").
 ///
-/// A card is one button. A tap opens the link in the system browser; Max never
-/// opens a WebView. A card without an image draws a letter tile, so the list
-/// never has a hole in it.
+/// One card keeps the full-width row v1 drew: a letter tile, the title, the
+/// site, the price and a chevron. Two or more cards draw side by side in one
+/// horizontal row, so a product list is scanned in place instead of stacking
+/// to the end of the screen; the next card peeks at the edge. The iPhone
+/// snaps to a card; the Mac shows arrows on hover and scrolls with the
+/// trackpad. A card is one button that opens its link in the system browser;
+/// Max never opens a WebView.
 public struct CardsBlock: View {
     private let list: CardList
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The card width follows the body type size, so a card grows with
+    /// Dynamic Type instead of clipping its title.
+    @ScaledMetric(relativeTo: .body) private var scaledCardWidth: CGFloat = CardRowMetrics.width
+    /// The sideways row's width, so a card at the largest type sizes stops
+    /// growing at the phone's edge instead of running past it.
+    @State private var rowWidth: CGFloat = 0
+    /// The card the sideways row has scrolled to, for the Mac arrows.
+    @State private var position: String?
+    #if os(macOS)
+        @State private var hovering = false
+        /// Whether the row sits at either end, so an arrow never promises a
+        /// scroll the content has no room for.
+        @State private var atStart = true
+        @State private var atEnd = false
+    #endif
 
     public init(_ list: CardList) {
         self.list = list
     }
 
+    private var look: CardRowLook {
+        CardRowLook(cardCount: list.cards.count)
+    }
+
+    /// The scaled width, capped to the row: at accessibility sizes the phone
+    /// shows one whole card rather than a card cut off by its own row.
+    private var cardWidth: CGFloat {
+        guard rowWidth > 0 else { return scaledCardWidth }
+        return min(scaledCardWidth, rowWidth)
+    }
+
     public var body: some View {
+        switch look {
+        case .singleRow:
+            singleRow
+        case .slider:
+            slider
+        }
+    }
+
+    // MARK: - One card: the v1 full-width row
+
+    private var singleRow: some View {
         LazyVStack(spacing: 8) {
-            ForEach(list.cards) { card in
+            ForEach(Array(list.cards.enumerated()), id: \.element.id) { index, card in
                 Button {
                     openURL(card.url)
                 } label: {
@@ -25,9 +67,11 @@ public struct CardsBlock: View {
                 .buttonStyle(.plain)
                 // A button is already one element; its label replaces the
                 // row's texts, so VoiceOver stops once per card.
-                .accessibilityLabel(spoken(card))
+                .accessibilityLabel(Text(spoken(card)))
+                .accessibilityIdentifier("chat-card-\(index)")
             }
         }
+        .cardRowContainer(label: containerLabel)
     }
 
     private func row(_ card: RichCard) -> some View {
@@ -58,19 +102,15 @@ public struct CardsBlock: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            MaxTheme.ColorToken.assistantBubble.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
+        .background(cardFill, in: cardShape)
         // The bubble behind the card uses the same fill, so a hairline outline
         // is what shows where one card ends and the next begins.
-        .overlay(
-            RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
+        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
+        .contentShape(cardShape)
     }
 
+    /// The v1 letter tile: the site's initial until the card carries an image
+    /// (the engine writes no media id yet, `docs/rich-replies.md`).
     private func tile(_ card: RichCard) -> some View {
         RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
             .fill(MaxTheme.ColorToken.assistantBubble.color)
@@ -89,13 +129,185 @@ public struct CardsBlock: View {
 
     private var tileSize: CGFloat {
         #if os(macOS)
-        72
+            72
         #else
-        64
+            64
         #endif
     }
 
-    /// Title, subtitle, price, then where the tap goes, so no card is silent.
+    // MARK: - Two or more: the sideways row
+
+    private var slider: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: CardRowMetrics.spacing) {
+                ForEach(Array(list.cards.enumerated()), id: \.element.id) { index, card in
+                    Button {
+                        openURL(card.url)
+                    } label: {
+                        face(card)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(spoken(card)))
+                    .accessibilityIdentifier("chat-card-\(index)")
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: $position, anchor: .leading)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in
+            rowWidth = width
+        }
+        #if os(iOS)
+            // The phone settles on one card, with the next peeking past its
+            // edge; a hard flick never leaves a card cut in half.
+            .scrollTargetBehavior(.viewAligned)
+        #endif
+        #if os(macOS)
+            .onHover { hovering = $0 }
+            .onScrollGeometryChange(for: CardRowScroll.self, of: CardRowScroll.init) { _, edge in
+                atStart = edge.atStart
+                atEnd = edge.atEnd
+            }
+            .overlay(alignment: .leading) {
+                arrow(.back, label: previousLabel, enabled: canStepBack, step: -1)
+                    .padding(.leading, 4)
+            }
+            .overlay(alignment: .trailing) {
+                arrow(.disclosure, label: nextLabel, enabled: canStepForward, step: 1)
+                    .padding(.trailing, 4)
+            }
+            // The arrows are real buttons in the key loop; the row itself
+            // also answers the arrow keys while it has focus.
+            .focusable()
+            .onKeyPress(.leftArrow) {
+                scroll(by: -1)
+                return .handled
+            }
+            .onKeyPress(.rightArrow) {
+                scroll(by: 1)
+                return .handled
+            }
+        #endif
+        .cardRowContainer(label: containerLabel)
+    }
+
+    /// One card of the sideways row: the picture on top, then the title at
+    /// most two lines, the price and the site name.
+    private func face(_ card: RichCard) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            picture(card)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(card.title)
+                    .font(MaxTheme.TextStyle.rowTitle.font)
+                    .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)
+                    .lineLimit(2, reservesSpace: true)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                // A blank line keeps every card in the row the same height,
+                // so one card without a price never makes the row ragged.
+                Text(card.price.isEmpty ? " " : card.price)
+                    .font(MaxTheme.TextStyle.rowTitle.font)
+                    .monospacedDigit()
+                    .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)
+                    .lineLimit(1)
+                Text(card.subtitle.isEmpty ? " " : card.subtitle)
+                    .font(MaxTheme.TextStyle.caption.font)
+                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                    .lineLimit(1)
+            }
+            .padding(CardRowMetrics.textInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: cardWidth, alignment: .leading)
+        .background(cardFill, in: cardShape)
+        .clipShape(cardShape)
+        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
+        .contentShape(cardShape)
+    }
+
+    /// The picture area. The engine keeps a card's image as a media id, and
+    /// no card carries one yet (`docs/rich-replies.md`); until then the site's
+    /// initial on `surfaceMuted` is the picture, not a hole in the card.
+    private func picture(_ card: RichCard) -> some View {
+        ZStack {
+            Rectangle()
+                .fill(MaxTheme.ColorToken.surfaceMuted.color)
+            Text(card.initial)
+                .font(MaxTheme.TextStyle.cardTitle.font)
+                .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+        }
+        .frame(height: cardWidth * CardRowMetrics.pictureRatio)
+        .accessibilityHidden(true)
+    }
+
+    private var cardFill: Color {
+        MaxTheme.ColorToken.assistantBubble.color
+    }
+
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+    }
+
+    // MARK: - The Mac's arrows
+
+    #if os(macOS)
+        /// The card at the row's leading edge, for a one-card step.
+        private var leadingIndex: Int {
+            guard let position,
+                let index = list.cards.firstIndex(where: { $0.id == position })
+            else { return 0 }
+            return index
+        }
+
+        private var canStepBack: Bool { !atStart }
+
+        private var canStepForward: Bool { !atEnd }
+
+        /// Moves the row one card, with no motion under Reduce Motion.
+        private func scroll(by step: Int) {
+            guard !list.cards.isEmpty else { return }
+            let target = min(max(leadingIndex + step, 0), list.cards.count - 1)
+            let id = list.cards[target].id
+            guard id != position else { return }
+            if reduceMotion {
+                position = id
+            } else {
+                withAnimation(.easeOut(duration: 0.2)) { position = id }
+            }
+        }
+
+        private func arrow(
+            _ icon: MaxIcon, label: String, enabled: Bool, step: Int
+        ) -> some View {
+            CardArrowButton(
+                icon: icon,
+                label: label,
+                enabled: enabled,
+                hovering: hovering
+            ) {
+                scroll(by: step)
+            }
+        }
+    #endif
+
+    // MARK: - Spoken text
+
+    private var containerLabel: String {
+        String(localized: "Cards, \(list.cards.count)", bundle: .module)
+    }
+
+    #if os(macOS)
+        private var previousLabel: String {
+            String(localized: "Previous card", bundle: .module)
+        }
+
+        private var nextLabel: String {
+            String(localized: "Next card", bundle: .module)
+        }
+    #endif
+
+    /// Title, site, price, then where the tap goes, so no card is silent.
     private func spoken(_ card: RichCard) -> String {
         var parts = [card.title]
         if !card.subtitle.isEmpty { parts.append(card.subtitle) }
@@ -104,3 +316,75 @@ public struct CardsBlock: View {
         return parts.joined(separator: ", ")
     }
 }
+
+/// The sideways row's measurements. The card width is the `@ScaledMetric`
+/// base, so the row follows Dynamic Type; the rest is fixed on purpose.
+enum CardRowMetrics {
+    #if os(macOS)
+        static let width: CGFloat = 196
+    #else
+        static let width: CGFloat = 172
+    #endif
+    static let spacing: CGFloat = 12
+    static let textInset: CGFloat = 12
+    /// Picture height against the card width.
+    static let pictureRatio: CGFloat = 0.66
+}
+
+/// The row is one container in VoiceOver that says how many cards follow,
+/// and one identifier a UI test finds it by.
+private extension View {
+    func cardRowContainer(label: String) -> some View {
+        accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(label))
+            .accessibilityIdentifier("chat-cards-row")
+    }
+}
+
+#if os(macOS)
+    /// The sideways row's scroll edges: an arrow is enabled only while the
+    /// content has more to show in that direction.
+    private struct CardRowScroll: Equatable {
+        let atStart: Bool
+        let atEnd: Bool
+
+        init(_ geometry: ScrollGeometry) {
+            let maxOffset = max(0, geometry.contentSize.width - geometry.containerSize.width)
+            atStart = geometry.contentOffset.x <= 1
+            atEnd = geometry.contentOffset.x >= maxOffset - 1
+        }
+    }
+
+    /// The Mac's sideways-row arrow: a chrome circle that shows while the row
+    /// is hovered or the arrow itself is focused, so the keyboard reveals it
+    /// too. Disabled at either end, dimmed rather than gone.
+    private struct CardArrowButton: View {
+        let icon: MaxIcon
+        let label: String
+        let enabled: Bool
+        let hovering: Bool
+        let action: () -> Void
+
+        @FocusState private var focused: Bool
+
+        var body: some View {
+            Button(action: action) {
+                icon.view(size: 20)
+                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                    .frame(
+                        width: MaxTheme.Spacing.chromeButtonSize,
+                        height: MaxTheme.Spacing.chromeButtonSize
+                    )
+                    .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(MaxPressedOpacityStyle())
+            .disabled(!enabled)
+            .focused($focused)
+            .opacity(hovering || focused ? (enabled ? 1 : 0.4) : 0)
+            .allowsHitTesting(hovering || focused)
+            .accessibilityLabel(Text(label))
+            .help(Text(label))
+        }
+    }
+#endif
