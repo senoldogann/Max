@@ -9,17 +9,21 @@ NAME = re.compile(
     r"reply-timing-(mac|ios)-(short|approval|browser|long)-(bottom|above)-[123]"
     r"-(normal-motion|reduce-motion)\.json\Z"
 )
+# xcresulttool appends "_<index>_<UUID>" to a suggested attachment name.
+EXPORT_SUFFIX = re.compile(r"_\d+_[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}(?=\.json\Z)")
 
 
 def export(source: Path, destination: Path) -> int:
     manifest = json.loads((source / "manifest.json").read_text(encoding="utf-8"))
     destination.mkdir(parents=True, exist_ok=True)
     count = 0
-    for test in manifest.get("tests", []):
+    # `xcresulttool export attachments` writes a list with one entry per test.
+    for test in manifest:
         for attachment in test.get("attachments", []):
             name = attachment.get("suggestedHumanReadableName", "")
             if not name.endswith(".json"):
                 name += ".json"
+            name = EXPORT_SUFFIX.sub("", name)
             if not NAME.fullmatch(name):
                 continue
             exported_name = attachment["exportedFileName"]
