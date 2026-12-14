@@ -9,15 +9,16 @@ queries and page text never enter a step: every extractor in
 drops everything else.
 
 The kind set is closed and has no catch-all. ``TOOL_STEP_TOOLS`` classifies
-every tool the engine registers, plus ``web_search``, the Claude CLI's own
-search, and ``subagent``, its sub-agent start (task 547); neither reaches
-the MCP server, so both are built from the stream's tool call instead. A
-tool mapped to ``None`` is part of the answer itself (cards, a question),
-the same reading ``activity/actions.py`` gives it, so it records no step; a
-tool missing from the table is a bug the unit test fails on, so a new tool
-has to choose its kind. Kinds no tool uses yet (``file_move``,
-``command_run`` and the rest) are the spec's closed set, named now so the
-apps can word them before the tools land.
+every tool the engine registers (``web_search`` is Max's own tool since
+task 351, recorded like any other), plus ``subagent``, the Claude CLI's
+sub-agent start (task 547), which never reaches the MCP server, so its step
+is built from the stream's tool call instead. A tool mapped to ``None`` is
+part of the answer itself (cards, a question), the same reading
+``activity/actions.py`` gives it, so it records no step; a tool missing from
+the table is a bug the unit test fails on, so a new tool has to choose its
+kind. Kinds no tool uses yet (``file_move``, ``command_run`` and the rest)
+are the spec's closed set, named now so the apps can word them before the
+tools land.
 """
 
 from contextvars import ContextVar
@@ -257,14 +258,14 @@ def stream_step(
 ) -> ToolStepEvent:
     """The step for a call the CLI runs itself, built from the stream's tool call.
 
-    Its own search and a sub-agent start never reach the MCP server, so the
-    outcome is ``unknown`` and the duration ``None``; the query or the
-    sub-agent's instructions never enter it. ``agent`` is the agent that made
-    the call: for a start, the one that started the sub-agent.
+    Only a sub-agent start (``tool`` is ``subagent``) is one: it never reaches
+    the MCP server, so the outcome is ``unknown`` and the duration ``None``; the
+    sub-agent's instructions never enter it. ``agent`` is the agent that
+    started the sub-agent.
     """
     return ToolStepEvent(
         call_id=call_id,
-        kind="subagent_start" if tool == "subagent" else "web_search",
+        kind="subagent_start",
         tool=tool,
         target=None,
         outcome="unknown",
@@ -274,11 +275,6 @@ def stream_step(
         agent=agent,
         depth=depth,
     )
-
-
-def web_search_step(call_id: str, started_at: str) -> ToolStepEvent:
-    """The main agent's step for the CLI's own search (see ``stream_step``)."""
-    return stream_step(call_id, "web_search", started_at)
 
 
 def tool_step_to_dict(event: ToolStepEvent) -> JsonObject:

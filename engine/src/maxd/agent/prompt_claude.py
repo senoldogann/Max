@@ -1,8 +1,7 @@
-"""Prompt rules for the Claude CLI's own built-in tools: its web search and its sub-agents.
+"""The prompt rule for the Claude CLI's own sub-agents (task 547).
 
-Only the claude-subscription base prompt carries them; a provider without these tools
-searches in the browser instead (see :mod:`maxd.agent.prompt`). Moved out of ``prompt``
-when the sub-agent rule joined it (task 547), to keep that module under 400 lines.
+Only the claude-subscription base prompt carries it; no other provider has sub-agents
+(see :mod:`maxd.agent.prompt`). Kept out of ``prompt`` to keep that module under 400 lines.
 
 The one sub-agent type Max's runs may start, ``max-worker``, is defined here too: a CLI
 sub-agent runs on its definition's prompt, never on Max's, so that prompt carries the
@@ -43,12 +42,11 @@ You cannot show cards, ask the owner or request a secret; when you need one, say
     + rules.VERIFY_REPORT_RULE
 )
 
-#: The search line, then when to start sub-agents. A run under a Block on Web browsing
-#: has neither tool, so the sub-agent line is conditional on the tool list. The approval
-#: gate needs no reminder, since it holds for a sub-agent's calls exactly as for Max's own.
-CLAUDE_TOOL_RULES = f"""\
-- For web research, use your WebSearch tool, not a search engine in the browser. Open the
-  primary source in the browser when you need more than the results show or must act on the page.
+#: When to start sub-agents. A run without the Agent tool (the memory tidy run, a skill
+#: run) is told nothing it cannot do, so the line is conditional on the tool list. The
+#: approval gate needs no reminder, since it holds for a sub-agent's calls exactly as for
+#: Max's own.
+SUB_AGENT_RULE = f"""\
 - If your tool list has the Agent tool, hand long parts of a task that do not depend on each
   other to sub-agents, at most 3 at once; do short or step-by-step work yourself. Start each
   with subagent_type "{SUB_AGENT_TYPE}", the only type you may use, and tell it all it needs.

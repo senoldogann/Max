@@ -26,7 +26,6 @@ from maxd.providers.claude_cli.parse import (
     MCP_WAIT_MS,
     MINIMUM_CLAUDE_VERSION,
     SUBAGENT_TOOL,
-    WEB_SEARCH_TOOL,
     ReplyStream,
     build_command,
     format_cli_version,
@@ -84,11 +83,11 @@ def _diagnostic(text: str, mcp: McpConnection | None) -> str:
 
 
 def built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
-    """The CLI's own tools a run may use: web search and sub-agents (task 547), only for
-    a run whose tool access allows web search. A sub-agent inherits the run's tools, so
-    it could search too; the memory tidy run and a run under a Block on Web browsing get
-    neither. A tool-free text job has no access at all, so it gets none."""
-    return (WEB_SEARCH_TOOL, SUBAGENT_TOOL) if mcp is not None and mcp.web_search else ()
+    """The CLI's own tools a run may use besides ``ToolSearch``: sub-agents (task 547),
+    only for a run whose tool access offers them (a chat or scheduled run). A sub-agent
+    inherits the run's tools; the memory tidy run and a skill run get none, and a
+    tool-free text job has no access at all."""
+    return (SUBAGENT_TOOL,) if mcp is not None and mcp.sub_agents else ()
 
 
 def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
@@ -203,9 +202,9 @@ class ClaudeSubscriptionProvider:
                 self._executable,
                 prompt_file,
                 mcp.url if mcp else None,
-                built_in_tools(mcp),
                 choice,
                 prompt.stream_json,
+                built_in_tools=built_in_tools(mcp),
             )
             process = await asyncio.create_subprocess_exec(
                 *command,

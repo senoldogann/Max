@@ -149,8 +149,6 @@ def _start_memory_maintenance(
     tidy = RunToolAccess(
         f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}",
         memory.mcp.tokens,
-        web_search=False,
-        policy=PolicyStore(settings.database_path),
     )
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
@@ -199,9 +197,8 @@ def _build_launcher(
         RunToolAccess(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
             mcp.tokens,
-            web_search=True,
-            policy=PolicyStore(settings.database_path),
             scheduled_actions=mcp.scheduled_actions,
+            sub_agents=True,
         )
         if mcp
         else None

@@ -100,8 +100,8 @@ class BrowserActionTools:
             return ToolResult("No supported completed browser sequence is available to save.", True)
         url = recipe.batches[0].before.url
         decision = await self.gate.check(run, "browser_action_save", ToolTarget(url, "save"))
-        if denied := decision.refusal("Max did not allow saving this browser action."):
-            return ToolResult(denied, True)
+        if denied := decision.refused_result("Max did not allow saving this browser action."):
+            return denied
         if self.trail.latest(run.conversation_id) is not entry:
             return ToolResult("The browser sequence changed; nothing was saved.", True)
         try:

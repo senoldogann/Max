@@ -67,12 +67,13 @@ def test_only_max_tools_and_the_known_built_ins_become_calls() -> None:
     blocks: list[dict[str, object]] = [
         {"type": "tool_use", "id": f"c{index}", "name": name, "input": {}}
         for index, name in enumerate(
-            ["Read", "ToolSearch", "mcp__other__x", "mcp__max__goal_list", "WebSearch"]
+            ["Read", "ToolSearch", "mcp__other__x", "mcp__max__goal_list", "WebSearch", "Agent"]
         )
     ]
     line = json.dumps({"type": "assistant", "message": {"id": "m", "content": blocks}})
     names = [event.name for event in _events([line]) if isinstance(event, ToolCall)]
-    assert names == ["goal_list", "web_search"]
+    # The CLI's WebSearch is never offered since task 351, so it is dropped like Read.
+    assert names == ["goal_list", "subagent"]
 
 
 def test_a_non_string_parent_is_an_unknown_sub_agent_never_the_main_one() -> None:
@@ -108,7 +109,9 @@ def test_unknown_parent_ids_fold_into_the_last_agent_past_the_cap() -> None:
                 "parent_tool_use_id": f"parent-{index}",
                 "message": {
                     "id": f"m{index}",
-                    "content": [{"type": "tool_use", "id": f"c{index}", "name": "WebSearch"}],
+                    "content": [
+                        {"type": "tool_use", "id": f"c{index}", "name": "mcp__max__web_fetch"}
+                    ],
                 },
             }
         )

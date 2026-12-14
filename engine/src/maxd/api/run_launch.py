@@ -899,10 +899,11 @@ class RunLauncher:
             if note is not None:
                 plan = _with_resume_note(plan, note)
         if skill is not None and isinstance(plan.access, RunToolAccess):
-            # Provider-native search is not an engine-mediated action.
+            # Search is Max's own gated web_search tool (task 351), so a skill run keeps it;
+            # it starts no sub-agents (task 547), so the skill's steps stay its own.
             plan = replace(
                 plan,
-                access=replace(plan.access, web_search=False, private_diagnostics=True),
+                access=replace(plan.access, private_diagnostics=True, sub_agents=False),
                 keep_tool_digest=False,
             )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")

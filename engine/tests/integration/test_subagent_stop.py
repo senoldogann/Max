@@ -86,7 +86,7 @@ def _navigate_mcp(tmp_path: Path, fixture: PolicyFixture, reached: list[str]) ->
 def _plan(fixture: PolicyFixture) -> RunPlan:
     return RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "go")], "system"),
-        access=RunToolAccess("http://127.0.0.1:9/mcp", fixture.tokens, True, fixture.policy),
+        access=RunToolAccess("http://127.0.0.1:9/mcp", fixture.tokens, sub_agents=True),
         keep=keep_event,
         choice=fixture.settings.claude_choice,
     )

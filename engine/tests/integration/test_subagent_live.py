@@ -95,9 +95,7 @@ def _plan(fixture: PolicyFixture, port: int) -> RunPlan:
         prompt=lambda: ProviderPrompt(
             [ChatMessage("user", _PROMPT)], base_system_prompt("claude-subscription")
         ),
-        access=RunToolAccess(
-            f"http://127.0.0.1:{port}{MCP_PATH}", fixture.tokens, True, fixture.policy
-        ),
+        access=RunToolAccess(f"http://127.0.0.1:{port}{MCP_PATH}", fixture.tokens, sub_agents=True),
         keep=keep_event,
         choice=fixture.settings.claude_choice,
     )

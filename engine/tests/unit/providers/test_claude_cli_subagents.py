@@ -122,7 +122,7 @@ def test_agents_are_numbered_by_start_order_and_nest() -> None:
         [
             _assistant([_use("a", "Agent"), _use("b", "Task")]),
             _assistant([_use("b-1", "mcp__max__goal_list")], parent="b"),
-            _assistant([_use("a-1", "WebSearch", {"query": "q"})], parent="a"),
+            _assistant([_use("a-1", "mcp__max__web_search", {"query": "q"})], parent="a"),
             _assistant([_use("a-nested", "Agent")], parent="a", message_id="m-a2"),
             _assistant([_use("n-1", "mcp__max__memory_recall")], parent="a-nested"),
             _assistant([_use("search", "ToolSearch")], parent="a-nested", message_id="m-n2"),
@@ -246,20 +246,22 @@ def test_an_empty_model_usage_falls_back_to_the_stream_totals() -> None:
     assert (total.agent, total.input_tokens, total.output_tokens) == (None, 50, 9)
 
 
-def _connection(web_search: bool) -> McpConnection:
-    return McpConnection("http://127.0.0.1:8770/mcp", "token", web_search=web_search)
+def _connection(sub_agents: bool) -> McpConnection:
+    return McpConnection("http://127.0.0.1:8770/mcp", "token", sub_agents=sub_agents)
 
 
 def _command(mcp: McpConnection | None) -> list[str]:
     url = mcp.url if mcp is not None else None
-    return build_command(Path("claude"), Path("prompt"), url, built_in_tools(mcp), CLI_DEFAULT)
+    return build_command(
+        Path("claude"), Path("prompt"), url, CLI_DEFAULT, built_in_tools=built_in_tools(mcp)
+    )
 
 
 def _flag(command: list[str], name: str) -> list[str]:
     return command[command.index(name) + 1].split(",")
 
 
-def test_a_run_with_web_search_may_start_sub_agents() -> None:
+def test_a_chat_or_scheduled_run_may_start_sub_agents() -> None:
     command = _command(_connection(True))
     assert SUBAGENT_TOOL == "Agent"
     assert SUBAGENT_TOOL in _flag(command, "--tools")
@@ -274,8 +276,8 @@ def test_a_text_job_gets_no_sub_agent_tool() -> None:
     assert SUBAGENT_TOOL not in " ".join(command)
 
 
-def test_a_run_without_web_search_gets_no_sub_agent_tool() -> None:
-    """The memory tidy run and a run under a Block on Web browsing: a sub-agent could search."""
+def test_a_run_without_sub_agents_gets_no_sub_agent_tool() -> None:
+    """The memory tidy run and a skill run keep their tools to themselves."""
     command = _command(_connection(False))
     assert SUBAGENT_TOOL not in _flag(command, "--tools")
     assert SUBAGENT_TOOL not in _flag(command, "--allowedTools")

@@ -7,8 +7,9 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - ``stream_event`` / ``content_block_delta`` / ``text_delta`` at the top level → ``TextDelta``
 - ``rate_limit_event`` whose status is ``rejected`` → ``Error(quota)`` naming the window
 - top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
-  ``mcp__max__`` prefix, the CLI's own ``WebSearch`` becomes ``web_search``, and its
-  ``ToolSearch`` definition lookups are dropped (internal, not an owner-facing step)
+  ``mcp__max__`` prefix (web search is Max's own ``web_search`` since task 351; the
+  CLI's search is never offered), and its ``ToolSearch`` definition lookups are
+  dropped (internal, not an owner-facing step)
 - top-level ``tool_result`` blocks → ``ToolResult``, the internal event run execution
   folds into the assistant message's tool digest (task 338); never a run event
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
@@ -60,7 +61,6 @@ from maxd.providers.claude_cli.names import (
     MCP_WAIT_MS,
     SUBAGENT_TOOL,
     TOOL_SEARCH_TOOL,
-    WEB_SEARCH_TOOL,
 )
 from maxd.providers.claude_cli.recovery_steps import RecoverySteps
 from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
@@ -71,7 +71,6 @@ __all__ = [
     "MINIMUM_CLAUDE_VERSION",
     "SUBAGENT_TOOL",
     "TOOL_SEARCH_TOOL",
-    "WEB_SEARCH_TOOL",
     "ReplyStream",
     "build_command",
     "build_prompt",
@@ -80,11 +79,9 @@ __all__ = [
     "parse_stream_line",
 ]
 
-#: The CLI's built-in tool names as Max's run events and apps name them.
-_BUILT_IN_TOOL_NAMES: dict[str, str] = {
-    WEB_SEARCH_TOOL: "web_search",
-    **{name: SUBAGENT_TOOL_NAME for name in SUBAGENT_TOOLS},
-}
+#: The CLI's built-in tool names as Max's run events and apps name them: only its
+#: sub-agent start, since web search is Max's own MCP tool (task 351).
+_BUILT_IN_TOOL_NAMES: dict[str, str] = dict.fromkeys(SUBAGENT_TOOLS, SUBAGENT_TOOL_NAME)
 _MCP_PREFIX = "mcp__max__"
 
 

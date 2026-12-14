@@ -30,7 +30,7 @@ from maxd.settings import ProviderName
 
 
 def prompt_template_text() -> str:
-    """Every prompt this module can build, on fixed inputs: each provider's base
+    """Every prompt this module can build, on fixed inputs: the base
     prompt, the tool-free one, the soul and memory fences, the context block,
     the current-time line and the scheduled-run frame as joined onto a turn, every
     approval mode, the ``max-worker`` sub-agent prompt, and the weekday and month

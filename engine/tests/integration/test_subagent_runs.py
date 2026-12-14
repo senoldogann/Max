@@ -79,7 +79,7 @@ class ReplayProvider:
         choice: ModelChoice,
     ) -> AsyncIterator[ProviderEvent]:
         del messages, system_prompt, choice
-        assert mcp is not None and mcp.web_search
+        assert mcp is not None and mcp.sub_agents
         parser = ReplyStream()
         transport = httpx.ASGITransport(app=self.mcp)
         async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
@@ -153,7 +153,7 @@ def run_replay(
     provider = ReplayProvider(mcp, agent_type)
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "title?")], "system"),
-        access=RunToolAccess("http://127.0.0.1:9/mcp", fixture.tokens, True, fixture.policy),
+        access=RunToolAccess("http://127.0.0.1:9/mcp", fixture.tokens, sub_agents=True),
         keep=keep_event,
         choice=settings.claude_choice,
     )

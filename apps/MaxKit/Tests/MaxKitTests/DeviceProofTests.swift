@@ -106,10 +106,7 @@ final class DeviceProofTests: XCTestCase {
             deviceProofFailure(statusCode: 403, code: "needs_device_proof", hasLocalKey: false),
             .unenrolled
         )
-        XCTAssertEqual(
-            deviceProofFailure(statusCode: 401, code: nil, hasLocalKey: true),
-            .revoked
-        )
+        XCTAssertNil(deviceProofFailure(statusCode: 401, code: nil, hasLocalKey: true))
         XCTAssertEqual(
             deviceProofFailure(statusCode: 412, code: "stale_revision", hasLocalKey: true),
             .staleRevision

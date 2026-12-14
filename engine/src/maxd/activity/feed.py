@@ -32,10 +32,12 @@ from maxd.activity.item import (
     ActivityKind,
     ActivityState,
     ActivityTitleKind,
+    refusal_of,
 )
 from maxd.agent.resume_note import resumable_error
 from maxd.memory.consolidation import PROMPT, TITLE
 from maxd.recovery import INTERRUPTED_MESSAGE
+from maxd.step_refused import StepRefusal
 from maxd.store.runs import Run, RunEvent
 
 TITLE_LIMIT = 60
@@ -183,6 +185,7 @@ def _waiting_item(
     summary: str,
     conversation_title: str | None,
     is_main_chat: bool,
+    refusal: StepRefusal | None,
 ) -> ActivityItem:
     """The row for a scheduled run that is waiting for the owner's decision."""
     title_kind, title = _title(prompt, True)
@@ -204,6 +207,7 @@ def _waiting_item(
         actions=(),
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
+        refusal=refusal,
     )
 
 
@@ -246,6 +250,7 @@ def _running_item(
         actions=action_kinds(names) if names else (),
         conversation_title=conversation_title,
         is_main_chat=is_main_chat,
+        refusal=refusal_of(events),
     )
 
 
@@ -313,6 +318,7 @@ def _item(
             summary,
             conversation_title,
             is_main_chat,
+            refusal_of(events),
         )
     if run.status in ("queued", "running"):
         approval_id = waiting[0] if waiting is not None else None
@@ -355,6 +361,7 @@ def _item(
             and error_code is not None
             and resumable_error(error_code, error_message or "")
         ),
+        refusal=refusal_of(events),
     )
 
 
