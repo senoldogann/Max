@@ -25,6 +25,7 @@ from maxd.schedules.models import (
 from maxd.schedules.scheduler import Clock
 from maxd.settings import ProviderName as EngineProviderName
 from maxd.store.device_proof import DeviceProof, DeviceProofError
+from maxd.store.goal_tree import GoalHasChildrenError, InvalidGoalParentError
 from maxd.store.goals import (
     GoalInUseError,
     GoalStore,
@@ -47,6 +48,10 @@ def _get[T](record: T | None, what: str) -> T:
 def _write[T](operation: Callable[[], T]) -> T:
     try:
         return operation()
+    except InvalidGoalParentError as error:
+        raise RequestValidationError(
+            [{"type": "value_error", "loc": ("body", "parent_id"), "msg": str(error)}]
+        ) from None
     except UnknownGoalError:
         raise RequestValidationError(
             [{"type": "value_error", "loc": ("body", "goal_id"), "msg": "Goal not found."}]
@@ -79,7 +84,7 @@ def register_goals(router: APIRouter, store: GoalStore) -> None:
 
     @router.post("/v1/goals", status_code=201)
     def create_goal(body: GoalSpec) -> GoalOut:
-        return store.create(body)
+        return _write(lambda: store.create(body))
 
     @router.get("/v1/goals/{goal_id}")
     def get_goal(goal_id: str) -> GoalOut:
@@ -94,6 +99,10 @@ def register_goals(router: APIRouter, store: GoalStore) -> None:
         try:
             if not store.delete(goal_id):
                 raise HTTPException(404, detail="Goal not found")
+        except GoalHasChildrenError:
+            raise HTTPException(
+                409, detail="Detach or remove this goal's subgoals first."
+            ) from None
         except GoalInUseError:
             raise HTTPException(
                 409, detail="Unlink or remove this goal's schedules first."

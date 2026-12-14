@@ -399,6 +399,11 @@ class Settings:
         return self.data_dir / "maxd.sqlite3"
 
     @property
+    def attachments_dir(self) -> Path:
+        """Stored composer attachments, one file per id (docs/composer-attachments.md)."""
+        return self.data_dir / "attachments"
+
+    @property
     def runs_dir(self) -> Path:
         """Each run's own files, such as its browser downloads and screenshots."""
         return self.data_dir / "runs"
