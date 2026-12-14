@@ -87,7 +87,8 @@ final class DeleteChatTests: XCTestCase {
         let store = try makeCacheStore()
         try store.save(cache(conversationID: "c-old", scope: client.pendingChatScope()))
         let session = ChatSession(
-            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-old")
@@ -107,7 +108,8 @@ final class DeleteChatTests: XCTestCase {
         let store = try makeCacheStore()
         try store.save(cache(conversationID: "c-old", scope: client.pendingChatScope()))
         let session = ChatSession(
-            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: client, speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-old")
@@ -125,7 +127,8 @@ final class DeleteChatTests: XCTestCase {
         DeleteEngine.reset(deleteStatus: 204)
         let store = try makeCacheStore()
         let session = ChatSession(
-            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store
+            client: makeClient(), speaker: DeleteSilentSpeaker(), cacheStore: store,
+            lastReached: nil
         )
         addTeardownBlock { @MainActor in session.stopWatching() }
         await session.open(conversationID: "c-newer")
