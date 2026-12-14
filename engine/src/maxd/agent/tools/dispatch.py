@@ -32,6 +32,10 @@ ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_s
 #: it (task 547). The CLI writes the call's line before calling, so this is
 #: normally zero; it only covers a stream reader that is a line behind.
 _AGENT_WAIT_SECONDS = 0.25
+#: A sub-agent's card, question or secret request: only the main agent talks to the owner.
+SUB_AGENT_ITEM_REFUSAL = (
+    "Only Max shows cards, asks the owner or requests a secret; put it in your report instead."
+)
 
 
 def _sink_step(
@@ -92,6 +96,39 @@ def _record_step(
         )
 
 
+async def _from_sub_agent(run: RunContext, call_id: str | None) -> bool:
+    """Whether the stream names a sub-agent as the maker of ``call_id``.
+
+    A call with no provider id, or one the stream has not named within the wait, is the
+    main agent's: the CLI writes a call's line before it calls, so the wait is a guard.
+    """
+    if call_id is None:
+        return False
+    if run.activity.agent_of(call_id) is None:
+        await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
+    agent = run.activity.agent_of(call_id)
+    return agent is not None and agent[0] > 0
+
+
+async def _call(
+    run: RunContext,
+    registry: ToolRegistry,
+    name: str,
+    arguments: JsonObject,
+    call_id: str | None,
+    alongside: bool,
+) -> ToolResult:
+    """The call itself, after the item tools' two refusals: a card drawn beside a running
+    tool, and a card, question or secret request from a sub-agent, whose words would
+    reach the owner without passing Max's review (found in review 529 r1)."""
+    if name in ITEM_TOOLS:
+        if alongside:
+            return ToolResult("draw it from the results", True)
+        if await _from_sub_agent(run, call_id):
+            return ToolResult(SUB_AGENT_ITEM_REFUSAL, True)
+    return await registry.call(run, name, arguments)
+
+
 async def dispatch_tool(
     run: RunContext,
     registry: ToolRegistry,
@@ -111,11 +148,7 @@ async def dispatch_tool(
     result = ToolResult("", True)
     cancelled = False
     try:
-        result = (
-            ToolResult("draw it from the results", True)
-            if name in ITEM_TOOLS and alongside
-            else await registry.call(run, name, arguments)
-        )
+        result = await _call(run, registry, name, arguments, call_id, alongside)
         return result
     except asyncio.CancelledError:
         cancelled = True
@@ -123,6 +156,10 @@ async def dispatch_tool(
     finally:
         run.activity.end()
         _sink_step(run.run_id, registry, name, result, started)
-        if call_id is not None and not cancelled and run.activity.agent_of(call_id) is None:
-            await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
-        _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
+        try:
+            if call_id is not None and not cancelled and run.activity.agent_of(call_id) is None:
+                await run.activity.wait_for_call(call_id, _AGENT_WAIT_SECONDS)
+        finally:
+            # A stop during that wait must not drop the step of a call that already
+            # ran (found in review 529 r1): the step is recorded, then the stop goes on.
+            _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
