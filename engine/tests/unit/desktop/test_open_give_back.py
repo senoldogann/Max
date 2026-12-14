@@ -6,7 +6,8 @@ the open. Each test here fails on that code.
 """
 
 import logging
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -36,11 +37,16 @@ class _ListFailsAfterTheFirstRead:
     def installed(self, selector: str) -> Sequence[InstalledApp]:
         return []
 
-    def launch(self, path: str, background: bool, bundle_id: str) -> None:
+    def launch(
+        self, path: str, background: bool, bundle_id: str, sleep: Callable[[float], None]
+    ) -> None:
         raise AssertionError("a running app is never launched")
 
     def raise_app(self, pid: int) -> None:
         return None
+
+    def ax_frontmost(self, pid: int) -> bool:
+        return False
 
 
 class _EditorTookTheFront:
@@ -55,6 +61,9 @@ class _EditorTookTheFront:
     def frontmost_app(self) -> AppInfo | None:
         self._reads += 1
         return _OWNER if self._reads == 1 else _EDITOR
+
+    def has_window(self, pid: int) -> bool:
+        return True
 
 
 @pytest.mark.parametrize(
@@ -71,7 +80,9 @@ def test_a_failing_give_back_runs_once_and_the_failed_open_is_still_reported(
         raise DesktopError("test.editor could not be brought forward.")
 
     with caplog.at_level(logging.WARNING), pytest.raises(DesktopError) as caught:
-        open_resolved(apps, _EditorTookTheFront(), _INSTALLED, tmp_path, never_comes_forward, 0.01)
+        open_resolved(
+            apps, _EditorTookTheFront(), _INSTALLED, tmp_path, never_comes_forward, 0.01, time.sleep
+        )
 
     # The open's own failure, with the honest note about the owner's app.
     assert str(caught.value) == (
@@ -94,7 +105,7 @@ def test_a_failing_give_back_never_replaces_an_unexpected_failure(tmp_path: Path
         raise boom
 
     with pytest.raises(RuntimeError) as caught:
-        open_resolved(apps, _EditorTookTheFront(), _INSTALLED, tmp_path, explode, 0.01)
+        open_resolved(apps, _EditorTookTheFront(), _INSTALLED, tmp_path, explode, 0.01, time.sleep)
 
     assert caught.value is boom
     assert apps.reads == 2

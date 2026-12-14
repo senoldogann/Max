@@ -8,6 +8,7 @@ a view: a look at the page clears the stale-view refusal.
 
 import asyncio
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from maxd.agent.run_context import RunContext
@@ -44,13 +45,15 @@ class _NoDesktop:
     def focus(self, app: str) -> str:
         raise AssertionError("desktop not used")
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         raise AssertionError("desktop not used")
 
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("desktop not used")
 
 

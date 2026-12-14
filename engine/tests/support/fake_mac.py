@@ -10,6 +10,7 @@ launched app can fail to appear, crash after appearing, steal focus while
 starting, or refuse activation (task 323).
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from maxd.desktop.app_id import is_bundle_id
@@ -39,6 +40,9 @@ class FakeApp:
     launch_fails: bool = False
     #: Whether starting it takes the front, even in the background.
     steals_focus: bool = False
+    #: Whether it shows no on-screen window, so only AXFrontmost can tell
+    #: that it is in front (Finder with no windows).
+    windowless: bool = False
     #: Every AX raise and Launch Services open aimed at this app.
     activated: int = 0
     appeared_once: bool = field(default=False, repr=False)
@@ -77,10 +81,18 @@ class FakeMac:
     #: Every launch, as (background, path) of the exact bundle opened.
     launches: list[tuple[bool, str]] = field(default_factory=list[tuple[bool, str]])
     list_reads: int = 0
+    #: The app accessibility reports as frontmost when it has no window.
+    ax_front: FakeApp | None = None
+    #: Every sleep an open's polls asked for.
+    sleeps: list[float] = field(default_factory=list[float])
     _pending: FakeApp | None = None
     _reads_left: int = 0
 
     def _show(self, app: FakeApp) -> None:
+        if app.windowless:
+            # No window to put in front: the window server keeps the old one.
+            self.ax_front = app
+            return
         self._pending, self._reads_left = app, self.lag
 
     def _read(self) -> FakeApp | None:
@@ -111,13 +123,16 @@ class FakeMac:
 
     def installed(self, selector: str) -> list[InstalledApp]:
         """Resolve like Launch Services: case-insensitive, by ID or name."""
+        found: list[FakeApp] = []
         if is_bundle_id(selector):
             found = [app for app in self._known() if app.bundle.casefold() == selector.casefold()]
-        else:
+        if not found:
             found = [app for app in self._known() if app.matches_name(selector)]
         return [app.installed() for app in found]
 
-    def launch(self, path: str, background: bool, bundle_id: str) -> None:
+    def launch(
+        self, path: str, background: bool, bundle_id: str, sleep: Callable[[float], None]
+    ) -> None:
         self.launches.append((background, path))
         for app in self._known():
             if app.bundle_path != path:
@@ -141,6 +156,9 @@ class FakeMac:
                 if app.raises:
                     self._show(app)
 
+    def ax_frontmost(self, pid: int) -> bool:
+        return self.ax_front is not None and self.ax_front.pid == pid
+
     # Front
     def front_pid(self) -> int | None:
         front = self._read()
@@ -149,6 +167,9 @@ class FakeMac:
     def frontmost_app(self) -> AppInfo | None:
         front = self._read()
         return front.info() if front is not None else None
+
+    def has_window(self, pid: int) -> bool:
+        return not any(app.pid == pid and app.windowless for app in self.running_apps)
 
 
 class NoWindowAX:

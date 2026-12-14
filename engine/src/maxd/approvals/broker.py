@@ -4,7 +4,13 @@ import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from maxd.approvals.types import Approval, ApprovalCategory, ApprovalRequest, ApprovalResolution
+from maxd.approvals.types import (
+    Approval,
+    ApprovalCategory,
+    ApprovalOpenRefusal,
+    ApprovalRequest,
+    ApprovalResolution,
+)
 from maxd.store.approvals import ApprovalStore
 from maxd.store.device_proof import DeviceProof
 
@@ -43,23 +49,37 @@ class ApprovalBroker:
         """How long one approval waits before it expires; pushes expire with it."""
         return self._timeout
 
-    async def request(self, request: ApprovalRequest) -> ApprovalResolution | None:
-        approval = self.store.open(request)
+    async def request(self, request: ApprovalRequest) -> ApprovalResolution | ApprovalOpenRefusal:
+        """The card's resolution, or why no card opened (task 424)."""
+        approval, refusal = self.store.try_open(request)
         if approval is None:
-            return None
+            return refusal if refusal is not None else "not_running"
         loop = asyncio.get_running_loop()
         pending = _Pending(request.run_id, loop.time() + self._timeout, loop.create_future(), loop)
         self._pending[approval.id] = pending
-        if self.notify is not None:
-            # Tell the phone once; the wait below starts after the push is queued.
-            await self.notify.approval_needed(approval)
+        # The row committed before this waiter registered, so a Block, the
+        # run ending or a fast decision in that window resolved the card
+        # without finding a waiter to wake; answer with that resolution
+        # instead of waiting out the timeout (task 424).
+        settled = self.store.status_of(approval.id)
+        if settled != "pending":
+            self._pending.pop(approval.id, None)
+            return settled if settled is not None else "expired"
         try:
             async with asyncio.timeout_at(pending.deadline):
+                if self.notify is not None:
+                    # Tell the phone once, inside the deadline and the
+                    # cleanup below: a failed push never leaves a pending
+                    # card nobody is waiting on.
+                    await self.notify.approval_needed(approval)
                 return await pending.waiter
         except TimeoutError:
             self.store.expire(approval.id)
             return "expired"
         except asyncio.CancelledError:
+            self.store.expire(approval.id)
+            raise
+        except Exception:
             self.store.expire(approval.id)
             raise
         finally:

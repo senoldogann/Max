@@ -1,28 +1,32 @@
-"""Integration tests: the in-page record an upload fill reads.
-
-A one-shot capture listener on the input records whether the
-``input`` event's composed path reached the window when the files
-were given. The widget cases run through the real approval gate
-on both paths; the listener shapes run the fill directly on a
-bare Chromium page, where each page shape is exact.
-"""
+"""Integration tests: the in-page record an upload fill reads."""
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import cast
 
 import pytest
-from playwright.async_api import ElementHandle, FilePayload, async_playwright
+from playwright.async_api import ElementHandle, FilePayload, JSHandle, async_playwright
 
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.registry import JsonObject
 from maxd.browser.driver.inputs import FileInputs
-from maxd.browser.driver.types import UploadRefusal, UploadUnconfirmedError
+from maxd.browser.driver.types import (
+    UploadRefusal,
+    UploadRefusedError,
+    UploadReplacedError,
+    UploadUnconfirmedError,
+)
 from support.browser_upload import approved_upload, inner_frame, look_eventually, notes_file
 from support.browser_verify import make_service, ref, serve_pair, wait_attachment
 from support.policy_fixture import PolicyFixture
 
 _PAYLOAD: list[FilePayload] = [
     {"name": "notes.txt", "mimeType": "text/plain", "buffer": b"seventeen bytes!!"}
+]
+_TWO_FILES: list[FilePayload] = [
+    {"name": name, "mimeType": "text/plain", "buffer": buffer}
+    for name, buffer in [("a.txt", b"aaa"), ("b.txt", b"bbbbb")]
 ]
 
 
@@ -32,10 +36,8 @@ def _no_refusal() -> None:
 
 _NO_REFUSAL: UploadRefusal = _no_refusal
 
-# The ordinary upload widget: the change listener keeps the files,
-# then replaces the input with a fresh one. The fresh input is built
-# from the old one's attributes, not cloned: Chromium's clone of a
-# file input carries the files along.
+# The ordinary upload widget: keeps the files, then replaces the
+# input with a fresh one built from its attributes, not cloned.
 _WIDGET = """() => {
   const input = document.querySelector('input[type=file]');
   input.addEventListener('change', () => {
@@ -50,9 +52,7 @@ _WIDGET = """() => {
 
 
 async def _widget_upload(tmp_path: Path, chooser_path: bool) -> None:
-    """Upload to a widget that takes the files and replaces its
-    input, on the ref path or the chooser path; the page has the
-    file and the result is a success."""
+    """Upload to the replacing widget; the page has the file."""
     inner_server, outer_server, outer_url = serve_pair()
     fixture = PolicyFixture(tmp_path, 5)
     service = make_service(tmp_path)
@@ -79,12 +79,8 @@ async def _widget_upload(tmp_path: Path, chooser_path: bool) -> None:
         result = await asyncio.wait_for(asking, 15)
         assert not result.is_error, result.text
         assert await inner.evaluate("window.got") == "notes.txt:17"
-        # The visible input is the widget's fresh input, with no
-        # files; the page took them in its change listener.
-        visible_files = await inner.evaluate(
-            "document.querySelector('input[type=file]').files.length"
-        )
-        assert visible_files == 0
+        # The visible input is the fresh one, with no files.
+        assert await inner.evaluate("document.querySelector('input[type=file]').files.length") == 0
         await look_eventually(service, ask_risky.run_id, "notes.txt:17")
     finally:
         await service.close()
@@ -92,18 +88,13 @@ async def _widget_upload(tmp_path: Path, chooser_path: bool) -> None:
         outer_server.shutdown()
 
 
-def test_a_widget_that_replaces_its_input_after_taking_the_files_succeeds(
-    tmp_path: Path,
-) -> None:
-    """A change listener that keeps the files and then replaces
-    the input is a correct success on the ref path: the record
-    read the input in the page when the files were given."""
+def test_a_widget_that_replaces_its_input_after_taking_the_files_succeeds(tmp_path: Path) -> None:
+    """The replacing widget is a success on the ref path."""
     asyncio.run(_widget_upload(tmp_path, False))
 
 
 def test_a_widget_chooser_that_replaces_its_input_succeeds(tmp_path: Path) -> None:
-    """The same widget on the chooser path: the chooser element
-    carries the same record, so the answer is a success."""
+    """The same widget on the chooser path."""
     asyncio.run(_widget_upload(tmp_path, True))
 
 
@@ -115,52 +106,215 @@ async def _fill_on_page(handle: ElementHandle) -> Exception | None:
     return None
 
 
+class _PageActsAfterInstall(FileInputs):
+    """A fill whose page acts between install and fill, exactly."""
+
+    def __init__(self, script: str) -> None:
+        super().__init__(5000)
+        self._script = script
+
+    async def _install_record(self, handle: ElementHandle, files: list[FilePayload]) -> JSHandle:
+        record = await super()._install_record(handle, files)
+        await handle.evaluate(self._script)
+        return record
+
+
+_OWN_INPUT = "node.dispatchEvent(new Event('input', {bubbles: true, composed: true}));"
+_REPLACE = "const f = document.createElement('input'); f.type = 'file'; node.replaceWith(f);"
+
+
+def _own_files(files: list[tuple[str, int]]) -> str:
+    """Page script giving the input ``files`` itself, then dispatching."""
+    made = "".join(
+        f"transfer.items.add(new File(['x'.repeat({size})], '{name}'));" for name, size in files
+    )
+    return (
+        "(node) => { const transfer = new DataTransfer();"
+        + made
+        + " node.files = transfer.files;"
+        + _OWN_INPUT
+        + " }"
+    )
+
+
+def _own_case(
+    name: str,
+    script: str,
+    expected: str,
+    *,
+    prefill: bool = False,
+    payload: list[FilePayload] = _PAYLOAD,
+    visible: int = 0,
+) -> tuple[str, str, bool, str, list[FilePayload], int]:
+    return name, script, prefill, expected, payload, visible
+
+
+def _then_replaced(script: str) -> str:
+    return script.replace(" }", _REPLACE + " }")
+
+
+# Swapping the second held file for a copy of itself, then replacing.
+_COPY_SECOND = (
+    "(node) => { const transfer = new DataTransfer();"
+    " transfer.items.add(node.files[0]);"
+    " transfer.items.add(new File([node.files[1]], node.files[1].name));"
+    " node.files = transfer.files; " + _OWN_INPUT + _REPLACE + " }"
+)
+_CLEAR_VALUE = (
+    "(node) => { document.addEventListener('input', () => { node.value = ''; }, {capture: true}); }"
+)
+
+_OWN_INPUT_CASES = [
+    _own_case("own-input-then-replaced", f"(node) => {{ {_OWN_INPUT} {_REPLACE} }}", "replaced"),
+    _own_case("own-input-then-fill", f"(node) => {{ {_OWN_INPUT} }}", "success", visible=1),
+    _own_case("own-other-name", _then_replaced(_own_files([("other.txt", 17)])), "replaced"),
+    _own_case("own-other-size", _then_replaced(_own_files([("notes.txt", 3)])), "replaced"),
+    _own_case("own-two-files", _then_replaced(_own_files([("notes.txt", 17)] * 2)), "replaced"),
+    _own_case(
+        "same-files-replaced", f"(node) => {{ {_OWN_INPUT} {_REPLACE} }}", "replaced", prefill=True
+    ),
+    _own_case(
+        "same-files-fill", f"(node) => {{ {_OWN_INPUT} }}", "success", prefill=True, visible=1
+    ),
+    # The order rule: the same two files reversed do not match.
+    _own_case(
+        "two-reversed",
+        _then_replaced(_own_files([("b.txt", 5), ("a.txt", 3)])),
+        "replaced",
+        payload=_TWO_FILES,
+    ),
+    # Forgeable, pinned: a copy of a held file passes identity.
+    _own_case("copy-of-second", _COPY_SECOND, "success", prefill=True, payload=_TWO_FILES),
+    # Clearing the value during the fill leaves no record.
+    _own_case("clear-value", _CLEAR_VALUE, "unconfirmed"),
+]
+
+
+def test_the_pages_own_input_event_does_not_take_the_record() -> None:
+    """The record belongs to the fill's own event: name, size and
+    count in order, not the file objects already held, keeping
+    listening past the page's own events. Own event then replace
+    reads as replaced; the copy shape is forgeable, pinned as a
+    success; clearing the value leaves no record, so unconfirmed."""
+
+    async def run() -> None:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(headless=True)
+            try:
+                for name, script, prefill, expected, payload, visible_count in _OWN_INPUT_CASES:
+                    page = await browser.new_page()
+                    await page.set_content(
+                        "<html><body><input type=file id=f multiple></body></html>"
+                    )
+                    handle = await page.query_selector("#f")
+                    assert handle is not None
+                    if prefill:
+                        await handle.set_input_files(payload)
+                    error: Exception | None = None
+                    try:
+                        await _PageActsAfterInstall(script).fill_file_input(
+                            handle, payload, _NO_REFUSAL
+                        )
+                    except Exception as raised:
+                        error = raised
+                    if expected == "success":
+                        assert error is None, (name, error)
+                    elif expected == "unconfirmed":
+                        assert isinstance(error, UploadUnconfirmedError), (name, error)
+                    else:
+                        assert isinstance(error, UploadReplacedError), (name, error)
+                    visible = await page.evaluate("document.querySelector('input').files.length")
+                    assert visible == visible_count, name
+                    await page.close()
+            finally:
+                await browser.close()
+
+    asyncio.run(run())
+
+
+def test_a_record_that_never_matches_leaves_no_listener() -> None:
+    """Three uploads that do not match (two refused, one whose
+    event the page stops) leave no ``input`` listener: the read
+    removes it, and disposing removes it when the read is skipped."""
+
+    async def run() -> None:
+        async with async_playwright() as playwright:
+            browser = await playwright.chromium.launch(headless=True)
+            try:
+                page = await browser.new_page()
+                await page.set_content("<html><body><input type=file id=f></body></html>")
+                handle = await page.query_selector("#f")
+                assert handle is not None
+                for _ in range(2):
+                    with pytest.raises(UploadRefusedError):
+                        await FileInputs(5000).fill_file_input(
+                            handle, _PAYLOAD, lambda: "The owner took over this run."
+                        )
+                await page.evaluate(
+                    "document.addEventListener('input', (e) => e.stopPropagation(), true)"
+                )
+                with pytest.raises(UploadUnconfirmedError):
+                    await FileInputs(5000).fill_file_input(handle, _PAYLOAD, _NO_REFUSAL)
+                cdp = await page.context.new_cdp_session(page)
+                send = cast(Callable[..., Awaitable[dict[str, object]]], cdp.send)
+                evaluated = await send(
+                    "Runtime.evaluate",
+                    {"expression": "document.querySelector('#f')", "returnByValue": False},
+                )
+                result = cast(dict[str, object], evaluated["result"])
+                listeners = await send(
+                    "DOMDebugger.getEventListeners", {"objectId": result["objectId"]}
+                )
+                found = cast(list[dict[str, object]], listeners["listeners"])
+                assert [item for item in found if item["type"] == "input"] == []
+            finally:
+                await browser.close()
+
+    asyncio.run(run())
+
+
+def _page(script: str) -> str:
+    return f"<input type=file id=f><script>{script}</script>"
+
+
+_GOT = "window.got = e.target.files[0].name;"
 _CASES: list[tuple[str, str, str]] = [
     (
         "delegated",
-        """<input type=file id=f><script>
-          document.addEventListener('change', (e) => {
-            window.got = e.target.files[0].name; e.target.remove();
-          });
-        </script>""",
+        _page(f"document.addEventListener('change', (e) => {{ {_GOT} e.target.remove(); }});"),
         "success",
     ),
     (
         "document-capture",
-        """<input type=file id=f><script>
-          document.addEventListener('input', (e) => {
-            window.got = e.target.files[0].name; e.target.remove();
-          }, true);
-        </script>""",
+        _page(f"document.addEventListener('input', (e) => {{ {_GOT} e.target.remove(); }}, true);"),
         "success",
     ),
     (
         "stopped",
-        """<div><input type=file id=f></div><script>
-          document.addEventListener('input', (e) => e.stopPropagation(), true);
-          document.getElementById('f').addEventListener('change', (e) => {
-            window.got = e.target.files[0].name;
-          });
-        </script>""",
+        "<div>"
+        + _page(
+            "document.addEventListener('input', (e) => e.stopPropagation(), true);"
+            f" document.getElementById('f').addEventListener('change', (e) => {{ {_GOT} }});"
+        )
+        + "</div>",
         "unconfirmed",
     ),
     (
         "earlier-bubble-stop",
-        """<input type=file id=f><script>
-          const f = document.getElementById('f');
-          f.addEventListener('input', (e) => e.stopImmediatePropagation());
-          f.addEventListener('change', (e) => { window.got = e.target.files[0].name; });
-        </script>""",
+        _page(
+            "const f = document.getElementById('f');"
+            " f.addEventListener('input', (e) => e.stopImmediatePropagation());"
+            f" f.addEventListener('change', (e) => {{ {_GOT} }});"
+        ),
         "success",
     ),
     (
         "second-input-after-removal",
-        """<input type=file id=f><script>
-          document.getElementById('f').addEventListener('change', (e) => {
-            window.got = e.target.files[0].name; e.target.remove();
-            e.target.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
-          });
-        </script>""",
+        _page(
+            "document.getElementById('f').addEventListener('change', (e) => {"
+            f" {_GOT} e.target.remove();"
+            " e.target.dispatchEvent(new Event('input', {bubbles: true, composed: true})); });"
+        ),
         "success",
     ),
 ]
@@ -168,16 +322,10 @@ _CASES: list[tuple[str, str, str]] = [
 
 @pytest.mark.parametrize(("name", "body", "expected"), _CASES)
 def test_the_record_reads_the_page_shape(name: str, body: str, expected: str) -> None:
-    """A delegated listener that removes the input and a document
-    capture listener that removes it before the target phase both
-    read as success, because the record was taken at the moment
-    the files were given. An ancestor capture listener that stops
-    the event before the record's listener leaves no record, so
-    the result is unconfirmed even though the page has the file.
-    An earlier bubble listener on the input that stops the event
-    there does not: the record's capture listener runs first. A
-    second ``input`` event on the removed input changes nothing:
-    the record is taken once."""
+    """Removing the input after the files are given reads as
+    success; stopping the event before the record's listener
+    leaves no record, so unconfirmed; a second event on the
+    removed input changes nothing."""
 
     async def run() -> None:
         async with async_playwright() as playwright:
@@ -200,8 +348,7 @@ def test_the_record_reads_the_page_shape(name: str, body: str, expected: str) ->
 
 
 def test_an_input_in_a_closed_shadow_root_succeeds() -> None:
-    """The record's composed path reaches the window through a
-    closed shadow root, so the fill reads as a success."""
+    """The composed path reaches the window through a shadow root."""
 
     async def run() -> None:
         async with async_playwright() as playwright:
@@ -210,8 +357,7 @@ def test_an_input_in_a_closed_shadow_root_succeeds() -> None:
                 page = await browser.new_page()
                 await page.set_content(
                     "<html><body><div id=host></div><script>"
-                    "const root = document.getElementById('host')"
-                    ".attachShadow({mode: 'closed'});"
+                    "const root = document.getElementById('host').attachShadow({mode: 'closed'});"
                     "root.innerHTML = '<input type=file id=f>';"
                     "window.inner = root.getElementById('f');"
                     "window.inner.addEventListener('change', () => {"
@@ -230,18 +376,14 @@ def test_an_input_in_a_closed_shadow_root_succeeds() -> None:
 
 
 def test_an_input_in_an_iframe_succeeds() -> None:
-    """The record reads the input's own window inside an iframe,
-    so the fill reads as a success."""
+    """The record reads the input's own window in an iframe."""
 
     async def run() -> None:
         async with async_playwright() as playwright:
             browser = await playwright.chromium.launch(headless=True)
             try:
                 page = await browser.new_page()
-                await page.set_content(
-                    "<html><body><iframe id=fr srcdoc='<input type=file id=f>'></iframe>"
-                    "</body></html>"
-                )
+                await page.set_content("<iframe srcdoc='<input type=file id=f>'></iframe>")
                 frame = page.frames[1]
                 await frame.wait_for_selector("#f")
                 handle = await frame.query_selector("#f")
