@@ -409,6 +409,11 @@ class Settings:
         return self.data_dir / "runs"
 
     @property
+    def workspace_dir(self) -> Path:
+        """The Max workspace: pages ``present_page`` may show stand here."""
+        return self.data_dir / "workspace"
+
+    @property
     def chrome_profile_dir(self) -> Path:
         """User data directory of Max's own Chrome profile."""
         return self.data_dir / "chrome-profile"

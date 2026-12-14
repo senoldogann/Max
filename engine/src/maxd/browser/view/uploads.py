@@ -13,6 +13,8 @@ from maxd.browser.driver import ChromeSession, UploadRefusal
 from maxd.browser.driver.inputs import InputFrame
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import ElementRef, Screenshot
+from maxd.browser.labels import mark_placements
+from maxd.browser.snapshot import SnapshotLine
 
 
 class UploadsView:
@@ -24,6 +26,9 @@ class UploadsView:
 
     _session: ChromeSession
     _run_id: str
+    _mark_lines: tuple[SnapshotLine, ...]
+    _mark_viewport: tuple[int, int]
+    _mark_url: str
 
     async def screenshot(
         self, element: tuple[str, ElementRef] | None, approved: ApprovedRead
@@ -32,7 +37,18 @@ class UploadsView:
         what the view issued for it), saved in the run's folder; it never opens a tab."""
         files = self._session.files
         if element is None:
-            png = await self._session.approved_image(self._run_id, approved, files.screenshot)
+            # Marks only while the tab still shows the page the snapshot
+            # read; a page that moved on gets a plain picture, never badges
+            # standing on the wrong elements (task 559). The approved read
+            # guards the URL for the whole capture.
+            marks = (
+                mark_placements(self._mark_lines, *self._mark_viewport)
+                if self._mark_url and approved.url == self._mark_url
+                else ()
+            )
+            png = await self._session.approved_image(
+                self._run_id, approved, lambda page: files.screenshot(page, marks)
+            )
         else:
             ref, issued = element
             png = await self._session.approved_image(

@@ -176,3 +176,14 @@ The gate wording is what the approval card should show.
 No row of the live list was run. This note was written from source only: no
 browser was opened and no page was clicked in the Linux VM that wrote it. The
 gap table says what the code contains, not what works on the owner's Mac.
+
+## Update (task 559)
+
+Three rows above are now present, ported from Dot as cited in the code:
+ref marks on the model's screenshot (`browser/labels.py`, at most
+`MARK_CAP` badges from the latest snapshot), crash cleanup of tabs
+(`browser/driver/ledger.py` with `tab_ledger.py`: the next process closes
+only the tabs a process that did not end cleanly left), and a shown page
+with its files written in (`agent/tools/page_files.py`: `present_page`
+shows a workspace page whole and sandboxed, refusing paths outside the
+workspace).
