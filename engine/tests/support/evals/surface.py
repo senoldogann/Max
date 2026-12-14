@@ -23,15 +23,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 
+from maxd.agent.firing_frames import HOOK_FIRING_FRAME, with_firing_frame, with_scheduled_frame
 from maxd.agent.prompt import (
-    HOOK_FIRING_FRAME,
     TOOL_FREE_BASE_PROMPT,
     base_system_prompt,
     build_system_prompt,
     chat_working_prompt,
     context_block,
-    with_firing_frame,
-    with_scheduled_frame,
 )
 from maxd.agent.prompt_version import PROMPT_VERSION
 from maxd.agent.tools.memory import MemoryTools

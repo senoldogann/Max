@@ -10,16 +10,14 @@ from pathlib import Path
 from time import perf_counter
 from typing import Literal, cast
 
+from maxd.agent.firing_frames import HOOK_FIRING_FRAME, SCHEDULED_FIRING_FRAME, with_firing_frame
 from maxd.agent.history import ToolUse, digest_tool_uses
 from maxd.agent.local_time import system_locale
 from maxd.agent.prompt import (
-    HOOK_FIRING_FRAME,
-    SCHEDULED_FIRING_FRAME,
     build_system_prompt,
     context_block,
     current_time_line,
     with_current_time,
-    with_firing_frame,
 )
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens

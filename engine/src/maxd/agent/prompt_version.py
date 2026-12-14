@@ -10,8 +10,8 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from typing import get_args
 
+from maxd.agent.firing_frames import HOOK_FIRING_FRAME, with_firing_frame, with_scheduled_frame
 from maxd.agent.prompt import (
-    HOOK_FIRING_FRAME,
     MONTH_NAMES,
     TOOL_FREE_BASE_PROMPT,
     WEEKDAY_NAMES,
@@ -21,8 +21,6 @@ from maxd.agent.prompt import (
     context_block,
     current_time_line,
     with_current_time,
-    with_firing_frame,
-    with_scheduled_frame,
 )
 from maxd.memory.files import MemoryContents
 from maxd.providers.base import ChatMessage

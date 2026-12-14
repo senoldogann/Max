@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from maxd.agent.firing_frames import with_scheduled_frame
 from maxd.agent.prompt import (
     OWNER_LANGUAGE_INSTRUCTION,
     TOOL_FREE_BASE_PROMPT,
@@ -14,7 +15,6 @@ from maxd.agent.prompt import (
     current_time_line,
     neutralize_section_tags,
     with_current_time,
-    with_scheduled_frame,
 )
 from maxd.agent.tools.browser import _Act  # pyright: ignore[reportPrivateUsage]
 from maxd.memory import MemoryContents

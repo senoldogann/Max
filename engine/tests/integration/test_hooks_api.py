@@ -10,7 +10,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.prompt import HOOK_FIRING_FRAME
+from maxd.agent.firing_frames import HOOK_FIRING_FRAME
 from maxd.store import RunStore, connect
 from maxd.store import run_queue as run_queue_module
 from support.hook_fixture import call_hook, hook_fixture, wait_done
