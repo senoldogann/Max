@@ -11,7 +11,9 @@ from fastapi.testclient import TestClient
 from maxd.api import create_app
 from maxd.attachments.names import encode_header_name
 from maxd.model_choice import ModelChoice
-from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
+from maxd.providers.base import ChatMessage, Done, McpConnection, Provider, StreamEvent
+from maxd.providers.opencode_go import OpenCodeGo
+from maxd.providers.secrets import Secrets
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from support.waits import HANG_GUARD_SECONDS
@@ -35,7 +37,7 @@ class RecordingProvider:
         yield Done()
 
 
-def client_for(settings: Settings, provider: RecordingProvider) -> httpx.Client:
+def client_for(settings: Settings, provider: Provider) -> httpx.Client:
     """A device-authenticated test client for an engine built from ``settings``."""
     app = create_app(settings, provider)
     token = DeviceTokenStore(settings.database_path).create_device_token("test")
@@ -80,3 +82,23 @@ def wait_finished(settings: Settings, run_id: str) -> None:
             return
         time.sleep(0.02)
     raise AssertionError(f"run {run_id} did not finish")
+
+
+def go_provider(bodies: list[bytes]) -> OpenCodeGo:
+    """A real OpenCode Go provider on a mock wire that records each request.
+
+    A Go run plan is only valid for the real provider (task 374), so a test
+    that switches Max to opencode-go observes the wire instead of a
+    recording double; every request answers a plain stop.
+    """
+
+    def reply(request: httpx.Request) -> httpx.Response:
+        bodies.append(request.content)
+        return httpx.Response(
+            200,
+            text='data: {"choices":[{"delta":{"content":"ok"},'
+            '"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
+        )
+
+    remote = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    return OpenCodeGo(remote, Secrets({"MAX_OPENCODE_GO_KEY": "fake-key"}, None), "fake", ())

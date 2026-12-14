@@ -10,7 +10,8 @@ from typing import cast
 from uuid import uuid4
 
 from maxd.diagnostics.current import write_run_end
-from maxd.providers.base import Done, Error, event_to_dict
+from maxd.providers.base import Done, Error
+from maxd.providers.events import event_to_dict
 from maxd.store.attachments import claim_rows, unclaimed_rows
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
@@ -144,6 +145,20 @@ def existing_message_run(
     if row is None or row[:3] != (conversation_id, text, "user"):
         return None
     return row[3]
+
+
+def current_chat_text(path: Path, run: Run) -> str | None:
+    """Read only the authenticated user message accepted for this run, not its transcript."""
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str] | None",
+            db.execute(
+                "SELECT text FROM messages WHERE run_id = ? AND conversation_id = ? AND role"
+                " = 'user'",
+                (run.id, run.conversation_id),
+            ).fetchone(),
+        )
+    return row[0] if row is not None else None
 
 
 def message_id_taken(path: Path, message_id: str | None) -> bool:

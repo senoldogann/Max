@@ -48,6 +48,8 @@ branding: avatar, illustrations and colors for identity are Max's own.
 | `groupedSeparator` | `#E6E6E8` | `#3A3A3C` | hairline dividers inside grouped settings cards |
 | `destructiveText` | `#C8333A` | `#FF6369` | destructive words the owner reads, such as "Unpair this iPhone" (4.5:1 on grouped cards) |
 | `scrim` | black at 16% | black at 50% | the dim over the live screen while the drawer is open (`Shadow.scrimOpacityLight` / `Dark`) |
+| `pictureControl` | black at 45% | same | the circle behind the expand and close controls on a live picture (`Shadow.pictureControlOpacity`) |
+| `pictureBarScrim` | black at 60% | same | the dim under the full-screen viewer's top and bottom bars (`Shadow.pictureBarScrimOpacity`) |
 
 Section dots are a 10 pt filled circle inside a 28 pt circle of the same color at 20% opacity.
 
@@ -292,7 +294,11 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
   engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
-  at its bottom right; Show desktop streams in place, with Stop in the card's title row. Schedules
+  at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
+  picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's
+  name and a close circle at the top, its Live age and the zoom readout at the bottom (the fit hint until the
+  owner zooms, then the percent of the frame's own pixels), pinch to zoom, drag to pan, and a double tap between
+  fit and 100%. Schedules
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
   a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
