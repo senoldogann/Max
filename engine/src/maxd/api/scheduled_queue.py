@@ -2,8 +2,8 @@
 
 Two kinds of work wait here: a due cron/one-off slot, and a signed
 hook call that asked for its schedule to run now. They share the cap,
-so a hook cannot jump past waiting slots or push the Mac past the
-scheduled concurrency limit.
+so a hook cannot jump past eligible waiting slots or push the Mac
+past the scheduled concurrency limit.
 """
 
 import logging
@@ -51,11 +51,15 @@ type QueueItem = DueSlot | HookCall
 class ScheduledQueue:
     """At most ``limit`` scheduled runs in flight; the rest wait in order.
 
-    A waiting slot is not claimed: its schedule's ``last_slot`` is unchanged,
-    so a restart forgets nothing and the next scheduler tick offers it again.
-    A repeat offer of a waiting schedule replaces its slot in place, keeping
-    its turn, so an edited schedule starts from the latest snapshot. Hook
-    calls never replace anything. Chat runs never pass through here.
+    One run per schedule: work due while its schedule's previous run
+    is still in flight waits like work behind a full queue, and a
+    waiting item never holds back a later item whose schedule is
+    free. A waiting slot is not claimed: its schedule's ``last_slot``
+    is unchanged, so a restart forgets nothing and the next scheduler
+    tick offers it again. A repeat offer of a waiting schedule
+    replaces its slot in place, keeping its turn, so an edited
+    schedule starts from the latest snapshot. Hook calls never
+    replace anything. Chat runs never pass through here.
 
     The launch callable reserves a started run's place itself, once
     its row is stored and before anything can end it (``track``), and
@@ -81,7 +85,9 @@ class ScheduledQueue:
         self._launch = launch
         self._paused = paused
         self._holding = holding
-        self._running: set[str] = set()
+        # Run id to schedule id (None when a recovered run's schedule
+        # is unknown), for the one-run-per-schedule rule.
+        self._running: dict[str, str | None] = {}
         self._waiting: tuple[QueueItem, ...] = ()
         self._due_by_run: dict[str, DueSlot] = {}
 
@@ -90,24 +96,39 @@ class ScheduledQueue:
         return self._paused() or self._holding()
 
     def offer(self, item: QueueItem) -> None:
-        """Start ``item`` now when there is room and nothing waits, else queue it.
+        """Start ``item`` now when there is room and nothing eligible waits.
 
-        A launch failure propagates to the caller, the scheduler's tick or
-        the hook route, which logs it per schedule.
+        Otherwise it queues: behind a full queue, while blocked,
+        behind an eligible waiting item, or behind its own schedule's
+        run in flight. A launch failure of an item started at once
+        propagates to the caller, the scheduler's tick or the hook
+        route, which logs it per schedule.
         """
-        if self._waiting or len(self._running) >= self._limit or self._blocked():
+        if (
+            self._blocked()
+            or len(self._running) >= self._limit
+            or self._schedule_running(item.schedule_id)
+            or any(not self._schedule_running(waiting.schedule_id) for waiting in self._waiting)
+        ):
             self._waiting = self._wait_in_line(item)
+            self.drain()
             return
         self._start(item)
 
-    def track(self, run_id: str, due: DueSlot | None = None) -> None:
+    def track(
+        self, run_id: str, due: DueSlot | None = None, schedule_id: str | None = None
+    ) -> None:
         """Count an already-stored scheduled run against the cap.
 
         A run claimed from its home chat's queue after a restart was
         stored before the restart; tracking it at claim keeps the
-        accounting (a slot is held from store to end) whole.
+        accounting (a slot is held from store to end) whole. The
+        schedule id is remembered for the one-run-per-schedule rule;
+        a later track without one does not forget it.
         """
-        self._running.add(run_id)
+        known = due.schedule.id if due is not None else schedule_id
+        if known is not None or run_id not in self._running:
+            self._running[run_id] = known
         if due is not None:
             self._due_by_run[run_id] = due
 
@@ -118,20 +139,47 @@ class ScheduledQueue:
     def ended(self, run_id: str) -> None:
         """Free the run's place, if it held one, and start the next waiting item."""
         self._due_by_run.pop(run_id, None)
-        if run_id in self._running:
-            self._running.discard(run_id)
+        if self._running.pop(run_id, "absent") != "absent":
             self.drain()
 
     def drain(self) -> None:
-        """Start waiting items, oldest first, while there is room."""
-        while self._waiting and len(self._running) < self._limit and not self._blocked():
-            item, self._waiting = self._waiting[0], self._waiting[1:]
+        """Start waiting items, oldest eligible first, while there is room.
+
+        An item whose schedule already has a run in flight stays
+        waiting in place; later items of other schedules may pass it.
+        """
+        while len(self._running) < self._limit and not self._blocked():
+            eligible = next(
+                (item for item in self._waiting if not self._schedule_running(item.schedule_id)),
+                None,
+            )
+            if eligible is None:
+                return
+            self._waiting = tuple(item for item in self._waiting if item is not eligible)
             try:
-                self._start(item)
+                self._start(eligible)
             except Exception:
                 # Same contract as the scheduler's tick: one schedule failing to
                 # start is logged with its id and must not strand the others.
-                logger.exception("schedule_fire_failed", extra={"schedule_id": item.schedule_id})
+                logger.exception(
+                    "schedule_fire_failed", extra={"schedule_id": eligible.schedule_id}
+                )
+
+    def take_waiting(self) -> tuple[DueSlot, ...]:
+        """Remove and return every waiting slot, in slot order.
+
+        Stop everything records each one as skipped instead of letting
+        the resume after it start them. A waiting hook call claims no
+        slot, so there is nothing to record: it is dropped instead.
+        """
+        waiting, self._waiting = self._waiting, ()
+        for item in waiting:
+            if isinstance(item, HookCall):
+                item.outcome = "dropped"
+        return tuple(item for item in waiting if isinstance(item, DueSlot))
+
+    def _schedule_running(self, schedule_id: str) -> bool:
+        return schedule_id in self._running.values()
 
     def _wait_in_line(self, item: QueueItem) -> tuple[QueueItem, ...]:
         if any(waiting.queue_key == item.queue_key for waiting in self._waiting):

@@ -52,6 +52,7 @@
             clickSegment("inspector-segment-live", in: app)
             assertSelected("inspector-segment-live", in: app)
             assertExists("inspector-live", in: app)
+            assertExists("inspector-open-browser", in: app)
 
             clickSegment("inspector-segment-memory", in: app)
             assertSelected("inspector-segment-memory", in: app)

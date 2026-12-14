@@ -19,7 +19,9 @@ None yet.
 This file accepts removals against the previous committed schema only.
 It cannot accept anything against the baseline (the build installed on
 the owner's devices, named by the newest `stable-*` tag, read from
-that tag's own `engine/openapi.json`): breaking differences there need
+that tag's own `engine/openapi.json`, and from its
+`engine/live-schema.json` for the live socket's messages once a tag
+carries that file): breaking differences there need
 the API version bumped past the baseline's, and an unclassified
 difference fails until the classifier learns it, with a rule and a
 test. Only tagged builds are a supported pair. What the gate cannot

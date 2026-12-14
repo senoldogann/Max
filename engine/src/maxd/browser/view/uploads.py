@@ -10,7 +10,7 @@ from pathlib import Path
 from playwright.async_api import ElementHandle, FileChooser, FilePayload, Page
 
 from maxd.browser.driver import ChromeSession, UploadRefusal
-from maxd.browser.driver.inputs import InputFrame
+from maxd.browser.driver.inputs import FileInputCheck, InputFrame
 from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import ElementRef, Screenshot
 from maxd.browser.labels import mark_placements
@@ -97,7 +97,11 @@ class UploadsView:
         return await self._session.files.chooser_frame(chooser)
 
     async def upload(
-        self, chooser: FileChooser, files: list[FilePayload], refusal: UploadRefusal
+        self,
+        chooser: FileChooser,
+        files: list[FilePayload],
+        refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         """Answer ``chooser`` with ``files``, if it is still on the run's current tab.
 
@@ -105,7 +109,8 @@ class UploadsView:
         """
         run_files = self._session.files
         await self._session.on_page(
-            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page, refusal)
+            self._run_id,
+            lambda page: run_files.answer(self._run_id, chooser, files, page, refusal, detached),
         )
 
     async def handle_frame_url(self, handle: ElementHandle) -> str:
@@ -116,8 +121,8 @@ class UploadsView:
         """Release the captured input handle when the upload call ends."""
         await self._session.files.dispose_handle(handle)
 
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless the handle is a file input; return its ``multiple``."""
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> FileInputCheck:
+        """Refuse unless the handle is a file input; return the check."""
         return await self._session.files.check_file_input(handle, ref)
 
     async def fill_file_input(

@@ -5,8 +5,10 @@ from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
+import pytest
+
 from maxd.json_types import JsonObject
-from maxd.providers.base import Done, Error
+from maxd.providers.base import Done, Error, ErrorCode
 from maxd.run_error_detail import INTERRUPTED_MESSAGE, STOPPED_MESSAGE
 from maxd.schedules.models import SchedulePatch, ScheduleSpec
 from maxd.settings import Settings
@@ -201,7 +203,7 @@ def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it
     tmp_path: Path,
 ) -> None:
     async def scenario() -> None:
-        error = Error("transient", "provider failed")
+        error = Error("unavailable", "provider failed")
         fixture = build(Settings(data_dir=tmp_path), error, "sent", tokens=1)
         schedule = fixture.schedules.create(
             ScheduleSpec(prompt=PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
@@ -235,6 +237,33 @@ def test_the_first_failure_pushes_the_streak_stays_silent_and_the_tenth_turns_it
         assert switched is not None
         assert switched.enabled
         assert switched.consecutive_failures == 0
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("code", ["auth", "entitlement", "transient"])
+def test_ten_account_or_network_failures_leave_the_schedule_on(
+    tmp_path: Path, code: ErrorCode
+) -> None:
+    """Task 421 (D4): account/network state is not the schedule's fault,
+    so ten in a row neither feed the streak nor switch it off."""
+
+    async def scenario() -> None:
+        fixture = build(
+            Settings(data_dir=tmp_path), Error(code, "provider failed"), "sent", tokens=1
+        )
+        schedule = fixture.schedules.create(
+            ScheduleSpec(prompt=PROMPT, kind="cron", cron="5 9 * * *", approval_mode="full_auto"),
+            NOW,
+        )
+
+        for day in range(10):
+            await launch_slot(fixture, schedule.id, DUE + timedelta(days=day))
+
+        stored = fixture.schedules.get(schedule.id)
+        assert stored is not None
+        assert stored.enabled
+        assert stored.consecutive_failures == 0
 
     asyncio.run(scenario())
 
