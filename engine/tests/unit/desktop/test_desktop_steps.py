@@ -1,6 +1,7 @@
 """Task 330: menu, key_combo and select steps, the settle digest and dialogs first."""
 
 import asyncio
+from collections.abc import Callable
 
 import pytest
 from pydantic import ValidationError
@@ -147,7 +148,7 @@ class _Driver:
     def focus(self, app: str) -> str:
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         return app
 
     def restore_focus(self) -> str | None:
