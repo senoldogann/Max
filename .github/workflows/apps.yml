@@ -5,7 +5,8 @@ name: apps
 # The UI suites launch a real maxd, so API and store changes are app inputs too.
 # macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
 # MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
-# the lead runs them locally before landing, and every main push runs all of them.
+# the lead runs them locally before landing. A main push runs every job with no change filter: the
+# concurrency group cancels older main runs, so the newest one must cover every commit since the last.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -31,7 +32,7 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE: ${{ github.event.pull_request.base.sha }}
         run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ engine/openapi.json .github/workflows/apps.yml .github/scripts/
 
   maxkit:
