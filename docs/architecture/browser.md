@@ -33,6 +33,20 @@
   up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
   the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
   current tab, or, given a file input's ref from the latest view, fills that input with no chooser.
+  A page that takes files only through a drop zone takes the same tool with `drop` and the zone's ref:
+  the same files, the same plan, the same approval card, whose Action row reads drop and whose Control
+  row names the zone. The approved buffers are built into a synthetic `DataTransfer` in the page's main
+  world and `dragenter`, `dragover` and `drop` are dispatched on the captured element; CDP
+  `Input.dispatchDragEvent` was refused because its file list carries paths the browser opens itself,
+  after Max's checks. A capture listener on the target's window records whether a drop with exactly the
+  approved names and sizes reached the page, and whether the zone was still in the page then. The result
+  says the drop reached the page and tells the agent to look, never that the page uploaded it; no record
+  is unconfirmed. The events are composed, so a zone inside a shadow root is recorded too. Page script can
+  fake a matching record, so a confirmed drop is never proof the page kept the files. A zone gone before the
+  drop reads as a changed target; one removed during it leaves no record and reads as unconfirmed. A page that refuses untrusted events refuses
+  this drop, because a dispatched event is untrusted, and `webkitGetAsEntry()` returns nothing for a File
+  built in the page, so a widget that reads file-system entries does not take it. A zone with no role and
+  no accessible name has no ref in the snapshot, and Max refuses instead of guessing by coordinates.
   Only a file the run itself downloaded goes as web browsing; any other file, including one from the
   owner's `~/Downloads`, is a Send, one absolute path per call, shown in full (as resolved on disk, with
   its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run
@@ -112,3 +126,37 @@
   Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
   the address it was served from) is System settings in the gate; a click or redirect that lands there is not
   read until a gated look. maxd's own ports are never opened.
+
+## Saved browser actions
+
+When the owner asks Max to save a routine, `browser_action_save` can name the
+chat's latest supported, successful browser sequence. Saving does not execute
+it or give it any new permission. Recipes are local to Max, kept under
+`<data_dir>/browser-actions`, and an existing name is not replaced silently.
+The recent trail is kept in memory only. Saved steps carry a fingerprint of a
+target's role, accessible name and ancestors, not a Playwright ref, arbitrary
+selector, screenshot, page content, or typed value. For ordinary text fields,
+replay takes explicitly supplied inputs by name. Credentials, human checks,
+payment fields, account creation and uploads are not recorded or replayed.
+A failed, unsupported or disrupted action can make the sequence ineligible.
+
+`browser_action_run` starts from the saved plain HTTP(S) address, checks the exact
+origin and path, and re-resolves a single, unambiguous control before each
+step. It uses the same browser tools and current approval gate as a model
+step, including owner take-over, Stop and current permission policy. Prior
+approval is never reused. If the page changed, a step was refused, or the
+owner took control, Max stops and shows the latest page state it was permitted
+to read. A partially executed action is not automatically repeated.
+
+An unchanged recurring schedule can use a recipe only after two distinct
+successful firings produced the same supported sequence. Only a form value
+found once verbatim in the schedule prompt can become a scheduled input; the
+record stores offsets, not the value. The recipe is tried before the next
+provider turn. The provider learns whether it completed or stopped so it can
+check the outcome without repeating completed steps. The recording is set
+aside before the attempt; an interrupted or unsuccessful replay has to be
+learned again. It never edits the schedule itself. An Ask for a replayed step
+waits for the owner as it would during a regular scheduled run. A firing that
+waited in its home chat keeps its original slot binding. A queued firing
+recovered after a restart has no in-memory binding and runs normally without
+a pre-model replay.

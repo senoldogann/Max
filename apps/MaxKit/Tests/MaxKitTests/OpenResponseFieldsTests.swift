@@ -100,6 +100,38 @@ final class OpenResponseFieldsTests: XCTestCase {
         }
     }
 
+    /// One tool step event with `field` set to an unknown value; the
+    /// other fields hold known values, so only the listed field is
+    /// from the future. The row is the run event itself: a step whose
+    /// kind, outcome or reason this build does not know must still
+    /// decode, with the field read openly.
+    private func toolStepRow(_ field: String) throws -> Bool {
+        var row: [String: Any] = [
+            "type": "tool_step",
+            "call_id": "call-1",
+            "agent": 0,
+            "depth": 0,
+            "kind": "page_open",
+            "tool": "browser_navigate",
+            "target": "example.com",
+            "outcome": "denied",
+            "reason": "owner_denied",
+            "counts": [String: Any](),
+            "started_at": "2026-12-14T00:00:00+00:00",
+            "duration_ms": 12,
+        ]
+        row[field] = "a_value_from_the_future"
+        let data = try JSONSerialization.data(withJSONObject: row)
+        let decoded = try JSONDecoder().decode(RunEvent.self, from: data)
+        guard case .toolStep(let step) = decoded else { return false }
+        switch field {
+        case "kind": return step.kind.isUnknown
+        case "outcome": return step.outcome.isUnknown
+        case "reason": return step.reason?.isUnknown == true
+        default: return false
+        }
+    }
+
     /// Decode a one-row list of the listed route's model with an
     /// unknown value in the listed field; true when the row is there
     /// and the field landed in its unknown case.
@@ -162,6 +194,12 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.file.isUnknown == true
+        case "GET /v1/runs/{run_id}/events response 200<tool_step>.kind":
+            return try toolStepRow("kind")
+        case "GET /v1/runs/{run_id}/events response 200<tool_step>.outcome":
+            return try toolStepRow("outcome")
+        case "GET /v1/runs/{run_id}/events response 200<tool_step>.reason":
+            return try toolStepRow("reason")
         case "GET /v1/conversations/{conversation_id}/messages response 200[].kind":
             let decoded = try rows(
                 MessageOut.self,
@@ -198,11 +236,12 @@ final class OpenResponseFieldsTests: XCTestCase {
                 from: Data(
                     """
                     {"api_version":3,"engine_version":"0.1.0","chat_queue":true,\
-                    "features":["message_edit","a_value_from_the_future"]}
+                    "features":["message_edit","live_remote_input","a_value_from_the_future"]}
                     """.utf8
                 )
             )
             return decoded.supports(.messageEdit)
+                && decoded.supports(.liveRemoteInput)
                 && decoded.features?.contains("a_value_from_the_future") == true
         default:
             XCTFail("open-response-fields.json lists \(field) with no row decode check")

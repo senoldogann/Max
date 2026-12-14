@@ -47,10 +47,13 @@ public struct Goal: Codable, Equatable, Sendable, Identifiable {
     public var status: GoalStatus
     public var progressNote: String
     public var createdAt: String
+    public var parentID: String?
+    public var previousStatus: GoalStatus?
 
     public init(
         id: String, title: String, category: String, status: GoalStatus,
-        progressNote: String, createdAt: String
+        progressNote: String, createdAt: String, parentID: String? = nil,
+        previousStatus: GoalStatus? = nil
     ) {
         self.id = id
         self.title = title
@@ -58,6 +61,8 @@ public struct Goal: Codable, Equatable, Sendable, Identifiable {
         self.status = status
         self.progressNote = progressNote
         self.createdAt = createdAt
+        self.parentID = parentID
+        self.previousStatus = previousStatus
     }
 
     enum CodingKeys: String, CodingKey {
@@ -67,6 +72,8 @@ public struct Goal: Codable, Equatable, Sendable, Identifiable {
         case status
         case progressNote = "progress_note"
         case createdAt = "created_at"
+        case parentID = "parent_id"
+        case previousStatus = "previous_status"
     }
 }
 
@@ -76,12 +83,17 @@ public struct GoalSpec: Codable, Equatable, Sendable {
     public var category: String
     public var status: GoalStatus
     public var progressNote: String
+    public var parentID: String?
 
-    public init(title: String, category: String, status: GoalStatus, progressNote: String) {
+    public init(
+        title: String, category: String, status: GoalStatus, progressNote: String,
+        parentID: String? = nil
+    ) {
         self.title = title
         self.category = category
         self.status = status
         self.progressNote = progressNote
+        self.parentID = parentID
     }
 
     enum CodingKeys: String, CodingKey {
@@ -89,26 +101,30 @@ public struct GoalSpec: Codable, Equatable, Sendable {
         case category
         case status
         case progressNote = "progress_note"
+        case parentID = "parent_id"
     }
 }
 
 /// The body for updating a goal. Mirrors the engine's `GoalPatch`.
 ///
 /// Only the fields that are set are sent: the engine merges the patch over the
-/// stored goal, and an explicit null would fail its validation.
+/// stored goal. The explicit null parent detaches a subgoal.
 public struct GoalPatch: Codable, Equatable, Sendable {
     public var title: String?
     public var category: String?
     public var status: GoalStatus?
     public var progressNote: String?
+    public var detachFromParent: Bool
 
     public init(
-        title: String?, category: String?, status: GoalStatus?, progressNote: String?
+        title: String?, category: String?, status: GoalStatus?, progressNote: String?,
+        detachFromParent: Bool = false
     ) {
         self.title = title
         self.category = category
         self.status = status
         self.progressNote = progressNote
+        self.detachFromParent = detachFromParent
     }
 
     enum CodingKeys: String, CodingKey {
@@ -116,6 +132,16 @@ public struct GoalPatch: Codable, Equatable, Sendable {
         case category
         case status
         case progressNote = "progress_note"
+        case parentID = "parent_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        category = try container.decodeIfPresent(String.self, forKey: .category)
+        status = try container.decodeIfPresent(GoalStatus.self, forKey: .status)
+        progressNote = try container.decodeIfPresent(String.self, forKey: .progressNote)
+        detachFromParent = try container.contains(.parentID) && container.decodeNil(forKey: .parentID)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -124,6 +150,7 @@ public struct GoalPatch: Codable, Equatable, Sendable {
         try container.encodeIfPresent(category, forKey: .category)
         try container.encodeIfPresent(status, forKey: .status)
         try container.encodeIfPresent(progressNote, forKey: .progressNote)
+        if detachFromParent { try container.encodeNil(forKey: .parentID) }
     }
 }
 
@@ -323,78 +350,4 @@ public struct Schedule: Codable, Equatable, Sendable, Identifiable {
         case consecutiveFailures = "consecutive_failures"
         case conversationID = "conversation_id"
     }
-}
-
-/// Which part of the Goals screen a section is.
-public enum GoalSectionKind: Equatable, Sendable {
-    case tracking
-    case goals
-    case done
-}
-
-/// One section of the Goals screen: its kind, title, dot color and goals.
-/// The completed section has no dot; it starts collapsed behind its header.
-public struct GoalSection: Equatable, Sendable, Identifiable {
-    public var id: String { title }
-    public var kind: GoalSectionKind
-    public var title: String
-    public var dot: MaxTheme.ColorToken?
-    public var goals: [Goal]
-
-    public init(
-        kind: GoalSectionKind, title: String, dot: MaxTheme.ColorToken?, goals: [Goal]
-    ) {
-        self.kind = kind
-        self.title = title
-        self.dot = dot
-        self.goals = goals
-    }
-}
-
-/// Groups goals into the screen's sections, per `docs/design.md`.
-///
-/// "Tracking" holds the goals being tracked and is always present, even when
-/// empty, so the screen can say nothing is tracked yet. "Goals" holds the
-/// active goals and is left out when there are none; a goal whose status
-/// this build does not know reads there too, so it never vanishes from
-/// the screen. Done goals get their own section at the end, also left
-/// out when empty. The order inside a section is the order the goals
-/// arrived in.
-public func goalSections(_ goals: [Goal]) -> [GoalSection] {
-    var sections = [
-        GoalSection(
-            kind: .tracking,
-            title: String(localized: "Tracking", bundle: .module),
-            dot: .statusGreen,
-            goals: goals.filter { $0.status == .tracking }
-        )
-    ]
-    let active = goals.filter { $0.status == .active || $0.status.isUnknown }
-    if !active.isEmpty {
-        sections.append(
-            GoalSection(
-                kind: .goals,
-                title: String(localized: "Goals", bundle: .module),
-                dot: .statusBlue, goals: active
-            )
-        )
-    }
-    let done = goals.filter { $0.status == .done }
-    if !done.isEmpty {
-        sections.append(
-            GoalSection(
-                kind: .done,
-                title: String(localized: "Completed", bundle: .module),
-                dot: nil, goals: done
-            )
-        )
-    }
-    return sections
-}
-
-/// The status an edit saves: tracking on means `tracking`; tracking off
-/// returns a tracked goal to `active` and leaves `active` and `done` as they are.
-public func editedGoalStatus(current: GoalStatus, tracking: Bool) -> GoalStatus {
-    if tracking { return .tracking }
-    return current == .tracking ? .active : current
 }

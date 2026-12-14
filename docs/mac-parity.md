@@ -22,12 +22,12 @@ present, every named Mac file exists, and no row is left without a gap.
 | Feed (`apps/ios/Screens/Feed/FeedScreen.swift`) | `apps/mac/MacFeedScreen.swift` | 40 pt tiles, row copy, empty state | Mac empty state not compared with the mockup yet |
 | Ideas (`apps/ios/Screens/Ideas/IdeasScreen.swift`) | `apps/mac/MacIdeasScreen.swift` | Tiles, actions under the text | iPhone swipe actions become a context menu on the Mac |
 | Goals (`apps/MaxKit/Sources/MaxKit/Goals/GoalsScreen.swift`) | `apps/MaxKit/Sources/MaxKit/Goals/GoalsScreen.swift` | Same screen in the reading column | Editor sheet is not checked for Mac width |
-| Schedules (`apps/MaxKit/Sources/MaxKit/Schedules/SchedulesScreen.swift`) | `apps/MaxKit/Sources/MaxKit/Schedules/SchedulesScreen.swift` | Same screen in the reading column | No Schedules segment in the Mac inspector; it is a sidebar destination |
+| Schedules (`apps/MaxKit/Sources/MaxKit/Schedules/SchedulesScreen.swift`) | `apps/MaxKit/Sources/MaxKit/Schedules/SchedulesScreen.swift` | Same screen in the reading column | No Schedules segment in the Mac inspector; it is a rail destination |
 | Settings pages (`apps/ios/Screens/Settings/SettingsSheet.swift`) | `apps/mac/MacSettingsView.swift` | Settings scene, sidebar of sections, grouped forms | Dictation pane has no live preview check; Appearance preview exists |
 | Pairing (`apps/ios/Screens/Pairing/PairingScreen.swift`) | `apps/mac/PairingPromptPanel.swift` | The Mac is the host | Mac has no scanner by design; the prompt panel covers the Mac half |
 | Notifications and answers (`apps/ios/Push/PushRegistrar+Responses.swift`) | `apps/mac/ApprovalNotifier.swift` | Allow and deny from the notification | The Mac posts local notifications only; no remote push registration |
-| Drawer (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacSidebarChats.swift` | Side chats in the sidebar | The rail redesign (task 262) moves chats into the Chats pill |
-| Search (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacSidebarChats.swift` | A "Search chats" field at 28 pt | Same panel work as the drawer row; no command palette yet |
+| Drawer (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacChatListPanel.swift` | Side chats in the Chats panel over the chat | None |
+| Search (`apps/ios/Screens/Drawer/DrawerView.swift`) | `apps/mac/MacChatListPanel.swift` | A "Search chats" field in the Chats panel | No command palette yet |
 | Activity (`apps/MaxKit/Sources/MaxKit/Activity/ActivityScreen.swift`) | `apps/mac/MacRootView+Columns.swift` | Run rows in the reading column | No Activity segment in the Mac inspector |
 | Voice (`apps/MaxKit/Sources/MaxKit/Voice/ReplySpeaker.swift`) | `apps/mac/MacSettingsView.swift` | Dictation locale row in Settings | Reply speech is shared; Mac dictation grant is in the Setup checklist |
 | Library | MISSING | None yet | Library is not on the iPhone either; task 572 brings it, the Mac half follows in that PR |

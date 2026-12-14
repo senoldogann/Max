@@ -6,7 +6,10 @@ dir or file created by an older maxd with wider modes does not stay wide.
 """
 
 import stat
+import sys
+from importlib import import_module
 from pathlib import Path
+from typing import Protocol, cast
 
 DATA_DIR_MODE = 0o700
 PRIVATE_FILE_MODE = 0o600
@@ -27,6 +30,41 @@ def ensure_private_data_dir(data_dir: Path) -> None:
     """Create ``data_dir`` 0700 when missing and tighten an existing one."""
     data_dir.mkdir(mode=DATA_DIR_MODE, parents=True, exist_ok=True)
     data_dir.chmod(DATA_DIR_MODE)
+
+
+class _URL(Protocol):
+    def setResourceValue_forKey_error_(
+        self, value: bool, key: str, error: None
+    ) -> tuple[bool, object]: ...
+
+
+class _URLFactory(Protocol):
+    def fileURLWithPath_(self, path: str) -> _URL: ...
+
+
+class _Foundation(Protocol):
+    NSURL: _URLFactory
+    NSURLIsExcludedFromBackupKey: str
+
+
+def private_directory(root: Path, purpose: str) -> None:
+    """Create a 0700 directory under the data dir and keep it out of backups.
+
+    The reports and attachments directories hold owner data, so they are
+    private and stay on the Mac: Time Machine and iCloud never copy them.
+    """
+    if root.is_symlink():
+        raise OSError(f"{purpose} directory must not be a symlink")
+    root.mkdir(mode=DATA_DIR_MODE, exist_ok=True)
+    root.chmod(DATA_DIR_MODE)
+    if sys.platform == "darwin":
+        foundation = cast(_Foundation, import_module("Foundation"))
+        url = foundation.NSURL.fileURLWithPath_(str(root))
+        excluded, _ = url.setResourceValue_forKey_error_(
+            True, foundation.NSURLIsExcludedFromBackupKey, None
+        )
+        if not excluded:
+            raise OSError(f"Could not exclude the {purpose} directory from backups")
 
 
 def tighten_private_files(data_dir: Path) -> None:

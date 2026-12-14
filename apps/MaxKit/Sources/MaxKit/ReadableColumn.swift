@@ -4,7 +4,7 @@ import SwiftUI
 public enum MaxReadableColumn {
     /// The widest the chat and the content pages get on the Mac, so text and
     /// its controls stay within one glance on a wide window.
-    public static let width: CGFloat = 720
+    public static let width: CGFloat = MaxTheme.Spacing.chatColumnWidth
 }
 
 extension View {

@@ -35,19 +35,17 @@ _FINGERPRINTS: dict[int, str] = {
     12: "37d66c1af5ad0b8aec82ec30844172311596f7aaf1a0995e74181c7e96e71163",
     13: "a6e17c49154384c14a4901a43d22549a8338b79d025197c53f6756cb3b16ddac",
     14: "189c8a1494cbde039ecc307371340f8832a58e1963f0d9c37e162cca006d27eb",
-    15: "2667365c06643c46248674bdc99c6cbe6724af9068da7a0c5357cd5f0d13997a",
+    15: "7a7fd0ad1724776b6f60070e065734c96efdf811b96ef9d45f0f829ba37dc12b",
+    16: "b706e5281ff44fa5b6af7118eeec5819d530f35e1485ed91a912a34811c21a2b",
 }
 
 
 def _template_text() -> str:
     """Every prompt this module can build, on fixed inputs: each provider's base
-    prompt and its chat-working variant, the tool-free one, the identity, soul and
-    memory fences, the context block,
+    prompt, the tool-free one, the soul and memory fences, the context block,
     the current-time line and the scheduled-run frame."""
     moment = datetime(2026, 1, 2, 3, 4, tzinfo=UTC)
-    contents = MemoryContents(
-        "soul", "memory", "00000000000000aa", "00000000000000bb", "identity", "00000000000000cc"
-    )
+    contents = MemoryContents("soul", "memory", "00000000000000aa", "00000000000000bb")
     context = context_block(moment, "Europe/Istanbul", "tr-TR")
     bases = [base_system_prompt(name) for name in get_args(ProviderName.__value__)]
     bases.extend(chat_working_prompt(base, "full_auto") for base in tuple(bases))
