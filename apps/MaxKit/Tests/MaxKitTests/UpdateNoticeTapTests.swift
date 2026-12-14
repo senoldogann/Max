@@ -199,7 +199,7 @@ final class UpdateNoticeTapTests: XCTestCase {
     func testA401IsATokenRejection() {
         XCTAssertEqual(
             updateNoticeVersionVerdict(
-                server: .failure(MaxClientError.http(statusCode: 401, body: "")),
+                server: .failure(MaxClientError.deviceTokenRejected),
                 client: client
             ),
             .tokenRejected

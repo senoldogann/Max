@@ -77,6 +77,12 @@ class ApprovalTitleArgs:
     file: str = ""
 
 
+#: What a detail row carries. ``command`` rows chunk a shell command;
+#: notifications read this field, never the English label, to decide
+#: whether Allow and Deny may ride along (review-424-r3).
+type ApprovalDetailKind = Literal["detail", "command"]
+
+
 @dataclass(frozen=True, slots=True)
 class ApprovalDetail:
     """One key/value row of the approval card, built by the engine from the
@@ -86,6 +92,17 @@ class ApprovalDetail:
     label: str
     value: str
     sensitive: bool = False
+    kind: ApprovalDetailKind = "detail"
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalPresentation:
+    """One approval card: title kind and arguments, icon, detail rows."""
+
+    title_key: ApprovalTitleKey
+    title_args: ApprovalTitleArgs
+    icon: ApprovalIcon
+    details: tuple[ApprovalDetail, ...]
 
 
 @dataclass(frozen=True, slots=True)

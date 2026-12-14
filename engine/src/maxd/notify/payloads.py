@@ -1,7 +1,10 @@
 """APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
+from collections.abc import Iterable
+from typing import Literal
 
+from maxd.approvals.types import ApprovalDetail
 from maxd.json_types import JsonObject
 
 #: Apple rejects a payload larger than this many bytes.
@@ -11,6 +14,9 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
+#: The category with no actions, for an approval whose card the owner
+#: must open to see what they would allow (review-424-r2).
+APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The categories the apps register so the lock screen hides a finished
 #: run's reply and a blocked run's message behind a placeholder.
 FINISHED_CATEGORY = "RUN_FINISHED"
@@ -64,26 +70,58 @@ def _body(text: str) -> str:
     return cut_on_word(text, BODY_LIMIT)
 
 
-def _aps(alert: JsonObject, category: str | None) -> JsonObject:
-    aps: JsonObject = {"alert": alert, "sound": "default"}
+def _aps(
+    alert: JsonObject,
+    category: str | None,
+    conversation_id: str | None,
+    *,
+    level: Literal["active", "time-sensitive"] = "active",
+) -> JsonObject:
+    aps: JsonObject = {"alert": alert, "sound": "default", "interruption-level": level}
+    if conversation_id:
+        aps["thread-id"] = conversation_id
     if category is not None:
         aps["category"] = category
     return aps
 
 
-def approval_payload(
-    approval_id: str, summary: str, run_id: str, conversation_id: str | None
-) -> JsonObject:
-    """An actionable push: the app shows Allow and Deny for this approval.
+def has_command_row(details: Iterable[ApprovalDetail]) -> bool:
+    """Whether a presentation carries a command row.
 
-    It carries the run and its conversation, so the app can open the
-    chat the approval belongs to (a scheduled run's home chat, task
-    566); the conversation is omitted only when it is not known.
+    A shell command is chunked across ``command``-kind rows; a
+    notification cannot show it whole (the body is cut), so such an
+    approval gets no Allow or Deny action and a tap opens the full
+    card instead (review-424-r2). The row kind is the explicit engine
+    field; the English label is never read (review-424-r3).
+    """
+    return any(detail.kind == "command" for detail in details)
+
+
+def approval_payload(
+    approval_id: str,
+    summary: str,
+    run_id: str,
+    conversation_id: str | None,
+    actionable: bool = True,
+) -> JsonObject:
+    """A push for this approval: Allow and Deny, unless not actionable.
+
+    ``actionable`` is false when the card has a Command row: the
+    category then carries no actions, so the owner opens the full
+    card before deciding (review-424-r2). The payload carries the run
+    and its conversation, so the app can open the chat the approval
+    belongs to (a scheduled run's home chat, task 566); the
+    conversation is omitted only when it is not known.
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, APPROVAL_CATEGORY),
+        "aps": _aps(
+            alert,
+            APPROVAL_CATEGORY if actionable else APPROVAL_OPEN_CATEGORY,
+            conversation_id,
+            level="time-sensitive",
+        ),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,
@@ -101,7 +139,7 @@ def secret_payload(request_id: str, site: str, conversation_id: str | None = Non
     body = _body(site)
     alert: JsonObject = {"title-loc-key": SECRET_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, None),
+        "aps": _aps(alert, None, conversation_id),
         "kind": KIND_SECRET_REQUEST,
         "request_id": request_id,
         "site": body,
@@ -130,7 +168,7 @@ def finished_payload(
     else:
         alert["body"] = _body(summary)
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -151,7 +189,7 @@ def chat_finished_payload(run_id: str, conversation_id: str, summary: str | None
     if summary is not None:
         alert = {"body": _body(summary)}
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -166,7 +204,7 @@ def chat_failed_payload(run_id: str, conversation_id: str, message: str) -> Json
     """
     alert: JsonObject = {"body": _body(message)}
     return {
-        "aps": _aps(alert, FINISHED_CATEGORY),
+        "aps": _aps(alert, FINISHED_CATEGORY, conversation_id),
         "kind": KIND_RUN_FINISHED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -184,7 +222,7 @@ def blocked_payload(
     """
     alert: JsonObject = {"title-loc-key": BLOCKED_TITLE_KEY, "body": _body(message)}
     payload: JsonObject = {
-        "aps": _aps(alert, BLOCKED_CATEGORY),
+        "aps": _aps(alert, BLOCKED_CATEGORY, conversation_id, level="time-sensitive"),
         "kind": KIND_RUN_BLOCKED,
         "run_id": run_id,
         "conversation_id": conversation_id,
@@ -194,10 +232,10 @@ def blocked_payload(
     return payload
 
 
-def soul_changed_payload(run_id: str) -> JsonObject:
+def soul_changed_payload(run_id: str, conversation_id: str | None = None) -> JsonObject:
     """A run changed SOUL.md: a fixed title only, never the file's text."""
     alert: JsonObject = {"title-loc-key": SOUL_CHANGED_TITLE_KEY}
-    return {"aps": _aps(alert, None), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
+    return {"aps": _aps(alert, None, conversation_id), "kind": KIND_SOUL_CHANGED, "run_id": run_id}
 
 
 def _failed_payload(
@@ -216,7 +254,7 @@ def _failed_payload(
         alert = {"title": cut_on_word(title, TITLE_LIMIT)}
     alert["body-loc-key"] = body_key
     payload: JsonObject = {
-        "aps": _aps(alert, None),
+        "aps": _aps(alert, None, conversation_id),
         "kind": kind,
         "run_id": run_id,
         "conversation_id": conversation_id,

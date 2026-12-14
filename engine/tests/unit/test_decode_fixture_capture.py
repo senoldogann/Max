@@ -1,0 +1,217 @@
+"""A baseline engine without a route synthesises that route's fixture.
+
+Found by the decode-fixtures CI job on PR #357 (run 49323996027):
+capturing the stable-20261213 baseline, which predates
+GET /v1/conversations/{id}/change, failed with the strict 404
+instead of synthesising ConversationChangeOut, because
+http_status_json raises ApiError for every HTTP error and the
+capture's non-200 branch never ran. The secret-requests list has
+the same baseline gap and the same fallback.
+"""
+
+import email.message
+import io
+import json
+import sys
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from maxd.browser.teach_service import TeachState
+
+REPO = Path(__file__).parents[3]
+sys.path.insert(0, str(REPO / "engine" / "scripts"))
+from decode_fixture_routes import (  # noqa: E402
+    Capture,
+    _capture_conversation_change,  # pyright: ignore[reportPrivateUsage]
+    _capture_run_resume,  # pyright: ignore[reportPrivateUsage]
+    _capture_secret_settings,  # pyright: ignore[reportPrivateUsage]
+    capture_browser_teach,
+)
+from decode_fixture_skills import capture_skills  # noqa: E402
+from decode_fixture_table import ROUTES  # noqa: E402
+from upgrade_client import ApiError, Client  # noqa: E402
+
+
+class _Response:
+    """The slice of an HTTP response http_status_json reads."""
+
+    def __init__(self, status: int, body: bytes) -> None:
+        self.status = status
+        self._body = body
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self) -> "_Response":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+
+def _engine(monkeypatch: pytest.MonkeyPatch, answers: dict[str, tuple[int, bytes]]) -> Client:
+    """Answer each request whose path contains a key with that reply."""
+
+    def urlopen(request: urllib.request.Request, timeout: float | None = None) -> _Response:
+        for path, (status, body) in answers.items():
+            if path in request.full_url:
+                if status >= 400:
+                    raise urllib.error.HTTPError(
+                        request.full_url, status, "error", email.message.Message(), io.BytesIO(body)
+                    )
+                return _Response(status, body)
+        raise AssertionError(f"unexpected request {request.full_url}")
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    return Client("http://127.0.0.1:8770", "fixture-token", 3, {})
+
+
+def _entry(capture: Capture, name: str) -> Mapping[str, object]:
+    return next(entry for entry in capture.entries if entry["name"] == name)
+
+
+def test_a_baseline_without_the_change_route_synthesises_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _engine(monkeypatch, {"/change": (404, b'{"detail":"Not Found"}')})
+    capture = Capture(tmp_path)
+
+    _capture_conversation_change(client, capture, "conversation-1")
+
+    assert capture.bodies["conversation-change"] == {"change_token": "fixture-change-token"}
+    assert _entry(capture, "conversation-change")["source"] == "synthesised"
+    written = json.loads((tmp_path / "conversation-change.json").read_text())
+    assert written == {"change_token": "fixture-change-token"}
+
+
+def test_the_change_route_is_captured_live_where_served(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _engine(monkeypatch, {"/change": (200, b'{"change_token":"live-token"}')})
+    capture = Capture(tmp_path)
+
+    _capture_conversation_change(client, capture, "conversation-1")
+
+    assert capture.bodies["conversation-change"] == {"change_token": "live-token"}
+    assert _entry(capture, "conversation-change")["source"] == "live"
+
+
+def test_a_baseline_without_secret_requests_synthesises_the_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _engine(
+        monkeypatch,
+        {
+            "/v1/secret-requests": (404, b'{"detail":"Not Found"}'),
+            "/v1/settings": (200, b'{"values":{},"sources":{},"file_problem":null}'),
+        },
+    )
+    capture = Capture(tmp_path)
+
+    _capture_secret_settings(client, capture)
+
+    assert _entry(capture, "secret-requests")["source"] == "synthesised"
+    assert _entry(capture, "settings")["source"] == "live"
+
+
+def test_a_server_error_still_fails_the_capture(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Only a missing route synthesises; a broken engine stays strict."""
+    client = _engine(monkeypatch, {"/change": (500, b'{"detail":"boom"}')})
+    capture = Capture(tmp_path)
+
+    with pytest.raises(ApiError, match="500"):
+        _capture_conversation_change(client, capture, "conversation-1")
+
+    assert capture.entries == []
+
+
+def test_teach_fixtures_cover_every_response_without_opening_chrome(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 551 / PR #475: MaxKit calls five routes even if the seed cannot teach."""
+    client = _engine(monkeypatch, {})
+    capture = Capture(tmp_path)
+    capture.bodies["version"] = {"features": []}
+
+    capture_browser_teach(client, capture)
+
+    expected = {
+        "browser-teach": None,
+        "browser-teach-start": "recording",
+        "browser-teach-stop": "review",
+        "browser-teach-discard": None,
+        "browser-teach-save": None,
+    }
+    assert {str(entry["name"]) for entry in capture.entries} == expected.keys()
+    for name, phase in expected.items():
+        entry = _entry(capture, name)
+        assert entry["source"] == "synthesised"
+        fixture = TeachState.model_validate_json((tmp_path / f"{name}.json").read_bytes())
+        assert fixture.phase == phase
+        assert fixture.review == (("click",) if phase == "review" else ())
+        assert fixture.steps == (1 if phase == "review" else 0)
+        assert (fixture.lesson_id is not None) == (phase is not None)
+
+
+def test_advertised_teach_status_is_captured_not_simulated(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _engine(
+        monkeypatch, {"/v1/browser-teach": (200, b'{"steps":0,"review":[],"phase":null}')}
+    )
+    capture = Capture(tmp_path)
+    capture.bodies["version"] = {"features": ["browser_teach"]}
+
+    capture_browser_teach(client, capture)
+
+    assert _entry(capture, "browser-teach")["source"] == "live"
+    assert capture.bodies["browser-teach"] == {"steps": 0, "review": [], "phase": None}
+    assert _entry(capture, "browser-teach-start")["source"] == "synthesised"
+
+
+def test_an_advertised_teach_status_error_is_not_hidden(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    client = _engine(monkeypatch, {"/v1/browser-teach": (404, b'{"detail":"Unavailable"}')})
+    capture = Capture(tmp_path)
+    capture.bodies["version"] = {"features": ["browser_teach"]}
+
+    with pytest.raises(ApiError, match="404"):
+        capture_browser_teach(client, capture)
+
+    assert not capture.entries
+
+
+def test_skills_fixtures_are_live_responses_from_the_inert_pilot(tmp_path: Path) -> None:
+    """Task 236 after #357: every client route needs a fixture without enabling production."""
+    capture = Capture(tmp_path)
+
+    capture_skills(tmp_path / "engine", capture)
+
+    assert set(capture.bodies) == {row.name for row in ROUTES if row.pilot_only}
+    assert all(entry["source"] == "live" for entry in capture.entries)
+    assert _entry(capture, "skill-delete")["status"] == 204
+    assert _entry(capture, "skill-literal-message")["status"] == 201
+    assert _entry(capture, "skill-invocation")["status"] == 201
+
+
+def test_the_resume_fixture_is_the_send_answer_marked_synthesised(tmp_path: Path) -> None:
+    """Task 346: the seed holds no cut-off run, so the resume route's
+    fixture is the send answer's ``CreatedRun``, marked synthesised."""
+    capture = Capture(tmp_path)
+    capture.bodies["message-send"] = {"run_id": "run-1", "run_state": "running"}
+
+    _capture_run_resume(capture)
+
+    entry = _entry(capture, "run-resume")
+    assert entry["source"] == "synthesised"
+    assert entry["route"] == "POST /v1/runs/{run_id}/resume"
+    assert entry["status"] == 201
+    written = json.loads((tmp_path / "run-resume.json").read_text())
+    assert written == {"run_id": "run-1", "run_state": "running"}

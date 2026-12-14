@@ -34,16 +34,33 @@
   chats keep a null pointer, with no backfill, and get a dedicated home on their next run. A
   scheduled run's user turn is stored with `kind = scheduled_event`, exposed as the message's
   open `kind` field under the `schedule_home_chat` version feature, as is the schedule's optional
-  `conversation_id`; API stays 3. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  `conversation_id`; API stays 3. A scheduler-wide hold, `GET` and `PUT /v1/schedules/hold`, pauses every schedule at once and
+  survives a restart: while it is on the scheduler starts nothing, built-in checks included, and each
+  schedule keeps its own on/off state. Releasing it fires only the latest missed slot, like a wake.
+  A hold that cannot be read counts as on (the tick is logged) rather than starting work the owner
+  paused. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
   stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its
   cron, time zone or kind, spends every slot up to that moment, so the first slot after the change is the first
-  to run; a paused one-off whose time has passed still runs late when it is switched on. Each slot's prompt and run are stored together in the home chat before the model is invoked, as a
+  to run; a paused one-off whose time has passed still runs late when it is switched on. At most one run of a
+  schedule is in flight at a time: a slot due while its schedule's previous run still runs waits like a slot
+  behind a full queue, keeping only its newest slot, and Stop everything records a waiting slot as skipped,
+  which consumes it, so it starts neither as a side effect of stopping nor at the next tick, while the
+  schedule stays on and later slots run. Each slot's prompt and run are stored together in the home chat before the model is invoked, as a
   `queued` run claimed through the chat queue, so a scheduled run waits behind an owner run in the
   same chat and keeps the schedule's own approval mode at claim, whatever the chat's mode is. A
   slot is consumed when its row is stored, so if starting that run then fails the slot does not
-  fire again: a scheduled run starts at most once; a failure to store the row leaves the slot
-  unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
+  fire again: a scheduled run starts at most once. The one exception is a cut-off run's
+  retry (task 333): a scheduled run a restart, a provider error or the watchdog cut off retries once, 15 s later, in the same conversation with
+  the resume note, only when it made no outward call and is not itself a resume. The retry is
+  claimed in `run_resumes` before its timer starts, so a restart inside the delay re-arms it and
+  it still happens once only; with an outward call there is no automatic retry and the owner
+  resumes by hand. When the retry fires it re-checks that the cut-off run is still the newest in
+  its chat; if anything ran there since (the owner, another slot), it is skipped, the claim is
+  marked spent with `skipped = 'chat_moved_on'`, and nothing re-runs the old task. There is no
+  retry under OpenCode Go. The retry is a second run of the consumed slot, never a second slot, and its
+  outcome feeds the failure streak like any scheduled run. A failure to store the row leaves
+  the slot unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
   or sleeping display fails the claim, and a schedule deleted while its run waited leaves the
   system zone and no desktop check. A scheduled run holds its scheduled-concurrency slot from
   store time until it ends, queue wait included; a run claimed after a restart is tracked from its

@@ -23,6 +23,26 @@ extension ChatSession {
         conversationsDeletedHere.remove(id)
     }
 
+    /// What the drawer's root does once `SideChatList.delete(id:)` answered,
+    /// and whether the chat left so the list reloads. The mark stays when no
+    /// answer came: maxd may have deleted the chat after all, so its later
+    /// 404 is this device's own delete, and a device that timed out does not
+    /// offer its unsent text back as if another device had deleted it
+    /// (task 379, item 3).
+    @discardableResult
+    public func deletionEnded(id: String, outcome: SideChatDelete) async -> Bool {
+        switch outcome {
+        case .deleted:
+            await conversationWasDeleted(id: id)
+            return true
+        case .unknown:
+            return false
+        case .kept:
+            deletionFailed(id: id)
+            return false
+        }
+    }
+
     /// Drops a deleted chat from the cache and the queue, journal included.
     func forgetDeletedConversation(id: String) {
         forgetCachedConversation(id: id)

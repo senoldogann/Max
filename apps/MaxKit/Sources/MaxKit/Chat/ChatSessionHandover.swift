@@ -2,13 +2,19 @@ import Foundation
 
 /// What a chat session hands to the session a root replaces it with, as
 /// `ChatSession.handover()` decides it: the draft, the notice not shown
-/// yet, whether the owner was on a new conversation, which recovered
-/// entries the draft holds and which it already acknowledged, and the
-/// chats this device is deleting.
+/// yet, the chat that was open, whether the owner was on a new
+/// conversation, which recovered entries the draft holds and which it
+/// already acknowledged, and the chats this device is deleting.
 public struct ChatSessionHandover: Equatable, Sendable {
     public let draft: String
     public let draftIsDictated: Bool
     public let notice: ChatSessionNotice?
+    /// The chat on screen, or nil when there was none: a new chat, or a
+    /// session that never started. The new session's start opens it, so a
+    /// return to maxd never moves an owner reading an older chat to the
+    /// newest one. A send discarded after it created its chat leaves that
+    /// chat here, so the carried draft goes into it (task 379).
+    public let openConversationID: String?
     public let isOnNewConversation: Bool
     let draftRecoveredIDs: Set<UUID>
     let acknowledgedRecoveredIDs: Set<UUID>
@@ -23,6 +29,7 @@ extension ChatSession {
     public func handover() -> ChatSessionHandover {
         ChatSessionHandover(
             draft: draft, draftIsDictated: draftIsDictated, notice: notice,
+            openConversationID: conversationID,
             isOnNewConversation: conversationID == nil && landedOnNewConversation,
             draftRecoveredIDs: draftRecoveredIDs, acknowledgedRecoveredIDs: acknowledgedRecoveredIDs,
             conversationsDeletedHere: conversationsDeletedHere
@@ -37,8 +44,17 @@ extension ChatSession {
     public func prepare(replacing handover: ChatSessionHandover) {
         preparedHandover = handover
         startsOnNewConversation = handover.isOnNewConversation
+        carriedConversationID = handover.openConversationID
         handedOverRecoveredIDs = handover.draftRecoveredIDs
         conversationsDeletedHere.formUnion(handover.conversationsDeletedHere)
+    }
+
+    /// The chat the replaced session had open, once: the next start opens
+    /// it instead of the newest one. Nil for a session nothing handed one
+    /// to, and after a start has taken it.
+    func takeCarriedConversationID() -> String? {
+        defer { carriedConversationID = nil }
+        return carriedConversationID
     }
 
     /// After this session's start, with what the replaced session hands

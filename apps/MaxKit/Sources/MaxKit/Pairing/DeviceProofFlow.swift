@@ -8,10 +8,18 @@ public func secretSaveReason() -> String {
 }
 
 /// The biometric prompt's reason for approving (task 215). Only an
-/// allow ever prompts: denying tightens and needs no proof.
-public func approvalDecisionReason() -> String {
-    String(
-        localized: LocalizedStringResource("Approve this action", bundle: .module)
+/// allow ever prompts: denying tightens and needs no proof. A queued
+/// allow prompts on a later reconnect, away from the notification the
+/// owner tapped, so its reason names what it approves when the
+/// notification's summary is known.
+public func approvalDecisionReason(summary: String? = nil) -> String {
+    guard let summary, !summary.isEmpty else {
+        return String(
+            localized: LocalizedStringResource("Approve this action", bundle: .module)
+        )
+    }
+    return String(
+        localized: LocalizedStringResource("Approve: \(summary)", bundle: .module)
     )
 }
 
@@ -232,6 +240,8 @@ public struct DeviceProofFlow: Sendable {
                 )
             else { return error }
             return failure
+        case .deviceTokenRejected:
+            return DeviceProofFailure.revoked
         case .http(let statusCode, let body):
             let code = PolicyFailure(statusCode: statusCode, wire: Data(body.utf8))?.code
             guard

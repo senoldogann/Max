@@ -9,7 +9,7 @@ final class MacFrameTokenTests: XCTestCase {
         XCTAssertEqual(MaxTheme.Spacing.railWidth, 84)
         XCTAssertEqual(MaxTheme.Spacing.railIconSize, MaxTheme.Spacing.rowIconSize)
         XCTAssertEqual(MaxTheme.Spacing.railSelectionSize, 44)
-        XCTAssertEqual(MaxTheme.Spacing.railAvatarSize, 48)
+        XCTAssertEqual(MaxTheme.Spacing.railAvatarSize, 56)
         XCTAssertEqual(MaxTheme.Spacing.chatColumnWidth, 720)
         XCTAssertEqual(MaxTheme.Spacing.pageColumnWidth, 900)
         XCTAssertEqual(MaxTheme.Spacing.inspectorWidth, 420)

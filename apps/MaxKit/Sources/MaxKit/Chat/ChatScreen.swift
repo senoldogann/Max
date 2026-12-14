@@ -53,14 +53,19 @@ public struct ChatScreen: View {
     // Internal, not private: the sheet is presented from
     // `ChatScreen+Composer.swift`.
     @State var showingBrowserSheet = false
+    /// Whether an empty chat centres the mascot above its prompt. The
+    /// iPhone always does; the Mac stands it down while the inspector
+    /// header shows the large mascot instead (task 537).
+    private let showsEmptyChatMascot: Bool
     /// Whether the composer's field holds the keyboard focus. The Mac number
     /// keys answer a question only while it does not, so typing is never
     /// swallowed by a tap target.
     // Internal, not private: the composer in
     // `ChatScreen+Composer.swift` binds the focus.
     @FocusState var composerFocused: Bool
-    public init(session: ChatSession) {
+    public init(session: ChatSession, showsEmptyChatMascot: Bool = true) {
         self.session = session
+        self.showsEmptyChatMascot = showsEmptyChatMascot
     }
 
     public var body: some View {
@@ -106,8 +111,11 @@ public struct ChatScreen: View {
                 transcriptContent
             }
             .overlay {
-                if showsChatEmptyState(session.transcript) && !session.isReadOnly {
-                    ChatEmptyState(isLoading: session.isLoading)
+                if session.showsEmptyChat {
+                    ChatEmptyState(
+                        isLoading: session.isLoading,
+                        mascotSession: showsEmptyChatMascot ? session : nil
+                    )
                 }
             }
             // Inside the composer bar's safe area, so it floats just above the
@@ -207,6 +215,8 @@ public struct ChatScreen: View {
         case .recoveryStep(let step):
             ChatRecoveryRow(step: step, locale: locale)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        case .refusedStep(let step):
+            ChatRefusedStepRow(step: step)
         case .approval(let approval):
             pendingCardTracked(
                 ApprovalCard(approval: approval) { allow in
@@ -348,8 +358,28 @@ public struct ChatScreen: View {
                 messageBubble(message)
             }
             queuedCaptionLine(for: message)
+            if session.supportsSkills, session.isConnected, !session.isReadOnly,
+               let proposalID = message.skillProposalID {
+                skillProposalCard(proposalID)
+            }
             if let failure = message.failure {
                 failureLine(failure, alignment: message.role.isOwner ? .trailing : .leading)
+            }
+            if session.canResume(message) {
+                // The cut-off run's way onward, under its failure on the
+                // owner's side. The capsule is the shared state action:
+                // 44 pt, the label at the owner's text size, a spinner
+                // while the call is in flight so a double tap cannot
+                // send a second resume (task 346).
+                MaxStateButton(
+                    action: MaxStateAction(
+                        title: localized("Resume"),
+                        isRunning: session.resumingMessageID == message.id,
+                        perform: { Task { await session.resumeRun(messageID: message.id) } }
+                    )
+                )
+                .accessibilityIdentifier("chat-message-resume")
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
             if message.needsSendReview {
                 MaxStateButton(
@@ -396,6 +426,38 @@ public struct ChatScreen: View {
         case nil:
             EmptyView()
         }
+    }
+
+    private func skillProposalCard(_ proposalID: String) -> some View {
+        let selection = session.selectionGeneration
+        let scope = session.skillScope
+        return SkillProposalCard(
+            proposalID: proposalID,
+            load: { id in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let proposal = try await session.client.skillProposal(id: id)
+                try Task.checkCancellation()
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                return proposal
+            },
+            decide: { id, digest, decision in
+                guard canReviewSkill(selection: selection, scope: scope) else { throw CancellationError() }
+                let outcome = try await session.client.decideSkillProposal(
+                    id: id, digest: digest, decision: decision
+                )
+                if outcome.status == "approved", canReviewSkill(selection: selection, scope: scope) {
+                    session.invalidateSkillCatalog()
+                }
+                return outcome
+            }
+        )
+        .id(proposalID)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func canReviewSkill(selection: UInt64, scope: UUID) -> Bool {
+        session.selectionGeneration == selection && session.skillScope == scope && session.supportsSkills
+            && session.isConnected && !session.isReadOnly && !session.isDiscarded
     }
 
     /// The question the Mac number keys answer: the newest one still waiting.
@@ -482,10 +544,17 @@ public struct ChatScreen: View {
             let model = session.liveBrowserModel,
             let step = liveBrowserStepText(for: session.transcript, locale: locale)
         {
+            #if os(macOS)
+            LiveBrowserCard(model: model, stepText: step, managesStream: false) {
+                showingBrowserSheet = true
+            }
+            .id(ChatTimelineRow.ID.liveBrowserCard)
+            #else
             LiveBrowserCard(model: model, stepText: step) {
                 showingBrowserSheet = true
             }
             .id(ChatTimelineRow.ID.liveBrowserCard)
+            #endif
         }
     }
 

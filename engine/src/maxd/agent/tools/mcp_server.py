@@ -23,7 +23,7 @@ from maxd.agent.tools.dispatch import dispatch_tool
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
-from maxd.store.chat_queue import claim_steered_messages
+from maxd.store.chat_steering import claim_steered_messages
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +32,8 @@ MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
 #: Tools whose full definition loads into the prompt at run start (task 343):
 #: the browser and memory tools, asking and presenting to the owner, and
-#: looking at the Mac. Every other served tool stays deferred behind the CLI's
+#: looking at the Mac, and ``web_search`` (task 351), which replaced the CLI's own
+#: search that was always loaded. Every other served tool stays deferred behind the CLI's
 #: ``ToolSearch`` lookup, which returns its full schema before the first call;
 #: the handlers are unchanged, so a deferred tool is callable exactly as before.
 CORE_TOOLS = frozenset(
@@ -48,8 +49,10 @@ CORE_TOOLS = frozenset(
         "desktop_look",
         "memory_write",
         "memory_append",
+        "memory_edit",
         "memory_recall",
         "present_items",
+        "web_search",
     }
 )
 

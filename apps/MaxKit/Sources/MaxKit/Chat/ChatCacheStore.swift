@@ -36,6 +36,13 @@ public struct ChatCacheStore: Sendable {
         )
     }
 
+    /// Queue a mutation in the order the main actor requested it, including
+    /// across sessions that open the same path during a reconnect.
+    @MainActor
+    func enqueueMutation(_ operation: @escaping @Sendable () async -> Void) -> Task<Void, Never> {
+        ChatCacheMutationQueue.enqueue(file: fileURL.standardizedFileURL, operation)
+    }
+
     /// The cached chat, or nil when no cache file exists. Any other read or decode
     /// failure throws, and the session shows it.
     public func load() throws -> ChatCache? {
@@ -66,5 +73,37 @@ public struct ChatCacheStore: Sendable {
             at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try encodeChatCache(cache).write(to: fileURL, options: .atomic)
+    }
+}
+
+/// Each cache file has one mutation chain per process. Using the path rather
+/// than the session or store's identity also covers a newly constructed store
+/// during Mac connection handover. Reads still see atomic file snapshots.
+@MainActor
+private enum ChatCacheMutationQueue {
+    private struct Pending {
+        let id: UUID
+        let task: Task<Void, Never>
+    }
+
+    private static var pendingByFile: [URL: Pending] = [:]
+
+    static func enqueue(
+        file: URL, _ operation: @escaping @Sendable () async -> Void
+    ) -> Task<Void, Never> {
+        let previous = pendingByFile[file]?.task
+        let id = UUID()
+        let task = Task.detached(priority: .utility) {
+            await previous?.value
+            await operation()
+        }
+        pendingByFile[file] = Pending(id: id, task: task)
+        Task {
+            await task.value
+            if pendingByFile[file]?.id == id {
+                pendingByFile.removeValue(forKey: file)
+            }
+        }
+        return task
     }
 }

@@ -61,8 +61,14 @@ extension IOSRootView {
     /// the button, so the owner can try again; from a sheet the sheet stays
     /// open and shows it instead of closing.
     func pairAgain(dismissSheet: @escaping () -> Void) {
+        guard !isLeavingPairing else { return }
         do {
-            try PairedDeviceStore.clear()
+            if let stored = try PairedDeviceStore.load() {
+                guard stored == rejectedPairing, try PairedDeviceStore.clear(matching: stored) else {
+                    connection = .unavailable(IOSConnection.pairingNotRemovedReason, .unavailableTokenRejected)
+                    return
+                }
+            }
         } catch {
             if case .unavailable(_, let transition) = connection {
                 connection = .unavailable(IOSConnection.pairingNotRemovedReason, transition)

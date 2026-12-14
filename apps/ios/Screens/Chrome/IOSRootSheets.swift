@@ -9,6 +9,10 @@ struct IOSRootSheets: ViewModifier {
     let connection: IOSConnection
     let chatSession: ChatSession?
     @Binding var profileSheetSegment: ProfileSegmentedBar.Segment?
+    /// The file a tapped soul_changed push asked to see; the sheet takes it
+    /// once and clears it, so the viewer opens for that tap only.
+    @Binding var profileSoulFile: MemoryDocumentFile?
+    @Binding var profileReportSelection: ReportProfileSelection?
     @Binding var isSettingsPresented: Bool
     let onOpenConversation: (String) -> Void
     let onUnpaired: () -> Void
@@ -22,13 +26,27 @@ struct IOSRootSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $profileSheetSegment, onDismiss: onSheetDismissed) { segment in
+            .sheet(item: $profileSheetSegment, onDismiss: {
+                profileSoulFile = nil
+                profileReportSelection = nil
+                onSheetDismissed()
+            }) { segment in
                 ProfileSheet(
                     connection: connection,
                     chatSession: chatSession,
                     initialSegment: segment,
+                    initialSoulFile: profileSoulFile,
                     onOpenConversation: onOpenConversation,
-                    unavailableButton: unavailableButton { profileSheetSegment = nil }
+                    unavailableButton: unavailableButton {
+                        profileSoulFile = nil
+                        profileSheetSegment = nil
+                    },
+                    onVisibleSegment: { visible in
+                        guard profileSheetSegment == segment else { return }
+                        profileReportSelection = ReportProfileSelection(
+                            openedOn: segment.reportSegment, visible: visible.reportSegment
+                        )
+                    }
                 )
                     .presentationDetents([.large])
             }

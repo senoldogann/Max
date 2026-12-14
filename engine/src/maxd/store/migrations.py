@@ -5,6 +5,8 @@ One SQLite file holds the whole store. Migrations are keyed by
 never edit one that has shipped. ``store.db`` runs them.
 """
 
+from maxd.store.skills_migration import SKILLS_SCHEMA
+
 MIGRATIONS: tuple[str, ...] = (
     """
     CREATE TABLE devices (
@@ -283,7 +285,7 @@ MIGRATIONS: tuple[str, ...] = (
     """,
     # Migration 19 (task 285), after task 272's migration 18: the system
     # prompt version a chat or scheduled run was built with
-    # (maxd.agent.prompt.PROMPT_VERSION). Additive; older runs, and runs on
+    # (maxd.agent.prompt_version.PROMPT_VERSION). Additive; older runs, and runs on
     # their own prompt (memory tidy, ideas), keep NULL.
     """
     ALTER TABLE runs ADD COLUMN prompt_version INTEGER CHECK (prompt_version >= 1);
@@ -485,5 +487,92 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE messages ADD COLUMN tool_digest TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary_through TEXT;
+    """,
+    # Migration 29 (task 448): the scheduler-wide hold. One singleton row,
+    # like permission_policy, so "pause all schedules" survives a restart
+    # instead of silently resuming on the next launch. No row is inserted:
+    # a missing row reads as not paused, and the first PUT creates it.
+    # Additive only. Renumbered 29 at the merge after history took 28 on
+    # main (#445).
+    """
+    CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
+    """,
+    # Migration 30 (task 333): the once-only resume claim for a cut-off
+    # run. One row per original run, ever, shared by the owner's manual
+    # resume and the automatic scheduled retry; the note stored with the
+    # claim briefs the resumed run when it starts, and due_at is when a
+    # claimed scheduled retry fires; skipped says why a claimed retry
+    # created no run (the chat moved on before it fired). Additive only.
+    # Renumbered 30 at the merge after the scheduler hold took 29 on main.
+    """
+    CREATE TABLE run_resumes (
+        original_run_id TEXT PRIMARY KEY REFERENCES runs(id),
+        new_run_id TEXT UNIQUE REFERENCES runs(id),
+        kind TEXT NOT NULL CHECK (kind IN ('manual', 'scheduled_retry')),
+        note TEXT NOT NULL,
+        due_at TEXT,
+        created_at TEXT NOT NULL,
+        skipped TEXT CHECK (skipped IN ('chat_moved_on'))
+    );
+    """,
+    # Migration 31 (task 236): owner-reviewed skill proposals and revisions.
+    SKILLS_SCHEMA,
+    # Migration 32 (task 543): the history behind keyed MEMORY.md entries.
+    # One row per applied op (and one text-less row per owner save), first
+    # pending, then committed once the atomic file replace it describes has
+    # landed; the before/after file hashes let a later reconcile tell a
+    # crash before the replace from one after it, chain included. A forget
+    # leaves a tombstone row (one per forget, never overwritten; a lift
+    # adds an 'undo' row) keyed by the entry key's hash, with the
+    # forgotten text's hash so the same fact cannot return under a
+    # different key on older evidence. A forget whose text another live
+    # entry still holds is key_only: it blanks and scrubs by its key
+    # alone (task 543). Additive only.
+    """
+    CREATE TABLE memory_changes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        batch_id TEXT NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        actor TEXT NOT NULL,
+        op TEXT NOT NULL,
+        key_hash TEXT NOT NULL,
+        section TEXT,
+        section_before TEXT,
+        before_text TEXT,
+        after_text TEXT,
+        source TEXT,
+        reason TEXT,
+        evidence_at TEXT,
+        file_before_sha256 TEXT NOT NULL,
+        file_after_sha256 TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        committed_at TEXT
+    );
+    CREATE INDEX memory_changes_state ON memory_changes(state, id);
+    CREATE INDEX memory_changes_key ON memory_changes(key_hash, id);
+    CREATE TABLE memory_tombstones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        key_hash TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('forget', 'undo')),
+        text_hash TEXT,
+        key_only INTEGER NOT NULL DEFAULT 0 CHECK (key_only IN (0, 1)),
+        state TEXT NOT NULL CHECK (state IN ('pending', 'committed')),
+        batch_id TEXT NOT NULL,
+        forgotten_at TEXT NOT NULL
+    );
+    CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
+    """,
+    # Task 331: a picture Max drew for a reply. The run that
+    # drew it is named on its attachment row, and the run's reply claims
+    # every row it drew in the same transaction that writes the reply. A
+    # device can never claim a row a run drew. Nullable: every upload, old
+    # or new, reads as drawn by no run. Additive only.
+    """
+    ALTER TABLE attachments ADD COLUMN run_id TEXT;
+    CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
     """,
 )

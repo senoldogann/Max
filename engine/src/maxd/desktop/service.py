@@ -10,6 +10,7 @@ from secrets import token_hex
 from typing import Protocol
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED, ActionIdentity, matches_identity
+from maxd.approvals.types import ApprovalTitleArgs
 from maxd.desktop.input import Step
 from maxd.desktop.view import (
     AxNode,
@@ -22,12 +23,39 @@ from maxd.desktop.view import (
     expand_presentation,
     present,
 )
+from maxd.desktop.window_root import focused_window_key
+from maxd.step_refused import StepRefusal
 
 ACTION_STOPPED = "This run has ended. The action was not taken."
 
 
 class DesktopError(RuntimeError):
     """A safe, user-facing desktop error."""
+
+
+class DesktopRefusal(DesktopError):
+    """A native hard deny at input time, carrying its typed refusal.
+
+    Self-control and protected-app input are refused whatever the
+    policy or an approval said; the subclass lets the tool handler
+    tell that refusal from an ordinary desktop failure, so the result
+    carries it and the registry wrapper records the ``step_refused``
+    event (task 387).
+    """
+
+    def __init__(self, message: str, refusal: StepRefusal) -> None:
+        super().__init__(message)
+        self.refusal = refusal
+
+
+def hard_denied(bundle_id: str = "") -> StepRefusal:
+    """The typed refusal a native desktop hard deny records."""
+    return StepRefusal(
+        "hard_denied",
+        ("desktop_control",),
+        "desktop_control_app",
+        ApprovalTitleArgs(app=bundle_id),
+    )
 
 
 #: Max's own bundle ids, named once: desktop_act against either is
@@ -245,7 +273,7 @@ class DesktopService:
             and previous.run_id == run_id
             and previous.app == snapshot.app
             and previous.pid == snapshot.pid
-            and previous.root_key == snapshot.root.key
+            and previous.root_key == focused_window_key(snapshot.root)
         )
         diff_base = previous if same_window and not recover else None
         presentation = present(
@@ -273,7 +301,7 @@ class DesktopService:
             run_id,
             snapshot.app,
             snapshot.pid,
-            snapshot.root.key,
+            focused_window_key(snapshot.root),
             view,
             presentation.skeleton_presented,
             self._clock(),

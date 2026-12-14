@@ -76,6 +76,8 @@ public enum ConnectionAttemptOutcome: Equatable, Sendable {
     case connectionError
     /// maxd answered 401: it is up, but this token is no longer accepted.
     case tokenRejected
+    /// The bearer is still waiting for the Mac owner's pairing decision.
+    case waitingForPairing
     /// maxd answered 426: it no longer speaks this build's API version,
     /// so the side it names must update.
     case updateNeeded(UpdateSide)
@@ -99,6 +101,7 @@ public enum ConnectionAttemptTransition: Equatable, Sendable {
     case openChat
     case openOffline
     case unavailableTokenRejected
+    case waitingForPairing
     case unavailableHTTPError(statusCode: Int)
     case unavailableOtherError
     case unavailableUpdateNeeded(UpdateSide)
@@ -118,6 +121,8 @@ public func resolveConnectionAttempt(
         return .openOffline
     case .tokenRejected:
         return .unavailableTokenRejected
+    case .waitingForPairing:
+        return .waitingForPairing
     case .updateNeeded(let side):
         return .unavailableUpdateNeeded(side)
     case .tailnetUnreachable:
@@ -157,7 +162,7 @@ public func unavailableAction(
         // After updating Max on the Mac the owner tries again here; an
         // app update relaunches the app anyway.
         return .tryAgain
-    case .openChat:
+    case .openChat, .waitingForPairing:
         return nil
     }
 }
@@ -172,6 +177,7 @@ public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutco
     if let clientError = error as? MaxClientError, case .tailnetUnreachable = clientError {
         return .tailnetUnreachable
     }
+    if isWaitingForApproval(error) { return .waitingForPairing }
     if isConnectionError(error) {
         return .connectionError
     }
@@ -181,10 +187,9 @@ public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutco
             return .updateNeeded(
                 updateNeededSide(body: body, client: .current)
             )
+        case .deviceTokenRejected:
+            return .tokenRejected
         case .http(let statusCode, let body):
-            if statusCode == 401 {
-                return .tokenRejected
-            }
             if statusCode == 426 {
                 return .updateNeeded(
                     updateNeededSide(body: body, client: .current)

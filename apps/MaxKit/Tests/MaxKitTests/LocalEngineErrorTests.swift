@@ -26,12 +26,13 @@ final class LocalEngineErrorTests: XCTestCase {
         XCTAssertEqual(
             localEngineErrorText(for: MaxClientError.http(statusCode: 502, body: "")), notRunning
         )
-        XCTAssertEqual(
-            localEngineErrorText(for: MaxClientError.http(statusCode: 401, body: "{}")), notRunning
-        )
+        XCTAssertEqual(localEngineErrorText(for: MaxClientError.deviceTokenRejected), notRunning)
     }
 
     func testOtherFailuresKeepTheSharedWords() {
+        let unproven = MaxClientError.http(statusCode: 401, body: "{}")
+        XCTAssertEqual(localEngineErrorText(for: unproven), ownerFacingErrorText(for: unproven))
+        XCTAssertNotEqual(localEngineErrorText(for: unproven), notRunning)
         let failed = MaxClientError.http(statusCode: 500, body: "Traceback")
         XCTAssertEqual(localEngineErrorText(for: failed), ownerFacingErrorText(for: failed))
         XCTAssertEqual(
