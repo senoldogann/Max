@@ -10,6 +10,7 @@ never gave the owner's front app back. Each test here fails on that code.
 import asyncio
 import logging
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -20,7 +21,7 @@ from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, DesktopService
 from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 def _live() -> bool:
@@ -282,7 +283,7 @@ def test_each_open_failure_reaches_the_tool_result(
     gate = _RecordingGate()
 
     async def scenario() -> str:
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             result = await tools.call(
@@ -310,7 +311,7 @@ def test_the_gate_sees_the_resolved_bundle_id_for_a_name(
     gate = _RecordingGate()
 
     async def scenario() -> None:
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, gate).registry()
             result = await tools.call(

@@ -1,8 +1,8 @@
 """Stable refs across builds: the ref table threaded through build_view.
 
 The adapter gives every element a key that means the same element across reads, so a row
-inserted above the others must not renumber them: the diff lists the new row only, and a
-ref the model read earlier still names the same element.
+inserted above the others must not renumber them, and a ref the model read earlier still
+names the same element.
 """
 
 from maxd.desktop.view import (
@@ -33,7 +33,7 @@ def refs_by_title(view: DesktopView) -> dict[str, int]:
     return {node.label: node.ref for node in view.nodes if node.label}
 
 
-def test_inserting_a_row_above_keeps_refs_and_diffs_only_the_new_row() -> None:
+def test_inserting_a_row_above_keeps_refs() -> None:
     before, table = build_view(rows((10, "Alpha"), (11, "Beta"), (12, "Gamma")), LIMITS, RefTable())
     after, table = build_view(
         rows((13, "Inserted"), (10, "Alpha"), (11, "Beta"), (12, "Gamma")), LIMITS, table
@@ -44,9 +44,14 @@ def test_inserting_a_row_above_keeps_refs_and_diffs_only_the_new_row() -> None:
     assert refs_by_title(after)["Inserted"] not in refs_by_title(before).values()
     text: str = diff(before, after)
     assert '"Inserted"' in text
-    assert '"Alpha"' not in text
-    assert '"Beta"' not in text
-    assert '"Gamma"' not in text
+    # The inserted button is an unfocused control sitting directly in
+    # the window, so its context is the whole view (task 250 round 4:
+    # only a focused control is its own context) and the diff prints
+    # the buttons beside it too. The refs above are what this test is
+    # about; they do not move.
+    assert '"Alpha"' in text
+    assert '"Beta"' in text
+    assert '"Gamma"' in text
     assert "gone" not in text
     # A ref read from the first view still names the same element in the second.
     alpha = resolve_ref(after, refs_by_title(before)["Alpha"])

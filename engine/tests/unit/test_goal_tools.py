@@ -13,7 +13,7 @@ from maxd.store import initialize_database
 from maxd.store.goals import GoalStore, ScheduleStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 _NOW = datetime(2026, 12, 12, 0, 0, tzinfo=UTC)
 
 

@@ -10,8 +10,9 @@ from maxd.store.tokens import Device
 
 WAITING = "waiting for approval on your Mac"
 
-#: The device API version this engine speaks (docs/permissions.md,
-#: release N+1). Protected device routes require it exactly.
+#: The device API version this engine speaks. Protected device routes
+#: require it exactly. A new route an app reaches only when
+#: ``GET /v1/version`` lists its feature does not bump it.
 API_VERSION = 3
 API_VERSION_HEADER = "x-max-api"
 API_VERSION_MISMATCH = "api_version_mismatch"

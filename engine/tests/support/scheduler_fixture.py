@@ -10,6 +10,7 @@ from contextlib import closing
 from datetime import UTC, datetime
 from typing import cast
 
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
@@ -49,12 +50,18 @@ class RecordingProvider:
     def __init__(self) -> None:
         self.messages: list[list[ChatMessage]] = []
         self.raw_messages: list[list[ChatMessage]] = []
+        self.choices: list[ModelChoice] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.raw_messages.append(messages)
         self.messages.append(owner_turns(messages))
+        self.choices.append(choice)
         yield TextDelta("done")
         yield Done()
 

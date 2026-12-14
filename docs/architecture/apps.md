@@ -8,6 +8,12 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
 - **One app.** Max.app embeds MaxAgent.app at `Contents/Library/LoginItems/` and its LaunchAgent plist at
   `Contents/Library/LaunchAgents/` (with `BundleProgram`), registered with `SMAppService.agent(plistName:)`. One
   install, one version, shown properly in Login Items; approval state is readable in code.
+- **Open at login.** Max.app also registers itself with `SMAppService.mainApp` (`apps/mac/LoginItemRegistration.swift`),
+  which brings the app, its menu bar item and the approval and pairing notices back after a restart; Login Items
+  lists it as a second "Max" entry next to MaxAgent. The first launch registers it (on by default); the
+  `loginItemRegistrationAttempted` flag is written once the item reads on, including when it was already on, so
+  turning it off later is never undone. A failed first attempt leaves the flag unset, shows the error in Setup, and
+  is retried at the next launch. The Setup switch (`.maxSwitch`) always shows what macOS reports.
 - **MaxAgent** is the C launcher ported from Dot (`dot_app.c`), signed with the owner's Developer ID under a fixed
   bundle id, hardened runtime, secure timestamp. Grants stick to bundle id + team id, so updates keep them. It never
   disclaims responsibility, never starts maxd through `open`, never double-forks. Its Info.plist carries every usage
@@ -35,7 +41,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   added. Onboarding in Max.app reads grant status from a maxd endpoint, because maxd (through MaxAgent) is the
   process that holds them. Mac Settings → Permissions reads the device-authenticated `GET /v1/permissions`
   endpoint and links to the matching System Settings pane. Refresh uses preflight checks only, without prompts.
-  No Apple Events targets are scripted today, so the Automation report is empty.
+  No Apple Events targets are scripted today, so the Automation report is empty. Mac Settings → Claude reads
+  and saves the Claude model and effort through the Mac listener's `GET /v1/settings` and `PUT /v1/settings/claude`; a save stops
+  maxd so it starts again with the values, and the pane says so.
 - **Development loop:** restart with `launchctl kickstart -k`, never `uv run maxd` from a terminal, which would
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
@@ -48,18 +56,48 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `SpeechTranscriber`); the locale model downloads during onboarding. Spoken replies use `AVSpeechSynthesizer` with
   an enhanced voice, sentence by sentence as the reply streams. Push-to-talk in v1. A cold start shows the cached
   chat at once, then refreshes it in one parallel round (version, chat list, the cached chat's messages). When the
-  Mac is unreachable the app shows cached history read-only. Installed through Xcode or TestFlight internal testing; no App Store.
+  Mac is unreachable the app shows cached history read-only. The cache belongs to one pairing (endpoint and token):
+  another pairing's cache is never shown, and unpairing deletes the cache and the pending-message journal.
+  Installed through Xcode or TestFlight internal testing; no App Store.
+- **Menu bar status and notices:** one app-owned poller (`apps/mac/MaxStatusPoller.swift`) reads
+  `GET /v1/runs/active`, `GET /v1/approvals?status=pending` and `GET /v1/feed` together every five seconds for
+  the life of the app, because scheduled work ends or waits with no window open. It is the only background
+  polling loop: the approval notifier is handed each poll's pending list instead of polling itself. The menu bar
+  item shows idle, working with a run count, or needs-you with the waiting approval count, and sets the Dock
+  badge to that count. A newly finished, failed or interrupted scheduled run posts one local notification, titled
+  by its prompt (or the app's "Scheduled work") and worded by the app's catalog; the feed rows from the first
+  poll after launch are taken as already read, so a launch never replays yesterday's runs, and nothing is posted
+  while Max's main window is key. Permission is asked on the first notification, never at launch.
 - **Mac app:** `NavigationSplitView` + inspector, menu bar item with status and kill switch, onboarding for the
   background agent, grants and the dictation model; pairing from a sheet in Devices. There is no cookie import in the
   app (see the Browser bullet). Dictation as on iOS.
+- **Revising a message:** both apps use the shared chat timeline, so the message menu is one: a long press on
+  the phone and a right click on the Mac offer "Edit" and "Ask again" on the owner's message, and "Ask again" on
+  a reply. Edit puts the message's text in the composer and marks the composer as editing (a row above it says
+  so and offers Cancel); sending takes the edit route and the cut transcript replaces the old turns. Ask again
+  takes the regenerate route at once. Edit waits for an empty composer, so a half-typed message is never thrown
+  away. The menu is offered only while the chat is idle, the engine advertises
+  `message_edit` in its version features, the message reached the engine, and the chat is not read-only; the app never replays a
+  revision by itself, so an ambiguous failure is left to the next load.
 - **Noticing a lost engine:** while a chat is open (on the phone, while the app is in the foreground), the chat
   session polls the device-authenticated `GET /v1/version` every two seconds; two failed polls in a row, or a failed
   send, mean the engine is gone within five seconds, even while a reply streams. The public `/v1/health` route is
   never polled: it answers unpaired devices too. A lost engine leaves the chat read-only on its cached history with
-  the composer disabled, keeps what is on screen, and puts a message that never reached the engine back in the
-  composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
+  the composer off only where a message cannot wait (see **Writing while Max is unreachable**), keeps what is on
+  screen, and puts a message that never reached an engine without the chat queue back in the composer. When the engine answers again the chat reloads its conversation without a relaunch; a token the engine
   no longer accepts asks the app to reconnect with a fresh one instead. The phone over the tailnet behaves the same
   way.
+- **Writing while Max is unreachable:** in a chat that exists, a lost connection leaves the composer on. A message
+  sent then is written to the pending-message journal (`PendingChatStore`, phase `waiting`, nothing posted) and
+  shows "Waiting to send" under its bubble; the cache never holds it. A new chat, a rejected token and an API
+  version mismatch keep the composer off: creating a conversation needs the engine, and the others would refuse
+  the post anyway. Order: the journal is read back by (date, id) and a new entry's date is never at or before the
+  newest queued one (`orderedJournalDate`), so messages post oldest first, one at a time. Duplicates: when the
+  connection watch sees the engine, the queue posts each entry with `PUT /v1/conversations/{id}/messages/{message_id}`
+  using the journal id as the message id, which the engine accepts idempotently; the entry is deleted only on the
+  engine's acknowledgement. An entry whose post is cut off by a dropped connection stays `postedWithID` on an engine
+  with the chat queue and repeats the same PUT on the next connection, so it never needs review and never becomes
+  two messages. Without the queue (an old engine) the ambiguous entry still goes to review, as before.
 - **Latest chat wins:** every chat selection (an open, the cold start, a new chat, the reopen after a delete) starts
   a new generation in the chat session. A load that ends after a newer selection, including the reload after a
   reconnect, is logged and dropped: it never replaces the open chat on screen or in the disk cache, never shows its
@@ -72,3 +110,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   `MAX_PUBLIC_URL` supplies the advertised pairing URL when configured. MagicDNS and HTTPS certificates
   are needed and the tailnet name appears in public certificate logs. Ports 443 and 10000 belong to
   another app and are never touched; Funnel stays off.
+
+### Mac app at login
+
+A login-item launch leaves Max in the menu bar, with no restored app window. Launching Max
+from the Dock, Finder or Spotlight opens its main window. The menu bar's **Open Max** command
+also brings it forward. The engine startup and notification listeners do not require a window.

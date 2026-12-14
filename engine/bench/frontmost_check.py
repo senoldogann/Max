@@ -32,6 +32,7 @@ import re
 import sys
 from pathlib import Path
 from tempfile import gettempdir
+from time import monotonic
 
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
@@ -58,17 +59,17 @@ async def _look_at_textedit(service: DesktopService) -> Step:
     print(f"front app: {front}")
     if front != _TEXTEDIT:
         raise SystemExit(f"FAIL: expected TextEdit frontmost, identify said {front}.")
-    view = await service.look(None)
+    view = await service.look(None, None)
     print(view.splitlines()[0])
     return Step(action="click", ref=_textarea_ref(view))
 
 
 async def check() -> None:
-    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"))
+    service = DesktopService(MacDriver(Path(gettempdir()) / "max-bench-data"), monotonic)
     try:
         await _prompt("Bring TextEdit forward (document with text open), then press Enter. ")
         step = await _look_at_textedit(service)
-        target = service.resolve(step)
+        target = service.resolve(step, None)
 
         await _prompt("Bring Max forward, then press Enter. ")
         front = await service.identify(None)
@@ -85,7 +86,7 @@ async def check() -> None:
 
         await _prompt("Bring TextEdit forward again, then press Enter. ")
         step = await _look_at_textedit(service)
-        await service.apply(service.resolve(step), step)
+        await service.apply(service.resolve(step, None), step)
         print("click went through in TextEdit.")
     finally:
         await service.close()

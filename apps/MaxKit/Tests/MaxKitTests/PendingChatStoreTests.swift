@@ -66,8 +66,8 @@ final class PendingChatStoreTests: XCTestCase {
         let rotated = MaxClient(
             baseURL: url, deviceToken: "rotated-token", session: .shared, diagnostics: diagnostics
         )
-        let firstScope = await first.pendingChatScope()
-        let rotatedScope = await rotated.pendingChatScope()
+        let firstScope = first.pendingChatScope()
+        let rotatedScope = rotated.pendingChatScope()
         let firstLegacy = await first.legacyPendingChatScope()
         let rotatedLegacy = await rotated.legacyPendingChatScope()
         XCTAssertEqual(firstScope, rotatedScope)

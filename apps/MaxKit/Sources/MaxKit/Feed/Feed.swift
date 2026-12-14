@@ -188,6 +188,9 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
     public var icon: MaxIcon
     public var tint: MaxTheme.ColorToken
     public var conversationID: String
+    /// The run this row finished: tapping the row opens the schedule's
+    /// home chat scrolled to that run's event line (task 567).
+    public var runID: String
 
     public init(
         id: String,
@@ -196,7 +199,8 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
         meta: String,
         icon: MaxIcon,
         tint: MaxTheme.ColorToken,
-        conversationID: String
+        conversationID: String,
+        runID: String = ""
     ) {
         self.id = id
         self.title = title
@@ -205,6 +209,7 @@ public struct FeedRowModel: Identifiable, Equatable, Sendable {
         self.icon = icon
         self.tint = tint
         self.conversationID = conversationID
+        self.runID = runID
     }
 }
 
@@ -245,6 +250,7 @@ public func feedRowModel(_ item: FeedItem, now: Date, calendar: Calendar, locale
         meta: relativeTimeText(item.finishedAt, now: now, calendar: calendar, locale: locale),
         icon: .clock,
         tint: feedStatusTint(item.status),
-        conversationID: item.conversationID
+        conversationID: item.conversationID,
+        runID: item.id
     )
 }

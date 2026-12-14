@@ -189,6 +189,11 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// The typed items envelope. Both are absent on a plain text message.
     public var itemsSchema: Int?
     public var items: [MessageItemOut]?
+    /// `scheduled_event` on a scheduled run's user turn in its home chat
+    /// (task 567), absent on every other message and from an older engine.
+    /// An open field: a kind this build does not know decodes as
+    /// `.unknown` and the message reads as it does today.
+    public var kind: MessageKind?
 
     public init(
         id: String,
@@ -218,6 +223,7 @@ public struct MessageOut: Codable, Equatable, Sendable {
         case runState = "run_state"
         case itemsSchema = "items_schema"
         case items
+        case kind
     }
 }
 
@@ -255,6 +261,17 @@ public enum ChatRunState: OpenEnum, Hashable {
         if case .unknown = self { return true }
         return false
     }
+
+    /// Whether a reply for this run may still be coming, so the chat follows
+    /// its run. A state from a newer engine counts like `.running`: it can
+    /// name a run that is still going, and the stream ends on `done` or
+    /// `error` either way.
+    public var isUnfinished: Bool {
+        switch self {
+        case .queued, .running, .unknown: return true
+        case .done, .error: return false
+        }
+    }
 }
 
 public struct CreatedRun: Codable, Equatable, Sendable {
@@ -277,14 +294,23 @@ public struct VersionOut: Codable, Equatable, Sendable {
     public var engineVersion: String
     /// The installed engine's build id; absent from older engines and null in a development checkout.
     public var engineBuild: String?
+    /// Whether the engine queues messages sent while a reply is running.
     public var chatQueue: Bool?
     /// Whether this Mac can send pushes: nil from an older engine, which
     /// never said, so the phone keeps asking as before.
     public var pushAvailable: Bool?
+    /// The optional route families this engine has, in its own words. Absent
+    /// from an engine that predates the list, where every one of them is off.
+    public var features: [String]?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
         self.engineVersion = engineVersion
+    }
+
+    /// Whether the engine lists one optional capability.
+    public func supports(_ feature: EngineFeature) -> Bool {
+        features?.contains(feature.rawValue) == true
     }
 
     enum CodingKeys: String, CodingKey {
@@ -293,7 +319,25 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case engineBuild = "engine_build"
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
+        case features
     }
+}
+
+/// One optional route family an engine may list in `GET /v1/version`.
+///
+/// An app reaches the route behind a feature only when the engine lists it, so
+/// a Mac whose Max has not updated yet simply does not offer the action. An
+/// unknown name is skipped: a newer engine may list more than this build knows.
+public enum EngineFeature: String, Sendable, CaseIterable {
+    /// Editing a sent message and asking for another answer: the
+    /// `…/messages/{id}/edit` and `…/regenerate` routes.
+    case messageEdit = "message_edit"
+    /// A schedule's runs append to its home chat: messages carry
+    /// `kind`, schedules carry `conversation_id`, and the chat list
+    /// holds the home chat once (tasks 565-567).
+    case scheduleHomeChat = "schedule_home_chat"
+    /// Optional Claude model and effort writes on the local Mac.
+    case claudeModelChoice = "claude_model_choice"
 }
 
 /// The engine health check.

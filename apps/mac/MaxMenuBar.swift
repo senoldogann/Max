@@ -4,13 +4,13 @@ import SwiftUI
 
 /// The menu bar window: the status line, the way into the app, and the kill switch.
 ///
-/// While the window is open it polls `GET /v1/runs/active` every 3 s. The task
-/// starts when the view appears and is cancelled when the window closes, so a
-/// closed menu sends no traffic; that is why this polls instead of running a
-/// timer for the life of the app. Closing it also forgets the status, so the
-/// glyph in the bar goes back to neutral instead of showing a stale state.
+/// The status itself is the app's own: `MaxStatusPoller` polls for the life of
+/// the app, so the glyph in the bar shows idle, working or needs-you even with
+/// no window and no menu open, and a run that finishes or waits is noticed
+/// without opening anything. This panel only adds the routes into the app and
+/// the kill switch, and refreshes the agent and install state while it is up.
 struct MaxMenuBar: View {
-    @Bindable var session: MenuBarSession
+    @Bindable var session: MaxStatusPoller
     @Bindable var agent: AgentRegistration
     let engineInstall: EngineInstallSession
     /// Opens the shared report window; a sheet inside this panel would
@@ -63,8 +63,10 @@ struct MaxMenuBar: View {
         }
         .padding(12)
         .frame(width: 280, alignment: .leading)
-        .task { await poll() }
-        .onDisappear { session.forgetStatus() }
+        .task { await refreshBackgroundState() }
+        // A new opening starts with no stop line: a stop that finished after
+        // the last close must not greet the owner here.
+        .onAppear { session.clearResult() }
     }
 
     /// "Stop everything" asks inside the panel: the first click opens the
@@ -74,7 +76,7 @@ struct MaxMenuBar: View {
         if isConfirmingStop {
             VStack(alignment: .leading, spacing: 6) {
                 MaxTheme.verbatim(
-                    stopEverythingQuestion(count: session.status.runCount),
+                    stopEverythingQuestion(count: session.runs.count),
                     style: .caption, color: .textPrimary
                 )
                 HStack(spacing: 8) {
@@ -99,7 +101,7 @@ struct MaxMenuBar: View {
             }
             // `role: .destructive` does not tint a bordered button on the Mac.
             .tint(destructiveButtonTint.color)
-            .disabled(!session.status.hasRuns || session.isStopping)
+            .disabled(session.runs.isEmpty || session.isStopping)
             .help("Stops every task in flight, after one confirmation")
         }
     }
@@ -114,6 +116,7 @@ struct MaxMenuBar: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(session.status.title)
+        .accessibilityIdentifier("menu-bar-status-\(session.status.accessibilityToken)")
     }
 
     /// Shown only while Max does not run in the background, with the one
@@ -148,19 +151,19 @@ struct MaxMenuBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Polls while the window is open, then stops when the view goes away.
-    private func poll() async {
+    /// Keeps the agent and install rows current while the panel is open, then
+    /// stops when the panel goes away. The runs and approvals come from the
+    /// app's poller, not from here.
+    private func refreshBackgroundState() async {
         while !Task.isCancelled {
             agent.refresh()
             engineInstall.startIfNeeded(agent: agent)
-            await session.refresh()
             try? await Task.sleep(for: .seconds(3))
         }
     }
 
     private func openMainWindow() {
-        openWindow(id: "main")
-        NSApp.activate()
+        openWindow.openMaxMainWindow()
     }
 }
 

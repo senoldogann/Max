@@ -6,31 +6,39 @@
 #   apps/scripts/run-ui-tests.sh mac      # the Mac suite only
 #   apps/scripts/run-ui-tests.sh ios      # the iOS suite only
 #
-# CI (task 115) runs one platform per job on its own runner, so the wall
-# time is the slower half; no argument runs both, Mac first, so a local run
-# is still one command. Needs Xcode, XcodeGen's Max.xcodeproj, uv, and
-# nothing on 127.0.0.1:8770/8771, or on 8772 for the signal listener. Mac UI
-# tests need Automation Mode (a password prompt on a personal Mac).
+# CI runs one platform per job on its own runner, so the wall time is the
+# slower half; no argument runs both, Mac first. Needs Xcode, XcodeGen's
+# Max.xcodeproj, uv, nothing on 127.0.0.1:8770/8771 and 8772 free for the
+# signal listener. Mac UI tests need Automation Mode, a password prompt.
 #
 # MAX_PORT and MAX_TAILNET_PORT move the test maxd and the apps under test
 # off 8770/8771, so the iOS suite can run beside the owner's maxd.
 # MAX_UI_TEST_SIMULATOR picks the iPhone simulator by udid instead of the
 # newest one. The Mac app under test still uses the owner's Application
-# Support/Max, Caches/Max and login item, so run the Mac suite only on a
-# Mac without an installed Max.
+# Support/Max, Caches/Max and login item: run the Mac suite only on a Mac
+# without an installed Max.
 #
-# The engine environment is built once, before the phases, as its own logged
-# step, and each phase starts maxd with --no-sync. Inside the first phase's
-# readiness wait that build took 27.5 s on a CI runner and the wait gave up
-# on a maxd that was still starting (task 475). Both start waits are deadline
-# checks of MAX_E2E_START_SECONDS (default 90) against the clock.
+# The engine environment is built once, before the phases and before the
+# simulator boot, as its own logged step, and each phase starts maxd with
+# --no-sync. Inside the first phase's readiness wait that build took 27.5 s
+# on a CI runner and the wait gave up on a maxd that was still starting
+# (task 475). Both start waits are deadline checks of MAX_E2E_START_SECONDS
+# (default 90) against the clock.
 #
 # Each scheme is built once (build-for-testing) into the derived data the
 # workflow uses, the simulator boots next to the iOS build, and every phase
 # runs test-without-building: a fresh maxd and data directory per phase.
 # Every phase runs even after an earlier one failed; a phase whose build or
-# simulator failed is reported as not run. The script ends with a summary
-# of all phases and fails unless every planned phase passed.
+# simulator failed is reported as not run. The script ends with a summary of
+# all phases and fails unless every planned phase passed.
+#
+# A failed phase keeps what explains it (its app log, the test result bundle
+# of each xcodebuild run and the maxd log of its data directory) in
+# UI_TEST_ARTIFACTS_DIR/<phase>; a passing phase keeps nothing, the run prints
+# each kept folder with its size, and the summary names it. The test maxd's
+# device token is redacted from everything kept before it can be uploaded.
+# The phase a cancelled job stopped in is the exception: its files are kept as
+# the run left them, without the token search or the size bound.
 #
 # Mac: chat, approvals 120/30, ideas, permissions, pairing, offline, live,
 # recover, stopped. iOS: chat, approvals 120/30, ideas, permissions, recover.
@@ -40,15 +48,9 @@ apps_dir=$(cd "$(dirname "$0")/.." && pwd)
 MAX_PORT=${MAX_PORT:-8770}
 MAX_TAILNET_PORT=${MAX_TAILNET_PORT:-8771}
 MAX_E2E_START_SECONDS=${MAX_E2E_START_SECONDS:-90}
-# Validated once here, so a value that is not a whole number of seconds is a
-# clear message instead of a shell error inside a phase (round 2, finding 7).
-# A leading zero is refused too: the shell reads 08 as octal and stops.
-case "$MAX_E2E_START_SECONDS" in
-  '' | *[!0-9]* | 0?*)
-    echo "MAX_E2E_START_SECONDS must be a whole number of seconds with no leading zero, not '$MAX_E2E_START_SECONDS'" >&2
-    exit 2
-    ;;
-esac
+# The numeric settings are checked first, before anything is created or started.
+. "$apps_dir/scripts/ui-test-settings.sh"
+validate_ui_test_settings
 export MAX_E2E_START_SECONDS
 TEST_RUNNER_MAX_PORT=$MAX_PORT
 export MAX_PORT MAX_TAILNET_PORT TEST_RUNNER_MAX_PORT
@@ -73,7 +75,7 @@ with socket.socket() as probe:
 # start_signal_listener <name>...: serve one POST /signal/<name> per name on
 # 127.0.0.1:8772, writing <data-dir>/<name> for each, and exit once every
 # name arrived. The sandboxed Mac runner cannot write into the data
-# directory (CI on #133), so the test signals over HTTP. A name the
+# directory, so the test signals over HTTP. A name the
 # listener was not started for answers 404, so a test signalling the wrong
 # name fails instead of moving the script on. Refuses to start while 8772
 # is taken.
@@ -141,7 +143,7 @@ stop_maxd() {
   fi
   if [ -n "$data_dir" ]; then
     # Print what maxd said before the only copy goes with the data directory:
-    # the job log is where this was read from before (round 2, finding 1).
+    # the job log is where this was read from before.
     if [ -s "$data_dir/maxd.log" ]; then
       echo "=== maxd log of this phase" >&2
       cat "$data_dir/maxd.log" >&2
@@ -168,6 +170,8 @@ stop_maxd() {
 }
 
 clean_up() {
+  # An interrupt can end the run while a test runs; the test process goes first.
+  if command -v stop_every_test_process >/dev/null 2>&1; then stop_every_test_process; fi
   stop_maxd
   if [ -n "$boot_pid" ]; then
     kill "$boot_pid" 2>/dev/null || true
@@ -178,11 +182,19 @@ clean_up() {
 }
 trap clean_up EXIT INT TERM
 
-# phase_cleanup: the EXIT trap of every recorded phase's subshell. It stops
+# phase_cleanup: the EXIT trap of every recorded phase's subshell. A phase
+# that failed keeps what explains it, collected before its maxd log goes with
+# the data directory; a passing phase keeps nothing, so its collection, which
+# costs a log query and a copy, is skipped. It then stops
 # a test still running in the background and the phase's maxd, so a failed
 # phase leaves nothing behind for the next one.
 phase_cleanup() {
+  cleanup_status=$?
+  if [ "$cleanup_status" -ne 0 ]; then
+    collect_phase_artifacts
+  fi
   if [ -n "$signalled_test" ]; then
+    stop_test_process
     kill "$signalled_test" 2>/dev/null || true
     wait "$signalled_test" 2>/dev/null || true
     signalled_test=""
@@ -190,6 +202,9 @@ phase_cleanup() {
   if [ -n "$maxd_script$data_dir$signal_listener" ]; then
     stop_maxd
   fi
+  # The phase's own status, so a cleanup command cannot turn a failed phase
+  # into a pass.
+  exit "$cleanup_status"
 }
 
 start_maxd() {
@@ -203,7 +218,7 @@ start_maxd() {
 # start_maxd_on <fixture>: start maxd on the data_dir already set (the
 # stopped phase creates its directory before maxd exists). The outer wait gets
 # 10 s more than the start script's own, so the inner wait, which is closer to
-# maxd, is the one that says why it gave up (round 2, finding 5).
+# maxd, is the one that says why it gave up.
 start_maxd_on() {
   "$apps_dir/scripts/e2e-maxd.sh" "$1" "$data_dir" >"$ready_file" &
   maxd_script=$!
@@ -277,19 +292,25 @@ build_engine() {
   export E2E_MAXD_NO_SYNC
 }
 
-# Boot the iPhone simulator in the background first: a cold boot on a CI
-# runner spends minutes in data migration, and neither the build nor the Mac
-# phases need it, so it overlaps the engine build and the iOS build below.
+build_engine
+
+# Boot the iPhone simulator in the background after the engine build: a cold
+# boot on a CI runner spends minutes in data migration, and neither the build
+# nor the Mac phases need it, so it overlaps the Xcode builds below. It stays
+# after the engine build on purpose (task 494): the iOS job's identical
+# `uv sync --frozen --compile-bytecode` took 89-200 s beside a booting
+# simulator and 3 s on the Mac job, which boots nothing, so the only thing
+# the two jobs differ in at that moment is the cold boot; it is kept off a
+# CPU-bound build and CI shows whether that was the whole cost. The boot
+# still has the Xcode builds to overlap, and the phases start later than both.
 if [ "$run_ios" -eq 1 ]; then
   xcrun simctl bootstatus "$iphone" -b >"$boot_log" 2>&1 &
   boot_pid=$!
 fi
 
-build_engine
-
 # Build each platform's scheme once, into the derived data the workflow's
 # build steps use, so the phases below only run tests on that build, and
-# no phase compiles or links anything (task 115).
+# no phase compiles or links anything.
 # The Mac app is signed ad hoc: without the keychain access group, which
 # needs a provisioning profile (see project.yml). With it, macOS refuses to
 # launch the app at all. The team is emptied because xcodebuild also reads
@@ -312,14 +333,14 @@ build_ios() {
 }
 
 # ui_test <scheme> <destination> [xcodebuild arguments...]: one test run
-# against the one build, so no invocation compiles or links anything.
+# against the one build, so no invocation compiles or links anything. Each
+# attempt writes its own log and result bundle under the phase, and a refused
+# Simulator launch runs the same invocation again.
 ui_test() {
   ui_scheme=$1
   ui_destination=$2
   shift 2
-  xcodebuild test-without-building \
-    -project Max.xcodeproj -scheme "$ui_scheme" \
-    -destination "$ui_destination" "$@"
+  run_test_attempts "$ui_scheme" "$ui_destination" "$@"
 }
 
 # run_approvals <window> <phase-command...>: an approvals phase whose maxd
@@ -357,10 +378,12 @@ run_pairing() {
 }
 
 # The phase functions live in their own file, the phase recorder in another,
-# and the start wait in a third, sourced here so the helpers above and the
-# dispatch below stay in one place.
+# what a failed phase keeps in a third, and the start wait in a fourth,
+# sourced here so the helpers above and the dispatch below stay in one place.
 . "$apps_dir/scripts/ui-test-maxd-wait.sh"
 . "$apps_dir/scripts/ui-test-phases-record.sh"
+. "$apps_dir/scripts/ui-test-failed-artifacts.sh"
+. "$apps_dir/scripts/ui-test-launch-retry.sh"
 . "$apps_dir/scripts/run-ui-tests-phases.sh"
 
 planned_phases=0

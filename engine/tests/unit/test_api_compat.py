@@ -22,12 +22,16 @@ from support.api_compat_toys import (
 )
 
 
-def test_a_removed_route_breaks_the_old_app_and_an_added_one_the_new() -> None:
+def test_a_removed_route_breaks_the_old_app_and_an_added_one_is_compatible() -> None:
+    """A removed route is still breaking for an old app with a new engine.
+    An added one is compatible for both pairs (task 453, the lead's rule):
+    an app reaches a new route only when `GET /v1/version` lists its
+    feature, so an engine without the route never sees the call."""
     base = schema({"/v1/old": {"get": operation({"type": "object"}, None, None)}}, {})
     head = schema({"/v1/new": {"get": operation({"type": "object"}, None, None)}}, {})
     verdicts = both(base, head)
     assert verdicts[OLD_APP] == {"breaking", "compatible"}
-    assert verdicts[NEW_APP] == {"breaking", "compatible"}
+    assert verdicts[NEW_APP] == {"compatible"}
 
 
 def test_a_renamed_component_with_the_same_fields_is_noise() -> None:
@@ -127,11 +131,36 @@ def test_a_removed_response_value_breaks_the_new_app() -> None:
     assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"breaking"}}
 
 
-def test_request_values_mirror_response_values() -> None:
+def test_a_new_request_value_is_compatible_and_a_removed_one_breaks_the_old_app() -> None:
+    """A value added to a request enum breaks neither pair: an older
+    app only sends values that already existed. Removing one breaks
+    the old app, which still sends it. Found by the contract gate
+    flagging a new path-parameter value as breaking."""
     base = post(required({"kind": {"enum": ["a"]}}))
     head = post(required({"kind": {"enum": ["a", "b"]}}))
-    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"breaking"}}
+    assert both(base, head) == {OLD_APP: {"compatible"}, NEW_APP: {"compatible"}}
     assert both(head, base) == {OLD_APP: {"breaking"}, NEW_APP: {"compatible"}}
+
+    def path_param(values: list[str]) -> JsonObject:
+        return params(
+            [
+                {
+                    "name": "name",
+                    "in": "path",
+                    "required": True,
+                    "schema": {"enum": list[JsonValue](values)},
+                }
+            ]
+        )
+
+    assert both(path_param(["a"]), path_param(["a", "b"])) == {
+        OLD_APP: {"compatible"},
+        NEW_APP: {"compatible"},
+    }
+    assert both(path_param(["a", "b"]), path_param(["a"])) == {
+        OLD_APP: {"breaking"},
+        NEW_APP: {"compatible"},
+    }
 
 
 def test_became_nullable_breaks_the_old_app_and_the_reverse_the_new() -> None:
