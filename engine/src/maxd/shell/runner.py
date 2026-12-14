@@ -39,7 +39,7 @@ from maxd.shell.job import stop_tasks as _stop_tasks
 from maxd.shell.job import wait_reaped as _wait_reaped
 from maxd.shell.job import watch_group as _watch_group
 from maxd.shell.output import OutputWindow
-from maxd.shell.process_tree import kill_group, kill_tree
+from maxd.shell.process_tree import group_alive, kill_group, kill_tree
 from maxd.shell.sandbox import SANDBOX_EXEC, sandbox_profile
 from maxd.shell.sandbox import ssh_private_keys as ssh_private_keys
 
@@ -65,6 +65,16 @@ class ShellUnavailableError(RuntimeError):
 
 class ShellRefusedError(RuntimeError):
     """The run ended before the spawn; the command was not taken."""
+
+
+def _kill_login_shell(pid: int, reaped: bool) -> None:
+    """Kill a timed-out login shell's tree. Once the shell is reaped and
+    its group is empty, the pid may already lead a stranger's group, so
+    nothing is signalled (review-424-r7); otherwise the same reaped
+    latch as every other kill path applies."""
+    if reaped and not group_alive(pid):
+        return
+    kill_tree(pid, reaped)
 
 
 class ShellRunner:
@@ -150,7 +160,7 @@ class ShellRunner:
                 process.communicate(), _LOGIN_ENV_TIMEOUT_SECONDS
             )
         except TimeoutError as error:
-            await asyncio.to_thread(kill_tree, process.pid)
+            await asyncio.to_thread(_kill_login_shell, process.pid, process.returncode is not None)
             await _wait_reaped(process, _KILL_WAIT_SECONDS)
             raise ShellUnavailableError(
                 "The shell is unavailable: reading the login environment timed out."

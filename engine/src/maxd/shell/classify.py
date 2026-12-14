@@ -34,6 +34,7 @@ from maxd.shell.patterns import (
     is_send,
     redirect_writes,
 )
+from maxd.shell.quoting import for_shlex
 from maxd.shell.substitution import substitutions
 
 __all__ = ["SAFE_COMMANDS", "ShellKind", "ShellVerdict", "classify_shell", "primary_kind"]
@@ -205,7 +206,7 @@ def _verdict(kinds: frozenset[ShellKind]) -> ShellVerdict:
 def _segments(command: str) -> list[list[str]] | None:
     """Segments of words split on shell separators; ``None`` when the
     line does not tokenize (nothing unreadable is ever safe)."""
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=";|&<>()`")
+    lexer = shlex.shlex(for_shlex(command), posix=True, punctuation_chars=";|&<>()`")
     lexer.whitespace_split = True
     lexer.commenters = ""
     try:
