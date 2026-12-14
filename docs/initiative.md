@@ -1,6 +1,6 @@
 # Initiative: prepare for the owner
 
-**Proposed, Task 242, revised after the second review of PR #480.** This is a design, not an enabled
+**Proposed, Task 242, revised after round 3 of PR #480.** This is a design, not an enabled
 feature. T3 approves the revised design before product code. Mac and iPhone ship together.
 
 ## The experience and the first slice
@@ -46,6 +46,20 @@ time and one public thing to verify, subject to the 404 readable-key, ambiguity,
 and permission rules. A pasted credential or private detail still cannot enter a query.
 If the source, date or permission is uncertain, make no plan and do not ask.
 
+A pure `build_initiative_query` accepts only typed, Task 404-approved **said** keys
+for named public entity/venue, optional public locality and optional public date.
+No free-form query, itinerary, private attendance date or source snippet. The date
+is a normalized public fact (such as published roadwork dates), not the timing of the
+owner's movements. Fixed serialization checks each field and the final byte budget;
+reject unknown keys, unverified public provenance, URLs, contact strings, credential-like
+values, addresses, itinerary details or other private facts, even if pasted by the owner.
+An entity name that is merely plausible is not evidence that it is public. Read no
+attachments or new source text to fill missing fields. Revalidate the proposal and
+its approved key revisions in the capture transaction. Invalid input yields a null
+query with a typed reason and no plan; never salvage a fragment from a rejected
+candidate. The only possible record for the refusal is a pilot row with that null
+query and code, no raw candidate text.
+
 Keep a source pointer and revision, not a copy of the message. Use its confirmed IANA
 zone or the configured owner zone at capture, with the existing DST resolution; never
 infer an ambiguous date or zone. Suppress equivalent schedules and retire superseded
@@ -58,6 +72,17 @@ shadow recording on Memory Ask/Block, no raw quotes, private facts, or results. 
 eligibility to shadow decisions too, and expose its log only to the local pilot. Retain
 at most 100 records for seven days, pruning oldest first. Both the evaluation gate
 and explicit release approval must pass before exposing the live switch or routes.
+
+`INITIATIVE_RELEASE_ENABLED = False` is a checked-in engine constant; no route,
+database flag, or environment variable can turn on the live capability behind it.
+The owner can separately start the engine on their Mac with
+`MAX_INITIATIVE_SHADOW_PILOT=1` (read once at startup) to allow local, bounded shadow
+diagnostics; unset or any other value is off. This cannot advertise capability, mount
+live routes, create plans, start a worker, contact the backend, or deliver anything.
+With release closed, `initiative` is absent from `/v1/version`, all three Initiative
+routes return 404, and no plan queue or worker starts. With shadow also off there are
+no Initiative shadow writes. Opening the live capability requires a deliberate release
+change, then owner opt-in in the app; the shadow flag never substitutes for either.
 
 ## Durable plans, deliveries and compatibility
 
@@ -75,11 +100,15 @@ using the next free number at landing. Do not duplicate or reserve a migration.
   coalesces repeats; suppress equivalent existing work, with new revisions superseding
   pending or claimed old ones. Source pointers do not block conversation/message deletion.
 - `initiative_deliveries`: one record keyed by plan ID, optional run and committed
-  message IDs, outcome (silent, deferred, blocked/failed, delivered), enumerated reason,
+  message IDs, outcome (silent, deferred, blocked, failed, delivered), enumerated reason,
   bounded checked source material and check/defer timestamps as needed, and local-day
-  key for delivered records. Unique message reference and partial unique delivered-day
-  index enforce at most one committed message per plan and configured local day.
-  Deleting the chat may clear the message reference, never refund the day. Keep only the
+  key for delivered records. Plan ID is the primary key and non-null message IDs are
+  separately unique. The cross-plan delivery quota is `UNIQUE (local_day) WHERE
+  outcome = 'delivered'` alone, not plan ID, generation, conversation or zone. Delivered
+  rows require a non-null day. Compute that day inside the publish transaction from the
+  commit time and the owner's current IANA zone; no rewrite of prior day keys. A contender
+  defers or expires and keeps its plan row. Deleting the chat clears only the message
+  reference; the delivered outcome and day remain, so the quota is not refunded. Keep only the
   evidence needed to validate a still-fresh deferred result; clear it when resolved or
   expired. A compact `initiative_shadow_log` in the same migration holds pilot rows only.
 
@@ -107,11 +136,8 @@ adds only its own tables after 404; if the landing schema differs, amend the des
 and compatibility tests before implementing it.
 
 **API 3 gate.** Add `initiative` to `VERSION_FEATURES` and `EngineFeature.initiative`
-when the release gate is open. Device-authenticated, feature-gated GET
-`/v1/initiative/status` (including bounded recent outcomes), PUT
-`/v1/initiative/enabled`, and POST `/v1/initiative/plans/{plan_id}/cancel` serve both
-apps. Use existing device policy and approval semantics; toggling does not relax
-web policy. No changes to existing API 3 payloads. Scope both Activity SQL branches
+when the release gate is open. New routes are device-authenticated and described
+below. No changes to existing API 3 payloads. Scope both Activity SQL branches
 (`include_running` true and false) and `/v1/runs/active` to conversation rows before
 limits. Scope `/v1/runs/{run_id}/events` and single-run stop lookup the same way (404
 for internal IDs); any later public run detail follows this projection. Conversation
@@ -121,15 +147,61 @@ approval/secret/live run-ID lookups too: initiative exposes no associated approv
 secret or live session. Internal status, recovery, watchdog, and Stop Everything use
 the unfiltered internal store. Never substitute an empty ID or create a synthetic chat.
 
+### Device wire contract
+
+Under `/v1/initiative`, responses are not cacheable. IDs are opaque strings and UTC
+times are RFC 3339 strings. Do not expose a run ID, raw query, private title or evidence.
+
+| Request | Successful response |
+| --- | --- |
+| `GET /status` | 200 `{"enabled":false,"generation":0,"updated_at":"2026-12-14T12:00:00Z","recent":[]}`. `recent` always an array, newest update first, ID tie-break, at most 20. |
+| `PUT /enabled` | Request `{"enabled":true,"generation":0,"proof":{"challenge_id":"…","signature":"…"}}`; 200 `{"enabled":true,"generation":1,"updated_at":"2026-12-14T12:01:00Z"}`. Strict boolean and nonnegative generation required; `proof` optional only for a no-op or Off. |
+| `POST /plans/{plan_id}/cancel` | Empty request and 204 with no body for a known ID, including a terminal plan. Unknown ID returns 404. |
+
+A recent row is `{"plan_id":"…","state":"claimed","outcome":null,"reason":null,
+"due_at":"2026-12-14T12:00:00Z","updated_at":"2026-12-14T12:00:01Z"}`.
+State is `pending | claimed | completed | expired | cancelled`. Outcome is null until
+an outcome exists, then `silent | deferred | blocked | failed | delivered`.
+Reason is null or one of `missing_search_backend | unsupported_provider |
+query_rejected | policy_blocked | owner_cancelled | disabled | source_changed |
+too_late | quiet_hours | daily_limit | busy | no_evidence | stale_evidence |
+search_failed | desktop | timed_out | quota | interrupted`. MaxKit maps these codes
+to strings; unknown future codes render a generic reason, never an action.
+
+Gate closed or plan unknown: 404 `{"detail":{"code":"not_found","error":"Not found."}}`
+(the closed gate wins before route work). Open gate with missing/invalid/revoked
+device credentials: existing 401 device-auth response; per-run tokens are never
+device credentials. Missing, invalid or unenrolled proof for enabling a changed value:
+403 format as above with code `needs_device_proof`. Stale PUT generation: 409
+`initiative_generation_changed` (refetch before retry). Invalid typed input or extra
+fields: 422 `invalid_request` in the same envelope, without echoing rejected data.
+
+Enabling expands unsolicited behavior, so only an enrolled device may turn it on.
+Use the existing challenge and proof format with new purpose `initiative_enable`,
+target `initiative:enabled`, old `off`, new `on` and revision set to the current
+Initiative generation. Verify device, challenge and exact generation, consume and
+apply in one transaction. Off and no-ops need no proof; cancelling a plan uses
+device authentication only. Neither endpoint writes `permission_policy` or changes
+a chat/schedule mode. If proof is unavailable the apps keep Off, and never retry with
+a weaker path.
+
 **Result.** In one transaction check the plan epoch and generation, source and destination,
 permission, expiry, daily budget and an idle owner chat; insert a plain-text assistant
 message and the delivery reference. Keep `messages.kind` and `messages.run_id` null;
 never send an unknown message kind to an old app. Payload: one short factual sentence
 and up to two validated public source labels/HTTPS links with check time, no serialized
 verdict. The history builder identifies this message by the committed delivery join on
-message ID (retain the linkage while the message exists) and renders it as fenced,
-untrusted evidence; it never becomes a new owner
-input for reflection, or a runnable tool result. If the chat is gone, cancel instead
+message ID (retain the linkage while the message exists). Carry the typed
+`initiative_untrusted` bit through the store message projection into
+`agent/history.py:HistoryTurn` and `build_history`, including chat, scheduled and
+steering/retry builders that consume that history. Render it as escaped, fenced data.
+Folding keeps a separate typed entry in the stored summary: source message ID and
+bounded evidence, never interpolated into an ordinary assistant line. Decode the
+legacy summary as existing ordinary lines; in the new versioned internal format,
+the renderer re-fences every initiative entry on each read and drops entries whose
+source message/linkage is gone. Bounds evict whole typed entries, not fence markers
+or part of their data. No provider or API can create that marker from message text.
+The stored result never becomes new owner input for reflection or a runnable tool result. If the chat is gone, cancel instead
 of recreating it; if busy, defer. Restart may retry public work once per still-valid
 claim only if useful and uncommitted; after commit reconnect reads the existing
 message. There is no exactly-once promise for the lookup, only for the committed result.
@@ -156,10 +228,26 @@ advance or schedule timeout hooks for this kind. Preserve existing shutdown and 
 terminal writer semantics. Cancellation or timeout after a natural finish cannot
 overwrite a committed result, and a late result cannot undo a persisted cancellation.
 
+Put non-run rechecks, defers and restart reconciliation in a launcher-owned
+`InitiativeCoordinator`, not detached callbacks. Start it only with the release gate
+open. At lifespan startup reconcile interrupted claims, cancellation and pending
+fresh results before `resume_queue()`; reconciliation updates durable state but
+doesn't perform research or publish before the queues resume. The coordinator owns
+one event/deadline worker. Every admitted claim/publication is a registered child
+(similar to `_stop_alls`), calls `refuse_when_closing()` under the launcher admission
+gate before dispatch, and retains epoch, generation, and policy checks in the store.
+At `close()`, set closing first, cancel and await waits/workers, and drain the
+registered children and stop finalizers. A final SQLite write already entered is
+shielded and joined as a registered child until commit or rollback; close does not
+permit a new claim or publish and never returns while a final write can still land.
+A deferred verdict survives via its plan/delivery rows, not a sleeping task or a
+repeat provider call. Recheck its destination, generation, freshness and quota on wake.
+
 Only Max-owned `initiative_search(plan_id, query_id)` and one typed verdict tool are
 served on a dedicated per-run MCP endpoint. Disable the CLI's built-in WebSearch for
-this run: Max cannot see or validate its queries or results. Refuse execution when the
-configured provider cannot enforce that tool set; no model fallback. The general
+this run: Max cannot see or validate its queries or results. Slice 1 supports only
+`claude-subscription` with that exact tool set and no model fallback; `opencode-go`
+and any other unsupported provider refuse with `unsupported_provider`. The general
 endpoint rejects this token. The plan/query ID selects validated, stored public terms;
 any terms echoed by the client must match exactly and cannot change the outbound
 query. No private source text, schedules, home addresses, contact data, raw URLs,
@@ -171,8 +259,17 @@ Use a pure unsolicited policy predicate that is true only when effective
 `web_browsing` equals `allow` under the current policy and applicable mode. Ask and
 Block both skip, without an approval card. Do not reuse `allows_web_search`, which
 admits Ask for the provider's general path. Recheck at claim, actual lookup and commit;
-a changed decision cancels the plan. The adapter verifies results with bounded,
-approved provider output; the job never follows result links.
+a changed decision cancels the plan. A Max-owned adapter calls only the fixed
+[Brave Search Web API](https://api-dashboard.search.brave.com/api-reference/web/search/post)
+endpoint, using the validated public terms and a bounded result count in its payload.
+No follow-up endpoints, redirects, result-link fetches, raw response logging or
+fallback. Enforce compressed and decoded byte bounds before extraction, and fence
+the selected source fields before they reach the model. The only credential is read
+through the Mac engine's Keychain seam (service `Max`, account `brave-search`),
+used only in the adapter's authentication header, never in URLs, logs, the repository,
+client or CLI environment. A missing/unusable key means do not plan, no lookup;
+emit `missing_search_backend` once per unavailable period. If it disappears before
+execution, fail closed. No auto-provisioning or credentials in fixtures.
 
 One typed publish/silence verdict references returned evidence IDs and a bounded
 finding; no separate judge model call. Code validates membership, source labels,
@@ -263,21 +360,34 @@ Neither is a slice 1 dependency; decide downstream scope after real use.
 - Capture: English and Turkish owner-authored dated/vague input, pasted/forwarded text
   without an authorship guarantee, no automatic attachment read, source edit/delete,
   skipped policy and bounded shadow records; zero shadow plans, live calls and messages.
+  English and Turkish fixtures separately cover pasted credentials, private itinerary,
+  home address, phone number and email: null query, no plan or outbound call, no raw
+  text in the shadow log; approved public fields still form one bounded query.
 - Policy/tooling: effective Allow, Ask and Block independent of the general search
   helper, change between claim and lookup/commit, no provider built-in WebSearch, no
   general endpoint or arbitrary queries, output budgets, invalid token, unsupported
-  provider, stale/conflicting evidence, and later history fencing of the stored result.
+  provider, no backend/key refusal, and stale/conflicting evidence with an inert search
+  fixture. Cross `HISTORY_BUDGET_CHARS` after a delivery, persist the folded summary,
+  then read it in a later chat run and assert evidence still renders fenced and cannot
+  reappear as an ordinary assistant line or reflection input.
 - With fake time: cap and coalescing, query/byte/time limits, expiry and freshness,
-  08:59/09:00/22:00, DST and zone change, separate capacity and one-per-day contention.
+  08:59/09:00/22:00, DST, a zone change across midnight between claim and commit,
+  separate capacity and two plans contending for the one day. Delete the winning chat
+  and prove that the claimed day is not refunded.
 - With throwaway SQLite: cancel pending and searching, from either device, after restart,
   cancellation during finalization, Off and Stop Everything, late epochs, rollback and
-  upgrade, recovery before and after commit; no duplicate result, synthetic turn, blocked
-  notice or push. Verify schedule limits and counts are unchanged.
+  upgrade, shutdown racing both claim and publish, and a deferred result surviving
+  restart. Check one committed message on successful publication, zero for blocked,
+  desktop, failed, timed_out and quota, a single terminal record per run, and no push,
+  blocked-window notice or synthetic turn in any case. Verify schedule limits/counts.
 - Replay real old API 3 Mac/iPhone decoders with both Activity modes, active runs,
   old ID lookup, and a delivered plain-text message. Check new Mac/iPhone capability,
-  status, cancel and off controls, including unsupported daemon; native UI on both
-  platforms before release.
-
+  status, cancel and off controls, invalid/replayed/stale proof, and an unsupported
+  daemon. Closed gate without pilot: absent feature, three 404s, no queue or writes.
+  With only the local shadow switch on: same wire, no queue or calls, bounded pilot
+  rows only. Regenerate OpenAPI and test the three exact route shapes and response codes.
+  Add Swift MaxKit decode fixtures for empty and populated status, enable response,
+  typed errors and empty cancel; verify native UI on both platforms before release.
 
 Before coding, independent reviewers should check the old-client projection and
 cancellation transaction, exact data admitted to the Max-owned search, no memory re-ingestion,
