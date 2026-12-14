@@ -26,7 +26,6 @@ from maxd.tool_steps import (
     approval_step,
     tool_step_from_dict,
     tool_step_to_dict,
-    web_search_step,
 )
 
 
@@ -76,14 +75,17 @@ def test_an_approval_step_carries_the_decision() -> None:
     )
 
 
-def test_a_web_search_step_is_unknown_without_a_duration() -> None:
-    step = web_search_step("call_1", "2026-12-14T00:00:00+00:00")
-    assert (step.call_id, step.kind, step.tool) == ("call_1", "web_search", "web_search")
-    assert (step.outcome, step.reason, step.target, step.duration_ms) == (
-        "unknown",
-        None,
-        None,
-        None,
+def _search_step(call_id: str, started_at: str) -> ToolStepEvent:
+    """A step with no target, outcome ``unknown`` and no duration: the sparsest valid one."""
+    return ToolStepEvent(
+        call_id=call_id,
+        kind="web_search",
+        tool="web_search",
+        target=None,
+        outcome="unknown",
+        reason=None,
+        started_at=started_at,
+        duration_ms=None,
     )
 
 
@@ -181,14 +183,14 @@ def test_a_step_round_trips_through_the_run_event_json() -> None:
     ],
 )
 def test_a_malformed_stored_step_fails(change: dict[str, object]) -> None:
-    data = tool_step_to_dict(web_search_step("call-1", "2026-12-14T00:00:00+00:00"))
+    data = tool_step_to_dict(_search_step("call-1", "2026-12-14T00:00:00+00:00"))
     data.update(cast(JsonObject, change))
     with pytest.raises(ValueError):
         tool_step_from_dict(data)
 
 
 def test_the_wire_model_omits_empty_counts() -> None:
-    event = run_event_from_json(tool_step_to_dict(web_search_step("c1", "2026-12-14")))
+    event = run_event_from_json(tool_step_to_dict(_search_step("c1", "2026-12-14")))
     assert isinstance(event, ToolStepEventOut)
     assert event.model_dump()["counts"] == {}
     assert event.model_dump()["duration_ms"] is None

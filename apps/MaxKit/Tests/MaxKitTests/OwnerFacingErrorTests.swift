@@ -9,7 +9,7 @@ final class OwnerFacingErrorTests: XCTestCase {
 
     func testStatusCodesMapToMeanings() {
         let table: [(Int, OwnerFacingFailure)] = [
-            (401, .notPaired), (404, .notFound), (410, .notFound), (426, .updateNeeded),
+            (401, .other), (404, .notFound), (410, .notFound), (426, .updateNeeded),
             (408, .busy), (429, .busy), (502, .macNotAnswering), (503, .macNotAnswering),
             (504, .macNotAnswering), (500, .engineFailed), (507, .engineFailed),
             (400, .other), (409, .other), (422, .other),
@@ -32,6 +32,8 @@ final class OwnerFacingErrorTests: XCTestCase {
     }
 
     func testClientErrorsMapToMeanings() {
+        XCTAssertEqual(ownerFacingFailure(for: MaxClientError.deviceTokenRejected), .notPaired)
+        XCTAssertEqual(ownerFacingFailure(for: MaxClientError.http(statusCode: 401, body: "{}")), .other)
         XCTAssertEqual(
             ownerFacingFailure(for: MaxClientError.decodingFailed(detail: "x", codingPath: "a", typeName: "B")),
             .unreadableAnswer
