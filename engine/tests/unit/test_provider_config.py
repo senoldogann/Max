@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from maxd import main as main_module
 from maxd.main import ClaudeConfig, OpenCodeGoConfig, ScriptedConfig, provider_config
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import Error, Provider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.secrets import SecretReadError, Secrets
@@ -31,7 +32,7 @@ def test_go_selects_configured_model() -> None:
 
 
 def test_only_claude_subscription_selects_the_claude_tool_registry(tmp_path: Path) -> None:
-    # _tool_registry (and its schedule_create provider pin) is reached
+    # tool_registry (and its schedule_create provider pin) is reached
     # only through _run_claude, which only ClaudeConfig selects.
     script = tmp_path / "script.json"
     script.write_text("[]", encoding="utf-8")
@@ -129,7 +130,7 @@ def test_provider_distinguishes_missing_key_from_keychain_error(tmp_path: Path) 
             transport=httpx.MockTransport(unexpected_http_request)
         ) as client:
             provider = OpenCodeGo(client, Secrets({}, executable), "test-model", ())
-            return await anext(provider.stream([], "", None))
+            return await anext(provider.stream([], "", None, CLI_DEFAULT))
 
     missing = asyncio.run(event_from_fake_security(_fake_security(tmp_path, "exit 44\n")))
     error = asyncio.run(event_from_fake_security(_fake_security(tmp_path, "exit 51\n")))

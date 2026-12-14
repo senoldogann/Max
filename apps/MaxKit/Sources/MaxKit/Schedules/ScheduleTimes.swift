@@ -1,32 +1,47 @@
 import Foundation
 
-/// One weekday chip in the schedule editor: the cron weekday it sends and
-/// its short name.
+/// One weekday chip in the schedule editor: the cron weekday it sends,
+/// its short name, and its full name for the accessibility text sizes.
 public struct ScheduleWeekday: Identifiable, Equatable, Sendable {
     /// The cron day-of-week, 0 (Sunday) to 6 (Saturday).
     public var cronValue: Int
     /// The short standalone name in the locale, such as "Mon" or "Pzt".
     public var shortName: String
+    /// The full standalone name in the locale, such as "Monday" or
+    /// "Pazartesi", for the chips that wrap at the accessibility sizes.
+    public var fullName: String
 
     public var id: Int { cronValue }
 
-    public init(cronValue: Int, shortName: String) {
+    public init(cronValue: Int, shortName: String, fullName: String) {
         self.cronValue = cronValue
         self.shortName = shortName
+        self.fullName = fullName
     }
 }
 
 /// The seven weekdays in the calendar's own week order (Monday first in
-/// Turkey), each with its cron value and its short name in the locale.
+/// Turkey), each with its cron value and its short and full names in the
+/// locale.
 public func scheduleWeekdays(calendar: Calendar, locale: Locale) -> [ScheduleWeekday] {
     var localized = calendar
     localized.locale = locale
     let names = localized.shortStandaloneWeekdaySymbols
+    let fullNames = localized.standaloneWeekdaySymbols
     let first = calendar.firstWeekday - 1
     return (0..<7).map { offset in
         let cronValue = (first + offset) % 7
-        return ScheduleWeekday(cronValue: cronValue, shortName: names[cronValue])
+        return ScheduleWeekday(
+            cronValue: cronValue, shortName: names[cronValue], fullName: fullNames[cronValue]
+        )
     }
+}
+
+/// The zone a schedule's own times are read and written in, or nil when
+/// the engine sent one this build cannot read. The row and the editor both
+/// use it, so a one-off reads the same hour in each (task 306).
+public func scheduleTimeZone(_ schedule: Schedule) -> TimeZone? {
+    TimeZone(identifier: schedule.timezone)
 }
 
 /// The cron weekday of a date in the calendar: 0 is Sunday.

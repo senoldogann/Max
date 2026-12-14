@@ -31,5 +31,11 @@ if [[ -z "$sha" ]]; then
   echo "No successful $workflow run on main yet; testing everything." >&2
   exit 0
 fi
+# An older rerun or rewritten main can see a newer or unrelated successful head.
+# Only an ancestor is a valid checkpoint for the commit being tested.
+if ! git merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+  echo "::warning::Last successful $workflow head is not an ancestor; testing everything." >&2
+  exit 0
+fi
 echo "Last successful $workflow run on main tested $sha." >&2
 echo "$sha"

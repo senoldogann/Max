@@ -3,30 +3,28 @@ name: engine
 # Runs on every pull request so the "engine" check can be required on main: when
 # no engine inputs changed, the jobs are skipped, and skipped jobs pass. The
 # packaged defaults live under engine/src/maxd/defaults/, inside engine/.
-# On a push to main, "changed" means changed since the last successful run of this
-# workflow on main (verified_base.sh), so a failed, cancelled or replaced run is
-# always covered by the next one, whatever that push touches.
+# macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
+# MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
+# the lead runs them locally before landing. Main pushes diff against the last successful
+# push run so cancelled or failing runs cannot leave changes untested. Manual runs test all inputs.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: engine-${{ github.ref }}
-  # Cancelling is safe on main too: the newer run diffs against the last
-  # successful run, which is older than the cancelled one, so it tests the
-  # cancelled run's changes as well.
   cancel-in-progress: true
 
 jobs:
   changes:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      actions: read # verified_base.sh reads this workflow's past runs on main
     outputs:
       engine: ${{ steps.diff.outputs.engine }}
     steps:
@@ -34,21 +32,20 @@ jobs:
         with:
           fetch-depth: 0
       - id: base
+        if: github.event_name != 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ github.token }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: echo "sha=$(.github/scripts/verified_base.sh engine.yml)" >> "$GITHUB_OUTPUT"
-      # engine/ holds everything the jobs read, plus the problem-report fixture
-      # the engine tests share with MaxKit (test_problem_report_fixture.py).
       - id: diff
         env:
           BASE: ${{ steps.base.outputs.sha }}
         run: >-
           .github/scripts/changed.sh "$BASE" engine
           engine/ apps/MaxKit/Tests/MaxKitTests/Fixtures/problem-report.json
-          .github/workflows/engine.yml .github/scripts/changed.sh .github/scripts/verified_base.sh
+          .github/workflows/engine.yml .github/scripts/
 
-  # The tests for changed.sh and verified_base.sh: cheap, so they run every time.
+  # A green run is a candidate base, so failures in its diff logic must be visible.
   ci-scripts:
     name: ci script tests
     runs-on: ubuntu-latest
@@ -65,30 +62,18 @@ jobs:
       run:
         working-directory: engine
     steps:
-      # Full history: the OpenAPI contract test compares the committed
-      # schema against origin/main's copy for unaccepted breaking removals.
+      # Full history and tags: the OpenAPI contract tests compare the
+      # committed schema against origin/main's copy and against the
+      # newest stable-* tag's own copy (the contract gate baseline).
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          fetch-tags: true
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           python-version: "3.13"
       - run: uv sync --locked
-      # apt mirrors fail now and then (exit code 100 on main, run 48930976656):
-      # retry with a backoff, at most three attempts, then fail.
-      - name: Install Chromium for Playwright
-        run: |
-          for attempt in 1 2 3; do
-            if uv run playwright install --with-deps chromium; then
-              exit 0
-            fi
-            echo "::warning::playwright install failed (attempt $attempt of 3)"
-            if ((attempt < 3)); then
-              sleep $((attempt * 30))
-            fi
-          done
-          echo "::error::playwright install failed after 3 attempts"
-          exit 1
+      - run: uv run playwright install --with-deps chromium
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run basedpyright
@@ -97,7 +82,7 @@ jobs:
   engine-mac:
     name: engine tests (mac)
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     runs-on: macos-latest
     timeout-minutes: 8
     defaults:
@@ -118,7 +103,7 @@ jobs:
   wheel:
     name: wheel build and start smoke
     needs: changes
-    if: needs.changes.outputs.engine == 'true'
+    if: needs.changes.outputs.engine == 'true' && (github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'mac-ci'))
     # macOS: maxd reads the ComputerName with scutil at startup, so the
     # installed daemon only starts on a Mac, which is where it ships.
     runs-on: macos-latest

@@ -33,6 +33,16 @@
         }
       }
     },
+    "About" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında"
+          }
+        }
+      }
+    },
     "Accessibility" : {
       "localizations" : {
         "tr" : {
@@ -837,6 +847,16 @@
         }
       }
     },
+    "Scrolls to the card" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Karta kaydırır"
+          }
+        }
+      }
+    },
     "Search" : {
       "localizations" : {
         "en" : {
@@ -1011,38 +1031,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
-          }
-        }
-      }
-    },
-    "What Max knows" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What Max knows"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max’in bildikleri"
-          }
-        }
-      }
-    },
-    "Who Max is" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Who Max is"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Max kimdir"
           }
         }
       }
@@ -1879,22 +1867,6 @@
         }
       }
     },
-    "Couldn’t load Soul and Memory" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn’t load Soul and Memory"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ruh ve Hafıza yüklenemedi"
-          }
-        }
-      }
-    },
     "Report saved, but Max on your Mac didn’t accept it" : {
       "localizations" : {
         "en" : {
@@ -1971,6 +1943,150 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbeti sil"
+          }
+        }
+      }
+    },
+    "Allow camera access in Settings to scan the code on your Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow camera access in Settings to scan the code on your Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac’indeki kodu taramak için Ayarlar’da kamera erişimine izin ver."
+          }
+        }
+      }
+    },
+    "Open Settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarlar’ı aç"
+          }
+        }
+      }
+    },
+    "Dictation" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dictation"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte"
+          }
+        }
+      }
+    },
+    "Loading languages" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading languages"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diller yükleniyor"
+          }
+        }
+      }
+    },
+    "Max needs a secret from you" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max needs a secret from you"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max senden gizli bir bilgi istiyor"
+          }
+        }
+      }
+    },
+    "Chat options" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat options"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet seçenekleri"
+          }
+        }
+      }
+    },
+    "What should I call you?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What should I call you?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sana nasıl hitap edeyim?"
+          }
+        }
+      }
+    },
+    "Max keeps this in Memory. You can change it there any time." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max keeps this in Memory. You can change it there any time."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bunu Hafıza’da tutar. İstediğin zaman oradan değiştirebilirsin."
+          }
+        }
+      }
+    },
+    "Skip" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atla"
           }
         }
       }

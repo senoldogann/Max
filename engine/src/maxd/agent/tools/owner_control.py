@@ -19,7 +19,9 @@ from pathlib import Path
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser import BrowserTools
+from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
@@ -37,7 +39,15 @@ from maxd.live.handoff import (
 
 #: Tools that send input to a page or an app: refused while the owner holds control.
 INPUT_TOOLS = frozenset(
-    {"browser_navigate", "browser_act", "browser_check", "browser_upload", "desktop_act"}
+    {
+        "browser_navigate",
+        "browser_act",
+        "browser_check",
+        "browser_upload",
+        "browser_extension_load",
+        "browser_extension_remove",
+        "desktop_act",
+    }
 )
 
 #: Input tools whose targets come from a view, so the view must postdate the last release.
@@ -145,19 +155,22 @@ class OwnerControlGate:
 
 
 def controlled_tools(
-    browser: BrowserService, desktop: DesktopService, gate: Gate, *, home: Path
+    browser: BrowserService, desktop: DesktopService, gate: Gate, *, home: Path, data_dir: Path
 ) -> ToolRegistry:
     """The browser, browser file and desktop tools, refused while the owner holds a run's control.
 
     The board is the browser service's, which the live route shares. ``home`` is
-    where an upload's absolute paths may come from.
+    where an upload's absolute paths may come from; ``data_dir`` is Max's own
+    data, which no upload reads.
     """
     control = browser.owner_control
     controlled = OwnerControlGate(gate, control)
     tools = (
         BrowserTools(browser, controlled)
         .registry()
-        .combined(BrowserFileTools(browser, controlled, home).registry())
+        .combined(BrowserTabTools(browser, controlled).registry())
+        .combined(BrowserFileTools.on_this_mac(browser, controlled, home, data_dir).registry())
+        .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())
     )
     return guard_tools(tools, control)

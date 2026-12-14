@@ -1,0 +1,20 @@
+{
+  "name": "browser_navigate",
+  "description": "Open a web page in the run's tab and read it. Prefer the site's home page or a search result over a guessed deep URL, then click through its menus. An Access Denied or block page comes from the site: try its menus, another page, or another source.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "url": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "title": "Url",
+        "type": "string"
+      }
+    },
+    "required": [
+      "url"
+    ],
+    "title": "_Navigate",
+    "type": "object"
+  }
+}

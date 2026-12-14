@@ -159,7 +159,9 @@ struct ApprovalsInspector: View {
             HStack(alignment: .top, spacing: 10) {
                 ChatCardIcon(icon: presentation.icon)
                 VStack(alignment: .leading, spacing: 2) {
-                    MaxTheme.verbatim(approval.summary, style: .body)
+                    MaxTheme.verbatim(
+                        approvalListTitle(for: approval, locale: .current), style: .body
+                    )
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                     MaxTheme.verbatim(
@@ -169,15 +171,18 @@ struct ApprovalsInspector: View {
                 }
             }
             .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("approval-row-summary")
             HStack(spacing: 8) {
                 Button("Allow") {
                     Task { await session.decide(id: approval.id, allow: true) }
                 }
                 .buttonStyle(MacPrimaryButtonStyle())
+                .accessibilityIdentifier("approval-row-allow")
                 Button("Deny") {
                     Task { await session.decide(id: approval.id, allow: false) }
                 }
                 .buttonStyle(MacSecondaryButtonStyle())
+                .accessibilityIdentifier("approval-row-deny")
             }
             .disabled(session.decidingIDs.contains(approval.id))
         }
@@ -198,7 +203,9 @@ struct ApprovalsInspector: View {
         return HStack(alignment: .top, spacing: 10) {
             ChatCardIcon(icon: presentation.icon)
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(approval.summary, style: .body)
+                MaxTheme.verbatim(
+                    approvalListTitle(for: approval, locale: .current), style: .body
+                )
                     .fixedSize(horizontal: false, vertical: true)
                 MaxTheme.verbatim(
                     approvalSourceText(for: approval, locale: .current), style: .caption

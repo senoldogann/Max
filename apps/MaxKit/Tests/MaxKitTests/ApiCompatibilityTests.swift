@@ -32,10 +32,28 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testTheShippedVersionsMatchTheEngine() {
-        // Pinned to API_VERSION in engine/src/maxd/api/app.py.
+        // Pinned to API_VERSION in engine/src/maxd/api/auth.py.
         XCTAssertEqual(ClientVersion.current.apiVersion, 3)
         XCTAssertEqual(ClientVersion.apiHeaderField, "X-Max-API")
         XCTAssertEqual(ClientVersion.current.apiHeaderValue, "3")
+    }
+
+    /// Task 365: the generated schema carries the API version, so an
+    /// apps-only change that bumps one side without the other fails
+    /// here even when the engine job does not run.
+    func testClientVersionMatchesTheGeneratedSchema() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("engine/openapi.json"))
+        let schema = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: data) as? [String: Any]
+        )
+        let info = try XCTUnwrap(schema["info"] as? [String: Any])
+        XCTAssertEqual(info["x-max-api-version"] as? Int, ClientVersion.current.apiVersion)
     }
 
     func testAnEngineManyVersionsAheadStillAsksForAnAppUpdate() {
@@ -50,5 +68,23 @@ final class ApiCompatibilityTests: XCTestCase {
         let decoded = try JSONDecoder().decode(VersionOut.self, from: json)
         XCTAssertEqual(decoded, server(3))
         XCTAssertEqual(compatibility(server: decoded, client: .current), .ok)
+    }
+
+    func testVersionDecodesPushAvailability() throws {
+        let off = Data(
+            #"{"api_version":3,"engine_version":"0.1.0","push_available":false}"#.utf8
+        )
+        XCTAssertEqual(
+            try JSONDecoder().decode(VersionOut.self, from: off).pushAvailable, false
+        )
+        let on = Data(
+            #"{"api_version":3,"engine_version":"0.1.0","push_available":true}"#.utf8
+        )
+        XCTAssertEqual(
+            try JSONDecoder().decode(VersionOut.self, from: on).pushAvailable, true
+        )
+        // An older engine never said: the phone keeps asking as before.
+        let old = Data(#"{"api_version":3,"engine_version":"0.1.0"}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(VersionOut.self, from: old).pushAvailable)
     }
 }

@@ -63,6 +63,7 @@ struct MacFeedScreen: View {
                 message: "When a schedule runs, its result shows up here.",
                 action: MaxStateAction(title: "Go to Schedules", isRunning: false, perform: onOpenSchedules)
             )
+            .accessibilityIdentifier("feed-empty")
         } else {
             ForEach(session.items) { item in
                 let row = feedRowModel(item, now: .now, calendar: calendar, locale: locale)

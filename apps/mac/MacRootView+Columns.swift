@@ -70,6 +70,9 @@ extension MacRootView {
             }
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
+                    ChatShareControl(session: session)
+                }
+                ToolbarItem(placement: .primaryAction) {
                     inspectorToggle
                 }
             }
@@ -101,6 +104,7 @@ extension MacRootView {
         }
         .keyboardShortcut("i", modifiers: [.command, .option])
         .help(showInspector ? "Hide panel" : "Show panel")
+        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
         .badge(approvalNotifier.pendingCount)
     }
 
@@ -109,6 +113,11 @@ extension MacRootView {
     /// and the root then reconnects fully so Goals and Live come back.
     private func offlineChat(session: ChatSession) -> some View {
         ChatScreen(session: session)
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    ChatShareControl(session: session)
+                }
+            }
             .onChange(of: session.isConnected) { _, connected in
                 if connected { Task { await connect() } }
             }

@@ -121,6 +121,12 @@ expect "push uses the last successful run" "$verified" "$(lookup push ok)"
 expect "lookup asks for successful main push runs of this workflow" \
   "api repos/o/r/actions/workflows/apps.yml/runs?branch=main&event=push&status=success&exclude_pull_requests=true&per_page=1 --jq .workflow_runs[0].head_sha // empty" \
   "$(cat "$work/args")"
+expect "a successful head newer than this run is not a base" "" "$(
+  current="$(git rev-parse HEAD)"
+  git checkout --quiet --detach "$verified"
+  verified="$current" lookup push ok
+  git checkout --quiet -
+)"
 expect "no successful run gives no base" "" "$(lookup push none)"
 expect "a failed lookup gives no base" "" "$(lookup push fail)"
 expect "no base from a failed lookup counts as changed" true "$(changed "$(lookup push fail)" engine/)"

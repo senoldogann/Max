@@ -25,8 +25,10 @@ from maxd.api.text_job import TextJob
 from maxd.approvals.broker import ApprovalBroker
 from maxd.desktop.keep_awake import disabled_keep_awake
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
+from maxd.notify.notifier import PushNotifier
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, TextDelta
-from maxd.run_error_detail import INTERRUPTED_MESSAGE
+from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.due import DueSlot
 from maxd.schedules.models import ScheduleSpec
 from maxd.schedules.scheduler import SystemClock
@@ -53,6 +55,7 @@ def _limits(seconds: float, concurrency: int) -> RunLimits:
         tidy_seconds=seconds,
         text_job_seconds=seconds,
         scheduled_concurrency=concurrency,
+        advance_retry_seconds=(0.0, 0.0, 0.0),
     )
 
 
@@ -79,7 +82,11 @@ class _Provider:
         self.release = asyncio.Semaphore(0)
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         prompt = owner_text(messages[-1])
         self.started.append(prompt)
@@ -92,6 +99,20 @@ class _Provider:
 def _launcher(
     settings: Settings, provider: _Provider, limits: RunLimits, tabs: _Tabs
 ) -> RunLauncher:
+    return _launcher_with(settings, provider, limits, tabs, _broker(settings))
+
+
+def _broker(settings: Settings) -> ApprovalBroker:
+    return ApprovalBroker(ApprovalStore(settings.database_path), 60)
+
+
+def _launcher_with(
+    settings: Settings,
+    provider: _Provider,
+    limits: RunLimits,
+    tabs: _Tabs,
+    broker: ApprovalBroker,
+) -> RunLauncher:
     tokens = RunTokens()
     return RunLauncher(
         settings,
@@ -103,7 +124,7 @@ def _launcher(
             web_search=True,
             policy=PolicyStore(settings.database_path),
         ),
-        ApprovalBroker(ApprovalStore(settings.database_path), 60),
+        broker,
         limits,
         SystemClock().now,
         tabs,
@@ -135,17 +156,17 @@ def _terminal(settings: Settings, run_id: str) -> list[dict[str, object]]:
 # --- item 1: done callback -------------------------------------------------
 
 
-@pytest.mark.parametrize("interrupt_failures", [1, 2])
+@pytest.mark.parametrize("end_failures", [1, 2])
 def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
-    interrupt_failures: int,
+    end_failures: int,
 ) -> None:
-    """The run task crashes at its final commit, then the interrupt fails too."""
+    """The run task crashes at its final commit, then ending its row fails too."""
     settings = _settings(tmp_path)
     finish = run_launch.finish_chat_message
-    interrupt = RunStore.try_interrupt_run
+    end_run = RunStore.try_end_run
     finishes: list[str] = []
     attempts: list[str] = []
 
@@ -162,14 +183,14 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
             raise sqlite3.OperationalError("disk I/O error")
         return finish(path, run, event, reply)
 
-    def flaky_interrupt(store: RunStore, run_id: str, message: str) -> bool:
+    def flaky_end(store: RunStore, run_id: str, event: Error) -> bool:
         attempts.append(run_id)
-        if len(attempts) <= interrupt_failures:
+        if len(attempts) <= end_failures:
             raise sqlite3.OperationalError("database is locked")
-        return interrupt(store, run_id, message)
+        return end_run(store, run_id, event)
 
     monkeypatch.setattr(run_launch, "finish_chat_message", broken_finish)
-    monkeypatch.setattr(RunStore, "try_interrupt_run", flaky_interrupt)
+    monkeypatch.setattr(RunStore, "try_end_run", flaky_end)
     tabs = _Tabs()
 
     async def scenario() -> str:
@@ -178,11 +199,22 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
         crashed = launcher.interactive(chat.id, "one", None)
         queued = launcher.interactive(chat.id, "two", None)
         assert crashed is not None and queued is not None
-        if interrupt_failures == 1:
+        if end_failures == 1:
+            # The done callback closes the tab only after the crash
+            # ending (and its one retry) has run, so waiting for the
+            # tab proves both attempts happened. Asserting them here,
+            # before waiting on the queued run, makes a removed retry
+            # fail at once instead of after the hang guard: without
+            # the retry the crashed row stays running and the queued
+            # message never runs (task 512).
+            await _until(lambda: crashed in tabs.closed)
+            assert attempts == [crashed, crashed]
+            crashed_row = RunStore(settings.database_path).get_run(crashed)
+            assert crashed_row is not None and crashed_row.status == "error"
             # The retry ended the crashed run, so the queued message ran.
             assert (await _finished(settings, queued)).status == "done"
             assert _terminal(settings, crashed) == [
-                {"type": "error", "code": "interrupted", "message": INTERRUPTED_MESSAGE}
+                {"type": "error", "code": "transient", "message": NOT_SAVED_MESSAGE}
             ]
         else:
             # Both tries failed: the row waits for restart recovery, but the
@@ -191,16 +223,69 @@ def test_a_store_error_in_the_done_callback_still_closes_the_tab_and_advances(
         await launcher.close()
         return crashed
 
-    with caplog.at_level(logging.WARNING, logger="maxd.api.run_execute"):
+    with caplog.at_level(logging.WARNING, logger="maxd.api.run_crash"):
         run_id = asyncio.run(scenario())
 
     assert attempts[:2] == [run_id, run_id]
     assert run_id in tabs.closed
-    retry = [r for r in caplog.records if r.getMessage() == "run_interrupt_retry"]
+    retry = [r for r in caplog.records if r.getMessage() == "run_crash_end_retry"]
     assert [getattr(r, "run_id", None) for r in retry] == [run_id]
-    failed = [r for r in caplog.records if r.getMessage() == "run_interrupt_failed"]
-    expected = [run_id] if interrupt_failures == 2 else []
+    failed = [r for r in caplog.records if r.getMessage() == "run_crash_end_failed"]
+    expected = [run_id] if end_failures == 2 else []
     assert [getattr(r, "run_id", None) for r in failed] == expected
+
+
+def test_a_scheduled_run_whose_final_write_fails_counts_and_pushes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 512: the unsaved scheduled run ends transient, so it feeds
+    the failure streak and pushes like any counted failure, even
+    though the commit that would have counted it is what failed."""
+    settings = _settings(tmp_path)
+
+    def broken_finish(*args: object, **kwargs: object) -> bool:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    monkeypatch.setattr(run_launch, "finish_existing_run", broken_finish)
+    pushes: list[tuple[str, str, int | None]] = []
+
+    class Notify:
+        async def run_ended(
+            self,
+            record: Run,
+            event: Error | Done,
+            reply: str,
+            owner_visible: bool,
+            schedule_failures: int | None = None,
+        ) -> None:
+            code = event.code if isinstance(event, Error) else "done"
+            pushes.append((record.id, code, schedule_failures))
+
+    tabs = _Tabs()
+
+    async def scenario() -> str:
+        broker = _broker(settings)
+        broker.notify = cast("PushNotifier", Notify())
+        launcher = _launcher_with(settings, _Provider(), RUN_LIMITS, tabs, broker)
+        due = _due(settings, "hello")
+        launcher.scheduled(due)
+        # The tab closes after the done callback counted the failure,
+        # so the streak is already written here; asserting it before
+        # waiting for the push fails fast if the counting is removed.
+        await _until(lambda: bool(tabs.closed))
+        with closing(connect(settings.database_path)) as db:
+            failures = db.execute(
+                "SELECT consecutive_failures FROM schedules WHERE id = ?",
+                (due.schedule.id,),
+            ).fetchone()
+        assert failures == (1,)
+        await _until(lambda: bool(pushes))
+        await launcher.close()
+        return due.schedule.id
+
+    asyncio.run(scenario())
+    assert len(pushes) == 1
+    assert pushes[0][1:] == ("transient", 1)
 
 
 # --- item 2: watchdogs for every kind --------------------------------------
@@ -214,6 +299,7 @@ def test_the_limits_are_the_stated_minutes_and_concurrency() -> None:
             tidy_seconds=5 * 60,
             text_job_seconds=5 * 60,
             scheduled_concurrency=2,
+            advance_retry_seconds=(1.0, 5.0, 15.0),
         )
         == RUN_LIMITS
     )
@@ -253,7 +339,11 @@ class _Hanging(_Provider):
     """Never finishes on its own, whatever the prompt."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("working")
         await asyncio.Event().wait()

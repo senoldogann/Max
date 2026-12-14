@@ -54,10 +54,26 @@ allowed-confusables = ["ı", "’"]
 [tool.basedpyright]
 typeCheckingMode = "strict"
 pythonVersion = "3.13"
-include = ["src", "tests"]
+include = [
+    "src",
+    "tests",
+    # The upgrade smoke's seed scripts (task 364): standard library only,
+    # run under the installed engine's Python against the old build too.
+    "scripts/seed_upgrade_data.py",
+    "scripts/upgrade_checks.py",
+    "scripts/upgrade_client.py",
+    "scripts/upgrade_data.py",
+    "scripts/upgrade_ideas.py",
+    "scripts/upgrade_json.py",
+    "scripts/upgrade_manifest.py",
+    "scripts/probe_checks.py",
+    "scripts/probe_scratch.py",
+    "scripts/run_probe_pairs.py",
+]
 # src is listed because setting extraPaths drops its implicit default; tests/ lets tests
-# import shared doubles as `support.<module>` (pytest pythonpath below).
-extraPaths = ["src", "tests"]
+# import shared doubles as `support.<module>` (pytest pythonpath below); scripts/ lets the
+# seed scripts import each other by bare name, as they run.
+extraPaths = ["src", "tests", "scripts"]
 
 [tool.pytest.ini_options]
 # A hung test fails with a traceback instead of hanging CI or a local run. Twice the
@@ -66,4 +82,9 @@ extraPaths = ["src", "tests"]
 timeout = 120
 testpaths = ["tests"]
 pythonpath = ["tests"]
-markers = ["mac: macOS-only tests", "live: calls a real model provider; skipped when it is not set up"]
+addopts = ["-m", "not perf"]
+markers = [
+    "mac: macOS-only tests",
+    "live: calls a real model provider; skipped when it is not set up",
+    "perf: speed budget with a real-time bound; deselected unless run with -m perf on a quiet machine",
+]

@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+import sqlite3
 from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
@@ -11,14 +13,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from maxd.api import create_app
-from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS
+from maxd.api.run_launch import RunLauncher
+from maxd.engine_closing import EngineClosing
+from maxd.ideas.models import ChatIdea
+from maxd.ideas.routine import MORNING_SUMMARY_VARIANTS, morning_summary_idea
 from maxd.ideas.store import IdeaStore
 from maxd.json_types import JsonObject
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.schedules.models import GoalSpec
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
-from maxd.store.goals import GoalStore
+from maxd.store.goals import GoalStore, ScheduleStore
 from support.waits import HANG_GUARD_SECONDS
 
 _BATCH = [
@@ -40,7 +46,11 @@ class FakeIdeas:
         self.calls: list[tuple[list[ChatMessage], str, McpConnection | None]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.calls.append((messages, system_prompt, mcp))
         yield TextDelta(self.reply)
@@ -63,6 +73,10 @@ def _finish(client: httpx.Client, key: str, status: str) -> None:
 
 def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
+    # Today's automatic attempt is spent before the app starts, so the startup
+    # tick cannot publish the batch this test owns: past the daily hour the
+    # scheduler's run would otherwise land under the refresh below.
+    _ = IdeaStore(tmp_path / "ideas.json").reserve(datetime.now().astimezone().date(), False)
     fake = FakeIdeas()
     app = create_app(settings, fake)
     token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
@@ -98,7 +112,10 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         assert activity["title"] == "Generate ideas"
         assert activity["title_kind"] == "prompt"  # Remains decodable by old apps.
         assert activity["engine_title_kind"] == "ideas"
-        row = client.get("/v1/conversations").json()[0]
+        # The ideas conversation is an engine chat: out of the list
+        # (task 565), opened by id from its Activity row.
+        assert client.get("/v1/conversations").json() == []
+        row = client.get(f"/v1/conversations/{activity['conversation_id']}").json()
         assert row["id"] == activity["conversation_id"]
         assert row["title_kind"] == "ideas" and row["display_title"] == "Generate ideas"
         messages_url = f"/v1/conversations/{row['id']}/messages"
@@ -116,13 +133,18 @@ def test_refresh_validates_and_publishes_atomically(tmp_path: Path) -> None:
         _finish(client, bad, "error")
         assert _model_ideas(client) == first
         assert RunStore(settings.database_path).terminal_error(bad) is not None
-        failed = client.get("/v1/conversations").json()[0]
-        assert failed["preview_kind"] == "ideas_prompt"
+        # The second pass reuses the same engine conversation (task 565):
+        # its prompt lands after the first pass's pair, and only the
+        # original pair carries copy hints.
+        failed = client.get(f"/v1/conversations/{activity['conversation_id']}").json()
+        assert failed["id"] == row["id"]
         failed_messages = client.get(f"/v1/conversations/{failed['id']}/messages").json()
-        assert [(m["text_kind"], m["text"]) for m in failed_messages] == [
-            ("ideas_prompt", "Generate ideas")
+        assert [(m.get("text_kind"), m["text"]) for m in failed_messages] == [
+            ("ideas_prompt", "Generate ideas"),
+            ("ideas_ready", "Ideas are ready to review."),
+            (None, "Generate ideas"),
         ]
-        assert failed_messages[0]["failure"]["code"] == "malformed"
+        assert failed_messages[-1]["failure"]["code"] == "malformed"
 
         dismiss = f"/v1/ideas/{first[0]['id']}/dismiss"
         assert client.post(dismiss).status_code == 204
@@ -179,6 +201,47 @@ def test_accept_dispatches_once_with_safe_permissions(
         assert len(_model_ideas(client)) == 1
 
 
+def test_a_corrupt_ideas_file_ends_the_run_as_unsaved_not_malformed(
+    tmp_path: Path,
+) -> None:
+    """Task 473 item 3, from the review of PR #338: ideas.json corrupted
+    while the provider answered ended the run as ``malformed`` ("the
+    provider did not return valid suggestions") although the reply was
+    fine and the store was at fault."""
+
+    class CorruptingIdeas(FakeIdeas):
+        async def stream(
+            self,
+            messages: list[ChatMessage],
+            system_prompt: str,
+            mcp: McpConnection | None,
+            choice: ModelChoice,
+        ) -> AsyncIterator[StreamEvent]:
+            _ = (tmp_path / "ideas.json").write_text("{corrupt", encoding="utf-8")
+            async for event in super().stream(messages, system_prompt, mcp, choice):
+                yield event
+
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, CorruptingIdeas())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
+    )
+    with client:
+        key = cast(str, client.post("/v1/ideas/refresh").json()["run_id"])
+        _finish(client, key, "error")
+        # The ideas chat is an engine chat (task 565): open it from Activity.
+        activity = client.get("/v1/activity?limit=20").json()[0]
+        conversation_id = activity["conversation_id"]
+        messages = client.get(f"/v1/conversations/{conversation_id}/messages").json()
+        assert messages[0]["failure"]["code"] == "transient"
+        assert messages[0]["failure"]["message"] == "the result could not be saved"
+        # The routes still answer 503 for the same corrupt file.
+        assert client.get("/v1/ideas").status_code == 503
+        assert client.post("/v1/ideas/refresh").status_code == 503
+
+
 def test_refresh_with_an_unreadable_zone_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -205,7 +268,11 @@ def test_refresh_reuses_the_inflight_job_and_stop_does_not_publish(tmp_path: Pat
 
     class WaitingProvider:
         async def stream(
-            self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+            self,
+            messages: list[ChatMessage],
+            system_prompt: str,
+            mcp: McpConnection | None,
+            choice: ModelChoice,
         ) -> AsyncIterator[StreamEvent]:
             try:
                 entered.set()
@@ -288,3 +355,65 @@ def test_idea_routes_write_the_idea_file_off_the_event_loop(
 
     assert {name for name, _ in seen} == {"reserve", "take", "restore", "list_open"}
     assert [entry for entry in seen if entry[1]] == []
+
+
+def _client(tmp_path: Path) -> tuple[Settings, httpx.Client]:
+    settings = Settings(data_dir=tmp_path)
+    app = create_app(settings, FakeIdeas())
+    token = DeviceTokenStore(settings.database_path).create_device_token("fixture")
+    client = cast(
+        httpx.Client,
+        TestClient(
+            app,
+            headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"},
+            raise_server_exceptions=False,
+        ),
+    )
+    return settings, client
+
+
+def test_a_failed_builtin_accept_restores_it_not_dismissed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 518 (M62): take retired the morning starter's key and a failed
+    accept restored it open and dismissed at once."""
+    _settings, client = _client(tmp_path)
+    store = IdeaStore(tmp_path / "ideas.json")
+    store.add([morning_summary_idea("en-US")], datetime(2026, 12, 13, 9, tzinfo=UTC), "Etc/UTC")
+    idea = store.list_open()[0]
+
+    def refuse(*args: object) -> None:
+        raise RuntimeError("fixture: schedule store unavailable")
+
+    monkeypatch.setattr(ScheduleStore, "create", refuse)
+    with client:
+        assert client.post(f"/v1/ideas/{idea.id}/accept").status_code == 500
+    assert [open_idea.id for open_idea in store.list_open()] == [idea.id]
+    stored = json.loads((tmp_path / "ideas.json").read_text(encoding="utf-8"))
+    assert stored["dismissed"] == []
+
+
+def test_a_failed_chat_accept_leaves_no_empty_chat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Task 518 (M62): the chat was created before the run was refused,
+    leaving an empty conversation titled with the idea."""
+    settings, client = _client(tmp_path)
+    store = IdeaStore(tmp_path / "ideas.json")
+    store.add(
+        [ChatIdea(kind="chat", title="Plan tea", why="You host tea.", prompt="List it")],
+        datetime(2026, 12, 13, 9, tzinfo=UTC),
+        "Etc/UTC",
+    )
+    idea = store.list_open()[0]
+
+    def closing(self: RunLauncher) -> None:
+        raise EngineClosing
+
+    monkeypatch.setattr(RunLauncher, "refuse_when_closing", closing)
+    with client:
+        assert client.post(f"/v1/ideas/{idea.id}/accept").status_code == 503
+    assert idea.id in [open_idea.id for open_idea in store.list_open()]
+    with sqlite3.connect(settings.database_path) as db:
+        titles = [row[0] for row in db.execute("SELECT title FROM conversations")]
+    assert "Plan tea" not in titles

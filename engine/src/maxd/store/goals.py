@@ -9,10 +9,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from maxd.schedules.due import slot_after_patch
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
     GoalSpec,
+    ScheduleClaudeChoice,
     ScheduleOut,
     SchedulePatch,
     ScheduleSpec,
@@ -21,6 +23,7 @@ from maxd.schedules.models import (
 from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES, MAX_ENABLED_SCHEDULES
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
+from maxd.store.schedule_home import home_for_new_schedule
 from maxd.store.schedule_proof import prove_patch
 
 _LOG = logging.getLogger(__name__)
@@ -34,6 +37,10 @@ class GoalInUseError(Exception):
 
 class UnknownGoalError(Exception):
     """A schedule referenced a goal that does not exist."""
+
+
+class UnsupportedScheduleModelError(Exception):
+    """This schedule uses a different provider."""
 
 
 class TooManyEnabledSchedulesError(Exception):
@@ -179,9 +186,12 @@ def _apply_patch(
         spec.require_future_run_at(now)
     # A one-off moved to a new time (or a schedule turned into one)
     # must fire there even if an earlier slot already ran, so clear
-    # last_slot in the same UPDATE. Other patches keep it, so pausing
-    # or editing a spent one-off never resurrects it.
+    # last_slot in the same UPDATE. Other patches to a one-off keep it,
+    # so pausing or editing a spent one-off never resurrects it.
     clear_slot = rescheduled and spec.kind == "once"
+    # A cron switched on or retimed moves last_slot up to now, so the
+    # slots that already passed never run; any other cron patch keeps it.
+    kept_slot = slot_after_patch(prior, spec, now)
     # Switching a schedule on is the one patch the enabled cap and the
     # failure counter both care about: it needs a free slot among the
     # enabled schedules, and it starts the counter again from zero.
@@ -191,6 +201,7 @@ def _apply_patch(
     args = spec.model_dump(mode="json") | {
         "id": schedule_id,
         "clear_slot": clear_slot,
+        "kept_slot": kept_slot.isoformat() if kept_slot is not None else None,
         "reset_failures": switching_on,
     }
     try:
@@ -198,7 +209,8 @@ def _apply_patch(
             """UPDATE schedules SET goal_id=:goal_id, prompt=:prompt, kind=:kind,
                cron=:cron, run_at=:run_at, timezone=:timezone, needs_desktop=:needs_desktop,
                approval_mode=:approval_mode, provider=:provider, enabled=:enabled,
-               last_slot=CASE WHEN :clear_slot THEN NULL ELSE last_slot END,
+               model=:model, effort=:effort,
+               last_slot=CASE WHEN :clear_slot THEN NULL ELSE :kept_slot END,
                consecutive_failures=CASE WHEN :reset_failures THEN 0
                    ELSE consecutive_failures END
                WHERE id=:id RETURNING *""",
@@ -211,25 +223,36 @@ def _apply_patch(
     return schedule_from_row(row)
 
 
-def _insert_schedule(db: sqlite3.Connection, spec: ScheduleSpec) -> ScheduleOut:
-    """Insert one validated schedule; the proof never reaches the row.
+def _insert_schedule(
+    db: sqlite3.Connection, spec: ScheduleSpec, calling_chat_id: str | None
+) -> ScheduleOut:
+    """Insert one validated schedule and its home chat; the proof never reaches the row.
 
-    The caller holds ``BEGIN IMMEDIATE``, so the enabled cap cannot race.
+    The caller holds ``BEGIN IMMEDIATE``, so the enabled cap cannot race
+    and the home chat commits with the schedule, even one that starts
+    switched off, so it is there when the owner switches it on.
     """
     if spec.enabled:
         _require_enabled_room(db)
+    created_at = _now()
+    home_id = home_for_new_schedule(
+        db, spec.kind, spec.prompt, spec.approval_mode, calling_chat_id, created_at
+    )
     args = spec.model_dump(mode="json", exclude={"proof"}) | {
         "id": uuid4().hex,
-        "created_at": _now(),
+        "created_at": created_at,
+        "conversation_id": home_id,
     }
     try:
         row = db.execute(
             """INSERT INTO schedules (
                 id, goal_id, prompt, kind, cron, run_at, timezone, needs_desktop,
-                approval_mode, provider, enabled, created_at
+                approval_mode, provider, enabled, model, effort, created_at,
+                conversation_id
             ) VALUES (
                 :id, :goal_id, :prompt, :kind, :cron, :run_at, :timezone, :needs_desktop,
-                :approval_mode, :provider, :enabled, :created_at
+                :approval_mode, :provider, :enabled, :model, :effort, :created_at,
+                :conversation_id
             ) RETURNING *""",
             args,
         ).fetchone()
@@ -264,12 +287,28 @@ class ScheduleStore:
         """Create from inside the engine, where no device bearer is involved.
 
         The device route uses ``create_with_proof``: a bearer alone
-        must not create a Full Auto schedule (task 215).
+        must not create a Full Auto schedule (task 215). No owner chat
+        called this (Settings, an idea, an engine job), so the
+        schedule gets a dedicated home chat.
         """
         spec.require_future_run_at(now)
         with _connection(self.database_path) as db:
             db.execute("BEGIN IMMEDIATE")
-            return _insert_schedule(db, spec)
+            return _insert_schedule(db, spec, None)
+
+    def create_from_chat(
+        self, spec: ScheduleSpec, now: datetime, calling_chat_id: str | None
+    ) -> ScheduleOut:
+        """Create for a run in ``calling_chat_id`` (the schedule_create tool).
+
+        A one-off an owner run creates homes in that chat; the caller
+        passes None for a scheduled run, and a non-owner calling chat
+        (an engine job's) never becomes a home. See ``schedules.home``.
+        """
+        spec.require_future_run_at(now)
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            return _insert_schedule(db, spec, calling_chat_id)
 
     def create_with_proof(
         self, spec: ScheduleSpec, proof: DeviceProof | None, now: datetime
@@ -301,7 +340,7 @@ class ScheduleStore:
                     "none",
                     "schedule_create",
                 )
-            return _insert_schedule(db, spec)
+            return _insert_schedule(db, spec, None)
 
     def patch(self, schedule_id: str, patch: SchedulePatch, now: datetime) -> ScheduleOut | None:
         """Apply a schedule patch; a loosening needs the proof method.
@@ -333,6 +372,24 @@ class ScheduleStore:
                 return None
             spec = prove_patch(db, schedule_id, prior, patch, proof)
             return _apply_patch(db, schedule_id, patch, prior, spec, now)
+
+    def set_claude_choice(
+        self, schedule_id: str, choice: ScheduleClaudeChoice
+    ) -> ScheduleOut | None:
+        """Pin a Claude choice without changing the schedule, slot or approval mode."""
+        with _connection(self.database_path) as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM schedules WHERE id=?", (schedule_id,)).fetchone()
+            schedule = _valid_schedule(row)
+            if schedule is None:
+                return None
+            if schedule.provider not in ("claude-subscription", "claude-api"):
+                raise UnsupportedScheduleModelError
+            row = db.execute(
+                "UPDATE schedules SET model=?, effort=? WHERE id=? RETURNING *",
+                (choice.model, choice.effort, schedule_id),
+            ).fetchone()
+            return schedule_from_row(row)
 
     def delete(self, schedule_id: str) -> bool:
         with _connection(self.database_path) as db:

@@ -13,10 +13,13 @@ final class OnboardingSession {
     private(set) var permissions: Permissions?
     private(set) var appNames: [String: String] = [:]
     private(set) var errorText: String?
-    private(set) var isLoading = false
     private(set) var modelState = DictationModelState.unknown
 
     private var client: MaxClient?
+    private var refreshGate = RefreshGate()
+
+    /// True while the grants are being read, for the checklist's spinner.
+    var isLoading: Bool { refreshGate.isLoading }
 
     /// The grant rows: none until maxd has answered.
     var steps: [OnboardingStep] {
@@ -29,11 +32,17 @@ final class OnboardingSession {
         permissions != nil && onboardingIsComplete(steps)
     }
 
-    /// Reads the grants from maxd, then the model's state on this Mac.
+    /// Reads the grants from maxd, then the model's state on this Mac. A
+    /// refresh asked for while one runs is not dropped: the running one reads
+    /// again when it ends, so a grant given meanwhile is not lost.
     func refresh() async {
-        guard !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
+        guard refreshGate.ask() else { return }
+        repeat {
+            await load()
+        } while refreshGate.finish()
+    }
+
+    private func load() async {
         do {
             if client == nil { client = try MacConnection.localClient() }
             guard let client else { return }
@@ -55,7 +64,7 @@ final class OnboardingSession {
         modelState = .downloading
         do {
             let locale = try dictationLocale(
-                from: storedDictationLocaleIdentifier(defaults: .standard)
+                from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
             try await DictationModel.install(locale: locale)
             modelState = .installed
@@ -70,7 +79,7 @@ final class OnboardingSession {
         guard modelState != .downloading else { return }
         do {
             let locale = try dictationLocale(
-                from: storedDictationLocaleIdentifier(defaults: .standard)
+                from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
             let installed = await DictationModel.isInstalled(locale: locale)
             modelState = installed ? .installed : .missing

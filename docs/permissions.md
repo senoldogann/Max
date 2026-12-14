@@ -25,7 +25,7 @@ under the rows says what Default means in each chat mode.
 
 | ID | English / Turkish | Covered operations |
 | --- | --- | --- |
-| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
+| `web_browsing` | Web browsing / Web’de gezinme | All agent browser tools, including reading and navigation, and `web_fetch`, which reads a page over plain HTTP; Block also turns off the provider's own web search for runs that start after it. The owner opening a browser is not an agent action. |
 | `desktop_control` | Mac control / Mac’i kontrol etme | All `desktop_look` and `desktop_act` variants. The owner's native live view is separate. |
 | `memory` | Memory / Hafıza | `memory_write` and `memory_append`, including SOUL.md writes and the bounded nightly consolidation's rewrite. |
 | `payment` | Payments / Ödemeler | A resolved payment commit or payment credential field. Merely viewing a checkout does not pay. |
@@ -87,7 +87,12 @@ never suffices to loosen policy.
 
 An effective Ask creates the same pending card in either mode, Full Auto included;
 an effective Block refuses without asking. Decisions keep their run and verified
-target, and are not tied to the UI's interpretation of the category.
+target, and are not tied to the UI's interpretation of the category. One card at
+a time per run: a second overlapping Ask opens no card and is refused as already
+waiting, never as an owner decision on a question the owner never saw; after a
+denial or an expiry no new card opens in that run and the refusal names the
+earlier card. A Block that lands between the gate's policy read and the card
+opening leaves no pending card the owner could allow (task 424).
 
 An approval record carries every applicable category: the approvals list
 (`GET /v1/approvals`) and `approval_requested` events carry a nonempty `categories`

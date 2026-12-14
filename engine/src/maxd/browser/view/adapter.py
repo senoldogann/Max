@@ -13,12 +13,10 @@ saw is withheld (task 203).
 
 import secrets
 from collections.abc import Callable, Sequence
-from pathlib import Path
-
-from playwright.async_api import FileChooser
 
 from maxd.action_identity import ActionIdentity
 from maxd.browser.driver import (
+    ApprovalTargetChangedError,
     BrowserDriverError,
     CheckOutcome,
     ChromeSession,
@@ -29,11 +27,19 @@ from maxd.browser.driver import (
     StepResult,
     parse_snapshot_refs,
 )
-from maxd.browser.driver.files import Screenshot
+from maxd.browser.driver.read import ApprovedRead
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import fence_untrusted, parse_snapshot
 from maxd.browser.view.notices import page_is_local, render_notices, withheld
+from maxd.browser.view.readers import (
+    render_answer,
+    render_calls,
+    render_console,
+    render_records,
+)
 from maxd.browser.view.render import PreviousView, RenderedView, render_find, render_view
+from maxd.browser.view.uploads import UploadsView
+from maxd.browser.view.verify import page_state, render_verification, wants_check
 from maxd.local_network import is_local_address, is_local_url
 
 #: How long an act or navigation waits for the downloads it started to finish.
@@ -70,7 +76,7 @@ def _outcome_line(result: StepResult) -> str:
     )
 
 
-class BrowserView:
+class BrowserView(UploadsView):
     """The model-facing browser: navigate, look, find, and act for a settled diff."""
 
     def __init__(self, session: ChromeSession, run_id: str) -> None:
@@ -174,51 +180,30 @@ class BrowserView:
         except BrowserDriverError as error:
             return _error_line(error.code, str(error))
 
-    async def screenshot(self) -> Screenshot:
-        """A PNG of the run's current tab, saved in the run's folder; it never opens a tab."""
-        files = self._session.files
-        png = await self._session.on_page(self._run_id, files.screenshot)
-        return Screenshot(png, files.save_screenshot(self._run_id, png))
-
-    def downloads_dir(self) -> Path:
-        """Where this run's downloads land; it may not exist yet."""
-        return self._session.files.downloads_dir(self._run_id)
-
-    def chooser(self) -> FileChooser | None:
-        """The file chooser a page of this run opened and nobody answered yet."""
-        return self._session.files.chooser(self._run_id)
-
-    async def upload(self, chooser: FileChooser, files: list[Path]) -> None:
-        """Answer ``chooser`` with ``files``, if it is still on the run's current tab."""
-        run_files = self._session.files
-        await self._session.on_page(
-            self._run_id, lambda page: run_files.answer(self._run_id, chooser, files, page)
+    async def look(self) -> str:
+        url = await self.current_url()
+        return await self.look_approved(
+            ApprovedRead(url, is_local_url(url) or await self.served_locally())
         )
 
-    async def look(self) -> str:
-        """The full budgeted view of the current page; resets the diff base."""
+    async def _approved_snapshot(self, approved: ApprovedRead) -> RawSnapshot:
         self._epoch = self.epoch + 1
         try:
-            # The gate judged this page as it is now, local or not.
-            return await self._full_view(True)
-        except BrowserDriverError as error:
-            return _error_line(error.code, str(error))
-
-    async def find(self, text: str) -> str:
-        """Lines and links of the whole current page that contain ``text``.
-
-        The refs it shows become actable, merged into the issued refs without
-        touching the diff base; a ref from an earlier view stays as it was.
-        """
-        self._epoch = self.epoch + 1
-        try:
-            snapshot = await self._session.snapshot(self._run_id)
-        except BrowserDriverError as error:
-            return _error_line(error.code, str(error))
-        notes = self._notes(snapshot.url)
-        if refused := withheld(snapshot, True, self._session.engine_ports):
+            snapshot = await self._session.approved_snapshot(self._run_id, approved)
+            approved.verify(snapshot.url, snapshot.served_from)
+            return snapshot
+        except ApprovalTargetChangedError:
             self._forget()
-            return notes + refused
+            raise
+
+    async def look_approved(self, approved: ApprovedRead) -> str:
+        snapshot = await self._approved_snapshot(approved)
+        return self._render(snapshot, None, approved.local)
+
+    async def find(self, text: str, approved: ApprovedRead) -> str:
+        """Merge matching refs without changing the diff base."""
+        snapshot = await self._approved_snapshot(approved)
+        notes = self._notes(snapshot.url)
         found = render_find(snapshot, text, secrets.token_hex(8))
         if self._previous is None and self._find_url != snapshot.url:
             # Without a view the refs answer for the page the finds read; one
@@ -237,6 +222,53 @@ class BrowserView:
             self._issued_local = page_is_local(snapshot)
         return notes + found.text
 
+    async def console(self, level: str | None, limit: int) -> str:
+        """The run's tab's console lines of ``level`` (all when none), newest first.
+
+        Read from what the tab's events already kept: no round trip to the page.
+        """
+        self._epoch = self.epoch + 1
+        try:
+            url = await self.current_url()
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+        return render_console(
+            url, self._session.console(self._run_id), level, limit, secrets.token_hex(8)
+        )
+
+    async def network(self, needle: str, limit: int) -> str:
+        """The XHR and fetch calls the run's tab made, newest first, ``needle`` at most."""
+        self._epoch = self.epoch + 1
+        try:
+            url = await self.current_url()
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+        return render_calls(
+            url, self._session.calls(self._run_id), needle, limit, secrets.token_hex(8)
+        )
+
+    async def network_answer(self, number: int) -> str:
+        """What one kept call's server answered, with the values that name a secret hidden."""
+        self._epoch = self.epoch + 1
+        try:
+            url = await self.current_url()
+            answer = await self._session.answer(self._run_id, number)
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+        return render_answer(url, number, answer, secrets.token_hex(8))
+
+    async def extract(
+        self, records: str, fields: dict[str, str], limit: int, approved: ApprovedRead
+    ) -> str:
+        """Records read by a CSS field spec; a field that takes a secret is never read."""
+        self._epoch = self.epoch + 1
+        try:
+            url = await self.current_url()
+            found = await self._session.extract(self._run_id, records, fields, limit, approved)
+        except BrowserDriverError as error:
+            return _error_line(error.code, str(error))
+        return render_records(url, found, secrets.token_hex(8))
+
     async def act(self, steps: Sequence[Step]) -> str:
         return await self.act_checked(steps, None, None, None)
 
@@ -254,6 +286,7 @@ class BrowserView:
         """
         self._epoch = self.epoch + 1
         started_local = self._issued_local
+        before = self._previous
         try:
             result = await self._session.act_checked(self._run_id, steps, approved, live, commits)
         except BrowserDriverError as error:
@@ -275,8 +308,19 @@ class BrowserView:
         # A new tab is a new generation: reading the epoch drops the diff
         # base, so the new tab's view is full, not a diff.
         _ = self.epoch
-        lines.append(self._render(snapshot, self._previous, started_local))
+        view = self._render(snapshot, self._previous, started_local)
+        after = self._previous
+        if after is not None and wants_check([step.action for step in steps]):
+            lines.append(self._step_check(before, after))
+        lines.append(view)
         return "\n".join(lines)
+
+    @staticmethod
+    def _step_check(before: PreviousView | None, after: PreviousView) -> str:
+        """What the steps changed, fenced as page text (see ``maxd.browser.view.verify``)."""
+        earlier = None if before is None else page_state(before.url, before.body)
+        check = render_verification(earlier, page_state(after.url, after.body))
+        return fence_untrusted(after.url, check, secrets.token_hex(8))
 
     async def _full_view(self, gate_saw_local: bool) -> str:
         snapshot = await self._session.snapshot(self._run_id)

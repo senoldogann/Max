@@ -34,8 +34,14 @@ from support.waits import HANG_GUARD_SECONDS
 
 
 def _bare_read_timeout() -> float:
-    """What a bare ``httpx.AsyncClient`` waits between reads (5 s in httpx today)."""
-    read = httpx.Timeout(httpx.AsyncClient().timeout).read
+    """What a bare ``httpx.AsyncClient`` waits between reads (5 s in httpx today).
+
+    ``trust_env=False`` only keeps the environment's proxy settings out of
+    the construction (Task 300: a ``NO_PROXY`` with a ``::1`` entry makes
+    httpx raise ``InvalidURL`` before any request); the timeout defaults
+    being measured are the same either way.
+    """
+    read = httpx.Timeout(httpx.AsyncClient(trust_env=False).timeout).read
     assert read is not None
     return read
 
@@ -69,7 +75,7 @@ async def _call_slow_tool(tmp_path: Path) -> types.CallToolResult:
         listener.bind(("127.0.0.1", 0))
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         provider = ClaudeSubscriptionProvider(Path("never-started"), tmp_path)
-        token = mcp.tokens.mint(RunContext("slow", "full_auto", None))
+        token = mcp.tokens.mint(RunContext("slow", "full_auto", None, "fixture-chat"))
         async with (
             _serve(listener, create_app_with_mcp(settings, provider, mcp)),
             asyncio.timeout(HANG_GUARD_SECONDS),

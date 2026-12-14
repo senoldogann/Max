@@ -7,7 +7,8 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - ``stream_event`` / ``content_block_delta`` / ``text_delta`` at the top level → ``TextDelta``
 - ``rate_limit_event`` whose status is ``rejected`` → ``Error(quota)`` naming the window
 - top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
-  ``mcp__max__`` prefix and the CLI's own ``WebSearch`` becomes ``web_search``
+  ``mcp__max__`` prefix, the CLI's own ``WebSearch`` becomes ``web_search``, and its
+  ``ToolSearch`` definition lookups are dropped (internal, not an owner-facing step)
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
 Model message starts delimit reply turns; other framing lines do not emit events on their
@@ -15,17 +16,17 @@ own. A retried stream is one reply, not two: when the CLI retries after a break,
 message repeats the fragment (or the whole answer) and ``ReplyStream`` emits only the text
 past what already went out. A message that streamed no deltas still yields its whole
 assistant text, from its ``assistant`` line or, failing that, from the ``result`` line.
+
+The command, the prompt and the version check live in ``command`` and are re-exported here;
+the names both halves share live in ``names`` (task 549 split the file under the 400-line
+rule without changing a caller).
 """
 
 import json
-import re
-from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import cast
 
 from maxd.providers.base import (
-    ChatMessage,
     Done,
     Error,
     ErrorCode,
@@ -34,118 +35,43 @@ from maxd.providers.base import (
     ToolCall,
     Usage,
 )
+from maxd.providers.claude_cli.command import (
+    MINIMUM_CLAUDE_VERSION,
+    build_command,
+    build_prompt,
+    format_cli_version,
+    parse_cli_version,
+)
+from maxd.providers.claude_cli.names import (
+    MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
+    TOOL_SEARCH_TOOL,
+    WEB_SEARCH_TOOL,
+)
+from maxd.providers.claude_cli.recovery_steps import RecoverySteps
+from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
+
+__all__ = [
+    "MCP_TOKEN_ENV",
+    "MCP_WAIT_MS",
+    "MINIMUM_CLAUDE_VERSION",
+    "TOOL_SEARCH_TOOL",
+    "WEB_SEARCH_TOOL",
+    "ReplyStream",
+    "build_command",
+    "build_prompt",
+    "format_cli_version",
+    "parse_cli_version",
+    "parse_stream_line",
+]
 
 JsonObject = dict[str, object]
 
 _STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "quota"}
 
 
-MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
-MCP_WAIT_MS = 720_000
-
-
-#: The one built-in tool Max lets the CLI use: its own web search. Physical browsing
-#: (opening pages, clicking, signing in) stays on Max's browser tools.
-WEB_SEARCH_TOOL = "WebSearch"
-
-#: The oldest CLI Max trusts: the 2.x stream-json output is what the parser is built and
-#: tested against (the owner's installed CLI is 2.1.337). An older major is refused
-#: rather than silently mis-parsed; see ``parse_cli_version``.
-MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 0, 0)
-
-_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-
-
-def parse_cli_version(output: str) -> tuple[int, int, int] | None:
-    """The first dotted triple in ``claude --version`` output, or ``None`` when it has none.
-
-    The real CLI prints ``2.1.337 (Claude Code)``; anything without a triple (a broken
-    install, a stand-in executable) is unparseable and the caller decides what to do.
-    """
-    match = _VERSION_RE.search(output)
-    if match is None:
-        return None
-    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-
-
-def format_cli_version(version: tuple[int, int, int]) -> str:
-    """A dotted triple back to the ``2.1.337`` form the CLI itself prints."""
-    return ".".join(str(part) for part in version)
-
-
 #: The CLI's built-in tool names as Max's run events and apps name them.
 _BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
-
-
-def build_command(
-    executable: Path,
-    system_prompt_file: Path,
-    mcp_url: str | None,
-    built_in_tools: Sequence[str],
-) -> list[str]:
-    """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
-    prompt from a private file (never argv, where any local process could read
-    SOUL and MEMORY), only the named built-in tools, no settings from the owner's
-    Claude Code setup, and no saved session. The prompt itself goes to stdin.
-
-    Print mode denies any tool that is not allowed, so each built-in tool is both made
-    available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
-    """
-    command = [
-        str(executable),
-        "-p",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        "--system-prompt-file",
-        str(system_prompt_file),
-        "--tools",
-        ",".join(built_in_tools),
-        "--strict-mcp-config",
-        "--setting-sources",
-        "",
-        "--no-session-persistence",
-    ]
-    allowed: list[str] = list(built_in_tools)
-    if mcp_url is not None:
-        config = {
-            "mcpServers": {
-                "max": {
-                    "type": "http",
-                    "url": mcp_url,
-                    "timeout": MCP_WAIT_MS,
-                    "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
-                }
-            }
-        }
-        command.extend(["--mcp-config", json.dumps(config)])
-        allowed.insert(0, "mcp__max__*")
-    if allowed:
-        command.extend(["--allowedTools", ",".join(allowed)])
-    return command
-
-
-def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def build_prompt(messages: Sequence[ChatMessage]) -> str:
-    """One prompt from the conversation: earlier turns as a tagged transcript, then the
-    latest user message as is. The CLI keeps no session, so the history travels each time.
-
-    Raises ``ValueError`` when the conversation does not end with a user message.
-    """
-    if not messages or messages[-1].role != "user":
-        raise ValueError("the conversation must end with a user message")
-    latest: str = messages[-1].text
-    earlier: Sequence[ChatMessage] = messages[:-1]
-    if not earlier:
-        return latest
-    turns: str = "\n".join(
-        f'<message role="{message.role}">{_escape(message.text)}</message>' for message in earlier
-    )
-    return f"<conversation_history>\n{turns}\n</conversation_history>\n\n{latest}"
 
 
 def _object(value: object) -> JsonObject | None:
@@ -186,7 +112,9 @@ def _tool_name(raw_name: str) -> str:
 
 def _tool_call(block: JsonObject) -> ToolCall | None:
     """One content block as a ``ToolCall``, or ``None`` when it is not a usable call."""
-    if block.get("type") != "tool_use":
+    if block.get("type") != "tool_use" or block.get("name") == TOOL_SEARCH_TOOL:
+        # A ToolSearch call only loads a deferred definition into the model's
+        # context; it is not a step the owner sees, and no activity kind names it.
         return None
     call_id = block.get("id")
     raw_name = block.get("name")
@@ -308,16 +236,6 @@ def _message_start(line: JsonObject) -> JsonObject | None:
     return _object(event.get("message"))
 
 
-def _common_prefix_len(first: str, second: str) -> int:
-    """How many leading characters the two texts share."""
-    length = 0
-    for left, right in zip(first, second, strict=False):
-        if left != right:
-            break
-        length += 1
-    return length
-
-
 class ReplyStream:
     """One CLI run's text boundaries; streaming stays incremental within a turn.
 
@@ -325,15 +243,20 @@ class ReplyStream:
     message repeats the text already streamed (a fragment, then the full answer, or the
     whole answer twice); a new message that follows no tool call is such a retry, so its
     deltas emit only the text past what already went out and never start a new turn.
-    A message that follows a tool call is a genuine later turn and starts one.
+    A message whose text departs from what went out (neither is a prefix of the other)
+    is no repeat of it, so it starts a new turn with its whole text: the two are never
+    spliced into one reply. A message that follows a tool call is a genuine later turn
+    and starts one.
     A message that streamed no deltas still yields its whole assistant text, from its
     ``assistant`` line or, failing that, from the ``result`` line.
     """
 
     def __init__(self) -> None:
+        self._steps = RecoverySteps()
         self._message_id: str | None = None
         self._has_message_starts = False
         self._has_text = False
+        #: A turn break waiting for the next text: set by a message start or a tool call.
         self._starts_turn = False
         self._tool_call_since_text = False
         #: Text emitted for the current turn group, across retried messages.
@@ -341,6 +264,9 @@ class ReplyStream:
         #: Raw deltas of the current message, and how many of them already went out.
         self._buffer = ""
         self._buffer_emitted = 0
+        #: The current message's text blocks from its ``assistant`` lines, joined in order.
+        self._assistant_id: str | None = None
+        self._assistant_text = ""
 
     def parse(self, raw: str) -> list[StreamEvent]:
         line = _decode_line(raw)
@@ -349,7 +275,7 @@ class ReplyStream:
         message = _message_start(line)
         if message is not None:
             self._start_message(message.get("id"))
-        return [self._with_boundary(event) for event in self._events_for_line(line)]
+        return self._events_for_line(line)
 
     def _events_for_line(self, line: JsonObject) -> list[StreamEvent]:
         match line.get("type"):
@@ -362,6 +288,8 @@ class ReplyStream:
                 return events
             case "assistant":
                 return self._assistant_events(line)
+            case "user":
+                return list(self._steps.results(line))
             case "result":
                 events = _line_events(line)
                 if line.get("is_error") is True:
@@ -369,24 +297,42 @@ class ReplyStream:
                 result = line.get("result")
                 if not isinstance(result, str) or not result:
                     return events
-                text_events, _ = self._emit_text(result, 0)
+                aligned = align_leading_whitespace(self._emitted_text, result)
+                text_events, _ = self._emit_text(aligned, 0)
                 return [*text_events, *events]
             case _:
                 return _line_events(line)
 
     def _emit_text(self, raw: str, emitted: int) -> tuple[list[StreamEvent], int]:
-        """Emit the part of ``raw`` not already out for this turn group.
+        """Emit the part of ``raw`` not already out for this turn group (see ``plan_emission``).
 
-        Returns the events and how many characters of ``raw`` have now been emitted.
-        Text already out is the turn group's emitted text; a retried message repeats it,
-        so only the part past the shared prefix goes out.
+        Returns the events and how many characters of ``raw`` have now been emitted. A text
+        that departs from what went out carries its own turn break.
         """
-        start = max(_common_prefix_len(self._emitted_text, raw), emitted)
-        if start >= len(raw):
-            return [], emitted
-        text = raw[start:]
-        self._emitted_text += text
-        return [TextDelta(text=text)], len(raw)
+        plan = plan_emission(self._emitted_text, raw, emitted)
+        self._emitted_text = plan.emitted_text
+        if not plan.text:
+            return [], plan.consumed
+        return [self._text_event(plan.text, plan.starts_turn)], plan.consumed
+
+    def _text_event(self, text: str, diverges: bool) -> TextDelta:
+        starts_turn = diverges or self._starts_turn
+        self._starts_turn = False
+        self._has_text = True
+        return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
+
+    def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        self._steps.observe(call)
+        # Some CLI streams omit message starts. A top-level tool call then
+        # gives us the boundary before the next assistant text.
+        self._tool_call_since_text = True
+        if not self._has_message_starts and self._has_text:
+            self._starts_turn = True
+            self._emitted_text = ""
+            self._buffer = ""
+            self._buffer_emitted = 0
+            self._assistant_text = ""
+        return call
 
     def _assistant_events(self, line: JsonObject) -> list[StreamEvent]:
         if line.get("parent_tool_use_id") is not None:
@@ -395,16 +341,24 @@ class ReplyStream:
         content = message.get("content") if message is not None else None
         if not isinstance(content, list):
             return []
-        message_id = message.get("id") if message is not None else None
+        raw_id = message.get("id") if message is not None else None
+        message_id = raw_id if isinstance(raw_id, str) and raw_id else None
         if (
             self._message_id is not None
-            and isinstance(message_id, str)
-            and message_id
+            and message_id is not None
             and message_id != self._message_id
         ):
             # An assistant line for another message: its text belongs to that turn,
             # not this one. Its tool calls are still exposed, as before.
-            return _tool_calls(line)
+            return [
+                self._tool_call_event(event) if isinstance(event, ToolCall) else event
+                for event in _tool_calls(line)
+            ]
+        if message_id is None or message_id != self._assistant_id:
+            # A message's text blocks, one line or one per block, are one text, as its
+            # deltas are; a line naming no message stands on its own.
+            self._assistant_text = ""
+        self._assistant_id = message_id
         events: list[StreamEvent] = []
         for value in cast("list[object]", content):
             block = _object(value)
@@ -413,12 +367,13 @@ class ReplyStream:
             if block.get("type") == "text":
                 text = block.get("text")
                 if isinstance(text, str) and text:
-                    text_events, _ = self._emit_text(text, 0)
+                    self._assistant_text += text
+                    text_events, _ = self._emit_text(self._assistant_text, 0)
                     events.extend(text_events)
             else:
                 call = _tool_call(block)
                 if call is not None:
-                    events.append(call)
+                    events.append(self._tool_call_event(call))
         return events
 
     def _start_message(self, message_id: object) -> None:
@@ -430,23 +385,10 @@ class ReplyStream:
         self._tool_call_since_text = False
         self._buffer = ""
         self._buffer_emitted = 0
+        self._assistant_id = None
+        self._assistant_text = ""
         if is_retry:
             self._starts_turn = False
         else:
             self._emitted_text = ""
             self._starts_turn = self._has_text
-
-    def _with_boundary(self, event: StreamEvent) -> StreamEvent:
-        # Some CLI streams omit message starts. A top-level tool call then
-        # gives us the boundary before the next assistant text.
-        if isinstance(event, ToolCall):
-            self._tool_call_since_text = True
-            if not self._has_message_starts:
-                self._starts_turn = self._has_text
-        if not isinstance(event, TextDelta):
-            return event
-        self._has_text = True
-        if not self._starts_turn:
-            return event
-        self._starts_turn = False
-        return TextDelta("\n\n" + event.text, starts_turn=True)

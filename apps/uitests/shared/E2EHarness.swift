@@ -14,44 +14,89 @@ import XCTest
 @MainActor
 enum E2EHarness {
 
-    /// Turkish labels the tests look for. Each one is the `tr` value of a
-    /// string that already ships in a String Catalog; the English key is in
-    /// the comment so a catalog rename is easy to trace.
-    enum Label {
-        /// Composer field, MaxKit "Message".
-        static let composer = "Mesaj Gönder"
-        /// Composer send button, MaxKit "Send".
-        static let send = "Gönder"
-        /// iOS tab chat destination and the chat activity rows name, "Chat".
-        static let mainChat = "Ana sohbet"
-        /// Mac sidebar chat destination, "sidebar.chat".
-        static let sidebarChat = "Sohbet"
-        /// Sidebar activity destination, "Activity".
-        static let activity = "Etkinlik"
-        /// Activity toolbar button, MaxKit "Refresh".
-        static let refresh = "Yenile"
-        /// Activity empty state title, MaxKit "No activity yet".
-        static let activityEmpty = "Henüz etkinlik yok"
-        /// Approvals panel section for pending approvals, "Waiting for you".
-        static let waitingForYou = "Seni bekliyor"
-        /// Approvals panel allow button, "Allow".
-        static let allow = "İzin ver"
-        /// Read-only history line, MaxKit "Can’t reach Max on your Mac. …".
-        static let notReachable = "Max’e ulaşılamıyor"
-        /// Composer mic button when idle, "Record a voice message".
-        static let record = "Sesli mesaj kaydet"
-        /// Approvals inspector segment (Mac) and profile segment (iOS), "Approvals".
-        static let approvals = "Onaylar"
-        /// Mac toolbar inspector toggle while the inspector is closed, "Show panel".
-        static let showPanel = "Paneli göster"
-        /// Profile button, "Open the profile".
-        static let openProfile = "Profili aç"
-        /// Profile close button, "Close the profile".
-        static let closeProfile = "Profili kapat"
-        /// Drawer button, "Open the menu".
-        static let openMenu = "Menüyü aç"
-        /// Drawer new-chat button, "Start a new chat".
-        static let startNewChat = "Yeni sohbet başlat"
+    /// Accessibility identifiers of the controls the tests drive, so a
+    /// lookup never depends on a localized label. Each one is set next to
+    /// its control in the app; the file is in the comment.
+    enum ID {
+        /// Composer field (MaxKit `Composer`).
+        static let composer = "chat-composer-field"
+        /// Composer send button (MaxKit `Composer`).
+        static let send = "chat-composer-send"
+        /// Composer mic button while idle (MaxKit `Composer`).
+        static let record = "chat-composer-record"
+        /// The read-only history line under the composer (MaxKit `ChatScreenParts`).
+        static let offlineNotice = "chat-offline-notice"
+        /// The "Waiting to send" caption under a message written offline
+        /// that maxd has not seen yet (MaxKit `ChatScreen`).
+        static let waitingToSend = "chat-message-waiting-to-send"
+        /// Approval card in the chat (MaxKit `ApprovalCard`).
+        static let approvalCardTitle = "approval-card-title"
+        static let approvalCardAllow = "approval-card-allow"
+        static let approvalCardDeny = "approval-card-deny"
+        /// The menu bar panel's status line, by the state token it carries
+        /// (Mac `MaxMenuBar`).
+        static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
+        /// The report row only the open menu bar panel holds (Mac `MaxMenuBar`).
+        static let menuBarReportProblem = "menu-bar-report-problem"
+        /// Activity toolbar refresh, empty state and rows (MaxKit `ActivityScreen`).
+        static let activityRefresh = "activity-refresh"
+        static let activityEmpty = "activity-empty"
+        static let activityRow = "activity-row"
+        static let activityApprovalRow = "activity-row-approval"
+        /// The action of a full-area state, such as Try again (MaxKit `MaxStateView`).
+        static let stateAction = "state-action"
+        /// The sentence and the action of a one-line failure (MaxKit `MaxInlineError`).
+        static let inlineErrorMessage = "inline-error-message"
+        static let inlineErrorAction = "inline-error-action"
+        /// Mac sidebar destination rows, by `Destination` raw value (`MacSidebar`).
+        static func sidebar(_ destination: String) -> String { "sidebar-\(destination)" }
+        /// Mac toolbar inspector toggle while the inspector is closed (`MacRootView+Columns`).
+        static let showInspector = "inspector-show"
+        /// Mac inspector Approvals segment (`MacInspector`).
+        static let inspectorApprovals = "inspector-segment-approvals"
+        /// Mac Approvals inspector: a pending row and its Allow (`ApprovalsInspector`).
+        static let approvalRowSummary = "approval-row-summary"
+        static let approvalRowAllow = "approval-row-allow"
+        /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
+        static let openMenu = "chrome-open-menu"
+        static let openProfile = "chrome-context"
+        /// On the chat screen the context circle is a menu; this is its profile item.
+        static let openProfileMenuItem = "chrome-context-open-profile"
+        /// iOS profile: its Approvals segment and its close button.
+        static let profileApprovals = "profile-segment-approvals"
+        static let closeProfile = "profile-close"
+        /// iOS drawer: new chat, settings and the destination rows (`DrawerView`).
+        static let newChat = "drawer-new-chat"
+        static let openSettings = "drawer-open-settings"
+        static func drawerTab(_ destination: String) -> String { "drawer-tab-\(destination)" }
+        /// Every idea row (`MacIdeasScreen`, iOS `IdeasScreen`).
+        static let ideaRow = "idea-row"
+        /// The ask-first switch, on the Mac inspector and the iOS profile.
+        static let askFirstSwitch = "ask-first-switch"
+    }
+
+    /// The first element anywhere in `app` with `identifier`.
+    static func element(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    /// Waits until `element` is in the page and enabled, and says the app is
+    /// not connected to maxd when it never is.
+    ///
+    /// iOS dims the chat controls while the engine is unreachable
+    /// (`DrawerView.footer`) and does not build the chrome's context button
+    /// (`ScreenChrome.chrome`), so a tap on either does nothing.
+    static func requireConnected(
+        _ element: XCUIElement, what: String, in app: XCUIApplication, timeout: TimeInterval = 30
+    ) {
+        let usable = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == true AND isEnabled == true"), object: element
+        )
+        XCTAssertEqual(
+            XCTWaiter.wait(for: [usable], timeout: timeout), .completed,
+            "the app is not connected to maxd: \(what) never became usable. "
+                + "Accessibility tree:\n\(app.debugDescription)"
+        )
     }
 
     /// The reply `apps/uitests/fixtures/chat-reply.json` scripts. Keep the
@@ -73,6 +118,13 @@ enum E2EHarness {
         return value
     }
 
+    /// The test maxd's loopback URL: port 8770, or `MAX_PORT` when the runner
+    /// moved its maxd beside a running one (`TEST_RUNNER_MAX_PORT`).
+    nonisolated static var engineURL: URL {
+        let port = ProcessInfo.processInfo.environment["MAX_PORT"] ?? ""
+        return URL(string: "http://127.0.0.1:\(port.isEmpty ? "8770" : port)")!
+    }
+
     /// The reply text to wait for: the runner's override, else the fixture's.
     static var expectedReplyText: String {
         let override = ProcessInfo.processInfo.environment["MAX_E2E_REPLY_TEXT"] ?? ""
@@ -84,25 +136,58 @@ enum E2EHarness {
     /// `-onboardingDismissed YES` keeps the Mac first-launch window closed;
     /// it is the same `UserDefaults` key the onboarding launcher reads.
     /// With `dark`, `-appearance dark` pins the app's own appearance mode
-    /// (the legacy defaults key `AppearanceSettingsStore` migrates into
-    /// its settings on first launch), so the variant does not depend on
-    /// the simulator or system appearance.
+    /// for this launch, over whatever `AppearanceSettingsStore` has stored
+    /// (an earlier run's JSON included), so the variant does not depend on
+    /// the simulator or system appearance, and the launch leaves the stored
+    /// settings alone. The Mac app launches without
+    /// the windows of an earlier launch (`withoutWindowRestoration`), and
+    /// the launch fails unless its main window is the only one.
     static func launch(dataDirectory: String, dark: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        pointAtTestMaxd(app, dataDirectory: dataDirectory)
         app.launchArguments += [
             "-AppleLanguages", "(tr)",
             "-AppleLocale", "tr_TR",
             "-onboardingDismissed", "YES",
+            // The first connection otherwise asks the owner's name in a sheet
+            // that covers the drawer and Settings (`OwnerNotesSession`).
+            "-ownerNotesSkipped", "YES",
         ]
         if dark {
             app.launchArguments += ["-appearance", "dark"]
         }
+        #if os(macOS)
+            app.launchArguments += withoutWindowRestoration
+        #endif
         app.launch()
+        #if os(macOS)
+            assertOnlyMainWindow(in: app)
+        #endif
         return app
     }
 
+    /// Points the app at the test maxd: its data directory for the token
+    /// file and, when the runner moved it, its port. The app follows
+    /// `MAX_PORT` only in test mode, like maxd, so the two go together.
+    static func pointAtTestMaxd(_ app: XCUIApplication, dataDirectory: String) {
+        app.launchEnvironment["MAX_DATA_DIR"] = dataDirectory
+        let port = ProcessInfo.processInfo.environment["MAX_PORT"] ?? ""
+        if !port.isEmpty {
+            app.launchEnvironment["MAX_TEST_MODE"] = "1"
+            app.launchEnvironment["MAX_PORT"] = port
+        }
+    }
+
     /// Clicks on macOS, taps on iOS: the one interaction that differs.
+    ///
+    /// On macOS 26 XCUITest reports the SwiftUI composer field and send
+    /// button as not hittable even inside the window (CI run 48966734928:
+    /// field (307, 662, 622, 18) in window (0, 31, 1024, 674)). `click()`
+    /// then logs "Falling back to element center point" and clicks the
+    /// element's centre itself; this harness adds nothing to that. The
+    /// click is real: the typed text lands in the field and the send
+    /// reaches maxd. An element outside the window or the screen still
+    /// fails the click, as the recover and stopped tests did there.
     static func activate(_ element: XCUIElement) {
         #if os(macOS)
             element.click()
@@ -111,17 +196,33 @@ enum E2EHarness {
         #endif
     }
 
+    #if os(macOS)
+        /// Clicks a Mac sidebar destination by its `Destination` raw value,
+        /// such as "ideas": each row is a plain button (`MacDestinationRow`).
+        static func openSidebarDestination(_ destination: String, in app: XCUIApplication) {
+            let row = app.buttons[ID.sidebar(destination)].firstMatch
+            XCTAssertTrue(
+                row.waitForExistence(timeout: 10),
+                "sidebar row '\(destination)' not found. Accessibility tree:\n\(app.debugDescription)"
+            )
+            activate(row)
+        }
+    #endif
+
     /// Starts a new chat, so a test never lands in the chat an earlier test
     /// left behind (the app reopens the newest chat with messages).
     static func startNewChat(in app: XCUIApplication) {
         #if os(macOS)
             app.typeKey("n", modifierFlags: .command)
         #else
-            let menu = app.buttons[Label.openMenu].firstMatch
-            XCTAssertTrue(menu.waitForExistence(timeout: 20), "no menu button")
-            activate(menu)
-            let newChat = app.buttons[Label.startNewChat].firstMatch
-            XCTAssertTrue(newChat.waitForExistence(timeout: 10), "no new chat button")
+            openDrawer(in: app)
+            let newChat = app.buttons[ID.newChat].firstMatch
+            XCTAssertTrue(
+                newChat.waitForExistence(timeout: 10),
+                "no new chat button. Accessibility tree:\n\(app.debugDescription)"
+            )
+            // While the engine is unreachable the button is there and dimmed.
+            requireConnected(newChat, what: "the drawer's new chat button (\(ID.newChat))", in: app)
             activate(newChat)
         #endif
     }
@@ -134,17 +235,35 @@ enum E2EHarness {
     static func turnOnAskFirst(in app: XCUIApplication) {
         startNewChat(in: app)
         #if os(macOS)
-            let opener = app.buttons[Label.showPanel].firstMatch
+            let opener = app.buttons[ID.showInspector].firstMatch
+            let segment = app.buttons[ID.inspectorApprovals].firstMatch
+            XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         #else
-            let opener = app.buttons[Label.openProfile].firstMatch
+            let opener = app.buttons[ID.openProfile].firstMatch
+            let segment = app.buttons[ID.profileApprovals].firstMatch
+            // The chrome builds its context button only while connected.
+            requireConnected(
+                opener,
+                what: "the profile opener (\(ID.openProfile))",
+                in: app,
+                timeout: 20
+            )
         #endif
-        XCTAssertTrue(opener.waitForExistence(timeout: 20), "no way to the approvals switch")
         activate(opener)
-        let segment = app.buttons[Label.approvals].firstMatch
+        #if os(iOS)
+            // On a chat the circle opens a menu (share, profile) instead of the profile.
+            let profileItem = app.buttons[ID.openProfileMenuItem].firstMatch
+            if profileItem.waitForExistence(timeout: 3) {
+                activate(profileItem)
+            }
+        #endif
         XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
         activate(segment)
-        let toggle = app.descendants(matching: .any)["ask-first-switch"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "no ask-first switch")
+        let toggle = element(ID.askFirstSwitch, in: app)
+        XCTAssertTrue(
+            toggle.waitForExistence(timeout: 10),
+            "no ask-first switch. Accessibility tree:\n\(app.debugDescription)"
+        )
         let enabled = NSPredicate(format: "isEnabled == true")
         let ready = XCTNSPredicateExpectation(predicate: enabled, object: toggle)
         XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, "switch stayed disabled")
@@ -159,16 +278,16 @@ enum E2EHarness {
             "ask-first switch did not turn on. Accessibility tree:\n\(app.debugDescription)"
         )
         #if os(iOS)
-            activate(app.buttons[Label.closeProfile].firstMatch)
+            activate(app.buttons[ID.closeProfile].firstMatch)
         #endif
     }
 
     /// The composer field. A vertical-axis `TextField` surfaces as a text
-    /// field or a text view depending on platform, so match either by label.
+    /// field or a text view depending on platform, so match either.
     static func composer(in app: XCUIApplication) -> XCUIElement {
         let predicate = NSPredicate(
-            format: "label == %@ AND (elementType == %d OR elementType == %d)",
-            Label.composer,
+            format: "identifier == %@ AND (elementType == %d OR elementType == %d)",
+            ID.composer,
             Int(XCUIElement.ElementType.textField.rawValue),
             Int(XCUIElement.ElementType.textView.rawValue)
         )
@@ -177,11 +296,12 @@ enum E2EHarness {
 
     /// The text typed into the composer. An empty iOS text field reports
     /// its placeholder as its value (CI run of the recover test on the
-    /// iOS Simulator), so a value equal to the placeholder reads as empty.
+    /// iOS Simulator), so a value equal to the placeholder, or to the
+    /// field's own label, which is its placeholder text, reads as empty.
     static func composerText(in app: XCUIApplication) -> String {
         let field = composer(in: app)
         let value = field.value as? String ?? ""
-        return value == field.placeholderValue || value == Label.composer ? "" : value
+        return value == field.placeholderValue || value == field.label ? "" : value
     }
 
     /// The first element whose accessibility label contains `text`.
@@ -211,19 +331,30 @@ enum E2EHarness {
         return app.descendants(matching: .any).matching(predicate).firstMatch
     }
 
-    /// The cached-history line under the composer. The Mac caption carries
-    /// its text as the value and the iOS one as the label (Simulator run
-    /// of the recover test), so match either; no sidebar row in this
-    /// phase can hold it.
+    /// The cached-history line under the composer.
     static func notReachableElement(in app: XCUIApplication) -> XCUIElement {
-        app.staticTexts
-            .matching(
-                NSPredicate(
-                    format: "label CONTAINS %@ OR value CONTAINS %@",
-                    Label.notReachable, Label.notReachable
-                )
-            ).firstMatch
+        element(ID.offlineNotice, in: app)
     }
+
+    #if os(iOS)
+        /// Opens the drawer from the chrome's menu button.
+        static func openDrawer(in app: XCUIApplication) {
+            let menu = app.buttons[ID.openMenu].firstMatch
+            XCTAssertTrue(menu.waitForExistence(timeout: 20), "no menu button")
+            activate(menu)
+        }
+
+        /// Opens Settings from the drawer's settings button.
+        static func openSettingsFromDrawer(in app: XCUIApplication) {
+            openDrawer(in: app)
+            let settings = app.buttons[ID.openSettings].firstMatch
+            XCTAssertTrue(
+                settings.waitForExistence(timeout: 10),
+                "the drawer has no settings button. Accessibility tree:\n\(app.debugDescription)"
+            )
+            activate(settings)
+        }
+    #endif
 
     /// POSTs one signal to the script's listener: run-ui-tests.sh serves
     /// POST /signal/<name> on 127.0.0.1:8772 and writes the signal file
@@ -249,7 +380,7 @@ enum E2EHarness {
     /// recovery budget is measured from the moment maxd is up, not from
     /// the signal.
     static func awaitMaxdUp(timeout: TimeInterval) async throws {
-        let health = URL(string: "http://127.0.0.1:8770/v1/health")!
+        let health = engineURL.appendingPathComponent("v1/health")
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if let (_, response) = try? await URLSession.shared.data(from: health),
@@ -268,14 +399,14 @@ enum E2EHarness {
         let composer = composer(in: app)
         XCTAssertTrue(
             composer.waitForExistence(timeout: 20),
-            "composer '\(Label.composer)' did not appear; is maxd running on the "
+            "composer '\(ID.composer)' did not appear; is maxd running on the "
                 + "MAX_DATA_DIR the runner passed?"
         )
         activate(composer)
         composer.typeText(outgoingText)
 
-        let send = app.buttons[Label.send]
-        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button '\(Label.send)' missing")
+        let send = app.buttons[ID.send]
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "send button '\(ID.send)' missing")
         activate(send)
 
         let reply = element(containingLabel: expectedReplyText, in: app)

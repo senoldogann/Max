@@ -3,7 +3,8 @@
 - **Goals and schedules:** a goal has a title, category, status (`tracking`, `active`, `done`), a one-line progress
   note the agent updates, and zero or more schedules. A schedule is cron or one-off and declares whether it needs
   the desktop. Missed runs while the Mac slept run once on wake, within a late limit: a cron slot more than 12 hours late is dropped and the next slot runs instead, and a one-off more than 7 days late is skipped, with the skip recorded as a `too_late` Activity row. Each run is an ordinary run with the schedule's
-  approval mode and provider. The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
+  approval mode and provider, and the schedule's own `model` and `effort` when it names them (a schedule
+  left them out follows settings; see [Providers](providers.md)). The device-token-protected `/v1/goals` and `/v1/schedules` endpoints manage both
   records. Unlink or remove schedules before deleting a goal. One-off times are stored in UTC. Cron uses five
   numeric fields in the schedule's IANA timezone: a local minute DST skips runs at the next valid minute
   (every skipped minute of that hour collapses to that one run), and repeated minutes
@@ -12,18 +13,45 @@
   wall-clock slots come closer than 15 minutes is refused (`cron_too_frequent`), in the ideas flow's proposals
   too, and at most 20 schedules may be on at once (`too_many_enabled_schedules`); both codes are what the apps
   localize. A scheduled run's provider prompt carries a firing frame ("This is a scheduled run firing now; do
-  the task, do not set up a schedule.") that is never stored in its conversation. Creating, editing or deleting a schedule wakes the scheduler immediately.
+  the task, do not set up a schedule.") that is never stored in its conversation; it marks only the
+  newest turn. A conversation's `kind` (`chat`, `schedule`, `engine`) is stored at creation, and
+  the API `origin` maps from the kind, so a scheduled run inside an owner chat never turns that
+  chat `scheduled`. Every schedule runs in one home chat (`schedules.conversation_id`, task 566):
+  a one-off an owner run creates in chat X runs in X, so a reminder fires where it was set and the
+  chat stays the cold-connect main chat; everything else — recurring schedules, schedules created
+  from Settings or an idea, and schedules another scheduled run creates — gets a dedicated
+  `schedule` chat created with the schedule (even while it starts switched off), titled with the
+  prompt's short line because schedules have no name, and the tool result names that chat in the
+  origin chat. Engine jobs never become a home. The home never moves on a patch; deleting the home
+  chat nulls the pointer (`ON DELETE SET NULL`, and the delete still refuses a queued or running
+  run) and the next run creates a fresh dedicated chat and stores it. Schedules from before home
+  chats keep a null pointer, with no backfill, and get a dedicated home on their next run. A
+  scheduled run's user turn is stored with `kind = scheduled_event`, exposed as the message's
+  open `kind` field under the `schedule_home_chat` version feature, as is the schedule's optional
+  `conversation_id`; API stays 3. Creating, editing or deleting a schedule wakes the scheduler immediately.
   It also checks at least once a minute while the Mac is awake. An error in one schedule is logged without
-  stopping the others. After sleep or a restart, it starts only the latest missed slot. Each slot and its fresh chat, prompt and run
-  are stored together before the model is invoked. A slot is consumed when its run is stored, so if starting
-  that run then fails the slot does not fire again: a scheduled run starts at most once. While a schedule is
+  stopping the others. After sleep or a restart, it starts only the latest missed slot. Switching a cron schedule on, or changing its
+  cron, time zone or kind, spends every slot up to that moment, so the first slot after the change is the first
+  to run; a paused one-off whose time has passed still runs late when it is switched on. Each slot's prompt and run are stored together in the home chat before the model is invoked, as a
+  `queued` run claimed through the chat queue, so a scheduled run waits behind an owner run in the
+  same chat and keeps the schedule's own approval mode at claim, whatever the chat's mode is. A
+  slot is consumed when its row is stored, so if starting that run then fails the slot does not
+  fire again: a scheduled run starts at most once; a failure to store the row leaves the slot
+  unconsumed for the next tick. The timezone and desktop need are read at claim time, so a locked
+  or sleeping display fails the claim, and a schedule deleted while its run waited leaves the
+  system zone and no desktop check. A scheduled run holds its scheduled-concurrency slot from
+  store time until it ends, queue wait included; a run claimed after a restart is tracked from its
+  claim. Its provider history is bounded: the last five scheduled turns, its own included, plus
+  the owner messages between them; an owner run still sees its whole chat. Pushes for a scheduled
+  run (finished, blocked, failed, switched off, and an approval it waits on) carry the run id and
+  the home conversation id, and a Feed title comes from the run's own stored user message, matched
+  by `run_id`, not from a neighbouring owner message. While a schedule is
   blocked on a provider mismatch, missed cron occurrences collapse to the latest one; the earlier ones do
   not run when the provider matches again. A stored schedule whose provider no longer matches the
   configured one is skipped without consuming its slot and lists a `blocked`; when the provider
-  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never, up to the 7-day limit above. A locked
-  or sleeping display for a desktop schedule is recorded as a run error. An `ask_risky` schedule keeps that
-  mode, and so does its chat: it waits for the owner's decision on each risky action instead of running
-  it as `full_auto`.
+  matches again the skipped slot runs at the next tick, so a one-off runs late rather than never, up to the 7-day limit above. An `ask_risky` schedule keeps that
+  mode, and so does its dedicated chat, so a follow-up there waits for the owner's decision on each
+  risky action instead of running it as `full_auto`.
 - **Feed and ideas:** `GET /v1/feed?limit=N` lists finished scheduled runs, newest first. It derives titles
   from the original schedule prompt and summarizes the run's last text-bearing model turn, not its
   earlier narrated steps or later messages in the same chat. `title_kind` says whether a title is the run's
@@ -32,7 +60,8 @@
   a `title_kind` the apps do not know reads as unknown and shows the row's title as it arrived (see Versions). The Claude CLI stream puts a blank line
   between model turns in chat and marks the first text delta of each later turn for the Feed. Runs
   recorded without turn markers keep their existing summaries.
-  Ideas come from active goals and MEMORY.md through the configured provider, without tools. The built-in
+  Ideas come from active goals and MEMORY.md through the configured provider, without tools, in the
+  one `engine` conversation every ideas pass reuses, kept out of the chat list. The built-in
   check can start one visible Activity run per local day after 09:00 in the Mac's zone; it skips a fresh
   install with no goals or personal memory; a failing check is logged at most once a UTC day. `POST
   /v1/ideas/refresh` starts or joins one run and returns its id, or a 503 with the reason when the zone

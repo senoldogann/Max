@@ -14,68 +14,10 @@ from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, Snapshot
 from maxd.desktop.view import AxNode
+from support.fake_mac import FakeApp, FakeMac, NoWindowAX
 
 _MAX = "dev.senoldogan.max"
 _NOTES = "com.apple.Notes"
-
-
-class _Frontmost:
-    """The live front app, as FrontmostApp.frontmost_app reports it."""
-
-    def __init__(self) -> None:
-        self.front: _App | None = None
-
-    def frontmost_app(self) -> "_App | None":
-        return self.front
-
-
-class _App:
-    def __init__(self, bundle: str, pid: int, screen: _Frontmost, comes_forward: bool) -> None:
-        self.bundle = bundle
-        self.pid = pid
-        self.screen = screen
-        self.comes_forward = comes_forward
-        self.activated = 0
-
-    def bundleIdentifier(self) -> str:
-        return self.bundle
-
-    def localizedName(self) -> str:
-        return self.bundle
-
-    def processIdentifier(self) -> int:
-        return self.pid
-
-    def activateWithOptions_(self, options: int) -> bool:
-        self.activated += 1
-        if self.comes_forward:
-            self.screen.front = self
-        return self.comes_forward
-
-
-class _Workspace:
-    def __init__(self, apps: list[_App]) -> None:
-        self.apps = apps
-
-    def runningApplications(self) -> list[_App]:
-        return self.apps
-
-
-class _WorkspaceClass:
-    def __init__(self, apps: list[_App]) -> None:
-        self.apps = apps
-
-    def sharedWorkspace(self) -> _Workspace:
-        return _Workspace(self.apps)
-
-
-class _NoWindowAX:
-    """Fake AX: the target has no focused window (task 226)."""
-
-    def AXUIElementCopyAttributeValue(
-        self, element: object, name: str, options: object
-    ) -> tuple[int, None]:
-        return -25212, None  # kAXErrorNoValue
 
 
 class _Desk:
@@ -84,25 +26,29 @@ class _Desk:
     def __init__(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, notes_comes_forward: bool
     ) -> None:
-        self.screen = _Frontmost()
-        self.max = _App(_MAX, 5, self.screen, True)
-        self.notes = _App(_NOTES, 7, self.screen, notes_comes_forward)
-        self.screen.front = self.max
+        self.max = FakeApp(_MAX, 5)
+        self.notes = FakeApp(_NOTES, 7, notes_comes_forward, notes_comes_forward)
+        self.screen = FakeMac([self.max, self.notes], self.max)
         self.node = AxNode("AXButton", 42, title="New Note")
         self.clicks: list[tuple[int, str | None]] = []
         self.driver = MacDriver(tmp_path)
-        workspace = _WorkspaceClass([self.max, self.notes])
         monkeypatch.setattr(
-            self.driver, "_interfaces", lambda: (_NoWindowAX(), None, None, workspace, self.screen)
+            self.driver, "_interfaces", lambda: (NoWindowAX(), None, None, self.screen, self.screen)
         )
+        monkeypatch.setattr("maxd.desktop.mac.FOCUS_SETTLE_SECONDS", 0.05)
+        monkeypatch.setattr("maxd.desktop.launch.FOCUS_POLL_SECONDS", 0.005)
         monkeypatch.setattr(self.driver, "_pid", 7)
         monkeypatch.setattr(self.driver, "_elements", {42: (object(), self.node)})
-        monkeypatch.setattr(self.driver, "_guard", self._guard)
+        monkeypatch.setattr("maxd.desktop.mac.guard_control", self._guard)
+        monkeypatch.setattr("maxd.desktop.mac.settle", self._settle)
         monkeypatch.setattr("maxd.desktop.mac.app_element", self._app_element)
         monkeypatch.setattr("maxd.desktop.mac.click", self._click)
 
-    def _guard(self, ax: object, root: object, element: object, expected: AxNode) -> AxNode:
+    def _guard(self, *_args: object) -> AxNode:
         return self.node
+
+    def _settle(self, ax: object, pid: int) -> None:
+        return None
 
     def _app_element(self, ax: object, pid: int) -> object:
         return object()
@@ -123,7 +69,7 @@ def test_max_in_front_brings_the_target_forward_then_max_back(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     desk = _Desk(monkeypatch, tmp_path, True)
-    prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click())
+    prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click(), lambda: True)
     prepared.act()
 
     # The click went to Notes' pid, after Notes came forward.
@@ -143,7 +89,7 @@ def test_input_approved_in_max_window_runs_after_max_came_forward(
     # the approval card in Max's window, so Max is in front at input time.
     desk = _Desk(monkeypatch, tmp_path, True)
     desk.screen.front = desk.notes
-    prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click())
+    prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click(), lambda: True)
     desk.screen.front = desk.max
     prepared.act()
 
@@ -164,7 +110,7 @@ def test_a_target_that_will_not_come_forward_gets_no_input(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     desk = _Desk(monkeypatch, tmp_path, False)
-    prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click())
+    prepared = desk.driver.prepare(desk.snapshot(_NOTES, 7), 42, _click(), lambda: True)
     with pytest.raises(DesktopError, match="could not be brought forward"):
         prepared.act()
     assert desk.clicks == []
@@ -184,18 +130,13 @@ def test_max_as_the_target_is_still_refused(
     for front in (desk.max, desk.notes):
         desk.screen.front = front
         with pytest.raises(DesktopError, match="cannot control itself"):
-            desk.driver.prepare(desk.snapshot(_MAX, 5), 42, _click())
+            desk.driver.prepare(desk.snapshot(_MAX, 5), 42, _click(), lambda: True)
 
     # Refused by pid too: a target under the front Max's pid that reports
     # another bundle id.
     desk.screen.front = desk.max
-    disguised = _App("test.disguised", 5, desk.screen, True)
-    monkeypatch.setattr(
-        desk.driver,
-        "_interfaces",
-        lambda: (None, None, None, _WorkspaceClass([disguised]), desk.screen),
-    )
+    desk.screen.running_apps = [FakeApp("test.disguised", 5)]
     with pytest.raises(DesktopError, match="cannot control itself"):
-        desk.driver.prepare(desk.snapshot("test.disguised", 5), 42, _click())
+        desk.driver.prepare(desk.snapshot("test.disguised", 5), 42, _click(), lambda: True)
     assert desk.clicks == []
     assert desk.notes.activated == 0

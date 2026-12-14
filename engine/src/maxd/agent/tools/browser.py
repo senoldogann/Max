@@ -1,5 +1,6 @@
 """Browser tools, each on the calling run's own tab, with a gate before actions."""
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -12,9 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from maxd.action_identity import ActionIdentity
 from maxd.agent.gate.classifier import classify
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.browser_failures import closed_hint, log_browser_failure
 from maxd.agent.tools.browser_read import ENGINE_PAGE, changed, gated_read
-from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
+from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refusal_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolImage, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, classifier_target, risky_batch
 from maxd.browser.driver import (
@@ -25,6 +25,8 @@ from maxd.browser.driver import (
     front_check,
     render_check,
 )
+from maxd.browser.driver.read import ApprovedRead
+from maxd.browser.failures import closed_hint, log_browser_failure
 from maxd.browser.service import BrowserService
 from maxd.browser.snapshot import VIEW_BUDGET_CHARS
 from maxd.browser.view import BrowserView
@@ -73,7 +75,7 @@ def _validate_url(url: str) -> bool:
         return False
 
 
-def _result(text: str) -> ToolResult:
+def text_result(text: str) -> ToolResult:
     initial = text.split("\n<", 1)[0]
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
 
@@ -86,10 +88,10 @@ class _Plan:
 
 
 def _text_read(
-    read: Callable[[BrowserView], Awaitable[str]],
-) -> Callable[[BrowserView], Awaitable[ToolResult]]:
-    async def result(view: BrowserView) -> ToolResult:
-        return _result(await read(view))
+    read: Callable[[BrowserView, ApprovedRead], Awaitable[str]],
+) -> Callable[[BrowserView, ApprovedRead], Awaitable[ToolResult]]:
+    async def result(view: BrowserView, approved: ApprovedRead) -> ToolResult:
+        return text_result(await read(view, approved))
 
     return result
 
@@ -180,12 +182,12 @@ class BrowserTools:
             if view.epoch != previous_epoch:
                 return changed()
             try:
-                if denied := decision.refusal("Max did not allow navigation."):
+                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
                 await self._browser.session()
-                if denied := decision.refusal("Max did not allow navigation."):
+                if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
-                return _result(await view.navigate(url))
+                return text_result(await view.navigate(url))
             except PlaywrightError as error:
                 reason = log_browser_failure("browser_navigate", error)
                 return ToolResult(
@@ -203,7 +205,7 @@ class BrowserTools:
             run,
             "browser_look",
             "Max did not allow this look.",
-            _text_read(lambda view: view.look()),
+            _text_read(lambda view, approved: view.look_approved(approved)),
         )
 
     async def find(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -217,7 +219,7 @@ class BrowserTools:
             run,
             "browser_find",
             "Max did not allow this search.",
-            _text_read(lambda view: view.find(text)),
+            _text_read(lambda view, approved: view.find(text, approved)),
         )
 
     async def _plan(self, view: BrowserView, steps: list[Step]) -> _Plan | ToolResult:
@@ -260,12 +262,14 @@ class BrowserTools:
                 planned = await self._plan(view, steps)
             if isinstance(planned, ToolResult):
                 return planned
-            if risky_batch(self._gate, run, "browser_act", planned.targets):
+            if await asyncio.to_thread(
+                risky_batch, self._gate, run, "browser_act", planned.targets
+            ):
                 return ToolResult(RISKY_BATCH, True)
             decisions: list[GateDecision] = []
             for target in planned.targets:
                 decision = await self._gate.check(run, "browser_act", target)
-                if denied := decision.refusal("Max did not allow this action."):
+                if denied := await refusal_off_loop(decision, "Max did not allow this action."):
                     return ToolResult(denied, True)
                 decisions.append(decision)
             # A step the gate passed as a commit may have its own confirm()
@@ -277,7 +281,7 @@ class BrowserTools:
             async with self._browser.actions(run.run_id):
                 if view.epoch != planned.epoch:
                     return changed()
-                return _result(
+                return text_result(
                     await view.act_checked(
                         steps, planned.identities, [item.live for item in decisions], commits
                     )
@@ -333,7 +337,7 @@ class BrowserTools:
             decision = await self._gate.check(
                 run, "browser_check", ToolTarget(url, "browser_check", front.role, front.text)
             )
-            if denied := decision.refusal("Max did not allow this check."):
+            if denied := await refusal_off_loop(decision, "Max did not allow this check."):
                 return ToolResult(denied, True)
             authorized = (front.kind, front.role)
             live = decision.live
