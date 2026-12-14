@@ -214,7 +214,9 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   13 pt inside its top and bottom edges; `plus` on the left, placeholder "Message" ("Çevrimdışı. Max dönünce
   gönderilir." while offline in a chat that exists, where the composer stays writable and the message waits to send;
   "Max çevrimdışı" only where it cannot take text), `mic` on the right, and while Max replies a 36 pt stop circle in
-  the chat accent after the mic; every
+  the chat accent after the mic. While dictation starts or downloads its model, the mic's place shows a spinner;
+  while it finishes, one full still ring. Both are in `textTertiary`, take no tap and name the phase to VoiceOver,
+  so a second tap that does nothing has a reason. Every
   control has a 44 pt touch target. It sits 8 pt under the transcript and 10 pt above the tab bar in a bottom
   safe-area bar with no background of its own, so the transcript scrolls under it and softens at the bottom edge
   the same way it does under the top chrome. While the
