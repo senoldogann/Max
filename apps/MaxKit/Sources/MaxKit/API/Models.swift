@@ -318,6 +318,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
     /// The optional route families this engine has, in its own words. Absent
     /// from an engine that predates the list, where every one of them is off.
     public var features: [String]?
+    public var goalHierarchy: Bool?
 
     public init(apiVersion: Int, engineVersion: String) {
         self.apiVersion = apiVersion
@@ -336,6 +337,7 @@ public struct VersionOut: Codable, Equatable, Sendable {
         case chatQueue = "chat_queue"
         case pushAvailable = "push_available"
         case features
+        case goalHierarchy = "goal_hierarchy"
     }
 }
 

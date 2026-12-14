@@ -89,6 +89,7 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
                 "schedule_home_chat",
                 "claude_model_choice",
             ],
+            "goal_hierarchy": True,
         }
     finally:
         client.close()
