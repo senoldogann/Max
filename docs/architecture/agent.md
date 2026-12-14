@@ -104,7 +104,11 @@
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
   APNs environment of its build with its push token, so
-  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
+  (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
+  run's event stream: a device reading the stream already has the reply on screen. A chat the owner stopped and a
+  used-up usage window stay silent there, since the stop is the owner's own act and the window has its own push.
+  A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
   push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
   row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
