@@ -152,6 +152,20 @@ def existing_message_run(
     return row[3]
 
 
+def current_chat_text(path: Path, run: Run) -> str | None:
+    """Read only the authenticated user message accepted for this run, not its transcript."""
+    with closing(connect(path)) as db:
+        row = cast(
+            "tuple[str] | None",
+            db.execute(
+                "SELECT text FROM messages WHERE run_id = ? AND conversation_id = ? AND role"
+                " = 'user'",
+                (run.id, run.conversation_id),
+            ).fetchone(),
+        )
+    return row[0] if row is not None else None
+
+
 def message_id_taken(path: Path, message_id: str | None) -> bool:
     """Whether a message with this client id is already stored, in any chat."""
     if message_id is None:
