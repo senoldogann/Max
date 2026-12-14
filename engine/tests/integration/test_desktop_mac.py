@@ -298,19 +298,20 @@ def test_open_starts_textedit_and_a_named_look_sees_its_window(tmp_path: Path) -
             assert _textedit_pids(), "TextEdit is not running after the open step."
             end = monotonic() + 8
             seen = ""
+            failed = True
             while monotonic() < end:
                 view = await tools.call(
                     RunContext("fixture", "full_auto", None), "desktop_look", {"app": _BUNDLE}
                 )
-                seen = view.text
-                if not view.is_error:
+                seen, failed = view.text, view.is_error
+                if not failed:
                     break
                 await asyncio.sleep(0.06)
             # The open step already returns the window's view (#319), so
             # this look may be a diff against it instead of a full view; either
             # way it names TextEdit and carries a fenced view, not an error.
             # Found on main's macOS engine job after #403 landed (2026-12-14).
-            assert not view.is_error, seen
+            assert not failed, seen
             assert seen.startswith(f"App: {_BUNDLE}\n"), seen
             assert "<untrusted-desktop" in seen, seen
         finally:
