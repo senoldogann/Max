@@ -49,8 +49,9 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         answerEveryVersionCheck()
 
         let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
-            try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
-            try await self.answerMessages("A")
+            // The Mac's start carries the chat on screen (task 379): A's
+            // messages and A itself, never the list.
+            try await self.answerCarriedChat("A")
             await self.until("the new session opened A") { successor.openConversationID == "A" }
             put.answer(status: 404, body: self.notFound)
             await self.until("the old session recovered the text") { session.draft == "hi" }
@@ -99,7 +100,8 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         try await open(session, "A")
 
         let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { _ in
-            try await self.answerStartOpeningA()
+            // The start carries A, the chat on screen (task 379).
+            try await self.answerStartOpeningCarried("A")
             session.deletionStarted(id: "A")
         }
         XCTAssertEqual(successor.openConversationID, "A")
@@ -120,7 +122,9 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         try await open(session, "A")
 
         let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { _ in
-            try await self.answerStartOpeningA()
+            // The start carries A (task 379); New chat during the connect
+            // still wins over it.
+            try await self.answerStartOpeningCarried("A")
             session.startNewConversation()
         }
 
@@ -285,8 +289,9 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         let (post, put) = try await sendHeld("hi", from: session)
         answerEveryVersionCheck()
         return try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
-            try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
-            try await self.answerMessages("A")
+            // The Mac's start carries A (task 379): its messages and the
+            // chat itself, not the list.
+            try await self.answerCarriedChat("A")
             await self.until("the new session opened A") { successor.openConversationID == "A" }
             put.answer(status: 404, body: self.notFound)
             await self.until("the old session recovered the text") { session.draft == "hi" }
@@ -311,8 +316,9 @@ final class DeletedChatSwapTests: DeletedChatTestCase {
         answerEveryVersionCheck()
         var newPut: HeldRequest?
         let successor = try await replaceWithAPauseBeforeFinish(session, store: store) { successor in
-            try await self.held("GET /v1/conversations").answer("[\(HeldEngine.conversationJSON("A"))]")
-            try await self.answerMessages("A")
+            // The Mac's start carries A (task 379): its messages and the
+            // chat itself, not the list.
+            try await self.answerCarriedChat("A")
             await self.until("the new session opened A") { successor.openConversationID == "A" }
             put.answer(status: 404, body: self.notFound)
             await self.until("the old session recovered the text") { session.draft == "hi" }
