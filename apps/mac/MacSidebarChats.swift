@@ -140,8 +140,13 @@ struct MacSidebarChats: View {
             onOpen(chat.id)
         } label: {
             VStack(alignment: .leading, spacing: 2) {
-                MaxTheme.verbatim(chat.title, style: .body)
-                    .lineLimit(1)
+                HStack(spacing: 8) {
+                    MaxTheme.verbatim(chat.title, style: .body)
+                        .lineLimit(1)
+                    if chat.isScheduleHome {
+                        ScheduleChatBadge()
+                    }
+                }
                 if let preview = chat.preview {
                     MaxTheme.verbatim(preview, style: .caption)
                         .lineLimit(1)
@@ -162,7 +167,7 @@ struct MacSidebarChats: View {
         .onDeleteCommand {
             deletingChat = chat
         }
-        .accessibilityLabel(chat.preview.map { "\(chat.title). \($0)" } ?? chat.title)
+        .accessibilityLabel(accessibilityLabel(chat))
         .accessibilityHint("Opens the chat")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: "Rename") {
@@ -171,6 +176,14 @@ struct MacSidebarChats: View {
         .accessibilityAction(named: "Delete chat") {
             deletingChat = chat
         }
+    }
+
+    /// The title and preview VoiceOver reads, naming a schedule's home
+    /// chat as scheduled work before its title.
+    private func accessibilityLabel(_ chat: DrawerSideChat) -> String {
+        let title = chat.isScheduleHome
+            ? String(localized: "Scheduled work: \(chat.title)") : chat.title
+        return chat.preview.map { "\(title). \($0)" } ?? title
     }
 
     private func beginRename(_ chat: DrawerSideChat) {

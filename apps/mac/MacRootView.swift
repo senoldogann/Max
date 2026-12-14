@@ -75,6 +75,9 @@ struct MacRootView: View {
             if approvalNotifier.consumeOpenRequest() {
                 openApprovalsPanel(approvalID: nil)
             }
+            if let request = approvalNotifier.consumeRunOpenRequest() {
+                openSideChat(request.conversationID, runID: request.runID)
+            }
         }
         .modifier(MacScreenDiagnostics(selection: selection))
         .maxDeepLinkHandler(handleDeepLink)
@@ -82,6 +85,11 @@ struct MacRootView: View {
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()
             openApprovalsPanel(approvalID: nil)
+        }
+        .onChange(of: approvalNotifier.runOpenRequestCount) { _, _ in
+            if let request = approvalNotifier.consumeRunOpenRequest() {
+                openSideChat(request.conversationID, runID: request.runID)
+            }
         }
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
@@ -127,7 +135,7 @@ struct MacRootView: View {
                         list: sideChatList,
                         searchText: $chatSearchText,
                         selectedChatID: selectedChatID,
-                        onOpen: openSideChat,
+                        onOpen: { openSideChat($0) },
                         onRename: renameSideChat,
                         onDelete: deleteSideChat
                     )
@@ -181,10 +189,10 @@ struct MacRootView: View {
 
     /// Opens one side chat in the Chat destination, then reloads so its
     /// title and preview are current.
-    func openSideChat(_ id: String) {
+    func openSideChat(_ id: String, runID: String? = nil) {
         selection = .chat
         Task {
-            await connection.session?.open(conversationID: id)
+            await connection.session?.open(conversationID: id, scrollToRunID: runID)
             await reloadSideChats()
         }
     }
