@@ -20,11 +20,7 @@ final class ChatLiveUpdateTests: XCTestCase {
         await session.replyTask?.value
 
         XCTAssertEqual(session.transcript.messages.map(\.text), ["from the Mac"])
-        XCTAssertTrue(
-            ChangeEngine.paths.contains("/v1/runs/r9/events"),
-            "DEBUG paths=\(ChangeEngine.paths) replyTask=\(session.replyTask == nil) "
-                + "ro=\(session.isReadOnly) msgs=\(session.transcript.messages.map { "\($0.role) \(String(describing: $0.runState))" })"
-        )
+        XCTAssertTrue(ChangeEngine.paths.contains("/v1/runs/r9/events"))
         XCTAssertEqual(session.changeBaseline?.token, "t2")
     }
 
@@ -146,10 +142,7 @@ final class ChatLiveUpdateTests: XCTestCase {
 
         await session.pollChangeOnce()
 
-        XCTAssertNil(
-            session.openConversationID,
-            "DEBUG paths=\(ChangeEngine.paths) notice=\(String(describing: session.notice))"
-        )
+        XCTAssertNil(session.openConversationID)
         XCTAssertFalse(session.isReadOnly)
         XCTAssertTrue(session.transcript.messages.isEmpty)
         XCTAssertNil(session.transcript.failure)
@@ -170,9 +163,29 @@ final class ChatLiveUpdateTests: XCTestCase {
         XCTAssertNil(session.transcript.failure)
     }
 
+    /// A discarded session never polls: `stopWatching()` discards it, and
+    /// the change poll and the stream catch-up both refuse, so a replaced
+    /// session sends nothing and shows nothing new.
+    func testDiscardedSessionPollsNothing() async {
+        let session = await makeSession(servesChange: true)
+        session.stopWatching()
+        ChangeEngine.token = "t2"
+        ChangeEngine.messages = queuedElsewhere
+        let polls = ChangeEngine.count(suffix: "/change")
+
+        await session.pollChangeOnce()
+        await session.catchUpAfterStream(id: "c1")
+
+        XCTAssertEqual(ChangeEngine.count(suffix: "/change"), polls)
+        XCTAssertTrue(session.transcript.messages.isEmpty)
+    }
+
     /// A session with chat c1 open. When the engine serves the change route,
-    /// the watch's first poll has recorded the baseline; the watch is then
-    /// stopped and each test drives `pollChangeOnce()` itself.
+    /// the watch's first poll has recorded the baseline; the watch task is
+    /// then cancelled and each test drives `pollChangeOnce()` itself.
+    /// Cancelling the task, not `stopWatching()`: that discards the
+    /// session, and a discarded session follows no queued reply and leaves
+    /// no deleted chat, which is what these tests drive.
     private func makeSession(servesChange: Bool) async -> ChatSession {
         ChangeEngine.reset(servesChange: servesChange)
         let configuration = URLSessionConfiguration.ephemeral
@@ -194,7 +207,8 @@ final class ChatLiveUpdateTests: XCTestCase {
             }
             XCTAssertEqual(session.changeBaseline, ChangeBaseline(conversationID: "c1", token: "t1"))
         }
-        session.stopWatching()
+        session.watchTask?.cancel()
+        session.watchTask = nil
         addTeardownBlock { @MainActor in session.stopWatching() }
         return session
     }

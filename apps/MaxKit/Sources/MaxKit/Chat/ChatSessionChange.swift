@@ -14,11 +14,12 @@ extension ChatSession {
     /// return to the foreground: fetch the change token and reload when it
     /// moved, so a message posted from another device, its typing state and
     /// its reply each show within one tick. No chat open, a lost engine, an
-    /// engine without the route, a background app or this device's own
-    /// stream polls nothing.
+    /// engine without the route, a background app, this device's own
+    /// stream or a discarded session polls nothing.
     func pollChangeOnce() async {
-        guard engineServesChangeToken, isForegroundActive, connectionState == .live,
-            !isReadOnly, !changePollInFlight, !isBusyWithOwnChange, let id = conversationID
+        guard !isDiscarded, engineServesChangeToken, isForegroundActive,
+            connectionState == .live, !isReadOnly, !changePollInFlight,
+            !isBusyWithOwnChange, let id = conversationID
         else { return }
         changePollInFlight = true
         defer { changePollInFlight = false }
@@ -41,8 +42,9 @@ extension ChatSession {
     /// queued meanwhile. The streamed reply otherwise stays as it is,
     /// instead of being swapped for its stored copy after every reply.
     func catchUpAfterStream(id: String) async {
-        guard engineServesChangeToken, connectionState == .live, !isReadOnly,
-            !changePollInFlight, !isBusyWithOwnChange, conversationID == id
+        guard !isDiscarded, engineServesChangeToken, connectionState == .live,
+            !isReadOnly, !changePollInFlight, !isBusyWithOwnChange,
+            conversationID == id
         else { return }
         changePollInFlight = true
         defer { changePollInFlight = false }
