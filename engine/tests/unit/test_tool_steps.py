@@ -68,6 +68,8 @@ EXPECTED_TOOLS = {
     "mail_read",
     "mail_draft",
     "web_fetch",
+    "watch_video",
+    "generate_image",
     "request_secret",
     "shell_run",
     "shell_poll",

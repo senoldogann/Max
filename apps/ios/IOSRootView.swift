@@ -12,6 +12,9 @@ struct IOSRootView: View {
     @State var connection: IOSConnection
     /// Hands the app back to pairing once this iPhone is no longer paired.
     let onUnpaired: () -> Void
+    let onWaitingForPairing: (PairedCredentials) -> Void
+    @State var isLeavingPairing = false
+    @State var rejectedPairing: PairedCredentials?
     @Environment(\.scenePhase) var scenePhase
     /// Guards `reconnect(trigger:)` against a second run while one is in
     /// flight, queueing the request instead of dropping it. The connection
@@ -69,12 +72,14 @@ struct IOSRootView: View {
         connection: IOSConnection,
         sessions: IOSSessions,
         onUnpaired: @escaping () -> Void,
+        onWaitingForPairing: @escaping (PairedCredentials) -> Void,
         push: PushRegistrar
     ) {
         self.push = push
         _connection = State(initialValue: connection)
         _currentToken = State(initialValue: connection.token)
         self.onUnpaired = onUnpaired
+        self.onWaitingForPairing = onWaitingForPairing
         _chatSession = State(initialValue: sessions.chat)
         _sideChatList = State(initialValue: sessions.sideChats)
         _goalsSession = State(initialValue: sessions.goals)
@@ -423,6 +428,7 @@ struct IOSRootView: View {
         connection: .unavailable("Pair this iPhone with Max on your Mac.", nil),
         sessions: .none,
         onUnpaired: {},
+        onWaitingForPairing: { _ in },
         push: PushRegistrar(defaults: .standard)
     )
 }

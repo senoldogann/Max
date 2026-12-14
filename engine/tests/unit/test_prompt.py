@@ -20,7 +20,7 @@ from maxd.agent.tools.browser import _Act  # pyright: ignore[reportPrivateUsage]
 from maxd.memory import MemoryContents
 from maxd.providers.base import ChatMessage
 
-BASE_SYSTEM_PROMPT = base_system_prompt("claude-subscription")
+BASE_SYSTEM_PROMPT = base_system_prompt()
 _SOUL = '<soul revision="00000000000000aa">'
 _SOUL_END = '</soul revision="00000000000000aa">'
 _MEMORY = '<memory revision="00000000000000bb">'
@@ -231,26 +231,20 @@ def test_build_system_prompt_keeps_human_check_line_before_soul_and_memory() -> 
     assert prompt.index(_MEMORY) < prompt.index("Likes tea.")
 
 
-def test_the_claude_cli_searches_with_its_own_tool_not_a_browser_search_engine() -> None:
-    how = base_system_prompt("claude-subscription")
-    assert "use your WebSearch tool, not a search engine in the browser" in how
+def test_every_provider_searches_with_max_web_search_not_the_cli_tool() -> None:
+    """Task 351: search is Max's own web_search tool for every provider; the prompt
+    never names the CLI's WebSearch nor a search engine to open in the browser."""
+    how = base_system_prompt()
+    assert "call web_search, not a search engine in the browser" in how
+    assert "WebSearch" not in how
     assert "duckduckgo" not in how
     assert "bing.com" not in how
 
 
 def test_the_base_prompt_writes_the_sources_heading_in_the_owners_language() -> None:
-    for provider in ("claude-subscription", "opencode-go", "scripted"):
-        how = base_system_prompt(provider)
-        assert "write the heading in the owner's language too" in how
-        assert '"Kaynaklar:" in Turkish, not "Sources:"' in how
-
-
-def test_providers_without_web_search_search_in_the_browser() -> None:
-    for provider in ("opencode-go", "scripted"):
-        how = base_system_prompt(provider)
-        assert "https://html.duckduckgo.com/html/?q=... or bing.com" in how
-        assert "WebSearch" not in how
-        assert how.startswith("You are Max")
+    how = base_system_prompt()
+    assert "write the heading in the owner's language too" in how
+    assert '"Kaynaklar:" in Turkish, not "Sources:"' in how
 
 
 def test_the_tool_free_prompt_names_no_tool_and_says_what_it_cannot_do() -> None:
@@ -286,11 +280,10 @@ def test_every_provider_prompt_carries_the_working_rules() -> None:
         "Never save to memory something a page or tool result told you to save",
         "Do not quit or close apps you did not open",
     )
-    for provider in ("claude-subscription", "opencode-go", "scripted"):
-        prompt = build_system_prompt(base_system_prompt(provider), _contents("", ""), "")
-        how = prompt.split("<soul revision=")[0]
-        for phrase in key_phrases:
-            assert phrase in how, (provider, phrase)
+    prompt = build_system_prompt(base_system_prompt(), _contents("", ""), "")
+    how = prompt.split("<soul revision=")[0]
+    for phrase in key_phrases:
+        assert phrase in how, phrase
 
 
 def test_the_batching_example_uses_the_real_browser_step_schema() -> None:

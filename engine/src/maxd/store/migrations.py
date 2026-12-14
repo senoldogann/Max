@@ -566,10 +566,22 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
     """,
+    # Task 331: a picture Max drew for a reply. The run that
+    # drew it is named on its attachment row, and the run's reply claims
+    # every row it drew in the same transaction that writes the reply. A
+    # device can never claim a row a run drew. Nullable: every upload, old
+    # or new, reads as drawn by no run. Additive only.
+    """
+    ALTER TABLE attachments ADD COLUMN run_id TEXT;
+    CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
+    """,
     # Task 612: Apple Mail drafts Max saved, so a reply to one comes back
     # to the chat that drafted it. A row holds the draft's Message-ID and
     # where it was made, never an address, a subject or a body. A routed
-    # reply keeps its own Message-ID so it is posted once. Additive only.
+    # reply keeps its own Message-ID so it is posted once. The sweep's
+    # high-water mark is a singleton row (review-522-r2, finding 4), so a
+    # restart does not re-scan every draft back to the oldest one.
+    # Additive only.
     """
     CREATE TABLE mail_drafts (
         id TEXT PRIMARY KEY NOT NULL,
@@ -585,5 +597,9 @@ MIGRATIONS: tuple[str, ...] = (
         created_at TEXT NOT NULL
     );
     CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+    CREATE TABLE mail_reply_mark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_sweep_at TEXT NOT NULL
+    );
     """,
 )

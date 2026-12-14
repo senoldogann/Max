@@ -36,25 +36,33 @@ private struct BrowserTeachSave: Encodable {
     }
 }
 
+/// The browser-teach routes are listed in `guarded-routes.json`: each method
+/// takes the engine's version answer and throws `EngineCapabilityMissing`
+/// without a request unless it lists `browser_teach` (PR #530).
 extension MaxClient {
-    func browserTeachState() async throws -> BrowserTeachState {
-        try await perform(.get, path: "v1/browser-teach")
+    func browserTeachState(engine: VersionOut) async throws -> BrowserTeachState {
+        try engine.require(.browserTeach)
+        return try await perform(.get, path: "v1/browser-teach")
     }
 
-    func startBrowserTeach() async throws -> BrowserTeachState {
-        try await perform(.post, path: "v1/browser-teach/start")
+    func startBrowserTeach(engine: VersionOut) async throws -> BrowserTeachState {
+        try engine.require(.browserTeach)
+        return try await perform(.post, path: "v1/browser-teach/start")
     }
 
-    func stopBrowserTeach(lessonID: String) async throws -> BrowserTeachState {
-        try await perform(.post, path: "v1/browser-teach/stop", body: BrowserTeachLesson(lessonID: lessonID))
+    func stopBrowserTeach(lessonID: String, engine: VersionOut) async throws -> BrowserTeachState {
+        try engine.require(.browserTeach)
+        return try await perform(.post, path: "v1/browser-teach/stop", body: BrowserTeachLesson(lessonID: lessonID))
     }
 
-    func discardBrowserTeach(lessonID: String) async throws -> BrowserTeachState {
-        try await perform(.post, path: "v1/browser-teach/discard", body: BrowserTeachLesson(lessonID: lessonID))
+    func discardBrowserTeach(lessonID: String, engine: VersionOut) async throws -> BrowserTeachState {
+        try engine.require(.browserTeach)
+        return try await perform(.post, path: "v1/browser-teach/discard", body: BrowserTeachLesson(lessonID: lessonID))
     }
 
-    func saveBrowserTeach(lessonID: String, name: String) async throws -> BrowserTeachState {
-        try await perform(
+    func saveBrowserTeach(lessonID: String, name: String, engine: VersionOut) async throws -> BrowserTeachState {
+        try engine.require(.browserTeach)
+        return try await perform(
             .post, path: "v1/browser-teach/save", body: BrowserTeachSave(lessonID: lessonID, name: name)
         )
     }

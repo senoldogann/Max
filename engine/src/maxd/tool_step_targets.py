@@ -69,6 +69,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # target stays None, so neither the entry nor the field names a step.
     "fill_secret": "page_act",
     "web_fetch": "web_fetch",
+    # Captions are a public web read through the same fetch; the step
+    # names the video's site, never the video.
+    "watch_video": "web_fetch",
     "desktop_look": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
@@ -100,6 +103,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # The vault list answers with saved logins' labels and hosts; like the
     # secret card, nothing about the vault enters a step.
     "vault_list": None,
+    # A drawn picture is part of the answer, like a card: no step.
+    "generate_image": None,
 }
 
 
@@ -197,7 +202,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     ranges and search queries are content, not targets.
     """
     match tool:
-        case "browser_navigate" | "web_fetch":
+        case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
         case "desktop_look":
             return app_target(arguments.get("app"))
@@ -287,7 +292,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
     ``target.name`` and never enter a step.
     """
     match tool:
-        case "browser_navigate" | "web_fetch":
+        case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(target.url)
         case "desktop_look":
             return app_target(target.app_bundle_id)

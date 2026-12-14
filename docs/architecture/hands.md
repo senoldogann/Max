@@ -21,7 +21,7 @@ A conversation is **tainted** once untrusted text has entered it.
   every tool whose result holds outside words; a unit test fails when a served tool is in neither it
   nor `OWN_TEXT_TOOLS`, so a new tool must be classed. Taint marks the conversation for exactly
   these names. Today:
-  - every `browser_*` tool, `web_search` and `web_fetch`;
+  - every `browser_*` tool, `web_search`, `web_fetch` and `watch_video` (task 331);
   - `desktop_look` and `desktop_act` text;
   - `calendar_events` and `reminders_list` (an invite is a stranger's words) and `memory_recall`
     (an earlier chat may hold them);
