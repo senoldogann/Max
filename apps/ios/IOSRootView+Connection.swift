@@ -196,6 +196,7 @@ extension IOSRootView {
         case .startReplacement:
             retained = nil
         case .superseded:
+            if isLeavingPairing { return true }
             if case .unavailable = connection { return true }
             return false
         }
@@ -233,7 +234,8 @@ extension IOSRootView {
             return .startReplacement
         }
         let result = await session.retryOfflineChat(for: client, trigger: trigger)
-        guard !Task.isCancelled, session === chatSession, case .offline = connection else {
+        // Leaving pairing during the retry must not reinstall sessions (main's pairing guard).
+        guard !Task.isCancelled, !isLeavingPairing, session === chatSession, case .offline = connection else {
             return .superseded
         }
         switch result {
