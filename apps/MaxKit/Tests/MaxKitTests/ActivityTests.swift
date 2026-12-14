@@ -127,11 +127,11 @@ final class ActivityTests: XCTestCase {
 
     func testAnUnknownStateDecodesAsUnknown() throws {
         let json = Self.oneRowJSON.replacingOccurrences(
-            of: "\"state\": \"failed\"", with: "\"state\": \"running\""
+            of: "\"state\": \"failed\"", with: "\"state\": \"paused\""
         )
         let items = try JSONDecoder().decode([ActivityItem].self, from: Data(json.utf8))
         XCTAssertEqual(items.count, 1)
-        XCTAssertEqual(try XCTUnwrap(items.first).state, .unknown("running"))
+        XCTAssertEqual(try XCTUnwrap(items.first).state, .unknown("paused"))
     }
 
     func testAnUnreadableTimeFailsWithAClearError() {
@@ -234,8 +234,8 @@ final class ActivityTests: XCTestCase {
             "the activity feed returned an unknown icon: sparkles"
         )
         XCTAssertEqual(
-            englishString("the activity feed returned an unknown state: \("running")"),
-            "the activity feed returned an unknown state: running"
+            englishString("the activity feed returned an unknown state: \("paused")"),
+            "the activity feed returned an unknown state: paused"
         )
         XCTAssertEqual(
             englishString("the activity feed returned an unknown title kind: \("named")"),
@@ -286,7 +286,7 @@ final class ActivityTests: XCTestCase {
         return calendar
     }
 
-    private static let oneRowJSON = #"""
+    static let oneRowJSON = #"""
     [
       {
         "id": "7bb8202cb28c467f8fecab7b3c0eed37",

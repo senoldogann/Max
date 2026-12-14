@@ -11,6 +11,9 @@ struct IOSPushHooks: ViewModifier {
     /// The paired client once `onStart` has run. Read here, not passed in,
     /// because connecting can change the connection after the body is built.
     let connectedClient: () -> MaxClient?
+    /// Whether the engine reported this Mac can send pushes, once `onStart`
+    /// has run: the chat session reads it from the version it fetched.
+    let pushAvailable: () -> Bool?
     /// Opens the screen the tap asked for: approvals, feed or activity.
     let onDestination: (PushDestination) -> Void
 
@@ -21,7 +24,8 @@ struct IOSPushHooks: ViewModifier {
                 if let client = connectedClient() {
                     await push.start(
                         client: client,
-                        isPaired: (try? PairedDeviceStore.load()) != nil
+                        isPaired: (try? PairedDeviceStore.load()) != nil,
+                        pushAvailable: pushAvailable()
                     )
                 }
                 open()
