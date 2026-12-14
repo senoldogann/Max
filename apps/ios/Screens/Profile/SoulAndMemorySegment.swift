@@ -10,6 +10,7 @@ import MaxKit
 /// and the name and the file stay one source.
 struct SoulAndMemorySegment: View {
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var identity: MemoryDocumentSession
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
@@ -62,6 +63,15 @@ struct SoulAndMemorySegment: View {
             TextField(String(localized: "Name"), text: $renameDraft)
             Button(String(localized: "Cancel"), role: .cancel) {}
             Button(String(localized: "Save")) { saveRename() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // A run may have changed SOUL.md while Max was away, which
+            // is what the soul_changed push announced: reload it when
+            // the app becomes active, unless a draft is being edited,
+            // whose text a load would replace.
+            if phase == .active, !soul.editing {
+                Task { await soul.load() }
+            }
         }
         .sheet(item: $viewing) { session in
             MemoryDocumentEditor(session: session) { viewing = nil }

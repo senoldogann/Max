@@ -7,6 +7,7 @@ import SwiftUI
 /// behind it. A load that fails dims the cards and offers a retry under them, as the iPhone
 /// profile does; an engine without IDENTITY.md yet does not count as a failure.
 struct MemoryInspector: View {
+    @Environment(\.scenePhase) private var scenePhase
     @State private var identity: MemoryDocumentSession
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
@@ -38,6 +39,16 @@ struct MemoryInspector: View {
             .padding(.bottom, MaxTheme.Spacing.screenMargin)
         }
         .task { await loadAll() }
+        .onChange(of: scenePhase) { _, phase in
+            // A run may have changed SOUL.md while Max was not the
+            // active app, the change the phone's soul_changed push
+            // announced: reload it when the app becomes active, unless
+            // a draft is being edited, whose text a load would replace.
+            // The iPhone segment reloads the same way.
+            if phase == .active, !soul.editing {
+                Task { await soul.load() }
+            }
+        }
         .sheet(item: $viewing) { session in
             MemoryDocumentSheet(session: session)
         }

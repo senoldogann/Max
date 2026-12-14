@@ -64,5 +64,6 @@
   newest activity first, each with its live title, last-activity date and up to three short
   snippets, the whole result fenced as untrusted excerpts and capped at 6,000 characters. The
   current chat, scheduled-run chats and engine conversations (tidy, ideas) are excluded. It is in
-  the Memory category, so a Memory Block refuses it, but it never asks. No summaries are stored;
-  they become a later version only if recall quality falls short.
+  the Memory category, so a Memory Block refuses it, but it never asks. Recall stores no summaries of its own;
+  they become a later version only if recall quality falls short. (The folded history summary
+  of task 338 is a different record: it bounds one conversation's own history, see Agent.)

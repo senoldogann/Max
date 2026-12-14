@@ -98,7 +98,7 @@ struct MacClaudeSettingsPane: View {
                 unavailable = true
                 return
             }
-            let settings = try await client.engineSettings()
+            let settings = try await client.claudeSettings()
             model = settings.claudeModel
             effort = settings.claudeEffort
             saved = settings
@@ -113,7 +113,7 @@ struct MacClaudeSettingsPane: View {
         restarted = false
         let settings = EngineSettings(claudeModel: trimmedModel, claudeEffort: effort)
         do {
-            try await client.saveEngineSettings(settings)
+            try await client.saveClaudeSettings(settings)
             model = settings.claudeModel
             saved = settings
             restarted = true

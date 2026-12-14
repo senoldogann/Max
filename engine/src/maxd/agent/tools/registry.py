@@ -1,7 +1,7 @@
 """The typed, provider-independent tool definitions."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from maxd.agent.run_context import RunContext
@@ -60,4 +60,9 @@ class ToolRegistry:
         handler = self._handlers.get(name)
         if handler is None:
             return ToolResult("Unknown Max tool.", True)
-        return await handler(run, arguments)
+        result = await handler(run, arguments)
+        # A run that filled a secret redacts it out of every result that
+        # reaches the model, for the rest of the run (task 310): the value
+        # may have leaked into the page the tool just read (its text, its
+        # URL, its title, an error), and the tool itself cannot know.
+        return replace(result, text=run.activity.redact(result.text))

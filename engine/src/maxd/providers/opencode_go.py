@@ -22,6 +22,7 @@ from maxd.providers.base import (
     Done,
     Error,
     McpConnection,
+    ProviderEvent,
     StreamEvent,
     TextDelta,
     ToolCall,
@@ -54,7 +55,7 @@ class OpenCodeGo:
         system_prompt: str,
         mcp: McpConnection | None,
         choice: ModelChoice,
-    ) -> AsyncIterator[StreamEvent]:
+    ) -> AsyncIterator[ProviderEvent]:
         # This provider's model is the configured one; it never takes another
         # from a run, so a schedule's Claude model cannot change it silently.
         del choice

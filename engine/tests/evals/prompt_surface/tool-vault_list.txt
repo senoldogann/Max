@@ -1,0 +1,10 @@
+{
+  "name": "vault_list",
+  "description": "List the saved logins for the site in the run's tab: ref, kind, label, host and username hint only, never a value. Use the ref with fill_secret to fill one.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {},
+    "title": "_NoArguments",
+    "type": "object"
+  }
+}
