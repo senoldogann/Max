@@ -11,7 +11,12 @@ from pathlib import Path
 
 from maxd.model_choice import ModelChoice, choice_arguments
 from maxd.providers.base import ChatMessage
-from maxd.providers.claude_cli.names import MCP_TOKEN_ENV, MCP_WAIT_MS, TOOL_SEARCH_TOOL
+from maxd.providers.claude_cli.names import (
+    DISALLOWED_BUILT_INS,
+    MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
+    TOOL_SEARCH_TOOL,
+)
 
 #: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
 #: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
@@ -44,27 +49,27 @@ def build_command(
     executable: Path,
     system_prompt_file: Path,
     mcp_url: str | None,
-    built_in_tools: Sequence[str],
     choice: ModelChoice,
     stream_json_input: bool = False,
 ) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
     prompt from a private file (never argv, where any local process could read
-    SOUL and MEMORY), only the named built-in tools, no settings from the owner's
+    SOUL and MEMORY), none of the CLI's own working tools, no settings from the owner's
     Claude Code setup, and no saved session. The prompt itself goes to stdin;
     ``stream_json_input`` makes stdin one JSON user message, which a run with
     an attached image or PDF needs (a plain prompt carries text only).
 
-    Print mode denies any tool that is not allowed, so each built-in tool is both made
-    available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
+    Every tool the model acts with is Max's, over MCP: web search included, so its
+    results pass Max's gate and taint hook (task 351), and the CLI's ``WebSearch``
+    is never in ``--tools`` and is denied by ``--disallowedTools`` besides. The only
+    built-in is ``ToolSearch`` (see
+    :data:`TOOL_SEARCH_TOOL`), for a run with Max's MCP tools, so the rarely used
+    definitions stay deferred out of the prompt; it is both made available
+    (``--tools``) and allowed (``--allowedTools``), since print mode denies any tool
+    that is not allowed. A tool-free run gets ``--tools ""``: no tool at all.
     The run's model and effort are flags of their own: an unset one is left to the CLI.
-    A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
-    so the rarely used definitions stay deferred out of the prompt; a tool-free run
-    gets neither it nor any other built-in the caller did not name.
     """
-    tools = list(built_in_tools)
-    if mcp_url is not None and TOOL_SEARCH_TOOL not in tools:
-        tools.append(TOOL_SEARCH_TOOL)
+    tools = [TOOL_SEARCH_TOOL] if mcp_url is not None else []
     command = [
         str(executable),
         "-p",
@@ -81,6 +86,8 @@ def build_command(
         "--setting-sources",
         "",
         "--no-session-persistence",
+        "--disallowedTools",
+        ",".join(DISALLOWED_BUILT_INS),
     ]
     if stream_json_input:
         command.extend(["--input-format", "stream-json"])

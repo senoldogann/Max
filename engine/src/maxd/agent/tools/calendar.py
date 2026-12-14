@@ -101,7 +101,7 @@ class CalendarTools:
         except ValueError as error:
             return ToolResult(str(error), True)
         if refusal := await self._refusal(run, "calendar_events"):
-            return ToolResult(refusal, True)
+            return refusal
         try:
             found = await asyncio.wait_for(
                 asyncio.to_thread(self._reader.events, start, end), READ_TIMEOUT_SECONDS
@@ -118,7 +118,7 @@ class CalendarTools:
         except ValidationError:
             return ToolResult("reminders_list takes no arguments.", True)
         if refusal := await self._refusal(run, "reminders_list"):
-            return ToolResult(refusal, True)
+            return refusal
         try:
             found = await asyncio.wait_for(
                 asyncio.to_thread(self._reader.reminders), READ_TIMEOUT_SECONDS
@@ -133,6 +133,6 @@ class CalendarTools:
             return ToolResult("The Mac's time zone could not be read.", True)
         return ToolResult(_fenced(format_reminders(found, now, zone)), False)
 
-    async def _refusal(self, run: RunContext, tool: str) -> str | None:
+    async def _refusal(self, run: RunContext, tool: str) -> ToolResult | None:
         decision = await self._gate.check(run, tool, ToolTarget("", tool))
-        return decision.refusal("Calendar access denied.")
+        return decision.refused_result("Calendar access denied.")

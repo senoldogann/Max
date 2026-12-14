@@ -558,11 +558,7 @@ class RunLauncher:
         frame: Literal["chat", "scheduled", "hook"] | None = None,
     ) -> RunPlan:
         """A chat or scheduled run; without tool access it gets the tool-free prompt."""
-        base = (
-            TOOL_FREE_BASE_PROMPT
-            if self._access is None
-            else base_system_prompt(self.settings.provider)
-        )
+        base = TOOL_FREE_BASE_PROMPT if self._access is None else base_system_prompt()
         prompt = partial(
             owner_prompt,
             self.settings.data_dir,
@@ -899,10 +895,10 @@ class RunLauncher:
             if note is not None:
                 plan = _with_resume_note(plan, note)
         if skill is not None and isinstance(plan.access, RunToolAccess):
-            # Provider-native search is not an engine-mediated action.
+            # Search is Max's own gated web_search tool (task 351), so a skill run keeps it.
             plan = replace(
                 plan,
-                access=replace(plan.access, web_search=False, private_diagnostics=True),
+                access=replace(plan.access, private_diagnostics=True),
                 keep_tool_digest=False,
             )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")

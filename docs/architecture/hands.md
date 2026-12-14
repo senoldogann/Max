@@ -18,7 +18,7 @@ The design was reviewed by an independent red team on 2026-12-12. Every change b
 A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
-  - every `browser_*` tool, `web_search` and `web_fetch`;
+  - every `browser_*` tool, `web_search`, `web_fetch` and `watch_video` (task 331);
   - `desktop_look` text;
   - `file_read` outside the Max workspace;
   - memory written while the conversation is tainted.
@@ -55,11 +55,15 @@ Until task 320 lands the `run_commands` category, a command outside the allowlis
 **Spawn.** Commands run in `/bin/zsh -c` under `sandbox-exec`, started by a small C helper that calls
 `responsibility_spawnattrs_setdisclaim`. Children therefore never inherit MaxAgent's Accessibility, Screen Recording,
 Automation or folder grants. Without this, an injected `osascript -l JavaScript` could click Allow on Max's own
-approval card.
+approval card. A `safe` command runs in `/bin/zsh -f -c` instead (no startup file but the root-owned
+`/etc/zshenv`) with `PATH` pinned to `/usr/bin:/bin:/usr/sbin:/sbin`, so neither `~/.zshenv` nor a `~/bin/cat`
+earlier on the owner's PATH stands in for the reader the classification allowed (task 589). An allowlisted
+program found only outside those folders (`rg`, `fd`, `jq`, `tree` from Homebrew) then fails as not found;
+called by its full path it is no longer a bare name and asks.
 
 **Process.**
 - stdin is /dev/null and stderr is merged into stdout.
-- Each command gets a new session, and its whole process tree is killed on timeout, cancel or `shell_kill`, `setsid` children included; when a detached descendant cannot be verified dead, the result says so. A background job whose shell exited while a child still runs in its process group counts as running until the group is empty, so poll, the running cap, `shell_kill`, chat delete and shutdown all see it; a synchronous run kills such a child instead of leaving it untracked. A `setsid` or double-forked descendant that still holds stdout also keeps its job live (its output reader never sees EOF) and is reported as a detached descendant that may remain, but once it is orphaned it cannot be named from the process table, so the kill cannot reach it: `shell_kill` then stops reading it and finishes the job, reported, so it frees its running slot. Once a job's shell has been reaped its pid and pgid may be reused by unrelated processes, so a watcher latches the moment the job's group is empty and from then on nothing signals that pgid; after the reap the kill names only members of the job's still-live group, never the old shell's parentage; one that also closed its stdio leaves no witness at all and can outlive the job, the synchronous run and maxd unreported — the sandbox, not the kill, is the boundary for that child. Only the chat that started a background job may poll or kill it, from any later run of that chat; deleting the chat kills its jobs.
+- Each command gets a new session, and its whole process tree is killed on timeout, cancel or `shell_kill`, `setsid` children included; when a detached descendant cannot be verified dead, the result says so. A background job whose shell exited while a child still runs in its process group counts as running until the group is empty, so poll, the running cap, `shell_kill`, chat delete and shutdown all see it; a synchronous run kills such a child instead of leaving it untracked. A `setsid` or double-forked descendant that still holds stdout also keeps its job live (its output reader never sees EOF) and is reported as a detached descendant that may remain, but once it is orphaned it cannot be named from the process table, so the kill cannot reach it: `shell_kill` then stops reading it and finishes the job, reported, so it frees its running slot. Once a job's shell has been reaped its pid and pgid may be reused by unrelated processes, so a watcher latches the moment the job's group is empty and from then on nothing signals that pgid; after the reap the kill names only members of the job's still-live group, never the old shell's parentage; on macOS the timeout, cancel, `shell_kill`, chat delete and shutdown also sweep by responsible pid (task 589): the helper's disclaimed child (the anchor, read with its start time at spawn) is responsible for every descendant however it forks, so a double fork plus `setsid` that closed its stdio is still found, stopped and killed, read through `responsibility_get_pid_responsible_for_pid` and `proc_pidinfo`. The kernel names the anchor only while it lives (once it exits, each orphan names itself), so the sweep runs before the tree kill and holds the anchor stopped until everything it names is killed, then kills it last. Only processes started after the anchor are taken, and once a stranger holds the anchor's pid (another start time) only those started before it, so a reused pid names nobody new. A job whose shell exited before its anchor could be read, a stranger that took the anchor's pid and exited again before the sweep (a full pid wrap inside the job's life), and a descendant left behind once the job's shell (the anchor) has exited, after a clean synchronous exit or in a background job, stay outside the sweep — the sandbox, not the kill, is the boundary for those. Only the chat that started a background job may poll or kill it, from any later run of that chat; deleting the chat kills its jobs.
 - A synchronous run lasts at most about 100 s, which fits inside the 720 s MCP tool timeout after a late approval.
   Longer work is a background job, followed with `shell_poll` and stopped with `shell_kill`.
 - `live()` is re-checked just before the spawn.
@@ -74,14 +78,20 @@ data and masked against known secrets.
 
 **Sandbox profile.** Its builder is pure. It denies:
 - the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
-- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh` and `~/.gnupg`; sealed paths resolve symlinks before the check;
+- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
 - exec of `/usr/bin/security`.
 
 **Classification.**
 - Only a single simple command, with no `$ \ ; | & < >`, newline or glob, from a trimmed allowlist with per-command
-  flag denylists, is `safe` (it runs without asking only in a clean chat, once taint lands). `awk`, `less`, `more`
+  flag denylists, is `safe` (it runs without asking only in a clean chat, once taint lands). A long flag is denied
+  by any prefix of a denied one, as `getopt_long` resolves abbreviations (`sort --out=v`, `file --comp m`); a
+  command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
+  reading options at their first positional, so every later word — a dash word included — is the output file
+  (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
+  parses them (`xxd -ps in out` writes `out`); and `mdls -plist`/`-p` writes a file, so any `mdls -p…` word asks
+  (task 589, review-531-r1). `awk`, `less`, `more`
   and `printenv` are not on the list. The approval card shows the command exactly as written, newlines and tabs
   as visible markers, scrollable and never truncated, and the audit row stores it whole.
 - Everything else is `run_commands`. A line carries the union of its segments' kinds, so `rm x; python3 evil.py` is `delete` and `run_commands` at once: one kind's Allow cannot wave another through, and a Block on any kind in the union blocks the line.
