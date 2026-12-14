@@ -121,6 +121,24 @@ final class DecodeFixturesTests: XCTestCase {
         }
     }
 
+    // The baseline MaxKit predates Teach. Its phase is closed in the current client.
+    private struct BrowserTeachStateMirror: Decodable {
+        enum Phase: String, Decodable {
+            case recording, review, unsupported
+        }
+
+        let phase: Phase?
+        let lessonID: String?
+        let steps: Int
+        let issue: String?
+        let review: [String]
+
+        enum CodingKeys: String, CodingKey {
+            case phase, steps, issue, review
+            case lessonID = "lesson_id"
+        }
+    }
+
     private struct SchedulerHoldMirror: Decodable {
         let paused: Bool
         let updatedAt: String?
@@ -288,6 +306,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "EngineSettingsSaved":
             _ = try decoder.decode(EngineSettingsSavedMirror.self, from: data)
         case "SchedulerHold": _ = try decoder.decode(SchedulerHoldMirror.self, from: data)
+        case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }
