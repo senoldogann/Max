@@ -28,6 +28,7 @@ extension ChatScreen {
                 // A second tap while the stop is in flight is ignored by the session.
                 onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
                 dictation: session.dictation.state,
+                coveredByDrawer: isBehindDrawer,
                 focusRequested: session.isComposerFocusRequested,
                 onFocused: { session.composerFocusHandled() },
                 isFocused: $composerFocused
@@ -46,6 +47,13 @@ extension ChatScreen {
         .task(id: showsLiveBrowserCard(session.transcript)) {
             if showsLiveBrowserCard(session.transcript) {
                 _ = await session.makeLiveBrowserModel()
+            }
+        }
+        // The live view's controls act on the run this chat follows;
+        // keep the shared model naming it as runs start and end.
+        .task(id: session.runningRunID) {
+            if let model = session.liveBrowserModel {
+                session.syncLiveControl(to: model)
             }
         }
         .sheet(isPresented: $showingBrowserSheet) {

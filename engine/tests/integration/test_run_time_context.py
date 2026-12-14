@@ -81,7 +81,7 @@ def test_chat_and_scheduled_runs_carry_their_zones(
     async def scenario() -> str:
         launcher = _launcher(settings, provider)
         conversation = chat.create_conversation("Time")
-        assert launcher.interactive(conversation.id, "What day is it?", None) is not None
+        assert launcher.interactive(conversation.id, "What day is it?", None, ()) is not None
         await asyncio.gather(*launcher.tasks)
         schedule = ScheduleStore(settings.database_path).create(
             ScheduleSpec(
@@ -152,7 +152,7 @@ def test_an_unreadable_zone_fails_the_run_with_its_reason(
     async def scenario() -> str:
         launcher = _launcher(settings, provider)
         conversation = ConversationStore(settings.database_path).create_conversation("Time")
-        run_id = launcher.interactive(conversation.id, "What day is it?", None)
+        run_id = launcher.interactive(conversation.id, "What day is it?", None, ())
         assert run_id is not None
         await asyncio.gather(*launcher.tasks)
         await launcher.close()

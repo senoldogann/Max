@@ -77,8 +77,8 @@ public enum ConnectionAttemptOutcome: Equatable, Sendable {
     /// maxd answered 401: it is up, but this token is no longer accepted.
     case tokenRejected
     /// maxd answered 426: it no longer speaks this build's API version,
-    /// so this app must update.
-    case updateNeeded
+    /// so the side it names must update.
+    case updateNeeded(UpdateSide)
     /// The Mac's address did not resolve: Tailscale is off on this
     /// iPhone. Unlike a plain connection error, this state names the
     /// switch to turn on, and still offers Try again.
@@ -118,8 +118,8 @@ public func resolveConnectionAttempt(
         return .openOffline
     case .tokenRejected:
         return .unavailableTokenRejected
-    case .updateNeeded:
-        return .unavailableUpdateNeeded(.app)
+    case .updateNeeded(let side):
+        return .unavailableUpdateNeeded(side)
     case .tailnetUnreachable:
         return .unavailableTailnet
     case .httpError(let statusCode):
@@ -177,14 +177,18 @@ public func connectionAttemptOutcome(for error: Error) -> ConnectionAttemptOutco
     }
     if let clientError = error as? MaxClientError {
         switch clientError {
-        case .updateNeeded:
-            return .updateNeeded
-        case .http(let statusCode, _):
+        case .updateNeeded(let body):
+            return .updateNeeded(
+                updateNeededSide(body: body, client: .current)
+            )
+        case .http(let statusCode, let body):
             if statusCode == 401 {
                 return .tokenRejected
             }
             if statusCode == 426 {
-                return .updateNeeded
+                return .updateNeeded(
+                    updateNeededSide(body: body, client: .current)
+                )
             }
             return .httpError(statusCode: statusCode)
         default:

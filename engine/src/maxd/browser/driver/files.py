@@ -16,10 +16,11 @@ from contextlib import suppress
 from pathlib import Path
 from typing import cast
 
-from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Page
+from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
+from maxd.browser.driver.drop import PageDrops
 from maxd.browser.driver.files_logic import (
     chooser_notice,
     clip_to_viewport,
@@ -32,13 +33,14 @@ from maxd.browser.driver.files_logic import (
     too_large_notice,
     unique_name,
 )
-from maxd.browser.driver.inputs import FileInputs, InputFrame
+from maxd.browser.driver.inputs import FileInputCheck, FileInputs, InputFrame
 from maxd.browser.driver.types import (
     BrowserConfig,
     BrowserDriverError,
     ElementRef,
     UploadRefusal,
 )
+from maxd.browser.labels import REMOVE_OVERLAY_SCRIPT, RefMark, overlay_script
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -76,6 +78,7 @@ class RunFiles:
         self._max_bytes = config.max_download_bytes
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
+        self._drops = PageDrops(config.action_timeout_ms)
         self._note = note
         self._saving: dict[str, dict[asyncio.Task[None], str]] = {}
         self._started: dict[str, int] = {}
@@ -180,6 +183,7 @@ class RunFiles:
         files: list[FilePayload],
         page: Page,
         refusal: UploadRefusal,
+        detached: bool = False,
     ) -> None:
         """Give ``files`` to the chooser, if still the run's and on its current tab.
 
@@ -189,11 +193,32 @@ class RunFiles:
         if self._choosers.get(run_id) is not chooser or chooser.page is not page:
             raise BrowserDriverError("the file chooser is gone; open it again")
         del self._choosers[run_id]
-        await self._inputs.answer_chooser(chooser, files, refusal)
+        await self._inputs.answer_chooser(chooser, files, refusal, detached)
 
-    async def screenshot(self, page: Page) -> bytes:
-        """A PNG of the page's viewport, as the owner would see the tab."""
-        return await page.screenshot(type="png", timeout=self._timeout_ms)
+    async def screenshot(self, page: Page, marks: tuple[RefMark, ...] = ()) -> bytes:
+        """A PNG of the page's viewport, carrying the snapshot's ref marks (task 559).
+
+        The badges are a page overlay drawn for the shot and removed right
+        after, on every path, so the page the owner sees is left as it was.
+        """
+        if not marks:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        await page.evaluate(overlay_script(marks))
+        try:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        finally:
+            with suppress(PlaywrightError):
+                await page.evaluate(REMOVE_OVERLAY_SCRIPT)
+
+    async def screenshot_masked(self, page: Page, mask: list[Locator]) -> bytes:
+        """A PNG of the page's viewport with the secret fields covered.
+
+        ``mask`` covers the secret fields (task 310): a masked shot
+        never shows a filled value, even one the page rendered. The
+        mask is required, never optional: an unmasked shot of a run
+        with a registered secret is a different call, not a default.
+        """
+        return await page.screenshot(type="png", timeout=self._timeout_ms, mask=mask)
 
     async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
         """A PNG of one element of the latest view, clipped to the viewport (task 327).
@@ -246,8 +271,8 @@ class RunFiles:
         """The URL of ``handle``'s frame now (see inputs.py)."""
         return await self._inputs.handle_frame_url(handle)
 
-    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> bool:
-        """Refuse unless ``handle`` is a file input; return its ``multiple``."""
+    async def check_file_input(self, handle: ElementHandle, ref: str | None) -> FileInputCheck:
+        """Refuse unless ``handle`` is a file input; return the check."""
         return await self._inputs.check_file_input(handle, ref)
 
     async def dispose_handle(self, handle: ElementHandle) -> None:
@@ -263,6 +288,12 @@ class RunFiles:
     ) -> None:
         """Give ``files`` straight to the captured file input (see inputs.py)."""
         await self._inputs.fill_file_input(handle, files, refusal)
+
+    async def drop_files(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
+        """Drop ``files`` on the captured drop zone (task 504, see drop.py)."""
+        await self._drops.give(handle, files, refusal)
 
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""

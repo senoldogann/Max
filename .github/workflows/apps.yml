@@ -33,7 +33,7 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
-        run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ engine/openapi.json .github/workflows/apps.yml .github/scripts/
+        run: .github/scripts/changed.sh "$BASE" apps apps/ assets/brand/ engine/src/maxd/api/ engine/src/maxd/store/ engine/openapi.json engine/scripts/ .github/workflows/apps.yml .github/scripts/
 
   maxkit:
     name: MaxKit tests
@@ -306,3 +306,98 @@ jobs:
           path: ${{ runner.temp }}/max-ui-artifacts
           if-no-files-found: warn
           retention-days: 7
+
+  # Decode fixtures: this engine's responses decoded by the baseline
+  # tag's MaxKit (the owner's common pairing, checked first), then
+  # the baseline engine's responses decoded by this MaxKit. Both
+  # pairings are active only while the baseline speaks the same API
+  # version; a mismatched baseline checks the update-needed
+  # behaviour instead, because that pairing is refused by design.
+  decode-fixtures:
+    name: decode fixtures (app and engine pairs)
+    needs: changes
+    if: needs.changes.outputs.apps == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.13"
+
+      - name: Name the baseline pairing
+        id: pairing
+        run: |
+          PYTHONPATH=engine/tests:engine/src uv run --quiet --project engine python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          from pathlib import Path
+
+          from support.api_compat_baseline import baseline, newest_stable_tag
+
+          tag = newest_stable_tag()
+          _schema, baseline_api = baseline(tag)
+          head_api = json.loads(Path("engine/openapi.json").read_text())["info"][
+              "x-max-api-version"
+          ]
+          print(f"tag={tag}")
+          print(f"baseline_api={baseline_api}")
+          print(f"head_api={head_api}")
+          print(f"same_api={'true' if baseline_api == head_api else 'false'}")
+          PY
+
+      - name: Capture this engine's fixtures
+        if: steps.pairing.outputs.same_api == 'true'
+        run: >
+          uv run --project engine python engine/scripts/capture_decode_fixtures.py
+          --engine-dir engine --out "$RUNNER_TEMP/head-fixtures"
+          --expect-api "${{ steps.pairing.outputs.head_api }}"
+
+      - name: Old app with new engine
+        if: steps.pairing.outputs.same_api == 'true'
+        env:
+          MAX_DECODE_FIXTURES_DIR: ${{ runner.temp }}/head-fixtures
+          MAX_DECODE_FIXTURES_REQUIRED: "1"
+        run: |
+          git worktree add "$RUNNER_TEMP/baseline" "${{ steps.pairing.outputs.tag }}"
+          cp apps/MaxKit/Tests/MaxKitTests/DecodeFixturesTests.swift \
+            "$RUNNER_TEMP/baseline/apps/MaxKit/Tests/MaxKitTests/"
+          cd "$RUNNER_TEMP/baseline/apps/MaxKit"
+          swift test --build-system swiftbuild --filter DecodeFixturesTests
+
+      - name: Capture the baseline engine's fixtures
+        if: steps.pairing.outputs.same_api == 'true'
+        run: |
+          # The capture and the seed scripts it runs come from this
+          # checkout: a baseline tag may predate them. Port 8770: a tag
+          # may predate MAX_PORT and always bind the default port.
+          cp engine/scripts/capture_decode_fixtures.py \
+            engine/scripts/decode_fixture_*.py \
+            engine/scripts/seed_upgrade_data.py \
+            engine/scripts/upgrade_*.py \
+            "$RUNNER_TEMP/baseline/engine/scripts/"
+          uv run --project "$RUNNER_TEMP/baseline/engine" python \
+            "$RUNNER_TEMP/baseline/engine/scripts/capture_decode_fixtures.py" \
+            --engine-dir "$RUNNER_TEMP/baseline/engine" \
+            --out "$RUNNER_TEMP/baseline-fixtures" \
+            --expect-api "${{ steps.pairing.outputs.baseline_api }}" \
+            --port 8770 --tailnet-port 18773
+
+      - name: New app with old engine
+        if: steps.pairing.outputs.same_api == 'true'
+        working-directory: apps/MaxKit
+        env:
+          MAX_DECODE_FIXTURES_DIR: ${{ runner.temp }}/baseline-fixtures
+          MAX_DECODE_FIXTURES_REQUIRED: "1"
+        run: swift test --build-system swiftbuild --filter DecodeFixturesTests
+
+      - name: Mismatched baseline checks update-needed only
+        if: steps.pairing.outputs.same_api != 'true'
+        working-directory: apps/MaxKit
+        run: >
+          swift test --build-system swiftbuild
+          --filter DecodeFixturesTests/testAMismatchedPairingAsksForTheRightUpdate

@@ -46,11 +46,14 @@ def build_command(
     mcp_url: str | None,
     built_in_tools: Sequence[str],
     choice: ModelChoice,
+    stream_json_input: bool = False,
 ) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
     prompt from a private file (never argv, where any local process could read
     SOUL and MEMORY), only the named built-in tools, no settings from the owner's
-    Claude Code setup, and no saved session. The prompt itself goes to stdin.
+    Claude Code setup, and no saved session. The prompt itself goes to stdin;
+    ``stream_json_input`` makes stdin one JSON user message, which a run with
+    an attached image or PDF needs (a plain prompt carries text only).
 
     Print mode denies any tool that is not allowed, so each built-in tool is both made
     available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
@@ -79,6 +82,8 @@ def build_command(
         "",
         "--no-session-persistence",
     ]
+    if stream_json_input:
+        command.extend(["--input-format", "stream-json"])
     allowed: list[str] = list(tools)
     if mcp_url is not None:
         config = {

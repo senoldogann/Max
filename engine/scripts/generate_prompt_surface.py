@@ -28,7 +28,8 @@ def main() -> None:
     if sent > SURFACE_CEILING_CHARS:
         raise SystemExit(
             f"one run sends {sent} characters of prompt and tools, over the ceiling "
-            f"of {SURFACE_CEILING_CHARS}; nothing was written"
+            f"of {SURFACE_CEILING_CHARS}; shorten a prompt or tool description, or add "
+            "a file under engine/surface-budget/ in a PR that says why; nothing was written"
         )
     files = current_surface_files()
     write_surface(ENGINE / SURFACE_DIR, files)

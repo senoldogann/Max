@@ -26,9 +26,8 @@ def _version(connection: sqlite3.Connection) -> int:
 def test_migration_12_on_an_empty_store(tmp_path: Path) -> None:
     path = tmp_path / "maxd.sqlite3"
     db.initialize_database(path)
-    assert len(migrations.MIGRATIONS) == 25
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 25
+        assert _version(connection) == len(migrations.MIGRATIONS)
     policy = PolicyStore(path).read()
     assert policy.revision == 1
     assert [row.category for row in policy.categories] == list(CATEGORIES)
@@ -64,7 +63,7 @@ def test_migration_12_on_a_populated_v11_store(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 25
+        assert _version(connection) == len(migrations.MIGRATIONS)
         assert connection.execute("SELECT title FROM conversations").fetchone() == ("Keep me",)
         columns = [row[1] for row in connection.execute("PRAGMA table_info(approvals)")]
         assert "categories_json" in columns
@@ -79,7 +78,7 @@ def test_migration_14_on_an_empty_store(tmp_path: Path) -> None:
     path = tmp_path / "maxd.sqlite3"
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 25
+        assert _version(connection) == len(migrations.MIGRATIONS)
         columns = {row[1] for row in connection.execute("PRAGMA table_info(devices)")}
         assert "proof_public_key" in columns
         challenge_columns = {
@@ -118,7 +117,7 @@ def test_migration_14_on_a_populated_v13_store(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 25
+        assert _version(connection) == len(migrations.MIGRATIONS)
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         assert connection.execute(
             "SELECT id, proof_public_key FROM devices ORDER BY id"
@@ -199,7 +198,7 @@ def test_migration_13_on_a_populated_v12_store(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
     with sqlite3.connect(path) as connection:
-        assert _version(connection) == 25
+        assert _version(connection) == len(migrations.MIGRATIONS)
         assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
         stored = connection.execute(
             "SELECT id, run_id, category, categories_json, status, created_at,"

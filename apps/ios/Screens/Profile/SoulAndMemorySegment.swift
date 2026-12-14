@@ -9,6 +9,7 @@ import MaxKit
 /// updates the card behind them.
 struct SoulAndMemorySegment: View {
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var soul: MemoryDocumentSession
     @State private var memory: MemoryDocumentSession
     @State private var viewing: MemoryDocumentSession?
@@ -44,6 +45,15 @@ struct SoulAndMemorySegment: View {
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .task { await loadBoth() }
+        .onChange(of: scenePhase) { _, phase in
+            // A run may have changed SOUL.md while Max was away, which
+            // is what the soul_changed push announced: reload it when
+            // the app becomes active, unless a draft is being edited,
+            // whose text a load would replace.
+            if phase == .active, !soul.editing {
+                Task { await soul.load() }
+            }
+        }
         .sheet(item: $viewing) { session in
             MemoryDocumentEditor(session: session) { viewing = nil }
                 .background(MaxTheme.ColorToken.background.color)

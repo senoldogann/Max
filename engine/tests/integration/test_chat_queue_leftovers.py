@@ -58,7 +58,7 @@ def _status(settings: Settings, run_id: str) -> str:
 
 def _queued(settings: Settings, conversation_id: str, text: str) -> str:
     run_id = accept_chat_message(
-        settings.database_path, conversation_id, text, settings.provider, None
+        settings.database_path, conversation_id, text, settings.provider, None, ()
     )
     assert run_id is not None
     return run_id
@@ -129,10 +129,12 @@ def test_a_failed_start_that_cannot_be_ended_is_logged_once_with_its_run_id(
     asyncio.run(scenario())
 
 
-def test_a_waiting_chats_error_in_stop_all_still_drains_before_the_retry(
+def test_a_waiting_chats_error_in_stop_all_still_skips_the_waiting_slot(
     tmp_path: Path, monkeypatch: MonkeyPatch
 ) -> None:
-    """Task 471 item 2: the drain runs whatever the chat part did."""
+    """Task 471 item 2, task 421: stop everything records the waiting
+    slot as skipped whatever the chat part of its resume did, and
+    starts nothing as a side effect of stopping."""
 
     async def scenario() -> None:
         settings = stop_settings(tmp_path)
@@ -164,16 +166,19 @@ def test_a_waiting_chats_error_in_stop_all_still_drains_before_the_retry(
             waiting = FlakyWaiting(monkeypatch, frozenset({1}))
             in_flight = [run.id for run in RunStore(settings.database_path).list_in_flight()]
             # Stop everything ends the scheduled run while the queue is
-            # paused, so only its resume can drain the waiting slot; the
-            # waiting-chats read of that resume fails once.
+            # paused; the waiting-chats read of its resume fails once.
             stopped = await launcher.stop_all()
             assert stopped == in_flight
             assert waiting.calls == 1
-            # The drain already launched the waiting slot, before the
-            # resume retry is fired: its run row exists and it finishes.
-            launched = [run.id for run in RunStore(settings.database_path).list_in_flight()]
-            assert len(launched) == 1 and launched[0] not in in_flight
-            await asyncio.wait_for(provider.completed("scheduled two").wait(), HANG_GUARD_SECONDS)
+            # The waiting slot was recorded as skipped, not launched:
+            # nothing is in flight and its slot is consumed, while the
+            # schedule itself stays on.
+            assert RunStore(settings.database_path).list_in_flight() == []
+            assert provider.prompts == ["scheduled one"]
+            skipped = schedules.get(two.id)
+            assert skipped is not None
+            assert skipped.enabled
+            assert skipped.last_slot == due
             timers.fire_all()
             assert waiting.calls == 2
             await asyncio.gather(*launcher.tasks, return_exceptions=True)

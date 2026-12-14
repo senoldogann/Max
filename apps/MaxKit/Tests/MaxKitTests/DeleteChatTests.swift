@@ -16,7 +16,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, .deleted)
         XCTAssertNil(list.failure)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer"])
         XCTAssertTrue(DeleteEngine.requests.contains("DELETE /v1/conversations/c-old"))
@@ -30,7 +30,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertTrue(deleted)
+        XCTAssertEqual(deleted, .deleted)
         XCTAssertNil(list.failure)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer"])
     }
@@ -42,7 +42,7 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertFalse(deleted)
+        XCTAssertEqual(deleted, .kept)
         XCTAssertEqual(list.failure, workingChatDeleteRefusal())
         XCTAssertNotEqual(list.failure, #"{"detail":"busy"}"#)
         XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
@@ -58,7 +58,9 @@ final class DeleteChatTests: XCTestCase {
 
         let deleted = await list.delete(id: "c-old")
 
-        XCTAssertFalse(deleted)
+        // No answer came: maxd may have deleted the chat after all, so the
+        // root keeps its own-delete mark (task 379, item 3).
+        XCTAssertEqual(deleted, .unknown)
         XCTAssertEqual(list.failure, ownerFacingText(for: .deviceOffline))
         XCTAssertEqual(list.rows.map(\.id), ["c-newer", "c-old"])
     }

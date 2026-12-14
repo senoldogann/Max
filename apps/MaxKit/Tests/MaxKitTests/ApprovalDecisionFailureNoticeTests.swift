@@ -11,9 +11,9 @@ final class ApprovalDecisionFailureNoticeTests: XCTestCase {
     func testA500PostsTheOpenMaxNotice() {
         let error = MaxClientError.http(statusCode: 500, body: "engine words")
         XCTAssertEqual(
-            approvalDecisionFailureOutcome(for: error), .postNotice(.openApprovals)
+            approvalDecisionFailureOutcome(for: error), .postNotice(.couldNotSend)
         )
-        XCTAssertEqual(approvalDecisionFailureNotice(for: error), .openApprovals)
+        XCTAssertEqual(approvalDecisionFailureNotice(for: error), .couldNotSend)
     }
 
     func testA409PostsNoNotice() {
@@ -53,7 +53,9 @@ final class ApprovalDecisionFailureNoticeTests: XCTestCase {
             XCTAssertEqual(
                 approvalDecisionFailureOutcome(for: error), .queueForReconnect
             )
-            XCTAssertNil(approvalDecisionFailureNotice(for: error))
+            // The shared notice builder still answers couldNotSend,
+            // which is what the iPhone posts; the Mac queues instead.
+            XCTAssertEqual(approvalDecisionFailureNotice(for: error), .couldNotSend)
         }
         XCTAssertEqual(
             approvalDecisionFailureOutcome(for: URLError(.cannotConnectToHost)),
@@ -85,32 +87,31 @@ final class ApprovalDecisionFailureNoticeTests: XCTestCase {
             MaxClientError.decodingFailed(detail: "bad", codingPath: "", typeName: ""),
         ] {
             XCTAssertEqual(
-                approvalDecisionFailureNotice(for: error), .openApprovals,
+                approvalDecisionFailureNotice(for: error), .couldNotSend,
                 "\(error) should post the open-Max notice"
             )
         }
     }
 
     func testTheNoticeWordsNameTheAnswerAndWhereToGo() {
-        let notice = ApprovalDecisionFailureNotice.openApprovals
+        let notice = ApprovalDecisionFailureNotice.couldNotSend
         XCTAssertEqual(
-            notice.title(allow: true),
-            String(localized: "Couldn’t allow", bundle: .module)
+            notice.title(locale: .current),
+            String(localized: "Your answer didn’t reach Max", bundle: .module)
         )
         XCTAssertEqual(
-            notice.title(allow: false),
-            String(localized: "Couldn’t deny", bundle: .module)
+            notice.body(locale: .current),
+            String(
+                localized: "Max couldn’t send your answer. Open Max to answer.",
+                bundle: .module
+            )
         )
         XCTAssertEqual(
-            notice.body,
-            String(localized: "Open Max to answer this request.", bundle: .module)
-        )
-        XCTAssertEqual(
-            ApprovalDecisionFailureNotice.updateNeeded(side: .app).body,
+            ApprovalDecisionFailureNotice.updateNeeded(side: .app).body(locale: .current),
             updateNeededMessage(side: .app)
         )
         XCTAssertEqual(
-            ApprovalDecisionFailureNotice.updateNeeded(side: .mac).body,
+            ApprovalDecisionFailureNotice.updateNeeded(side: .mac).body(locale: .current),
             updateNeededMessage(side: .mac)
         )
     }
