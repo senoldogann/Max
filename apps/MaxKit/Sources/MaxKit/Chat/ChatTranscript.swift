@@ -234,7 +234,9 @@ public func applying(
                 to: next.recoverySteps
             )
         }
-    case .usage:
+    case .usage, .toolStep:
+        // Token counts and the step account change nothing on screen;
+        // the tool itself already showed through its tool call.
         break
     case .approvalRequested(let request):
         next = requestingApproval(request, in: next)

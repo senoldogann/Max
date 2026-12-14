@@ -88,11 +88,14 @@ extension ChatSession {
             await pollChangeOnce()
         } catch {
             if let clientError = error as? MaxClientError,
-                case .updateNeeded = clientError
+                case .updateNeeded(let body) = clientError
             {
                 consecutiveFailures = 0
                 await applyConnectionSignal(
-                    .updateNeeded(.app), error: error, saveCache: true
+                    .updateNeeded(
+                        updateNeededSide(body: body, client: .current)
+                    ),
+                    error: error, saveCache: true
                 )
             } else if let clientError = error as? MaxClientError,
                 case .http(let statusCode, _) = clientError,
@@ -154,8 +157,8 @@ extension ChatSession {
             isConnected = false
             isReadOnly = true
             cacheSavedAt = .now
-            // The sentence names the side to update; a 426's own words
-            // only ever name this app, which is wrong for an old engine.
+            // The sentence names the side to update, from the version
+            // comparison or the 426 body that brought the signal.
             lastConnectionError = updateNeededMessage(side: side)
             lastUnreachableReason = nil
             if saveCache {
@@ -271,8 +274,8 @@ extension ChatSession {
         case .unauthorized:
             await applyConnectionSignal(.unauthorized, error: error, saveCache: true)
             return .abandoned
-        case .updateNeeded:
-            await applyConnectionSignal(.updateNeeded(.app), error: error, saveCache: true)
+        case .updateNeeded(let side):
+            await applyConnectionSignal(.updateNeeded(side), error: error, saveCache: true)
             return .abandoned
         case .persistent:
             let failures = countingReloadFailure(reloadFailures, conversationID: id)

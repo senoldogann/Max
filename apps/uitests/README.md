@@ -245,11 +245,12 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, which
   pins the mode for that launch over the stored settings, and reaches the
   composer. It does not screenshot-verify the palette.
-- `testInspectorToggleStaysAtTheTrailingEdge` — the panel toggle
+- `testInspectorToggleStaysAtTheTrailingEdge` — the floating panel toggle
   (`inspector-show` / `inspector-hide`) sits right of the window's midpoint
-  with the panel closed and open, and the panel opens and closes through it
-  (task 534). The Settings flows below open the window from the sidebar's
-  pinned Settings row (`sidebar-settings`, `E2EHarness.openSettings`).
+  with the panel closed and open, the panel opens and closes through it,
+  and the one Settings entry (`rail-settings`) sits at the foot of the
+  rail (task 534). The Settings flows below open the window from that
+  rail icon (`E2EHarness.openSettings`).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line

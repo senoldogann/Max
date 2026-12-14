@@ -9090,6 +9090,38 @@
           }
         }
       }
+    },
+    "Your answer didn’t reach Max" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your answer didn’t reach Max"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtın Max’e ulaşmadı"
+          }
+        }
+      }
+    },
+    "Max couldn’t send your answer. Open Max to answer." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t send your answer. Open Max to answer."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtın gönderilemedi. Yanıtlamak için Max’i aç."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

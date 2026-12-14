@@ -768,6 +768,9 @@
                       "$ref": "#/components/schemas/ApprovalResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/ToolStepEventOut"
+                    },
+                    {
                       "$ref": "#/components/schemas/SecretRequestedEvent"
                     },
                     {
@@ -787,6 +790,7 @@
                       "error": "#/components/schemas/ErrorEvent",
                       "approval_requested": "#/components/schemas/ApprovalRequestedEvent",
                       "approval_resolved": "#/components/schemas/ApprovalResolvedEvent",
+                      "tool_step": "#/components/schemas/ToolStepEventOut",
                       "secret_requested": "#/components/schemas/SecretRequestedEvent",
                       "secret_resolved": "#/components/schemas/SecretResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
@@ -6020,6 +6024,202 @@
         ],
         "title": "ToolCallEvent",
         "description": "A request from the model to call a tool.\n\n``id`` is the provider's call id; the tool result must echo it back.\nStored events omit ``arguments_json`` when there are none, so it has a\ndefault; the wire always carries it (``null`` when absent), so the\npublished schema marks it required."
+      },
+      "ToolStepCountsEvent": {
+        "properties": {
+          "results": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tabs"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "ToolStepCountsEvent",
+        "description": "How much a step touched, where the call itself said so."
+      },
+      "ToolStepEventOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "tool_step",
+            "title": "Type"
+          },
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ToolStepKind"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ToolStepOutcome"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolStepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ToolStepCountsEvent"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "call_id",
+          "agent",
+          "depth",
+          "kind",
+          "tool",
+          "target",
+          "outcome",
+          "reason",
+          "counts",
+          "started_at",
+          "duration_ms"
+        ],
+        "title": "ToolStepEventOut",
+        "description": "One tool call a run made, as an account plus technical details.\n\n``target`` names a site's host, an app or a file, never content: no\ntyped value, query or page text rides in a step. ``kind``,\n``outcome`` and ``reason`` are closed sets the apps read openly, so\na newer engine's value decodes as unknown there; an older app skips\nthe whole event type, which is how this member joins the union\nwithout an API version bump."
+      },
+      "ToolStepKind": {
+        "type": "string",
+        "enum": [
+          "page_open",
+          "page_read",
+          "page_act",
+          "page_search",
+          "web_search",
+          "web_fetch",
+          "app_open",
+          "app_read",
+          "app_act",
+          "calendar_read",
+          "calendar_write",
+          "reminder_write",
+          "memory_search",
+          "memory_write",
+          "soul_write",
+          "identity_write",
+          "goal_read",
+          "goal_write",
+          "schedule_read",
+          "schedule_write",
+          "file_read",
+          "file_write",
+          "file_move",
+          "file_trash",
+          "command_run",
+          "approval_ask",
+          "subagent_start"
+        ]
+      },
+      "ToolStepOutcome": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "failed",
+          "denied",
+          "timed_out",
+          "stopped",
+          "unknown"
+        ]
+      },
+      "ToolStepReason": {
+        "type": "string",
+        "enum": [
+          "owner_denied",
+          "approval_expired",
+          "already_asking",
+          "policy_blocked",
+          "policy_unreadable",
+          "hard_denied",
+          "owner_control",
+          "run_ended",
+          "cancelled",
+          "tool_error"
+        ]
       },
       "UsageEvent": {
         "properties": {
