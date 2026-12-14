@@ -25,7 +25,7 @@ _PRIVATE_INPUT = "private-fixture-value"
 
 
 def _fake_run(tmp_path: Path, script: str) -> list[ProviderEvent]:
-    connection = McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True)
+    connection = McpConnection("http://127.0.0.1:8770/mcp", _TOKEN)
     return _fake_run_with(tmp_path, script, connection)
 
 
@@ -139,18 +139,16 @@ exit 3
 @pytest.mark.parametrize(
     ("connection", "tools"),
     [
-        (
-            McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True),
-            "WebSearch,ToolSearch",
-        ),
-        # A run with Max's tools but no web search still gets ToolSearch, so its
+        # Search is Max's own web_search over MCP (task 351): no run is handed the
+        # CLI's WebSearch. A run with Max's tools gets ToolSearch alone, so its
         # rarely used definitions stay deferred (task 343).
-        (McpConnection("http://127.0.0.1:8770/memory-mcp", _TOKEN, web_search=False), "ToolSearch"),
+        (McpConnection("http://127.0.0.1:8770/mcp", _TOKEN), "ToolSearch"),
+        (McpConnection("http://127.0.0.1:8770/memory-mcp", _TOKEN), "ToolSearch"),
         (None, ""),
     ],
     ids=["chat", "memory-tidy", "text-job"],
 )
-def test_only_runs_whose_access_allows_it_can_search_the_web(
+def test_no_run_is_offered_the_clis_own_web_search(
     tmp_path: Path, connection: McpConnection | None, tools: str
 ) -> None:
     [event] = _fake_run_with(tmp_path, _PRINT_TOOLS, connection)

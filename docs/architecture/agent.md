@@ -10,14 +10,18 @@
   waits). An interrupted or malformed tool batch is not replayed. Tool schemas are defined
   once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
-  The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
-  searches use it instead of a search engine in Max's browser, and its call reaches the run events as
-  `web_search` (a "searched the web" step). Opening pages, clicking and signing in stay on Max's browser tools;
-  `WebFetch` and every other built-in stay off. The memory tidy run and tool-free text jobs get no web search,
-  and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
-  Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
-  The base prompt follows the provider: a provider without its own search keeps searching in the browser.
-  Go has no built-in search or browser tools; it may only read a public page with `web_fetch`.
+  Web search is Max's own `web_search` tool (task 351), served on the same endpoint as every other tool, so it
+  passes the approval gate as web browsing (Block refuses it, Ask asks, a Block set mid-run refuses the next
+  search) and its results go in the `web_content` fence. The backend is an adapter with one implementation,
+  DuckDuckGo's lite page (no key), read through the same `WebFetcher` network rules as `web_fetch`. Before the
+  tool returns results it awaits the run's `UntrustedContentHook` (`agent/tools/untrusted.py`), the one place
+  conversation taint marks a search: the mark is set before the model can read the results, and a hook that
+  fails withholds them. The daemon wires the conversation taint mark (`agent/tools/taint.py`), on top of the
+  registry wrapper that marks every untrusted tool before its handler runs. The CLI's own
+  `WebSearch`, `WebFetch` and every other built-in stay off: `--tools` carries only `ToolSearch` (a run with
+  Max's tools) or nothing. The memory tidy run's endpoint does not serve `web_search`, and tool-free text jobs
+  get no tools. Every provider gets the same base prompt and the same tool; Go has no browser tools, only
+  `web_search` and `web_fetch` for public reads.
 - **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
   `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
   only where an allowlisted extractor can name one without content (a site's host with port and userinfo
@@ -25,9 +29,8 @@
   its folder), a closed outcome and reason, counts the arguments carry, and timing. Typed values, queries
   and page text never enter a step; `browser_act`, `desktop_act` and memory queries name no target. Cards
   (the secret card included) and a question are part of the answer and record no step. An approval wait is its own `approval_ask`
-  step with the decision as its outcome, recorded before the call it gated. The CLI's own `WebSearch`
-  never reaches the MCP server, so its step is built from the stream's tool call with outcome `unknown`
-  and no duration. Steps ride the run-event stream like every other event: an older app skips the unknown
+  step with the decision as its outcome, recorded before the call it gated. `web_search` records its step
+  like any other tool, never its query. Steps ride the run-event stream like every other event: an older app skips the unknown
   type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
   proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
@@ -87,6 +90,23 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **`watch_video` (task 331):** a video's captions as `[m:ss] text` lines, through the same public-only fetch,
+  gate category (web browsing) and `web_content` fence as `web_fetch`. A YouTube address is read through the
+  watch page's caption tracks (timedtext, asked for as WebVTT), preferring the asked language and a written
+  track over an automatic one; any other address through its `<track kind="captions|subtitles">` files, or as
+  a WebVTT file itself. A video with no captions answers that it has none: nothing is guessed from the title,
+  and the video or its sound is never downloaded. Its result is untrusted text, so it is a taint source
+  (`maxd.agent.taint.TOOL_TRUST`); a drawing from `generate_image` is the run's own and does not taint.
+- **`generate_image` (task 331):** drawn mode only. The model writes SVG or an HTML page that draws on a
+  canvas; Max renders it to PNG in a headless browser started for that one drawing (the engine's own
+  Playwright channel, a fresh temporary profile, never Max's): the context is offline and aborts every
+  request, a content-security policy is the document's first element, the page is `about:blank` (no `file:`
+  reads), and WebRTC cannot connect directly. An SVG is shown as a `data:` image, which runs no script. The
+  PNG (at most 2048 px a side and 5 MB, five per reply) is stored as an attachment row naming the run that
+  drew it (the task 331 migration), and the run's reply claims it in the transaction that writes the reply, so it
+  arrives in the message's `attachments` like an upload; a run with no reply leaves it to the unclaimed
+  sweep, and a device can never claim a drawn row. The model sees the picture in the tool result. Photo
+  mode needs a paid image API and is not built. Showing a reply's attachments in the apps is not built yet.
 - **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
   calls and short results are stored as a digest with its assistant message (migration 27) and
   travel inside that turn in later histories, under a `[Tool record from that turn]` header the

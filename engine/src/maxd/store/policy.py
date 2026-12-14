@@ -162,15 +162,6 @@ def gate_result(
     return result
 
 
-def allows_web_search(policy: Policy, mode: ApprovalMode) -> bool:
-    """Whether a run may use the provider's own web search under this policy.
-
-    The CLI's built-in search cannot pause for a card, so only Block
-    turns it off; an Ask still applies to every Max browser tool.
-    """
-    return effective_result("web_browsing", policy.choice_for("web_browsing"), mode) != "block"
-
-
 def policy_blocks(connection: sqlite3.Connection, categories: Iterable[CategoryId]) -> bool:
     """Whether any category is Blocked, read in the caller's transaction.
 

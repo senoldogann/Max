@@ -52,49 +52,31 @@ from maxd.schedules.due import DueSlot
 from maxd.settings import Settings
 from maxd.store import RunStore
 from maxd.store.conversation_taint import ConversationTaintStore
-from maxd.store.policy import PolicyCorruptError, PolicyStore, allows_web_search
-from maxd.tool_steps import utc_now_iso, web_search_step
 
 logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
 class RunToolAccess:
-    """A run's tool endpoint; ``web_search`` says whether it offers the provider's search.
+    """A run's tool endpoint and the token set its leases come from.
 
-    The search is offered per run, from the permission policy when the run
-    starts: Web browsing on Block turns it off, and an unreadable policy
-    fails closed. A Block set later in the run cannot reach a CLI that is
-    already running; Max's own browser tools still refuse at once.
+    Web search is one of Max's own tools on that endpoint (task 351), so the
+    permission policy reaches it through the approval gate on every call,
+    like any browser tool: a Block set mid-run refuses the next search.
     """
 
     url: str
     tokens: RunTokens
-    web_search: bool
-    policy: PolicyStore
     scheduled_actions: ScheduledActions | None = None
     private_diagnostics: bool = False
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
-        web_search = self.web_search and self._search_allowed(run)
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(
-                self.url, token, web_search=web_search, private_diagnostics=self.private_diagnostics
-            )
+            yield McpConnection(self.url, token, private_diagnostics=self.private_diagnostics)
         finally:
             self.tokens.revoke(token)
-
-    def _search_allowed(self, run: RunContext) -> bool:
-        try:
-            return allows_web_search(self.policy.read(), run.approval_mode)
-        except PolicyCorruptError as error:
-            logger.warning(
-                "web_search_off_policy_unreadable",
-                extra={"run_id": run.run_id, "error": str(error)},
-            )
-            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -291,9 +273,9 @@ async def stream_run(
                     code = event.code
                     return RunOutcome(event, "")
                 if isinstance(event, ToolCall) and taints_conversation(event.name):
-                    # The provider's own web search never reaches Max's tools;
-                    # its call in the stream is where Max learns of it, before
-                    # its results reach the model's next step.
+                    # Max's tools mark before they run; this second mark covers
+                    # a tainting call the stream reports (web_search included)
+                    # before its result reaches the model's next step.
                     await mark_tainted(ConversationTaintStore(settings.database_path), run)
                 if isinstance(event, ToolResult):
                     ledger.note_result(event)
@@ -307,11 +289,6 @@ async def stream_run(
                 if kept is None:
                     continue
                 await persist_event(store, run.run_id, kept)
-                if isinstance(kept, ToolCall) and kept.name == "web_search":
-                    # The CLI's own search never reaches the MCP server, so
-                    # its step is built here from the stream's tool call:
-                    # outcome unknown, no duration, never the query.
-                    await persist_event(store, run.run_id, web_search_step(kept.id, utc_now_iso()))
                 if isinstance(kept, TextDelta):
                     text.append(kept.text)
         code = "transient"

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from maxd.agent.run_context import RunContext
 from maxd.agent.taint import taints_conversation
 from maxd.agent.tools.registry import Handler, JsonObject, ToolResult
+from maxd.agent.tools.untrusted import UntrustedContentHook
 from maxd.store.conversation_taint import ConversationTaintStore, RunMissingError
 
 logger = logging.getLogger(__name__)
@@ -61,3 +62,18 @@ def tainting(store: ConversationTaintStore) -> Callable[[str, Handler], Handler]
         return call
 
     return wrap
+
+
+def untrusted_mark(store: ConversationTaintStore) -> UntrustedContentHook:
+    """The ``UntrustedContentHook`` a tool awaits before it returns outside text.
+
+    It sets the same mark as the registry wrapper; when the wrapper already
+    stored it, only the latch is touched. A failure raises, so the tool
+    withholds its result.
+    """
+
+    async def mark(run: RunContext, tool: str) -> None:
+        del tool
+        await mark_tainted(store, run)
+
+    return mark

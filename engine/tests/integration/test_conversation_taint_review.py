@@ -21,7 +21,7 @@ from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.agent.tools.taint import WITHHELD, tainting
+from maxd.agent.tools.taint import WITHHELD, tainting, untrusted_mark
 from maxd.approvals.broker import ApprovalBroker
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
@@ -33,7 +33,7 @@ from maxd.schedules.models import ApprovalMode
 from maxd.settings import Settings
 from maxd.store import ConversationStore
 from maxd.store.approvals import ApprovalStore
-from maxd.store.conversation_taint import ConversationTaintStore
+from maxd.store.conversation_taint import ConversationTaintStore, RunMissingError
 from maxd.store.policy import Choice, PolicyStore
 from maxd.store.run_queue import MessageRun, enqueue
 from support.policy_fixture import PolicyFixture
@@ -80,8 +80,15 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
         assert f"def {test_name}(" in sources, f"{name}: missing {test_name}"
 
 
-def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path) -> None:
-    """Removing the ``.wrapped(tainting(...))`` line in main.py fails this."""
+@pytest.mark.parametrize("tool", ["browser_look", "web_search", "watch_video"])
+def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path, tool: str) -> None:
+    """Removing the ``.wrapped(tainting(...))`` line in main.py fails this.
+
+    ``web_search``, ``watch_video`` and ``generate_image`` were found
+    unclassified in the merge of main's #525 and #526 into PR #312 (the
+    classification test above fails without them); Max's own search and a
+    video's captions are outside text, like a page, and mark the same way.
+    """
 
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
@@ -98,13 +105,28 @@ def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path) -> None
         _ = tokens.mint(run)
         # An invalid call still goes through the real handler and comes
         # back an error; the mark lands before the handler runs.
-        result = await registry.call(run, "browser_look", {"bogus": 1})
+        result = await registry.call(run, tool, {"bogus": 1})
         assert result.is_error
         assert run.taint.is_set()
         assert ConversationTaintStore(settings.database_path).is_tainted(chat_id)
         await desktop.close()
 
     asyncio.run(scenario())
+
+
+def test_the_daemons_search_hook_marks_and_fails_closed(tmp_path: Path) -> None:
+    """Found in the merge of main's #525 into PR #312: the daemon wired a search
+    hook that marked nothing. The wired hook stores the mark, and raises for a
+    run it cannot mark, so ``web_search`` withholds its results."""
+    settings = Settings(data_dir=tmp_path)
+    store = ConversationTaintStore(settings.database_path)
+    chat_id, run = _chat_run(settings, False)
+    asyncio.run(untrusted_mark(store)(run, "web_search"))
+    assert run.taint.is_set()
+    assert store.is_tainted(chat_id)
+    missing = RunContext("no-such-run", "full_auto", None, chat_id, ConversationTaint(False))
+    with pytest.raises(RunMissingError):
+        asyncio.run(untrusted_mark(store)(missing, "web_search"))
 
 
 class _Probe:

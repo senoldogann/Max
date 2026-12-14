@@ -58,7 +58,7 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         )
         assert not appended.is_error
 
-        return build_system_prompt(base_system_prompt("claude-subscription"), files.read(), "")
+        return build_system_prompt(base_system_prompt(), files.read(), "")
 
     prompt = asyncio.run(scenario())
     assert "\nAnswer in verse.\n</soul revision=" in prompt

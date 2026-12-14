@@ -22,6 +22,7 @@ from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
+from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
@@ -33,9 +34,11 @@ from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.agent.tools.shell import ShellTools
-from maxd.agent.tools.taint import tainting
+from maxd.agent.tools.taint import tainting, untrusted_mark
 from maxd.agent.tools.vault_wiring import guarded_vault_registry
+from maxd.agent.tools.watch_video import WatchVideoTools
 from maxd.agent.tools.web_fetch import WebFetchTools
+from maxd.agent.tools.web_search import WebSearchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -158,19 +161,18 @@ def tool_registry(
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
 ) -> ToolRegistry:
-    """Every tool a claude-subscription run is served, as the model sees them.
-
-    Public so the eval harness renders the same tools the daemon serves.
-    The daemon passes its shared secret broker, so the card the tool
-    opens is the one the device routes settle; without one (the eval
-    harness) the tool still renders, over an unavailable vault seam.
-    The daemon passes its shell tools too, so shutdown kills their jobs.
+    """Every tool a claude-subscription run is served, as the model sees them;
+    public so the eval harness renders the same tools the daemon serves.
+    The daemon passes its shared secret broker, so the card the tool opens
+    is the one the device routes settle (the eval harness gets one over an
+    unavailable vault seam), and its shell tools, so shutdown kills their jobs.
     """
     secrets = secret_broker or SecretBroker(
         SecretRequestStore(settings.database_path),
         APPROVAL_TIMEOUT_SECONDS,
         UnavailableSecretVault(),
     )
+    taint = ConversationTaintStore(settings.database_path)
     return (
         controlled_tools(
             browser,
@@ -185,11 +187,9 @@ def tool_registry(
                 GoalStore(settings.database_path),
                 gate,
                 ScheduleStore(settings.database_path),
-                # Only claude-subscription reaches this registry:
-                # provider_config (above) sends opencode-go and
-                # scripted to their own runners, and _run_claude is
-                # the sole tool_registry caller. A schedule created
-                # here is pinned to that provider.
+                # Only claude-subscription reaches this registry (opencode-go
+                # and scripted have their own runners; _run_claude is the sole
+                # caller), so a schedule created here is pinned to it.
                 provider="claude-subscription",
                 owner_zone=system_zone,
                 now=lambda: datetime.now(UTC),
@@ -198,14 +198,17 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(WebSearchTools.on_this_mac(gate, untrusted_mark(taint)).registry())
         .combined((shell_tools or _shell_tools(settings, gate)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
+        .combined(WatchVideoTools.on_this_mac(gate).registry())
+        .combined(GenerateImage.on_this_mac(settings).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
         .combined(RequestSecret(secrets).registry())
-        .wrapped(tainting(ConversationTaintStore(settings.database_path)))
+        .wrapped(tainting(taint))
     )
 
 

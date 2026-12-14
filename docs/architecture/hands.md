@@ -22,7 +22,7 @@ The design was reviewed by an independent red team on 2026-12-12. Every change b
 A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
-  - every `browser_*` tool, `web_search` and `web_fetch`;
+  - every `browser_*` tool, Max's own `web_search` (task 351), `web_fetch` and `watch_video` (task 331);
   - `desktop_look` text, and the same view `desktop_act` returns after its steps;
   - `calendar_events` and `reminders_list`, whose results may carry other people's words;
   - `shell_run`, `shell_poll` and `shell_kill` output, which can carry any file's text or a fetched page;
@@ -52,10 +52,10 @@ trusted, untrusted or conditional in `maxd.agent.taint.TOOL_TRUST`; an unknown t
 the registry `main.py` builds so a new tool cannot land unclassified. Max's own tools mark through a registry
 wrapper before their handler runs, so an exception or an error result cannot skip the mark; when the mark
 cannot be stored the handler does not run and the result is withheld. `memory_recall` marks conditionally,
-when a hit comes from a tainted conversation. The CLI's `web_search` never reaches Max's tools, so the run
-marks when the call appears in the stream. That marking is a timing property, not a guarantee: the CLI runs
-the search itself, so Max cannot promise the mark lands before the results reach the model's next step, only
-that it marks as soon as the call appears in the stream it reads. A run starts from the stored flag, and
+when a hit comes from a tainted conversation. `web_search` is Max's own tool (task 351), so it marks through
+the same wrapper as `web_fetch`, and its untrusted-content hook marks again before the results return; the
+CLI's own web tools are denied. `generate_image` is trusted: its picture is the run's own. The run also
+marks when a tainting call appears in the stream, a second mark that only covers timing. A run starts from the stored flag, and
 `RunContext.taint` is a latch the gate and the tools read; when the flag cannot be read at run start the run
 fails closed through the same path as any other failed run, so a scheduled run still counts toward its
 failure streak and pushes. While the latch is set, `memory_append`, `memory_write`, `goal_create`,

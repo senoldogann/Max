@@ -19,10 +19,9 @@ type ToolTrust = Literal["trusted", "untrusted", "conditional"]
 #: someone classifies it; a test walks the real registry main.py builds
 #: and fails when a registered tool has no entry.
 #:
-#: ``web_search`` is not a Max tool (the provider's CLI runs it, and the
-#: run stream is where Max sees it), but it is classified here too so the
-#: stream path reads the same table. A conditional tool is not marked by
-#: the wrapper; it marks before its result returns, by its own rule (see
+#: The run stream reads the same table, so a tainting call it reports
+#: marks there too. A conditional tool is not marked by the wrapper; it
+#: marks before its result returns, by its own rule (see
 #: ``CONDITIONAL_TAINT``).
 TOOL_TRUST: dict[str, ToolTrust] = {
     # A page, a search result or another app's window: other people's words.
@@ -44,9 +43,12 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "browser_extension_load": "untrusted",
     "browser_extension_list": "untrusted",
     "browser_extension_remove": "untrusted",
+    # Max's own search (task 351): titles and snippets strangers wrote.
     "web_search": "untrusted",
     # The text of any page or PDF on the web, read without a browser.
     "web_fetch": "untrusted",
+    # A video's captions (task 331): the video owner's words.
+    "watch_video": "untrusted",
     "desktop_look": "untrusted",
     # It returns the app's view after its steps, the same text as a look.
     "desktop_act": "untrusted",
@@ -86,6 +88,10 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # The owner's own card outcome (saved, cancelled, expired); the value
     # never reaches the model, and the card itself is the owner's consent.
     "request_secret": "trusted",
+    # A picture the run drew from its own code (task 331): the rendering
+    # page is offline and reads nothing from outside, so the result is
+    # the run's own work.
+    "generate_image": "trusted",
 }
 
 #: The conditional tools, each with its rule and the test that pins it.

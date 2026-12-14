@@ -222,13 +222,22 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX memory_tombstones_key ON memory_tombstones(key_hash, id);
     """,
+    # Task 331: a picture Max drew for a reply. The run that
+    # drew it is named on its attachment row, and the run's reply claims
+    # every row it drew in the same transaction that writes the reply. A
+    # device can never claim a row a run drew. Nullable: every upload, old
+    # or new, reads as drawn by no run. Additive only.
+    """
+    ALTER TABLE attachments ADD COLUMN run_id TEXT;
+    CREATE INDEX attachments_drawn ON attachments(run_id) WHERE run_id IS NOT NULL;
+    """,
     # No reserved migration numbers and no placeholder migrations, ever
     # (postoffice msg 3786): a migration takes the next free number when
     # its PR lands, so a store never records a version whose real
     # migrations it has not run. Main's entries go first; this PR's taint
     # and run_commands migrations follow them, renumbered at each merge.
-    # Migration 33 (task 319): conversation taint. Untrusted text (a web
-    # page, a web search, another app's window) has entered the
+    # Task 319: conversation taint. Untrusted text (a web page, a web
+    # search, a video's captions, another app's window) has entered the
     # conversation; it never clears. Existing conversations that already
     # used one of those tools start tainted, because their history replays
     # into every later turn: the backfill reads the stored tool calls with
@@ -245,22 +254,23 @@ HANDS_MIGRATIONS: tuple[str, ...] = (
         SELECT r.conversation_id FROM runs r JOIN run_events e ON e.run_id = r.id
         WHERE e.type = 'tool_call' AND (
             CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END
-                IN ('web_search', 'web_fetch', 'desktop_look', 'desktop_act',
-                    'calendar_events', 'reminders_list', 'memory_recall',
-                    'shell_run', 'shell_poll', 'shell_kill')
+                IN ('web_search', 'web_fetch', 'watch_video', 'desktop_look',
+                    'desktop_act', 'calendar_events', 'reminders_list',
+                    'memory_recall', 'shell_run', 'shell_poll', 'shell_kill')
             OR substr(
                 CASE WHEN json_valid(e.data) THEN json_extract(e.data, '$.name') END, 1, 8
             ) = 'browser_'
         )
     );
     """,
-    # Migration 34 (task 320): the run_commands permission category, for
-    # the shell and the file writes outside the workspace that come later.
-    # Every existing policy row gets Inherit, which asks in Ask Risky and
-    # allows in Full Auto unless the conversation is tainted. The approvals
-    # table is rebuilt to widen its category CHECK, in the documented order
-    # migration 12 used (foreign_keys off and foreign_key_check in migrate);
-    # every row, decided or pending, is copied unchanged.
+    # Task 320: the run_commands permission category, for the shell and
+    # the file writes outside the workspace that come later. Every
+    # existing policy row gets Inherit, which asks in Ask Risky and allows
+    # in Full Auto unless the conversation is tainted. The approvals table
+    # is rebuilt to widen its category CHECK, in the documented order the
+    # permission-enforcement rebuild used (foreign_keys off and
+    # foreign_key_check in migrate); every row, decided or pending, is
+    # copied unchanged.
     """
     ALTER TABLE permission_policy ADD COLUMN "run_commands" TEXT NOT NULL DEFAULT 'inherit'
         CHECK ("run_commands" IN ('inherit', 'allow', 'ask', 'block'));

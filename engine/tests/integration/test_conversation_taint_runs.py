@@ -113,12 +113,7 @@ def test_a_tainted_conversation_asks_in_a_real_second_run(tmp_path: Path) -> Non
             settings,
             provider,
             lambda: None,
-            RunToolAccess(
-                "http://127.0.0.1:1/mcp",
-                tokens,
-                web_search=True,
-                policy=PolicyStore(settings.database_path),
-            ),
+            RunToolAccess("http://127.0.0.1:1/mcp", tokens),
             broker,
             _limits(),
             SystemClock().now,

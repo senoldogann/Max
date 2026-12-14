@@ -2,7 +2,7 @@
 
 Both files are read from the data dir on every run (:mod:`maxd.memory.files`)
 and joined here by a pure function, so an owner's edit applies on the next run.
-The base prompt varies by provider only in search; a tool-free run gets ``TOOL_FREE_BASE_PROMPT``.
+The base prompt is the same for every provider; a tool-free run gets ``TOOL_FREE_BASE_PROMPT``.
 The day's context comes last and the time of day goes in the latest user turn (cacheable).
 ``PROMPT_VERSION`` is an opaque hash of the templates on fixed inputs (provider
 set and memory transforms included), recorded by chat and scheduled runs; tool
@@ -19,7 +19,6 @@ from maxd.memory.entries import prompt_copy
 from maxd.memory.files import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
-from maxd.settings import ProviderName
 
 #: The one place the reply language is stated; chat and tool-free jobs share it.
 OWNER_LANGUAGE_INSTRUCTION = (
@@ -108,6 +107,8 @@ How you work:
   behind a safe one. sudo is refused; the owner runs it. A run lasts at most 100 seconds:
   longer work goes to background=true, then shell_poll reads it and shell_kill stops it.
   Filter output with grep/head/tail instead of printing whole files.
+- To learn what a video says, call watch_video; it reads captions only. With no captions, say so.
+- To make a picture, call generate_image with SVG or a canvas page; it is attached to your reply.
 - When the owner tells you a lasting fact or preference, save it with memory_edit without
   asking: add it under its section with a short readable key, or update the existing key when
   the fact changed (moved house, new job). Say in one line when memory changed.
@@ -174,24 +175,15 @@ Working rules:
 """
 
 _SEARCH_WITH_TOOL = """\
-- For web research, use your WebSearch tool, not a search engine in the browser. Open the
-  primary source in the browser when you need more than the results show or must act on the page.
-"""
-
-_SEARCH_IN_BROWSER = """\
-- For web research, use https://html.duckduckgo.com/html/?q=... or bing.com rather than
-  google.com, then open the primary source.
+- For web research, call web_search, not a search engine in the browser. Open the primary
+  source in the browser when you need more than the results show or must act on the page.
 """
 
 
-def base_system_prompt(provider: ProviderName) -> str:
-    """The base prompt for a run on ``provider``, then the working rules: the Claude CLI
-    searches with its own web search tool; a provider without one searches in the browser."""
-    match provider:
-        case "claude-subscription":
-            return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
-        case "opencode-go" | "scripted":
-            return _BASE + _SEARCH_IN_BROWSER + _WORKING_RULES
+def base_system_prompt() -> str:
+    """The base prompt, then the working rules. Every provider searches with Max's own
+    ``web_search`` tool (task 351), so the prompt no longer depends on the provider."""
+    return _BASE + _SEARCH_WITH_TOOL + _WORKING_RULES
 
 
 _WITHOUT_CLARIFICATION = """

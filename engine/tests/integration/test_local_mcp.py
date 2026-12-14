@@ -216,7 +216,7 @@ async def _live(tmp_path: Path, executable: Path) -> None:
         token = mcp.tokens.mint(
             RunContext("live-fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
         )
-        connection = McpConnection(site + MCP_PATH, token, web_search=True)
+        connection = McpConnection(site + MCP_PATH, token)
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)), asyncio.timeout(90):
@@ -412,7 +412,6 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
                     "long-probe", "ask_risky", None, "fixture-chat", ConversationTaint(False)
                 )
             ),
-            web_search=True,
         )
         async with _serve(listener, _app(settings, mcp, provider)):
             try:

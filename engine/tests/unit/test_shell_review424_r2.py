@@ -147,7 +147,7 @@ def test_the_shell_says_it_has_no_network(tmp_path: Path) -> None:
     sentence = "The shell has no network until the taint signal lands."
     specs = {spec.name: spec for spec in _tools(tmp_path).registry().specs}
     assert sentence in specs["shell_run"].description
-    prompt = " ".join(base_system_prompt("claude-subscription").split())
+    prompt = " ".join(base_system_prompt().split())
     assert sentence in prompt
 
 
