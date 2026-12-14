@@ -174,7 +174,7 @@ CREATE TABLE conversations (
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), title_kind TEXT NOT NULL DEFAULT 'literal'
         CHECK (title_kind IN ('literal', 'ideas', 'memory_tidy')), title_search TEXT, title_search_tr TEXT, kind TEXT NOT NULL DEFAULT 'chat'
-        CHECK (kind IN ('chat', 'schedule', 'engine')));
+        CHECK (kind IN ('chat', 'schedule', 'engine')), history_summary TEXT, history_summary_through TEXT);
 
 -- table devices on devices
 CREATE TABLE devices (
@@ -207,7 +207,7 @@ CREATE TABLE messages (
         text TEXT NOT NULL,
         created_at TEXT NOT NULL
     , run_id TEXT REFERENCES runs(id), search_text TEXT, search_text_tr TEXT, items_json TEXT, items_schema INTEGER, kind TEXT
-        CHECK (kind IS NULL OR kind = 'scheduled_event'));
+        CHECK (kind IS NULL OR kind = 'scheduled_event'), tool_digest TEXT);
 
 -- table permission_policy on permission_policy
 CREATE TABLE permission_policy (

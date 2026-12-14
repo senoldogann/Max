@@ -1,7 +1,7 @@
 """The run's two typed lines, built from the values the caller has (task 366).
 
 A builder returns the line and the caller writes it, so each call site in
-``api/run_execute.py`` is one statement and the shape of a run's lines lives
+``api/run_stream.py`` is one statement and the shape of a run's lines lives
 here, next to the sink they go to.
 """
 
