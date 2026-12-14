@@ -42,8 +42,10 @@ def tool_category(tool: str) -> CategoryId | None:
 
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
+    ``watch_video`` reads a video's captions through the same fetch (task 331),
+    and ``web_search`` reads a result page the same way (task 351).
     """
-    if tool.startswith("browser_") or tool == "web_fetch":
+    if tool.startswith("browser_") or tool in {"web_fetch", "watch_video", "web_search"}:
         return "web_browsing"
     if tool == "fill_secret":
         # A fill can sign in, so it is web browsing on the top-level host.

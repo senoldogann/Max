@@ -30,6 +30,17 @@ struct PendingChatSend: Codable, Equatable, Sendable {
     /// it decodes as nil.
     var recoveredFromDeletedChat: Bool?
 
+    var slash: PendingSlashSend?
+    var skillIssue: SkillDraftIssue?
+
+    func repeats(conversationID: String, text: String, slash: PendingSlashSend?) -> Bool {
+        guard self.conversationID == conversationID, self.slash == slash else { return false }
+        // The engine compares the pinned ID, revision and transmitted words;
+        // editor whitespace around those words is not part of the request.
+        if case .skill? = slash { return true }
+        return self.text == text
+    }
+
     /// Whether the entry holds recovered text: never posted, never shown.
     var isRecovered: Bool {
         phase == .review && recoveredFromDeletedChat == true
@@ -74,8 +85,17 @@ struct PendingChatStore: Sendable {
             return []
         }
         let decoder = JSONDecoder()
-        return try files.filter { UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }
-            .map { try decoder.decode(PendingChatSend.self, from: Data(contentsOf: $0)) }
+        return try files.compactMap { file in
+            let name = file.deletingPathExtension().lastPathComponent
+            let typed = name.hasPrefix("slash-")
+            let idText = typed ? String(name.dropFirst("slash-".count)) : name
+            guard let id = UUID(uuidString: idText) else { return nil }
+            let post = try decoder.decode(PendingChatSend.self, from: Data(contentsOf: file))
+            guard post.id == id, (post.slash != nil) == typed else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return post
+        }
             .sorted { ($0.date, $0.id.uuidString) < ($1.date, $1.id.uuidString) }
     }
 
@@ -85,7 +105,7 @@ struct PendingChatStore: Sendable {
             attributes: [.posixPermissions: 0o700]
         )
         let data = try JSONEncoder().encode(post)
-        var file = url(for: post.id)
+        var file = url(for: post.id, typed: post.slash != nil)
         #if os(iOS)
             try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else
@@ -98,14 +118,19 @@ struct PendingChatStore: Sendable {
     }
 
     func acknowledge(_ id: UUID) throws {
-        do {
-            try FileManager.default.removeItem(at: url(for: id))
-        } catch let error as CocoaError where error.code == .fileNoSuchFile {
-            return
+        for typed in [false, true] {
+            do {
+                try FileManager.default.removeItem(at: url(for: id, typed: typed))
+            } catch let error as CocoaError where error.code == .fileNoSuchFile {
+                continue
+            }
         }
     }
 
-    private func url(for id: UUID) -> URL {
-        directory.appendingPathComponent(id.uuidString).appendingPathExtension("json")
+    private func url(for id: UUID, typed: Bool) -> URL {
+        // Old apps only read bare UUID names. They must never decode a typed
+        // request as legacy text even if they ignore its new JSON keys.
+        let name = (typed ? "slash-" : "") + id.uuidString
+        return directory.appendingPathComponent(name).appendingPathExtension("json")
     }
 }

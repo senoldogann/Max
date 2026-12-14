@@ -12,14 +12,26 @@ extension ChatScreen {
         VStack(spacing: 8) {
             if session.editingMessageID != nil {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
+            } else if SkillSlashDraft(session.draft).isSlashLeading {
+                SkillComposerLane(session: session)
             }
             Composer(
                 text: draftBinding,
                 placeholder: composerPlaceholder,
                 onSend: {
+                    let text = session.draft
+                    let scope = session.skillScope
+                    let pin = session.skillPin
+                    let dictated = session.draftIsDictated
+                    let edit = session.editingMessageID
+                    let isNewSlash = edit == nil && SkillSlashDraft(text).isSlashLeading
                     Task {
-                        await session.send(
-                            spoken: session.draftIsDictated,
+                        guard session.draft == text, session.draftIsDictated == dictated,
+                              session.editingMessageID == edit,
+                              !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
+                        else { return }
+                        await session.sendFromComposer(
+                            spoken: dictated,
                             language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
                         )
                     }

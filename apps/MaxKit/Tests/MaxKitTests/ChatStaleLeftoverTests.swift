@@ -33,6 +33,32 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         XCTAssertTrue(session.posts.isEmpty)
     }
 
+    /// The first send of a new chat is creating its conversation when the
+    /// owner starts another new chat and sends there: the second send
+    /// creates its own conversation. Found merging main into the stale-load
+    /// fix (task 434): the second send joined the first creation (task 429
+    /// shares one creation), which the first caller then deleted as an
+    /// orphan, so the newer chat adopted a deleted conversation.
+    func testASendInANewerNewChatDoesNotJoinTheLeftChatsCreation() async throws {
+        let (session, _) = try makeSession()
+        session.setDraft("one")
+        let first = Task { await session.send(spoken: false, language: "en") }
+        let create = try await held("POST /v1/conversations")
+        session.startNewConversation()
+        session.setDraft("two")
+        let second = Task { await session.send(spoken: false, language: "en") }
+        let secondCreate = try await held("POST /v1/conversations")
+
+        create.answer(HeldEngine.conversationJSON("N"))
+        try await held("DELETE /v1/conversations/N").answer(status: 204, body: "")
+        await first.value
+        secondCreate.answer(HeldEngine.conversationJSON("M"))
+        await second.value
+
+        XCTAssertEqual(session.openConversationID, "M")
+        XCTAssertEqual(session.transcript.messages.map(\.text), ["two"])
+    }
+
     /// A cold start is in flight and opening B fails with an answer from
     /// maxd (500), then the start's result is dropped as stale. maxd
     /// answered, so the chat is connected; before the fix nothing set the

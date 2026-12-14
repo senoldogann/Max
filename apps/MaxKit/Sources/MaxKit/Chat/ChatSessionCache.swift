@@ -68,18 +68,15 @@ private func removeCachedConversation(id: String, from store: ChatCacheStore) {
 /// message: a queued send behind it keeps its place, and a reply that
 /// finished (its owner message no longer unfinished) caches whole.
 func messagesForCache(_ transcript: ChatTranscript, unaccepted: Set<UUID>) -> [ChatMessage] {
-    let messages = transcript.messages.filter { !unaccepted.contains($0.id) }
+    // The segment still being collected is hidden on screen, so it never
+    // caches, with or without a run owner named: a stream that drops
+    // mid-reply leaves it collecting after the run flag went down.
+    let collecting = transcript.collectingReplyID
+    let messages = transcript.messages.filter { !unaccepted.contains($0.id) && $0.id != collecting }
     guard let ownerID = transcript.runOwnerMessageID,
         let ownerIndex = messages.firstIndex(where: { $0.id == ownerID }),
         transcript.isRunning || (messages[ownerIndex].runState?.isUnfinished ?? false)
-    else {
-        // A collecting segment with no run owner named is still a reply
-        // being written; it never caches either.
-        guard transcript.isRunning, let collecting = transcript.collectingReplyID else {
-            return messages
-        }
-        return messages.filter { $0.id != collecting }
-    }
+    else { return messages }
     let replyEnd = messages[(ownerIndex + 1)...].firstIndex(where: { $0.role == .owner })
         ?? messages.endIndex
     return messages.enumerated().filter { index, message in
