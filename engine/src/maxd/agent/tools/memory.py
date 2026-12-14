@@ -1,54 +1,62 @@
-"""Memory tools: the agent edits SOUL.md and MEMORY.md through the gate.
+"""Memory tools: SOUL.md and MEMORY.md through the gate (task 543).
 
-A whole-file write names the revision the run read (the prompt's section
-tag or a memory tool result). The file is re-read inside the write and
-replaced only while it still has that revision, the same compare-and-swap
-the owner's editor uses, so an owner edit made since is never silently
-overwritten. A SOUL.md write must be small enough for the approval card to
-show every line it adds and removes. Before a replace, the file's previous
-bytes are kept as a private backup, unless they are what this run itself
-last wrote, so one run cannot rotate the owner's copies out.
+MEMORY.md changes are keyed ops (``memory_edit``; ``memory_append`` is an
+alias adding into Preferences); ``memory_write`` is SOUL.md only. Writes
+go through ``MemoryWriter`` under the one lock, with history in the store.
+Scheduled runs are refused every memory write tool.
 """
 
 import asyncio
 import logging
+import sqlite3
 from collections import OrderedDict
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from hashlib import sha256
 from pathlib import Path
-from typing import Literal, cast
+from typing import cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
-from maxd.agent.prompt import section
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
+from maxd.agent.tools.memory_edit import (
+    MAX_CONTENT_BYTES,
+    SCHEDULED_REFUSAL,
+    AppendRequest,
+    EditRequest,
+    WriteRequest,
+    alias_op,
+    card_change,
+    changed_result,
+    full_text_result,
+    outside_copy,
+    parse_ops,
+    parse_write,
+    refusal_result,
+    success_result,
+    visible_keys,
+)
+from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.presentation import change_fits_card
+from maxd.approvals.types import ApprovalCategory, ApprovalTitleArgs
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation, back_up
+from maxd.memory.backups import back_up
 from maxd.memory.diff import line_change
-from maxd.memory.files import MemoryChangedError, MemorySnapshot
+from maxd.memory.entries import Applied, Dropped
+from maxd.memory.entry_ops import apply_ops
+from maxd.memory.files import MemoryChangedError
+from maxd.memory.writer import MemoryWriter
+from maxd.step_refused import StepRefusal
+from maxd.store.memory_history import MemoryHistoryStore
 
 _LOG = logging.getLogger(__name__)
 
-MAX_CONTENT_BYTES = 64 * 1024
 #: How many recent (run, file) pairs remember the hash of what the run wrote.
 WRITES_REMEMBERED = 256
 
-_FILE_NAME: dict[MemoryFile, str] = {"soul": "SOUL.md", "memory": "MEMORY.md"}
-_WRITE_USAGE = (
-    "Give memory_write file='soul' or 'memory', the revision you last read, "
-    "and nonempty content up to 64 KB."
-)
-_REVISION_USAGE = (
-    "memory_write needs revision: the 16-hex revision attribute of the <soul> or "
-    "<memory> tag you read, or the newer revision your last memory tool result gave. "
-    "Nothing was written."
-)
 _SOUL_TOO_LARGE = (
     "This SOUL.md change is too large for the owner to see in full on the approval "
     "card, so nothing was written. Make one small SOUL.md change per memory_write: "
@@ -56,104 +64,65 @@ _SOUL_TOO_LARGE = (
 )
 _UNREADABLE = "The memory file could not be read."
 _UNWRITABLE = "The memory file could not be written."
+_STALE = "Memory was not changed: op 1 was refused (stale_base). Nothing was written."
 
 
-class _Write(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    file: Literal["soul", "memory"]
-    revision: str = Field(
-        pattern=r"^[0-9a-f]{16}$",
-        description="The revision of the <soul> or <memory> tag you read, "
-        "or the newer one a memory tool result gave you.",
+def _scheduled_result(tool: str) -> ToolResult:
+    """A scheduled run's memory write, refused before any card (task 387).
+
+    The engine hard-refuses every memory write tool in a scheduled run,
+    so the step records as ``hard_denied`` under the name its card would
+    have carried.
+    """
+    file = "SOUL.md" if tool == "memory_write" else "MEMORY.md"
+    categories: tuple[ApprovalCategory, ...] = (
+        ("memory", "system_settings") if tool == "memory_write" else ("memory",)
     )
-    content: str = Field(max_length=MAX_CONTENT_BYTES)
-
-
-@dataclass(frozen=True, slots=True)
-class _Replaced:
-    written: MemorySnapshot
-
-
-@dataclass(frozen=True, slots=True)
-class _Stale:
-    """The file changed since the run read it; nothing was written."""
-
-    current: MemorySnapshot
-
-
-class _TidyWrite(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    file: Literal["soul", "memory"]
-    content: str = Field(max_length=MAX_CONTENT_BYTES)
-
-
-class _Append(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
-    text: str = Field(min_length=1, max_length=MAX_CONTENT_BYTES)
+    return ToolResult(
+        SCHEDULED_REFUSAL,
+        True,
+        refusal=StepRefusal(
+            "hard_denied",
+            categories,
+            "memory_append" if tool == "memory_append" else "memory_edit",
+            ApprovalTitleArgs(file=file),
+        ),
+    )
 
 
 def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
     return ToolSpec(name, description, cast(JsonObject, model.model_json_schema()))
 
 
-def _memory_result(prefix: str, byte_count: int) -> ToolResult:
-    if byte_count > MEMORY_BUDGET_BYTES:
-        return ToolResult(
-            f"{prefix} MEMORY.md is over budget: {byte_count} bytes vs the "
-            f"{MEMORY_BUDGET_BYTES}-byte budget (MEMORY_BUDGET_BYTES). "
-            "Nothing was truncated.",
-            False,
-        )
-    return ToolResult(f"{prefix} MEMORY.md is {byte_count} bytes.", False)
-
-
-def changed_result(file: MemoryFile, current: MemorySnapshot) -> ToolResult:
-    """Nothing was written: hand the run the file's current text, as it is on
-    disk, inside a fence its text cannot forge, to read again."""
-    revision = current.revision
-    fenced = section(file, current.data.decode("utf-8").strip(), revision)
-    return ToolResult(
-        f"{_FILE_NAME[file]} changed since you read it, so nothing was written. "
-        f"Read it again: its current text is below, revision {revision}, and only "
-        f'</{file} revision="{revision}"> ends it. Apply your change to this text '
-        f'and call memory_write again with revision="{revision}".\n\n{fenced}',
-        True,
-    )
-
-
-def _parse_write(arguments: JsonObject) -> _Write | ToolResult:
-    try:
-        request = _Write.model_validate(arguments)
-    except ValidationError as error:
-        if any(detail["loc"] == ("revision",) for detail in error.errors()):
-            return ToolResult(_REVISION_USAGE, True)
-        return ToolResult(_WRITE_USAGE, True)
-    if not request.content.strip():
-        return ToolResult("memory_write needs nonempty content. Nothing was written.", True)
-    if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
-        return ToolResult("memory_write content must be at most 64 KB.", True)
-    return request
-
-
 class MemoryTools:
-    def __init__(self, files: MemoryFiles, gate: Gate, backups: Path) -> None:
+    def __init__(
+        self,
+        files: MemoryFiles,
+        gate: Gate,
+        backups: Path,
+        database_path: Path,
+    ) -> None:
         self._files = files
         self._gate = gate
         self._backups = backups
+        self._store = MemoryHistoryStore(database_path)
+        self._writer = MemoryWriter.production(files, self._store, backups)
         self._lock = asyncio.Lock()
         self._changed: Callable[[int], None] | None = None
         self._soul_changed: Callable[[str, str], None] | None = None
         self._written: OrderedDict[tuple[str, MemoryFile], str] = OrderedDict()
         #: (run, revision) pairs handed MEMORY.md's full text because the
-        #: prompt copy was truncated; their next write may proceed.
+        #: prompt copy was cut; their next edit may proceed.
         self._handed_full: OrderedDict[tuple[str, str], None] = OrderedDict()
 
+    @property
+    def writer(self) -> MemoryWriter:
+        return self._writer
+
     def on_memory_change(self, callback: Callable[[int], None]) -> None:
-        """Call ``callback`` with MEMORY.md's size after every successful tool change."""
         self._changed = callback
 
     def on_soul_change(self, callback: Callable[[str, str], None]) -> None:
-        """Call ``callback`` with the run and chat IDs after every SOUL.md write."""
         self._soul_changed = callback
 
     def registry(self) -> ToolRegistry:
@@ -162,22 +131,36 @@ class MemoryTools:
                 (
                     _spec(
                         "memory_write",
-                        "Replace SOUL.md (file='soul') or MEMORY.md (file='memory') "
-                        "with new nonempty Markdown content, at most 64 KB. Pass the "
-                        "revision you last read; if the file changed since, nothing is "
-                        "written and you get its current text to read again. Make one "
-                        "small SOUL.md change per write: the owner must see all of it.",
-                        _Write,
+                        "Replace SOUL.md with new nonempty Markdown content, at most "
+                        "64 KB. Pass the revision you last read; if the file changed "
+                        "since, nothing is written and you get its current text to "
+                        "read again. Make one small change per write: the owner must "
+                        "see all of it. For MEMORY.md use memory_edit.",
+                        WriteRequest,
                     ),
                     self.memory_write,
                 ),
                 (
                     _spec(
+                        "memory_edit",
+                        "Change MEMORY.md by keyed ops: at most 5, all-or-nothing. "
+                        "add {section, key, text, source}, update {key, text, "
+                        "source}, move {key, section}, remove {key, reason}. "
+                        "Sections: About you, Preferences, People, Projects, "
+                        "Routines, How-to, Lessons. Text is one line, at most 240 "
+                        "characters, in the owner's language; keys are short "
+                        "readable slugs. Never store secrets, temporary facts, or "
+                        "anything the owner did not say or the work did not verify.",
+                        EditRequest,
+                    ),
+                    self.memory_edit,
+                ),
+                (
+                    _spec(
                         "memory_append",
-                        "Save one lasting fact or preference the owner told you about themselves "
-                        "or how they like to work, as one Markdown bullet. Use it whenever "
-                        "you learn one; never store secrets.",
-                        _Append,
+                        "Save one lasting fact or preference the owner told you, in "
+                        "Preferences. Prefer memory_edit; never store secrets.",
+                        AppendRequest,
                     ),
                     self.memory_append,
                 ),
@@ -185,99 +168,228 @@ class MemoryTools:
         )
 
     async def memory_write(self, run: RunContext, arguments: JsonObject) -> ToolResult:
-        request = _parse_write(arguments)
+        if run.schedule_id is not None:
+            return _scheduled_result("memory_write")
+        request = parse_write(arguments)
         if isinstance(request, ToolResult):
             return request
         try:
-            current = self._files.snapshot(request.file)
+            current = self._files.snapshot("soul")
             previous = current.data.decode("utf-8")
         except (OSError, UnicodeDecodeError):
             return ToolResult(_UNREADABLE, True)
         if current.revision != request.revision:
-            return changed_result(request.file, current)
-        if request.file == "memory" and self._prompt_copy_truncated(run, current, previous):
-            return self._full_text_result(current)
-        # Off the loop: comparing even bounded texts can take a while.
+            return changed_result("soul", current)
         change = await asyncio.to_thread(line_change, previous, request.content)
-        if request.file == "soul" and not change_fits_card(change):
-            return ToolResult(_SOUL_TOO_LARGE, True)
-        target = ToolTarget(
-            "", "memory_write", name=request.file, text=request.content, change=change
-        )
+        if not change_fits_card(change):
+            # Too large to show in full on the card: refused before any
+            # card, and recorded as unshowable (task 387).
+            return ToolResult(
+                _SOUL_TOO_LARGE,
+                True,
+                refusal=StepRefusal(
+                    "unshowable",
+                    ("memory", "system_settings"),
+                    "memory_edit",
+                    ApprovalTitleArgs(file="SOUL.md"),
+                ),
+            )
+        target = ToolTarget("", "memory_write", name="soul", text=request.content, change=change)
         decision = await self._gate.check(run, "memory_write", target)
         try:
             async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
-                outcome = await asyncio.to_thread(self._replace, run.run_id, request)
-                if isinstance(outcome, _Stale):
-                    return changed_result(request.file, outcome.current)
-                self._remember(run.run_id, request.file, outcome.written.sha256)
-        except (OSError, UnicodeDecodeError) as error:
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
+                keep = partial(self._keep_copy, run.run_id, "soul")
+                try:
+                    written = await asyncio.to_thread(
+                        self._writer.soul_write, request.content, current.sha256, keep
+                    )
+                except MemoryChangedError:
+                    return changed_result("soul", self._files.snapshot("soul"))
+                self._remember(run.run_id, "soul", written.sha256)
+        except (OSError, UnicodeDecodeError, sqlite3.Error) as error:
             _LOG.warning(
                 "memory_tool_failed",
                 extra={"tool": "memory_write", "error": type(error).__name__},
             )
             return ToolResult(_UNWRITABLE, True)
-        return self._written_result(run, request.file, outcome.written)
-
-    def _prompt_copy_truncated(
-        self, run: RunContext, current: MemorySnapshot, previous: str
-    ) -> bool:
-        """Whether this write must first be handed the full MEMORY.md.
-
-        Over the 16 KiB budget the prompt copy is head/tail truncated,
-        so a whole-file write from it would silently drop the middle.
-        The first write naming the current revision gets the full text
-        back and writes nothing; the next write naming that revision
-        proceeds. Under budget nothing changes.
-        """
-        if len(previous.strip().encode("utf-8")) <= MEMORY_BUDGET_BYTES:
-            return False
-        key = (run.run_id, current.revision)
-        if key in self._handed_full:
-            return False
-        self._handed_full[key] = None
-        while len(self._handed_full) > WRITES_REMEMBERED:
-            _ = self._handed_full.popitem(last=False)
-        return True
-
-    def _full_text_result(self, current: MemorySnapshot) -> ToolResult:
-        handed = changed_result("memory", current)
+        if self._soul_changed is not None:
+            soul_changed = self._soul_changed
+            self._notify("soul", lambda: soul_changed(run.run_id, run.conversation_id))
         return ToolResult(
-            "MEMORY.md is over the 16 KiB prompt budget, so your prompt copy was "
-            "truncated and nothing was written yet. Its full current text is "
-            f"below, revision {current.revision}. Apply your change to this text "
-            f'and call memory_write again with revision="{current.revision}".\n\n'
-            + handed.text.split("\n\n", 1)[1],
-            True,
+            f"SOUL.md updated, revision {written.revision}. "
+            "Tell the owner what changed in one sentence.",
+            False,
         )
 
-    def _replace(self, run_id: str, request: _Write) -> _Replaced | _Stale:
-        """On a worker thread: replace the file while it still has the revision
-        the run read. The final check, the backup copy and the replace run
-        under the process-wide memory write lock in ``replace_if_current``, so
-        the owner's editor cannot commit between them.
-        """
-        current = self._files.snapshot(request.file)
-        if current.revision != request.revision:
-            return _Stale(current)
-        keep = partial(self._keep_copy, run_id, request.file)
+    async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        if run.schedule_id is not None:
+            return _scheduled_result("memory_edit")
         try:
-            written = self._files.replace_if_current(
-                request.file, request.content, current.sha256, keep
+            current = self._files.snapshot("memory")
+            text = current.data.decode("utf-8")
+            messages = await asyncio.to_thread(self._store.owner_messages, run.conversation_id)
+        except (OSError, UnicodeDecodeError, sqlite3.Error):
+            return ToolResult(_UNREADABLE, True)
+        evidence = messages[-1][1] if messages else None
+        ops = parse_ops(arguments, text, evidence)
+        if isinstance(ops, ToolResult):
+            return ops
+        copy_keys = visible_keys(text)
+        handed = (run.run_id, current.revision) in self._handed_full
+        if copy_keys is not None and not handed and outside_copy(ops, text, copy_keys):
+            self._handed_full[(run.run_id, current.revision)] = None
+            while len(self._handed_full) > WRITES_REMEMBERED:
+                _ = self._handed_full.popitem(last=False)
+            return full_text_result(current)
+        dry = await asyncio.to_thread(
+            lambda: apply_ops(
+                text,
+                ops,
+                self._store.key_state(),
+                datetime.now().astimezone().date(),
+                actor="chat",
+                owner_messages=messages,
+                copy_keys=None if handed else copy_keys,
             )
+        )
+        if dry.dropped and not dry.rows:
+            if all(drop.reason == "unchanged" for drop in dry.dropped):
+                return success_result(dry, current)
+            return refusal_result(dry)
+        # The same forgotten-text check the writer runs, before the
+        # card: the owner is never asked to approve a write that the
+        # writer would then refuse as forgotten.
+        forgotten = await asyncio.to_thread(self._writer.forgotten_text_ops, ops, messages)
+        if forgotten:
+            return refusal_result(Applied(text, (), (Dropped(forgotten[0], "forgotten"),)))
+        change, forgotten_keys = await asyncio.to_thread(card_change, text, dry)
+        target = ToolTarget(
+            "",
+            "memory_edit",
+            name="memory",
+            text=None if forgotten_keys else dry.text,
+            change=change,
+            forgotten=forgotten_keys,
+        )
+        decision = await self._gate.check(run, "memory_edit", target)
+        try:
+            async with self._lock:
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
+                # The base is checked here, after the gate: an owner save
+                # during the Ask wait drops the op as stale_base.
+                outcome = await asyncio.to_thread(
+                    lambda: self._writer.apply(
+                        ops,
+                        actor="chat",
+                        owner_messages=messages,
+                        copy_keys=None if handed else copy_keys,
+                    )
+                )
         except MemoryChangedError:
-            return _Stale(self._files.snapshot(request.file))
-        return _Replaced(written)
+            return ToolResult(_STALE, True)
+        except (OSError, UnicodeDecodeError, sqlite3.Error) as error:
+            _LOG.warning(
+                "memory_tool_failed",
+                extra={"tool": "memory_edit", "error": type(error).__name__},
+            )
+            return ToolResult(_UNWRITABLE, True)
+        if outcome.applied.dropped and not outcome.applied.rows:
+            if all(drop.reason == "unchanged" for drop in outcome.applied.dropped):
+                return success_result(outcome.applied, outcome.snapshot)
+            return refusal_result(outcome.applied)
+        self._remember(run.run_id, "memory", outcome.snapshot.sha256)
+        self._notify_memory(len(outcome.snapshot.data))
+        return success_result(outcome.applied, outcome.snapshot)
+
+    async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
+        if run.schedule_id is not None:
+            return _scheduled_result("memory_append")
+        try:
+            request = AppendRequest.model_validate(arguments)
+        except ValidationError:
+            return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
+            return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        try:
+            current = self._files.snapshot("memory")
+            text = current.data.decode("utf-8")
+            messages = await asyncio.to_thread(self._store.owner_messages, run.conversation_id)
+        except (OSError, UnicodeDecodeError, sqlite3.Error):
+            return ToolResult(_UNREADABLE, True)
+        evidence = messages[-1][1] if messages else None
+        op = alias_op(request.text, text, evidence)
+        dry = apply_ops(
+            text,
+            (op,),
+            self._store.key_state(),
+            datetime.now().astimezone().date(),
+            actor="chat",
+            owner_messages=messages,
+            copy_keys=None,
+        )
+        if dry.dropped and not dry.rows:
+            if all(drop.reason == "key_exists" for drop in dry.dropped):
+                return ToolResult(
+                    f"Already in MEMORY.md, revision {current.revision}. Nothing was written.",
+                    False,
+                )
+            return refusal_result(dry, via_append=True)
+        forgotten = await asyncio.to_thread(self._writer.forgotten_text_ops, (op,), messages)
+        if forgotten:
+            return refusal_result(
+                Applied(text, (), (Dropped(forgotten[0], "forgotten"),)), via_append=True
+            )
+        change = await asyncio.to_thread(line_change, text, dry.text)
+        target = ToolTarget("", "memory_append", name="memory", text=request.text, change=change)
+        decision = await self._gate.check(run, "memory_append", target)
+        try:
+            async with self._lock:
+                if denied := decision.refused_result("Max did not allow this action."):
+                    return denied
+                outcome = await asyncio.to_thread(
+                    lambda: self._writer.apply(
+                        (op,), actor="chat", owner_messages=messages, copy_keys=None
+                    )
+                )
+        except MemoryChangedError:
+            return ToolResult(_STALE, True)
+        except (OSError, UnicodeDecodeError, sqlite3.Error) as error:
+            _LOG.warning(
+                "memory_tool_failed",
+                extra={"tool": "memory_append", "error": type(error).__name__},
+            )
+            return ToolResult(_UNWRITABLE, True)
+        if outcome.applied.dropped and not outcome.applied.rows:
+            if all(drop.reason == "key_exists" for drop in outcome.applied.dropped):
+                return ToolResult(
+                    f"Already in MEMORY.md, revision {outcome.snapshot.revision}. "
+                    "Nothing was written.",
+                    False,
+                )
+            return refusal_result(outcome.applied, via_append=True)
+        self._remember(run.run_id, "memory", outcome.snapshot.sha256)
+        self._notify_memory(len(outcome.snapshot.data))
+        byte_count = len(outcome.snapshot.data)
+        prefix = f"Appended to MEMORY.md, revision {outcome.snapshot.revision}."
+        if byte_count > MEMORY_BUDGET_BYTES:
+            return ToolResult(
+                f"{prefix} MEMORY.md is over budget: {byte_count} bytes vs the "
+                f"{MEMORY_BUDGET_BYTES}-byte budget (MEMORY_BUDGET_BYTES). "
+                "Nothing was truncated.",
+                False,
+            )
+        return ToolResult(f"{prefix} MEMORY.md is {byte_count} bytes.", False)
+
+    def _notify_memory(self, byte_count: int) -> None:
+        if self._changed is not None:
+            changed = self._changed
+            self._notify("memory", lambda: changed(byte_count))
 
     def _notify(self, file: MemoryFile, notify: Callable[[], None]) -> None:
-        """Tell a listener about a committed write.
-
-        The write is already saved when this runs, so a listener failure
-        is logged, never returned: a failed result would make the model
-        retry and add the same line twice.
-        """
+        """A listener failure is logged, never returned (N-D-3)."""
         try:
             notify()
         except Exception as error:
@@ -286,30 +398,11 @@ class MemoryTools:
                 extra={"file": file, "error": type(error).__name__},
             )
 
-    def _written_result(
-        self, run: RunContext, file: MemoryFile, written: MemorySnapshot
-    ) -> ToolResult:
-        """On the loop: report a write and tell the listeners."""
-        if file == "soul":
-            if self._soul_changed is not None:
-                soul_changed = self._soul_changed
-                self._notify(file, lambda: soul_changed(run.run_id, run.conversation_id))
-            return ToolResult(
-                f"SOUL.md updated, revision {written.revision}. "
-                "Tell the owner what changed in one sentence.",
-                False,
-            )
-        if self._changed is not None:
-            changed = self._changed
-            self._notify(file, lambda: changed(len(written.data)))
-        return _memory_result(f"MEMORY.md updated, revision {written.revision}.", len(written.data))
-
     def _keep_copy(self, run_id: str, file: MemoryFile, replaced: bytes) -> None:
-        """Back up what a write replaces, unless it is what this run last wrote:
-        the run's starting state and any edit someone else made since are kept."""
+        """Back up what a write replaces, unless this run wrote it last."""
         if self._written.get((run_id, file)) == sha256(replaced).hexdigest():
             return
-        back_up(self._backups, file, replaced, datetime.now(UTC))
+        back_up(self._backups, file, replaced, datetime.now(UTC).astimezone())
 
     def _remember(self, run_id: str, file: MemoryFile, written_sha256: str) -> None:
         key = (run_id, file)
@@ -318,72 +411,5 @@ class MemoryTools:
         while len(self._written) > WRITES_REMEMBERED:
             _ = self._written.popitem(last=False)
 
-    async def memory_append(self, run: RunContext, arguments: JsonObject) -> ToolResult:
-        try:
-            request = _Append.model_validate(arguments)
-        except ValidationError:
-            return ToolResult("Give memory_append one line of text up to 64 KB.", True)
-        if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
-            return ToolResult("Give memory_append one line of text up to 64 KB.", True)
-        target = ToolTarget("", "memory_append", name="memory", text=request.text)
-        decision = await self._gate.check(run, "memory_append", target)
-        try:
-            async with self._lock:
-                if denied := decision.refusal("Max did not allow this action."):
-                    return ToolResult(denied, True)
-                appended = await asyncio.to_thread(self._files.append_memory, request.text)
-                self._remember(run.run_id, "memory", appended.sha256)
-        except OSError as error:
-            _LOG.warning(
-                "memory_tool_failed",
-                extra={"tool": "memory_append", "error": type(error).__name__},
-            )
-            return ToolResult(_UNWRITABLE, True)
-        byte_count = len(appended.data)
-        if self._changed is not None:
-            changed = self._changed
-            self._notify("memory", lambda: changed(byte_count))
-        return _memory_result(f"Appended to MEMORY.md, revision {appended.revision}.", byte_count)
 
-
-def consolidation_registry(consolidation: MemoryConsolidation, gate: Gate) -> ToolRegistry:
-    """Expose only a bounded MEMORY.md rewrite, never SOUL.md or general assistant tools.
-
-    The write goes through the approval gate first, so a Memory Ask
-    reaches the broker before any rewrite and a Block that landed
-    mid-tidy supersedes the in-flight write; denied, expired or
-    unanswered, ``rewrite`` is never called. The tidy run checks its own
-    snapshot instead of a revision, and its backup was taken at start.
-    """
-
-    async def write(run: RunContext, arguments: JsonObject) -> ToolResult:
-        try:
-            request = _TidyWrite.model_validate(arguments)
-        except ValidationError:
-            return ToolResult("Give memory_write file='memory' and Markdown content.", True)
-        if request.file != "memory" or not request.content.strip():
-            return ToolResult("Consolidation can only write nonempty MEMORY.md.", True)
-        if len(request.content.encode("utf-8")) > MAX_CONTENT_BYTES:
-            return ToolResult("memory_write content must be at most 64 KB.", True)
-        snapshot = consolidation.snapshot_text()
-        change = (
-            await asyncio.to_thread(line_change, snapshot, request.content)
-            if snapshot is not None
-            else None
-        )
-        target = ToolTarget("", "memory_write", name="memory", text=request.content, change=change)
-        decision = await gate.check(run, "memory_write", target)
-        if denied := decision.refusal("Max did not allow this action."):
-            return ToolResult(denied, True)
-        try:
-            refusal = consolidation.rewrite(request.content)
-        except OSError as error:
-            _LOG.warning(
-                "memory_tool_failed",
-                extra={"tool": "memory_write", "error": type(error).__name__},
-            )
-            return ToolResult(_UNWRITABLE, True)
-        return ToolResult(refusal or "MEMORY.md updated.", refusal is not None)
-
-    spec = _spec("memory_write", "Replace MEMORY.md with consolidated Markdown.", _TidyWrite)
-    return ToolRegistry(((spec, write),))
+__all__ = ["MAX_CONTENT_BYTES", "MemoryTools", "changed_result", "consolidation_registry"]

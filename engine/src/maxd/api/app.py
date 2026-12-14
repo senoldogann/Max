@@ -30,7 +30,8 @@ from maxd.ideas.store import IdeaStore
 from maxd.live import BrowserLiveHub
 from maxd.live.desktop import desktop_hub
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
-from maxd.memory.consolidation import MemoryConsolidation
+from maxd.memory.consolidation import BACKUP_DIR_NAME, MemoryConsolidation
+from maxd.memory.writer import MemoryWriter
 from maxd.pairing.sessions import DeviceSessions
 from maxd.pairing.state import Pairing
 from maxd.private_data import (
@@ -42,6 +43,7 @@ from maxd.providers.base import Provider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.recovery import recover_interrupted_runs
 from maxd.run_watchers import RunWatchers
+from maxd.schedules.hook_secrets import HookSecretStore, KeychainHookSecrets
 from maxd.schedules.scheduler import SystemClock
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
@@ -50,14 +52,18 @@ from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize
 from maxd.store.approvals import ApprovalStore
 from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
+from maxd.store.memory_history import MemoryHistoryStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
 from maxd.store.secret_requests import SecretRequestStore
+from maxd.store.skills import SkillStore
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
+def create_app(
+    settings: Settings, provider: Provider | None, *, skills_test_harness: bool = False
+) -> FastAPI:
     """Create the engine API app.
 
     Add every route except ``GET /v1/health`` to the protected router so the
@@ -65,7 +71,9 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     provider for runs, or ``None`` when none is configured yet.
     """
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    return _create_app(settings, provider, browser, None, None, None)
+    return _create_app(
+        settings, provider, browser, None, None, None, skills_test_harness=skills_test_harness
+    )
 
 
 def create_app_with_browser(
@@ -73,6 +81,14 @@ def create_app_with_browser(
 ) -> FastAPI:
     """Create the engine API on a given browser service (tests and benches pick its config)."""
     return _create_app(settings, provider, browser, None, None, None)
+
+
+def create_app_with_hook_secrets(
+    settings: Settings, provider: Provider | None, hook_secrets: HookSecretStore
+) -> FastAPI:
+    """Create the engine API on a given hook secret store (tests inject a fake)."""
+    browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
+    return _create_app(settings, provider, browser, None, None, None, hook_secrets=hook_secrets)
 
 
 def create_app_with_mcp(settings: Settings, provider: Provider, mcp: LocalMcp) -> FastAPI:
@@ -92,7 +108,9 @@ def create_app_with_approvals(
     ``secret_broker`` shares the secret-card broker between the tool
     and the device routes the same way.
     """
-    return _create_app(settings, provider, mcp.browser, mcp, broker, None, secret_broker)
+    return _create_app(
+        settings, provider, mcp.browser, mcp, broker, None, secret_broker=secret_broker
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,8 +149,6 @@ def _start_memory_maintenance(
     tidy = RunToolAccess(
         f"http://127.0.0.1:{settings.port}{MEMORY_MCP_PATH}",
         memory.mcp.tokens,
-        web_search=False,
-        policy=PolicyStore(settings.database_path),
     )
     memory.state.start_with(
         lambda snapshot: launcher.consolidate(tidy, snapshot),
@@ -181,8 +197,6 @@ def _build_launcher(
         RunToolAccess(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
             mcp.tokens,
-            web_search=True,
-            policy=PolicyStore(settings.database_path),
             scheduled_actions=mcp.scheduled_actions,
         )
         if mcp
@@ -228,10 +242,18 @@ def _build_parts(
     memory: MemoryMaintenance | None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    hook_secrets: HookSecretStore | None = None,
 ) -> EngineParts:
     live_hub = BrowserLiveHub(browser.session)
     desktop = desktop_hub()
     files, token_store, conversation_store, run_store = _prepare_stores(settings)
+    memory_writer = MemoryWriter.production(
+        files,
+        MemoryHistoryStore(settings.database_path),
+        settings.data_dir / BACKUP_DIR_NAME,
+    )
+    # Settle any memory write a crash left pending, against the files.
+    memory_writer.reconcile()
     schedules = ScheduleStore(settings.database_path)
     schedules_changed = asyncio.Event()
     clock = SystemClock()
@@ -262,10 +284,12 @@ def _build_parts(
         live_hub,
         desktop,
         files,
+        memory_writer,
         token_store,
         conversation_store,
         run_store,
         schedules,
+        hook_secrets or KeychainHookSecrets.system(),
         schedules_changed,
         clock,
         pairing,
@@ -350,10 +374,20 @@ def _create_app(
     memory: MemoryMaintenance | None,
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
+    hook_secrets: HookSecretStore | None = None,
+    *,
+    skills_test_harness: bool = False,
 ) -> FastAPI:
+    if skills_test_harness and (
+        not settings.test_mode or settings.provider != "claude-subscription"
+    ):
+        raise ValueError("Skills require an explicit supported test harness.")
     parts = _build_parts(
-        settings, provider, browser, mcp, broker, memory, secret_broker, shell_tools
+        settings, provider, browser, mcp, broker, memory, secret_broker, shell_tools, hook_secrets
     )
+    if skills_test_harness:
+        SkillStore(settings.database_path).expire()
+        parts.launcher.skills_enabled = True
     app, tailnet, restart = _build_surfaces(settings, provider, browser, parts, mcp, memory)
     register_routes(settings, app, tailnet, parts, restart)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

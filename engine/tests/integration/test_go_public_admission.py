@@ -21,7 +21,7 @@ from support.waits import HANG_GUARD_SECONDS
 _SECRET = "private fixture marker must never be in a Go request"
 
 
-def test_public_go_factory_sends_only_current_message_and_one_tool(
+def test_public_go_factory_sends_only_current_message_and_public_tools(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def scenario() -> None:
@@ -60,7 +60,10 @@ def test_public_go_factory_sends_only_current_message_and_one_tool(
                 assert GARDEN_QUERY in wire.bodies[0]
                 first = httpx.Response(200, content=wire.bodies[0]).json()
                 assert [message["role"] for message in first["messages"]] == ["system", "user"]
-                assert [tool["function"]["name"] for tool in first["tools"]] == ["web_fetch"]
+                assert [tool["function"]["name"] for tool in first["tools"]] == [
+                    "web_search",
+                    "web_fetch",
+                ]
                 assert "Blocked by permissions" in wire.bodies[1]
                 next_turn = "Different current request"
                 response = await client.post(

@@ -43,6 +43,7 @@ EXPECTED_TOOLS = {
     "memory_recall",
     "memory_write",
     "memory_append",
+    "memory_edit",
     "present_items",
     "present_page",
     "ask_owner",
@@ -52,6 +53,8 @@ EXPECTED_TOOLS = {
     "shell_run",
     "shell_poll",
     "shell_kill",
+    "watch_video",
+    "generate_image",
     "request_secret",
 }
 
