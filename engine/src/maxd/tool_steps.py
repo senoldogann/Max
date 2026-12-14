@@ -152,9 +152,8 @@ class ToolStepEvent:
 
     ``agent`` is 0 for the main agent and 1, 2, ... for the CLI's
     sub-agents in the order they started, and ``depth`` is its nesting
-    (task 547). ``duration_ms`` is ``None`` only for the steps built from
-    the stream (the CLI's own search and a sub-agent start), whose timing
-    the engine never sees.
+    (task 547). ``duration_ms`` is ``None`` only for the step built from
+    the stream (a sub-agent start), whose timing the engine never sees.
     """
 
     call_id: str

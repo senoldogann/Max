@@ -100,7 +100,7 @@ def tool_results(line: JsonObject) -> list[ProviderEvent]:
     """Top-level ``tool_result`` blocks as ``ToolResult`` events (task 338).
 
     The CLI echoes every tool result back as a ``user`` line, Max's MCP
-    tools and its own WebSearch alike; run execution folds them into the
+    tools and its sub-agent hand-backs alike; run execution folds them into the
     assistant message's tool digest. A subagent's results
     (``parent_tool_use_id`` set) stay inside that subagent.
     """
