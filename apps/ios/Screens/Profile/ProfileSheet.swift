@@ -32,7 +32,7 @@ struct ProfileSheet: View {
         initialSegment: ProfileSegmentedBar.Segment,
         onOpenConversation: @escaping (String) -> Void,
         unavailableButton: IOSUnavailableButton?,
-        onVisibleSegment: @escaping (ProfileSegmentedBar.Segment) -> Void = { _ in }
+        onVisibleSegment: @escaping (ProfileSegmentedBar.Segment) -> Void
     ) {
         self.connection = connection
         self.chatSession = chatSession
@@ -87,7 +87,7 @@ struct ProfileSheet: View {
             VStack(alignment: .leading, spacing: 16) {
                 topBar
                 identity
-                ProfileSegmentedBar(selection: Binding(get: { segment }, set: select))
+                ProfileSegmentedBar(selection: Binding(get: { segment }, set: { select($0) }))
             }
             .padding(.horizontal, MaxTheme.Spacing.screenMargin)
             .padding(.top, MaxTheme.Spacing.screenMargin)
