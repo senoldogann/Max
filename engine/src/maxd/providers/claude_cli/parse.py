@@ -107,9 +107,8 @@ def _text_delta(line: JsonObject) -> list[ProviderEvent]:
 
 
 def _tool_name(raw_name: object) -> str:
-    """Max's name for a CLI tool, or ``""`` for one Max never offered.
-
-    Only Max's MCP tools and the built-ins in ``_BUILT_IN_TOOL_NAMES`` are steps. Any other
+    """Max's name for a CLI tool, or ``""`` for one Max never offered: only Max's MCP tools
+    and the built-ins in ``_BUILT_IN_TOOL_NAMES`` are steps. Any other
     name (``ToolSearch``, or a ``Bash`` a sub-agent's prompt made it try, which the CLI
     refuses) is dropped: no activity kind names it (found in review 529 r1).
     """
