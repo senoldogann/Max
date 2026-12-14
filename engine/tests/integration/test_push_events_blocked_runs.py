@@ -147,7 +147,7 @@ def test_a_timed_out_scheduled_run_counts_and_pushes(tmp_path: Path) -> None:
         )
         launcher.scheduled(DueSlot(schedule, DUE))
         run = await wait_finished(fixture.settings, last_run_id(fixture.settings))
-        await drain(launcher.tasks)
+        await drain(set(launcher.tasks))
         await fixture.notifier.wait_idle()
         # The timeout handler ends the run in a task of its own, so these
         # task sets can be empty while the push is still on its way.

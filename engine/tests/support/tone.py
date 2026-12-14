@@ -18,7 +18,16 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from maxd.providers.base import Done, Error, ProviderEvent, TextDelta, ToolCall, ToolResult, Usage
+from maxd.providers.base import (
+    Done,
+    Error,
+    ProviderEvent,
+    RecoveryStep,
+    TextDelta,
+    ToolCall,
+    ToolResult,
+    Usage,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -196,12 +205,14 @@ def reply_text(events: Sequence[ProviderEvent]) -> str:
     return "".join(event.text for event in events if isinstance(event, TextDelta))
 
 
-def _event_line(event: ToolCall | ToolResult | Usage | Done | Error) -> str:
+def _event_line(event: ToolCall | ToolResult | RecoveryStep | Usage | Done | Error) -> str:
     match event:
         case ToolCall(name=name, arguments_json=arguments):
             return f"tool call: {name} {arguments}"
         case ToolResult(id=call_id, is_error=is_error):
             return f"tool result: {call_id} error={is_error}"
+        case RecoveryStep(channel=channel, failed=failed):
+            return f"recovery: {channel} {'failed' if failed else 'done'}"
         case Usage(input_tokens=sent, output_tokens=received):
             return f"usage: {sent} in, {received} out"
         case Done():

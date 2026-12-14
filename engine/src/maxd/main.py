@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import cast
 
 import httpx
@@ -52,6 +53,7 @@ from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.providers.secrets import Secrets
+from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
@@ -122,7 +124,7 @@ async def _run_scripted(settings: Settings, config: ScriptedConfig) -> None:
     tokens = RunTokens()
     gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
     provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
-    mcp = LocalMcp(browser, ToolRegistry(()), tokens)
+    mcp = LocalMcp(browser, ToolRegistry(()), tokens, steering_database=settings.database_path)
     await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
 
 
@@ -172,7 +174,7 @@ def tool_registry(
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    desktop = DesktopService(MacDriver(settings.data_dir))
+    desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)
@@ -183,12 +185,13 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
         registry = tool_registry(settings, browser, desktop, gate, memory_tools)
-        mcp = LocalMcp(browser, registry, tokens)
+        mcp = LocalMcp(browser, registry, tokens, steering_database=settings.database_path)
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
             cwd=config.cwd,
         )
-        # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp.
+        # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp,
+        # and with no steering database the tidy endpoint can never steer (task 340).
         # Their gate shares the broker and policy but checks liveness
         # against the tidy token set, never the chat one.
         tidy_tokens = RunTokens()
@@ -199,12 +202,15 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
+        # The watcher registry is the app's own: the SSE route records the
+        # devices reading a run there, and the notifier skips their pushes.
         notifier = await build_notifier(
             settings,
             Secrets.system(),
             DeviceTokenStore(settings.database_path),
             ScheduleStore(settings.database_path),
             broker,
+            cast(RunWatchers, app.state.run_watchers),
         )
         if notifier is not None:
             memory_tools.on_soul_change(notifier.soul_changed)

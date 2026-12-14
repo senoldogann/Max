@@ -7,6 +7,7 @@ enum ChatTimelineRow: Identifiable, Equatable {
     enum ID: Hashable {
         case message(UUID)
         case approval(String)
+        case recoveryStep(String)
         /// The items under the last message share the scroll targets'
         /// identity type, so the scroll position can anchor on any of them.
         case typingIndicator
@@ -16,21 +17,25 @@ enum ChatTimelineRow: Identifiable, Equatable {
 
     case message(ChatMessage)
     case approval(ChatApproval)
+    case recoveryStep(ChatRecoveryStep)
 
     var id: ID {
         switch self {
         case .message(let message): .message(message.id)
         case .approval(let approval): .approval(approval.id)
+        case .recoveryStep(let step): .recoveryStep(step.id)
         }
     }
 }
 
 func chatTimelineRows(_ transcript: ChatTranscript) -> [ChatTimelineRow] {
     let approvals = Dictionary(grouping: transcript.approvals, by: \.afterMessageID)
+    let steps = Dictionary(grouping: transcript.recoverySteps, by: \.afterMessageID)
     var rows = approvals[nil, default: []].map(ChatTimelineRow.approval)
 
     for message in transcript.messages where isChatReplyVisible(message, in: transcript) {
         rows.append(.message(message))
+        rows.append(contentsOf: steps[message.id, default: []].map(ChatTimelineRow.recoveryStep))
         rows.append(contentsOf: approvals[message.id, default: []].map(ChatTimelineRow.approval))
     }
     return rows

@@ -350,13 +350,21 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
-    # Migration 21 (task 338): history across turns. An assistant message
+    # Migration 21 (task 340): owner steering. A queued owner message a
+    # running chat run took in at a tool boundary ends done without its
+    # own reply; steered_into names the run that received it. Nullable,
+    # so every other run keeps NULL. Additive only.
+    """
+    ALTER TABLE runs ADD COLUMN steered_into TEXT REFERENCES runs(id);
+    """,
+    # Migration 22 (task 338): history across turns. An assistant message
     # keeps a short digest of the tool calls its run made and what they
     # returned, so a later run still sees a fact an earlier tool found.
     # A conversation keeps the folded summary of its older turns and the
     # id of the last message that summary covers, once its history passes
     # the budget (maxd.agent.history). All nullable; older rows read as
-    # no digest and no summary. Additive only.
+    # no digest and no summary. Additive only. Numbered 22 here, main+1;
+    # the merge train sets the final number at landing (decision 3440).
     """
     ALTER TABLE messages ADD COLUMN tool_digest TEXT;
     ALTER TABLE conversations ADD COLUMN history_summary TEXT;
