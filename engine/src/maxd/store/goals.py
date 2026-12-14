@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from maxd.schedules.due import slot_after_patch
+from maxd.schedules.hold import SchedulerHoldOut
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
@@ -17,7 +18,6 @@ from maxd.schedules.models import (
     ScheduleClaudeChoice,
     ScheduleOut,
     SchedulePatch,
-    SchedulerHoldOut,
     ScheduleSpec,
     schedule_create_proof_target,
 )
@@ -25,6 +25,7 @@ from maxd.schedules.rules import MAX_CONSECUTIVE_SCHEDULE_FAILURES, MAX_ENABLED_
 from maxd.store.db import connect
 from maxd.store.device_proof import DeviceProof, DeviceProofError, verify_and_consume_proof
 from maxd.store.goal_tree import GoalHasChildrenError, validate_parent
+from maxd.store.goals_hold import read_scheduler_hold, write_scheduler_hold
 from maxd.store.schedule_home import home_for_new_schedule
 from maxd.store.schedule_proof import prove_patch
 
@@ -416,28 +417,12 @@ class ScheduleStore:
     def scheduler_hold(self) -> SchedulerHoldOut:
         """The scheduler-wide hold; no stored row yet reads as not paused."""
         with _connection(self.database_path) as db:
-            row = db.execute(
-                "SELECT paused, updated_at FROM scheduler_state WHERE id = 1"
-            ).fetchone()
-            if row is None:
-                return SchedulerHoldOut(paused=False, updated_at=None)
-            data = dict(row)
-            data["paused"] = bool(data["paused"])
-            return SchedulerHoldOut.model_validate(data)
+            return read_scheduler_hold(db)
 
     def set_scheduler_hold(self, paused: bool) -> SchedulerHoldOut:
         """Store the hold and read it back, stamped at the write."""
         with _connection(self.database_path) as db:
-            row = db.execute(
-                """INSERT INTO scheduler_state(id, paused, updated_at) VALUES (1, ?, ?)
-                   ON CONFLICT(id) DO UPDATE SET paused = excluded.paused,
-                       updated_at = excluded.updated_at
-                   RETURNING paused, updated_at""",
-                (int(paused), _now()),
-            ).fetchone()
-            data = dict(_required(row))
-            data["paused"] = bool(data["paused"])
-            return SchedulerHoldOut.model_validate(data)
+            return write_scheduler_hold(db, paused, _now())
 
     def record_success(self, schedule_id: str) -> None:
         """A scheduled run finished: its failure streak is over."""

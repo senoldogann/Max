@@ -84,7 +84,10 @@ class Scheduler:
             return True
 
     def _tick(self, now: datetime, paused: bool) -> float:
-        if paused:
+        # Read the hold again here, not only in ``run``: an owner who sets
+        # it while this iteration awaited the built-in checks must not have
+        # a slot fire after the request already answered (review 400, item 2).
+        if paused or self.hold_paused():
             return _MAX_SLEEP_SECONDS
         try:
             schedules = self._store.list(None)
@@ -100,6 +103,10 @@ class Scheduler:
                 seconds = min(seconds, _delay(schedule, now))
             except Exception:
                 _LOG.exception("schedule_slot_failed", extra={"schedule_id": schedule.id})
+        if due and self.hold_paused():
+            # The second read of this tick, right before firing: everything
+            # above may have taken time.
+            return seconds
         for item in sorted(due, key=lambda item: (item.at, item.schedule.id)):
             try:
                 self._fire(item)
