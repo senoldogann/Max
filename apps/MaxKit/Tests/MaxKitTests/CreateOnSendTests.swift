@@ -106,7 +106,7 @@ final class CreateOnSendTests: XCTestCase {
             session: URLSession(configuration: configuration),
             diagnostics: DiagnosticsLog(snapshotStore: nil, limit: 200)
         )
-        let session = ChatSession(client: client, speaker: SilentSpeaker(), cacheStore: nil)
+        let session = ChatSession(client: client, speaker: SilentSpeaker(), cacheStore: nil, lastReached: nil)
         await session.start()
         XCTAssertTrue(session.isConnected)
         addTeardownBlock { @MainActor in session.stopWatching() }

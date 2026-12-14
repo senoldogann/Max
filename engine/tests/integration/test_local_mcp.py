@@ -29,6 +29,7 @@ from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, Tool
 from maxd.api import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import CLI_DEFAULT, ModelChoice
 from maxd.providers.base import ChatMessage, Done, Provider, StreamEvent, TextDelta, ToolCall
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from maxd.settings import Settings
@@ -159,7 +160,7 @@ async def _integration(tmp_path: Path) -> None:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         endpoint = site + MCP_PATH
-        token = mcp.tokens.mint(RunContext("fixture", "full_auto", None))
+        token = mcp.tokens.mint(RunContext("fixture", "full_auto", None, "fixture-chat"))
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)):
             async with httpx.AsyncClient(timeout=HANG_GUARD_SECONDS, trust_env=False) as client:
@@ -210,7 +211,7 @@ async def _live(tmp_path: Path, executable: Path) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None))
+        token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None, "fixture-chat"))
         connection = McpConnection(site + MCP_PATH, token, web_search=True)
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
@@ -219,7 +220,10 @@ async def _live(tmp_path: Path, executable: Path) -> None:
             events = [
                 event
                 async for event in provider.stream(
-                    [ChatMessage("user", prompt)], "Use only Max's MCP browser tools.", connection
+                    [ChatMessage("user", prompt)],
+                    "Use only Max's MCP browser tools.",
+                    connection,
+                    CLI_DEFAULT,
                 )
             ]
     assert isinstance(events[-1], Done)
@@ -249,7 +253,11 @@ class _McpProvider:
         self.finish = asyncio.Event()
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
         async with (
@@ -265,29 +273,36 @@ class _McpProvider:
         yield Done()
 
 
-async def _start_chat(client: httpx.AsyncClient, prompt: str) -> str:
+async def _start_chat(client: httpx.AsyncClient, prompt: str) -> tuple[str, str]:
     created = await client.post("/v1/conversations", json={})
     created.raise_for_status()
+    conversation_id = str(created.json()["id"])
     response = await client.post(
-        f"/v1/conversations/{created.json()['id']}/messages", json={"text": prompt}
+        f"/v1/conversations/{conversation_id}/messages", json={"text": prompt}
     )
     response.raise_for_status()
-    return str(response.json()["run_id"])
+    return str(response.json()["run_id"]), conversation_id
 
 
 async def _assert_terminal_revocation(
-    client: httpx.AsyncClient, provider: _McpProvider, runs: dict[str, str], mcp: LocalMcp
+    client: httpx.AsyncClient,
+    provider: _McpProvider,
+    runs: dict[str, tuple[str, str]],
+    mcp: LocalMcp,
 ) -> None:
     credentials: list[McpConnection] = []
     for _ in runs:
         prompt, credential, observed = await provider.results.get()
-        assert json.loads(observed) == [runs[prompt], "full_auto", None]
-        assert mcp.tokens.resolve(credential.token) == RunContext(runs[prompt], "full_auto", None)
+        run_id, conversation_id = runs[prompt]
+        assert json.loads(observed) == [run_id, "full_auto", None]
+        assert mcp.tokens.resolve(credential.token) == RunContext(
+            run_id, "full_auto", None, conversation_id
+        )
         credentials.append(credential)
     assert len({credential.token for credential in credentials}) == 2
 
     provider.finish.set()
-    for run_id in runs.values():
+    for run_id, _conversation_id in runs.values():
         finished = await client.get(f"/v1/runs/{run_id}/events")
         assert "event: done" in finished.text
     for credential in credentials:
@@ -388,7 +403,7 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         connection = McpConnection(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
-            mcp.tokens.mint(RunContext("long-probe", "ask_risky", None)),
+            mcp.tokens.mint(RunContext("long-probe", "ask_risky", None, "fixture-chat")),
             web_search=True,
         )
         async with _serve(listener, _app(settings, mcp, provider)):
@@ -405,6 +420,7 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
                             ],
                             "This is a test. Use the named fixture tool exactly once.",
                             connection,
+                            CLI_DEFAULT,
                         )
                     ]
                 assert went_the_distance.is_set(), "The CLI ended before the 11-minute tool reply."
