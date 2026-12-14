@@ -62,6 +62,14 @@ public final class ChatSession {
     public internal(set) var isLoading = false
     /// A stop request for the running reply is in flight, so a second tap sends no second one.
     var isStoppingRun = false
+    /// The pending cards the transcript currently shows on screen, as
+    /// the chat screen reports them. The waiting caption hides while
+    /// the transcript's pending card is among them (decision 3317: one
+    /// place per thing).
+    public internal(set) var visiblePendingCards: Set<PendingChatCard> = []
+    /// Taps on the waiting caption, counted so the chat screen scrolls
+    /// to the pending card on every tap, even a repeat.
+    public internal(set) var pendingCardScrollRequests = 0
 
     let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -328,6 +336,18 @@ public final class ChatSession {
         speechBuffer = ""
     }
 
+    /// Reads a finished reply aloud from its spoken text, sentence by
+    /// sentence, stopping whatever is speaking first. The streaming
+    /// buffer is kept: a reply still arriving resumes its own speech
+    /// with the next chunk.
+    public func readAloud(_ message: ChatMessage, language: String) {
+        speaker.stop()
+        let spoken = MarkdownRenderCache.spokenText(for: message.text)
+        for sentence in speakableSentences(buffer: spoken, isFinal: true).sentences {
+            speaker.enqueue(sentence, language: language)
+        }
+    }
+
     /// Feeds one run event to the speaker: complete sentences as they stream,
     /// the held-back tail when the run ends, silence when it fails.
     func speak(_ event: RunEvent, language: String) {
@@ -335,7 +355,7 @@ public final class ChatSession {
         case .textDelta(let text):
             speechBuffer += text
             enqueueSpeakable(language: language, isFinal: false)
-        case .toolCall, .approvalRequested:
+        case .toolCall, .approvalRequested, .secretRequested:
             // The reply pauses for a tool or the owner's decision; what it said so far is complete.
             enqueueSpeakable(language: language, isFinal: true)
         case .done:
@@ -343,7 +363,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved, .recoveryStep:
+        case .started, .usage, .approvalResolved, .secretResolved, .recoveryStep:
             break
         }
     }

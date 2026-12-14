@@ -8,8 +8,8 @@ import XCTest
 /// Guarded by phase: this runs only with `MAX_E2E_OFFLINE_RECOVER=1`,
 /// in its own phase in run-ui-tests.sh, which kills maxd on the first
 /// signal and restarts it on the second through `run_two_signal_test`.
-/// The failure path -- maxd stays down, the line stays, the composer
-/// stays disabled -- is already covered by
+/// The failure path -- maxd stays down, the line stays -- is already
+/// covered by
 /// testOfflineLiveNoticesKilledMaxd (task 111) and is not duplicated
 /// here. In the shared chat phase this test skips. See
 /// `apps/uitests/README.md`.
@@ -19,10 +19,10 @@ final class MaxMacRecoverUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    /// Recover: one turn, an unsent draft, kill, the not-reachable line,
-    /// restart, and within 10 s the line is gone, the composer is
-    /// enabled, the draft is still there, and sending it round-trips
-    /// against the restarted maxd. The flow lives in `RecoverFlow`.
+    /// Recover: one turn, a draft, kill, the not-reachable line with
+    /// the composer still writable, the draft sent offline and waiting
+    /// to go out, restart, and within 10 s the line is gone and the
+    /// queued message has gone out. The flow lives in `RecoverFlow`.
     @MainActor
     func testOfflineLiveRecoversWhenMaxdRestarts() async throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE_RECOVER")

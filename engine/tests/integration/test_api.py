@@ -22,6 +22,7 @@ from maxd.api.app import create_app_with_mcp
 from maxd.api.message_attachments import attachment_limits
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -85,7 +86,12 @@ def test_health_version_and_auth(tmp_path: Path) -> None:
             "push_available": False,
             # The optional route families this engine serves; an app hides a
             # feature its engine does not list.
-            "features": ["message_edit", "attachments"],
+            "features": [
+                "message_edit",
+                "attachments",
+                "schedule_home_chat",
+                "claude_model_choice",
+            ],
             # The limits the attachments feature enforces, from one place.
             "attachment_limits": attachment_limits().model_dump(),
         }
@@ -124,7 +130,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
             assert refused.json()["detail"]["api_version"] == 3
         # A newer app names the Mac as the side to update (task 365);
         # an unparseable value keeps the app-too-old sentence.
-        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "5"})
+        newer = http.get("/v1/conversations", headers={**auth, "X-Max-API": "4"})
         assert newer.status_code == 426
         assert "Update Max on the Mac" in newer.json()["detail"]["error"]
         garbage = http.get("/v1/conversations", headers={**auth, "X-Max-API": "four"})
@@ -143,7 +149,7 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
         pending = http.get("/v1/pairing/pending", headers={"Authorization": f"Bearer {local}"})
         assert pending.status_code == 200
         # Run-token MCP transport is a separate trust boundary.
-        run_token = tokens.mint(RunContext("run", "full_auto", None))
+        run_token = tokens.mint(RunContext("run", "full_auto", None, "fixture-chat"))
         mcp_response = http.post(
             MCP_PATH,
             json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
@@ -169,6 +175,10 @@ def test_api_header_gates_protected_routes_only(tmp_path: Path) -> None:
 
 class _NullProvider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         yield Done()

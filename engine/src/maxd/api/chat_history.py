@@ -1,8 +1,10 @@
 """The conversation one run sends its provider, with the files it carries.
 
 A run is answered from its own chat only: the turns up to and including the
-message it answers, stopping before later waiting messages. Only that
-message's files are sent as content. An earlier message's files become a
+message it answers, plus the corrections that steered into it (they sit
+between the question and its answer, and a regenerated reply carries them),
+stopping before later waiting messages. Only those messages' files are sent
+as content. An earlier message's files become a
 fenced stub naming each file and its id: their content went with their own
 message's run, and resending it on every turn would spend the owner's tokens
 again (docs/composer-attachments.md, "Earlier turns").
@@ -25,14 +27,19 @@ def chat_turns(messages: Sequence[Message], run_id: str) -> list[Message]:
 
     A waiting message stopped before its turn is history for the owner, not
     a prompt the provider should execute in a later turn, so it is skipped.
+    Past this run's own message, only the corrections that steered into it
+    belong to its input; a later queued turn stays out.
     """
     turns: list[Message] = []
+    reached = False
     for message in messages:
         if message.run_id is not None and not message.run_started:
             continue
+        if reached and message.steered_into != run_id:
+            break
         turns.append(message)
         if message.run_id == run_id and message.role == "user":
-            break
+            reached = True
     return turns
 
 
@@ -78,16 +85,15 @@ def chat_history(
     """The provider prompt's history for a chat run, files and stubs included."""
     turns = chat_turns(ConversationStore(database_path).list_messages(conversation_id), run_id)
     by_message = AttachmentStore(database_path, attachments_root).by_message(conversation_id)
-    latest = len(turns) - 1
     return [
         ChatMessage(
             role=turn.role,
             text=turn.text,
             attachments=(
                 load_attachments(attachments_root, by_message.get(turn.id, ()))
-                if position == latest
+                if (turn.run_id == run_id and turn.role == "user") or turn.steered_into == run_id
                 else stub_attachments(by_message.get(turn.id, ()))
             ),
         )
-        for position, turn in enumerate(turns)
+        for turn in turns
     ]

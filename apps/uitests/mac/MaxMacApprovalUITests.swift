@@ -11,7 +11,7 @@ import XCTest
 /// (`MAX_APPROVAL_TIMEOUT_SECONDS=120`), expire on its own maxd with the
 /// short one (`30`), so a late card cannot race the expiry (task 114).
 /// Offline runs as a prime test (`MAX_E2E_OFFLINE_PRIME=1`), then
-/// run-ui-tests.sh kills maxd through its pid file and runs the read-only
+/// run-ui-tests.sh kills maxd through its pid file and runs the offline
 /// test (`MAX_E2E_OFFLINE=1`), because the Mac test runner may not be
 /// allowed to signal another process. The live-offline test (task 111)
 /// runs in its own phase on the chat fixture, in one xcodebuild
@@ -38,6 +38,10 @@ final class MaxMacApprovalUITests: XCTestCase {
     /// The fixture's allowed text; the denied text is its counterpart.
     private static let allowedText = "İzin verildi, devam ediyorum."
     private static let deniedText = "E2E reddedildi: izin verilmedi, duruyorum."
+
+    /// Typed into the composer while offline, never sent. ASCII only:
+    /// the runner's keyboard layout may not produce accented letters.
+    private static let offlineDraftText = "E2E cevrimdisi taslak"
 
     override func setUpWithError() throws {
         continueAfterFailure = false
@@ -115,7 +119,7 @@ final class MaxMacApprovalUITests: XCTestCase {
     }
 
     /// Offline prime: one chat turn against the live maxd, so the app
-    /// caches the history the read-only test then relaunches onto.
+    /// caches the history the offline test then relaunches onto.
     /// run-ui-tests.sh kills maxd between this test and that one.
     @MainActor
     func testOfflineHistoryPrime() throws {
@@ -133,9 +137,15 @@ final class MaxMacApprovalUITests: XCTestCase {
 
     /// Offline: maxd is already dead (run-ui-tests.sh killed it through
     /// its pid file after the prime test), so the relaunch shows the
-    /// cached history read-only under the not-reachable line.
+    /// cached history under the not-reachable line. The chat exists, so
+    /// the composer stays writable (#402): a message written now waits
+    /// in the journal and goes out when maxd is back. This test only
+    /// types, it does not send: a sent message would stay journaled for
+    /// a conversation the next phase's fresh maxd does not have, and
+    /// its recovery would land in that phase's composer. The recover
+    /// flow sends offline and watches the message go out on restart.
     @MainActor
-    func testOfflineHistoryIsReadOnly() throws {
+    func testOfflineHistoryStaysWritable() throws {
         let dataDirectory = try requirePhase("MAX_E2E_OFFLINE")
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
         let notReachable = E2EHarness.notReachableElement(in: app)
@@ -145,9 +155,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
         E2EHarness.assertSaysNotReachable(notReachable)
         assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
-        let composer = E2EHarness.composer(in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing offline")
-        XCTAssertFalse(composer.isEnabled, "composer is editable on cached history")
+        assertComposerWritableOffline(in: app)
     }
 
     /// Live-offline (task 111): one chat turn against the live maxd,
@@ -176,7 +184,7 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
         // Signal run-ui-tests.sh to kill maxd, then the watch's lost
         // transition must put the not-reachable line under the composer
-        // and disable it, within 10 s of the signal. The POST goes to
+        // and leave it writable, within 10 s of the signal. The POST goes to
         // the script's one-shot listener on 127.0.0.1:8772, which
         // writes the signal file the script polls for; the listener
         // answers 2xx only for the expected signal name.
@@ -198,9 +206,27 @@ final class MaxMacApprovalUITests: XCTestCase {
         )
         // The loss must not wipe the transcript the chat was showing.
         assertText(E2EHarness.expectedReplyText, in: app, timeout: 10)
+        // The chat exists, so the composer stays writable (#402); like
+        // the offline-history test this only types, so no journal entry
+        // leaks into the next phase. The recover flow sends offline.
+        assertComposerWritableOffline(in: app)
+    }
+
+    /// The composer takes text while maxd is unreachable in a chat that
+    /// exists (#402, `docs/architecture/apps.md` "Writing while Max is
+    /// unreachable"): enabled, and typed text lands in it.
+    @MainActor
+    private func assertComposerWritableOffline(in app: XCUIApplication) {
         let composer = E2EHarness.composer(in: app)
-        XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing after the loss")
-        XCTAssertFalse(composer.isEnabled, "composer is still editable after maxd died")
+        XCTAssertTrue(composer.waitForExistence(timeout: 10), "composer missing offline")
+        XCTAssertTrue(composer.isEnabled, "composer is not editable offline in an existing chat")
+        E2EHarness.activate(composer)
+        composer.typeText(Self.offlineDraftText)
+        XCTAssertTrue(
+            E2EHarness.composerText(in: app).contains(Self.offlineDraftText),
+            "typed text did not land in the offline composer: "
+                + "'\(E2EHarness.composerText(in: app))'"
+        )
     }
 
     // MARK: - Phase, API and UI helpers

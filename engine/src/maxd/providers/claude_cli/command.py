@@ -9,6 +9,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from maxd.model_choice import ModelChoice, choice_arguments
 from maxd.providers.base import ChatMessage
 from maxd.providers.claude_cli.names import MCP_TOKEN_ENV, MCP_WAIT_MS, TOOL_SEARCH_TOOL
 
@@ -44,7 +45,8 @@ def build_command(
     system_prompt_file: Path,
     mcp_url: str | None,
     built_in_tools: Sequence[str],
-    stream_json_input: bool,
+    choice: ModelChoice,
+    stream_json_input: bool = False,
 ) -> list[str]:
     """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
     prompt from a private file (never argv, where any local process could read
@@ -55,6 +57,7 @@ def build_command(
 
     Print mode denies any tool that is not allowed, so each built-in tool is both made
     available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
+    The run's model and effort are flags of their own: an unset one is left to the CLI.
     A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
     so the rarely used definitions stay deferred out of the prompt; a tool-free run
     gets neither it nor any other built-in the caller did not name.
@@ -69,6 +72,7 @@ def build_command(
         "stream-json",
         "--verbose",
         "--include-partial-messages",
+        *choice_arguments(choice),
         "--system-prompt-file",
         str(system_prompt_file),
         "--tools",

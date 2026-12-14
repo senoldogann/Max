@@ -24,6 +24,7 @@ from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob, TextJobInvalid
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Error,
@@ -42,7 +43,11 @@ class _RaisingProvider:
     """A provider whose stream fails before it yields anything."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         raise ConnectionError("provider went away")
         yield TextDelta("never")
@@ -52,7 +57,11 @@ class _AuthErrorProvider:
     """A provider that ends its stream with an ``auth`` error event."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield Error("auth", "signed out")
 
@@ -61,7 +70,11 @@ class _NoEndProvider:
     """A provider whose stream stops without a terminal event."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("partial")
 
@@ -70,7 +83,11 @@ class _ToolCallingProvider:
     """A provider that calls a tool, which a text job rejects."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield ToolCall("call-1", "browser_open", None)
 

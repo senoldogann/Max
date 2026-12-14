@@ -25,7 +25,9 @@ from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
+from maxd.ideas.store import IdeaStoreError
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -42,6 +44,7 @@ from maxd.providers.base import (
 from maxd.rich_items import MessageItem, stored_reply
 from maxd.run_error_detail import NOT_SAVED_MESSAGE
 from maxd.schedules.rules import counts_toward_schedule_failure
+from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
 from maxd.store.goals import ScheduleStore
@@ -96,11 +99,14 @@ class RunPlan:
     queued, so a queued chat reads the files and the clock at its turn.
     ``prompt_version`` is the system prompt version a run built on Max's own
     prompt records then; a run on its own prompt (tidy, ideas) has none.
+    ``choice`` is the model and effort this run asks for: the settings value,
+    or the schedule's own override.
     """
 
     prompt: Callable[[], ProviderPrompt]
     access: RunToolAccess | None
     keep: Callable[[StreamEvent], StreamEvent | None]
+    choice: ModelChoice
     finish_private_reply: Callable[[], str] | None = None
     prompt_version: int | None = None
 
@@ -188,7 +194,7 @@ async def _stream_run(
     if plan.prompt_version is not None:
         await asyncio.to_thread(store.record_prompt_version, run.run_id, plan.prompt_version)
     started = perf_counter()
-    events = provider.stream(prompt.history, prompt.system, mcp)
+    events = provider.stream(prompt.history, prompt.system, mcp, plan.choice)
     cleanup = (
         aclosing(cast(AsyncGenerator[StreamEvent], events))
         if plan.finish_private_reply is not None and isinstance(events, AsyncGenerator)
@@ -307,8 +313,9 @@ async def execute_run(
     notify: "PushNotifier | None",
     owner_visible: bool,
     finalize: FinalizeRun,
+    secret_broker: SecretBroker | None = None,
 ) -> None:
-    run = RunContext(record.id, record.approval_mode, record.schedule_id)
+    run = RunContext(record.id, record.approval_mode, record.schedule_id, record.conversation_id)
     if provider is None or failure is not None:
         reason = failure.message if failure is not None else "no provider is configured"
         outcome = _Outcome(Error("unavailable", reason), "")
@@ -336,6 +343,8 @@ async def execute_run(
             outcome = _Outcome(Error("transient", "provider failed"), "")
         finally:
             broker.end_run(run.run_id)
+            if secret_broker is not None:
+                secret_broker.end_run(run.run_id)
     desktop_failure = failure is not None and failure.desktop
     outcome, finalized, schedule_failures = await _commit_shielded(
         settings, record, outcome, plan, finalize, notify, owner_visible, desktop_failure
@@ -446,7 +455,7 @@ async def _finish_private_reply(
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run_id})
         return _Outcome(Error("malformed", str(error)), "")
-    except OSError as error:
+    except (OSError, IdeaStoreError) as error:
         logger.error(
             "text_job_commit_failed",
             extra={"run_id": run_id, "error": type(error).__name__},

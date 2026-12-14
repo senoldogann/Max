@@ -26,10 +26,18 @@ enum E2EHarness {
         static let record = "chat-composer-record"
         /// The read-only history line under the composer (MaxKit `ChatScreenParts`).
         static let offlineNotice = "chat-offline-notice"
+        /// The "Waiting to send" caption under a message written offline
+        /// that maxd has not seen yet (MaxKit `ChatScreen`).
+        static let waitingToSend = "chat-message-waiting-to-send"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"
         static let approvalCardDeny = "approval-card-deny"
+        /// The menu bar panel's status line, by the state token it carries
+        /// (Mac `MaxMenuBar`).
+        static func menuBarStatus(_ state: String) -> String { "menu-bar-status-\(state)" }
+        /// The report row only the open menu bar panel holds (Mac `MaxMenuBar`).
+        static let menuBarReportProblem = "menu-bar-report-problem"
         /// Activity toolbar refresh, empty state and rows (MaxKit `ActivityScreen`).
         static let activityRefresh = "activity-refresh"
         static let activityEmpty = "activity-empty"
@@ -52,6 +60,8 @@ enum E2EHarness {
         /// iOS chrome: the drawer button and the profile opener (`ScreenChrome`).
         static let openMenu = "chrome-open-menu"
         static let openProfile = "chrome-context"
+        /// On the chat screen the context circle is a menu; this is its profile item.
+        static let openProfileMenuItem = "chrome-context-open-profile"
         /// iOS profile: its Approvals segment and its close button.
         static let profileApprovals = "profile-segment-approvals"
         static let closeProfile = "profile-close"
@@ -139,6 +149,9 @@ enum E2EHarness {
             "-AppleLanguages", "(tr)",
             "-AppleLocale", "tr_TR",
             "-onboardingDismissed", "YES",
+            // The first connection otherwise asks the owner's name in a sheet
+            // that covers the drawer and Settings (`OwnerNotesSession`).
+            "-ownerNotesSkipped", "YES",
         ]
         if dark {
             app.launchArguments += ["-appearance", "dark"]
@@ -237,6 +250,13 @@ enum E2EHarness {
             )
         #endif
         activate(opener)
+        #if os(iOS)
+            // On a chat the circle opens a menu (share, profile) instead of the profile.
+            let profileItem = app.buttons[ID.openProfileMenuItem].firstMatch
+            if profileItem.waitForExistence(timeout: 3) {
+                activate(profileItem)
+            }
+        #endif
         XCTAssertTrue(segment.waitForExistence(timeout: 10), "no Approvals segment")
         activate(segment)
         let toggle = element(ID.askFirstSwitch, in: app)

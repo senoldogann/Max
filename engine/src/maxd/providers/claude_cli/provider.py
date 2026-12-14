@@ -16,6 +16,7 @@ from contextlib import aclosing, suppress
 from pathlib import Path
 
 from maxd.attachments.render import new_nonce
+from maxd.model_choice import ModelChoice
 from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
 from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent
 from maxd.providers.claude_cli.input import CliInput, build_input
@@ -163,7 +164,11 @@ class ClaudeSubscriptionProvider:
         return version
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         """Run the CLI on the conversation and yield its events until ``done`` or ``error``."""
         prompt: CliInput = build_input(messages, new_nonce())
@@ -188,6 +193,7 @@ class ClaudeSubscriptionProvider:
                 prompt_file,
                 mcp.url if mcp else None,
                 _built_in_tools(mcp),
+                choice,
                 prompt.stream_json,
             )
             process = await asyncio.create_subprocess_exec(
@@ -199,7 +205,16 @@ class ClaudeSubscriptionProvider:
                 env=_child_env(mcp),
                 limit=_LINE_LIMIT_BYTES,
             )
-            logger.info("claude_run_started", extra={"pid": process.pid, "turns": len(messages)})
+            # The model and effort are the owner's choice, never a value guessed here.
+            logger.info(
+                "claude_run_started",
+                extra={
+                    "pid": process.pid,
+                    "turns": len(messages),
+                    "model": choice.model,
+                    "effort": choice.effort,
+                },
+            )
             try:
                 async with aclosing(self._events(process, prompt, mcp)) as events:
                     async for event in events:

@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from maxd.api import create_app
 from maxd.attachments.names import encode_header_name
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
@@ -23,9 +24,13 @@ class RecordingProvider:
         self.calls: list[list[ChatMessage]] = []
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
-        del system_prompt, mcp
+        del system_prompt, mcp, choice
         self.calls.append(list(messages))
         yield Done()
 

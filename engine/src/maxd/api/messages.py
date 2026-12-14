@@ -144,6 +144,7 @@ def message_responses(
                 )
                 for record in attachments.get(message.id, ())
             ],
+            kind="scheduled_event" if message.kind == "scheduled_event" else None,
         )
         for position, message in enumerate(messages, start=1)
         for items in [decode_items(message.items_json, message.items_schema)]

@@ -23,6 +23,7 @@ from maxd.providers.base import ErrorCode
 from maxd.rich_items import MessageItem
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
+from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 
 
@@ -98,6 +99,14 @@ class MessageOut(BaseModel):
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
     #: The files the message carries, empty when it has none.
     attachments: list[MessageAttachmentOut] = Field(default_factory=list)
+    #: ``scheduled_event`` on a scheduled run's user turn in its home
+    #: chat (task 566), omitted on every other message, so an old app
+    #: reads the same bytes. An open field gated by the
+    #: ``schedule_home_chat`` version feature, like
+    #: ``ScheduleOut.conversation_id``.
+    kind: Literal["scheduled_event"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CreatedRun(BaseModel):
@@ -270,6 +279,26 @@ class ApprovalResolvedEvent(BaseModel):
     status: ApprovalResolution
 
 
+class SecretRequestedEvent(BaseModel):
+    """The private card asking the owner for a secret. Copy only:
+    the value the owner types is never in an event."""
+
+    type: Literal["secret_requested"]
+    request_id: str
+    label: str
+    reason: str
+    site: str
+    kind: SecretKind
+
+
+class SecretResolvedEvent(BaseModel):
+    type: Literal["secret_resolved"]
+    request_id: str
+    status: SecretResolution
+    #: The opaque vault entry ref once saved; null otherwise.
+    entry_ref: str | None = None
+
+
 class StartedEvent(BaseModel):
     type: Literal["started"]
 
@@ -282,6 +311,8 @@ RunEventOut = Annotated[
     | ErrorEvent
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
+    | SecretRequestedEvent
+    | SecretResolvedEvent
     | StartedEvent,
     Field(discriminator="type"),
 ]
