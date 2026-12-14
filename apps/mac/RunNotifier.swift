@@ -16,9 +16,12 @@ import UserNotifications
 /// Feed and Activity already say it.
 @MainActor
 final class RunNotifier {
-    /// The banner category, so the approval notifier's delegate leaves it to
-    /// the system and its click simply brings Max forward.
-    static let categoryID = "scheduled-run-finished"
+    /// The banner category: the approval notifier's delegate reads the
+    /// click and asks the root view to open the run's home chat,
+    /// scrolled to that run (task 567).
+    nonisolated static let categoryID = "scheduled-run-finished"
+    nonisolated static let conversationIDKey = "conversation_id"
+    nonisolated static let runIDKey = "run_id"
 
     private var seenIDs: Set<String> = []
     private var hasSeeded = false
@@ -49,6 +52,10 @@ final class RunNotifier {
         content.body = text.body
         content.sound = .default
         content.categoryIdentifier = Self.categoryID
+        content.userInfo = [
+            Self.conversationIDKey: item.conversationID,
+            Self.runIDKey: item.id,
+        ]
         let request = UNNotificationRequest(
             identifier: "run-\(item.id)", content: content, trigger: nil
         )
