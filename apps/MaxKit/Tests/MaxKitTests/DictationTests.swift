@@ -38,13 +38,67 @@ final class DictationTests: XCTestCase {
         XCTAssertEqual(try dictationLocale(from: "en-US").identifier, "en-US")
     }
 
+    /// Every full locale a device offers is a dictation language, so the iPhone is not
+    /// held to the Mac picker's two.
+    func testDictationLocaleAcceptsEveryFullLocale() throws {
+        XCTAssertEqual(try dictationLocale(from: "de-DE").identifier, "de-DE")
+        XCTAssertEqual(try dictationLocale(from: "ja-JP").identifier, "ja-JP")
+    }
+
     func testDictationLocaleThrowsOnAnythingElse() {
-        XCTAssertThrowsError(try dictationLocale(from: "de-DE")) { error in
-            XCTAssertEqual(error as? DictationLocaleError, .unsupported("de-DE"))
+        // "": no language; "tr": no region, so no dictation model; "en_US": not BCP 47.
+        for stored in ["", "tr", "en_US"] {
+            XCTAssertThrowsError(try dictationLocale(from: stored)) { error in
+                XCTAssertEqual(error as? DictationLocaleError, .unsupported(stored))
+            }
         }
-        XCTAssertThrowsError(try dictationLocale(from: ""))
-        XCTAssertThrowsError(try dictationLocale(from: "tr"))
-        XCTAssertThrowsError(try dictationLocale(from: "en_US"))
+    }
+
+    // MARK: - dictationLanguages
+
+    /// The picker's rows: one per supported locale, sorted by identifier, each named in
+    /// its own language with its region.
+    func testDictationLanguagesNamesEachSupportedLocale() {
+        let languages = dictationLanguages(supported: ["tr-TR", "en-US", "de-DE"])
+
+        XCTAssertEqual(languages.map(\.identifier), ["de-DE", "en-US", "tr-TR"])
+        XCTAssertEqual(
+            languages.map(\.name),
+            ["Deutsch (Deutschland)", "English (United States)", "Türkçe (Türkiye)"]
+        )
+    }
+
+    /// A device can report one locale in both forms and twice over; the picker shows it
+    /// once, in the BCP 47 form the stored setting holds.
+    func testDictationLanguagesDedupesOneLocale() {
+        let languages = dictationLanguages(supported: ["en-US", "en_US", "en-US"])
+
+        XCTAssertEqual(languages.map(\.identifier), ["en-US"])
+    }
+
+    /// A device whose dictation models are not downloaded yet lists no language, and the
+    /// picker invents none.
+    func testDictationLanguagesOfNoSupportedLocaleIsEmpty() {
+        XCTAssertEqual(dictationLanguages(supported: []), [])
+    }
+
+    // MARK: - Default language
+
+    /// The language before the owner picks one follows the app's interface language:
+    /// Turkish for a Turkish app, English for an English one.
+    func testDefaultDictationLocaleFollowsTheAppLanguage() {
+        XCTAssertEqual(
+            defaultDictationLocaleIdentifier(appLanguage: Locale(identifier: "tr")), "tr-TR"
+        )
+        XCTAssertEqual(
+            defaultDictationLocaleIdentifier(appLanguage: Locale(identifier: "tr-TR")), "tr-TR"
+        )
+        XCTAssertEqual(
+            defaultDictationLocaleIdentifier(appLanguage: Locale(identifier: "en")), "en-US"
+        )
+        XCTAssertEqual(
+            defaultDictationLocaleIdentifier(appLanguage: Locale(identifier: "en-GB")), "en-US"
+        )
     }
 
     // MARK: - DictationError
@@ -71,12 +125,16 @@ final class DictationTests: XCTestCase {
 
     // MARK: - Stored setting
 
-    func testStoredDictationLocaleFallsBackToTurkish() throws {
+    func testStoredDictationLocaleKeepsTheStoredLanguage() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "DictationTests"))
         defaults.removeObject(forKey: dictationLocaleDefaultsKey)
-        XCTAssertEqual(storedDictationLocaleIdentifier(defaults: defaults), "tr-TR")
-        defaults.set("en-US", forKey: dictationLocaleDefaultsKey)
-        XCTAssertEqual(storedDictationLocaleIdentifier(defaults: defaults), "en-US")
+        XCTAssertEqual(
+            storedDictationLocaleIdentifier(defaults: defaults, fallback: "en-US"), "en-US"
+        )
+        defaults.set("de-DE", forKey: dictationLocaleDefaultsKey)
+        XCTAssertEqual(
+            storedDictationLocaleIdentifier(defaults: defaults, fallback: "en-US"), "de-DE"
+        )
         defaults.removeObject(forKey: dictationLocaleDefaultsKey)
     }
 }
