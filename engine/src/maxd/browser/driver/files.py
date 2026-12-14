@@ -10,15 +10,17 @@ chooser until ``browser_upload`` answers it or a newer one replaces it.
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import cast
 
-from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Page
+from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
+from maxd.browser.driver.drop import PageDrops
 from maxd.browser.driver.files_logic import (
     chooser_notice,
     clip_to_viewport,
@@ -38,6 +40,7 @@ from maxd.browser.driver.types import (
     ElementRef,
     UploadRefusal,
 )
+from maxd.browser.labels import REMOVE_OVERLAY_SCRIPT, RefMark, overlay_script
 from maxd.json_types import JsonObject, JsonValue
 
 _LOG = logging.getLogger(__name__)
@@ -60,6 +63,13 @@ def _logged[T](task: "asyncio.Task[T]") -> None:
         _LOG.warning("browser_files_step_failed", extra={"error": str(error)})
 
 
+async def _discard(download: Download) -> None:
+    try:
+        await download.cancel()
+    finally:
+        await download.delete()
+
+
 class RunFiles:
     """Per-run downloads into the run's folder, and its pending file chooser."""
 
@@ -68,10 +78,12 @@ class RunFiles:
         self._max_bytes = config.max_download_bytes
         self._timeout_ms = config.action_timeout_ms
         self._inputs = FileInputs(config.action_timeout_ms)
+        self._drops = PageDrops(config.action_timeout_ms)
         self._note = note
         self._saving: dict[str, dict[asyncio.Task[None], str]] = {}
         self._started: dict[str, int] = {}
-        self._too_large: dict[str, set[tuple[str, str]]] = {}
+        self._watching: dict[str, set[Page]] = {}
+        self._too_large: dict[str, Counter[tuple[Page, str, str]]] = {}
         self._choosers: dict[str, FileChooser] = {}
         self._naming = asyncio.Lock()
 
@@ -86,8 +98,23 @@ class RunFiles:
 
     def watch(self, run_id: str, page: Page) -> None:
         """Keep the downloads and intercept the file choosers of one of the run's tabs."""
-        page.on("download", lambda download: self._on_download(run_id, download))
-        page.on("filechooser", lambda chooser: self._on_chooser(run_id, chooser))
+        self._watching.setdefault(run_id, set()).add(page)
+
+        def receive(download: Download) -> None:
+            if page in self._watching.get(run_id, ()):
+                self._on_download(run_id, page, download)
+            else:
+                asyncio.create_task(_discard(download)).add_done_callback(_logged)
+
+        page.on("download", receive)
+        page.on(
+            "filechooser",
+            lambda chooser: (
+                self._on_chooser(run_id, chooser)
+                if page in self._watching.get(run_id, ())
+                else None
+            ),
+        )
 
     async def track(self, run_id: str, page: Page) -> None:
         """Hear Chrome's download progress on ``page``, to cancel one past the cap."""
@@ -103,15 +130,18 @@ class RunFiles:
 
         def progress(event: JsonObject) -> None:
             guid = event.get("guid")
-            if event.get("state") != "inProgress" or not isinstance(guid, str):
+            if not isinstance(guid, str) or page not in self._watching.get(run_id, ()):
+                return
+            if event.get("state") != "inProgress":
+                names.pop(guid, None)
                 return
             key = names.get(guid)
-            refused = self._too_large.setdefault(run_id, set())
-            if key is None or key in refused:
+            if key is None:
                 return
             received, total = _bytes(event.get("receivedBytes")), _bytes(event.get("totalBytes"))
             if over_cap(received, total, self._max_bytes):
-                refused.add(key)
+                names.pop(guid)
+                self._too_large.setdefault(run_id, Counter())[(page, *key)] += 1
                 cancel = asyncio.ensure_future(send("Browser.cancelDownload", {"guid": guid}))
                 cancel.add_done_callback(_logged)
 
@@ -164,9 +194,30 @@ class RunFiles:
         del self._choosers[run_id]
         await self._inputs.answer_chooser(chooser, files, refusal)
 
-    async def screenshot(self, page: Page) -> bytes:
-        """A PNG of the page's viewport, as the owner would see the tab."""
-        return await page.screenshot(type="png", timeout=self._timeout_ms)
+    async def screenshot(self, page: Page, marks: tuple[RefMark, ...] = ()) -> bytes:
+        """A PNG of the page's viewport, carrying the snapshot's ref marks (task 559).
+
+        The badges are a page overlay drawn for the shot and removed right
+        after, on every path, so the page the owner sees is left as it was.
+        """
+        if not marks:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        await page.evaluate(overlay_script(marks))
+        try:
+            return await page.screenshot(type="png", timeout=self._timeout_ms)
+        finally:
+            with suppress(PlaywrightError):
+                await page.evaluate(REMOVE_OVERLAY_SCRIPT)
+
+    async def screenshot_masked(self, page: Page, mask: list[Locator]) -> bytes:
+        """A PNG of the page's viewport with the secret fields covered.
+
+        ``mask`` covers the secret fields (task 310): a masked shot
+        never shows a filled value, even one the page rendered. The
+        mask is required, never optional: an unmasked shot of a run
+        with a registered secret is a different call, not a default.
+        """
+        return await page.screenshot(type="png", timeout=self._timeout_ms, mask=mask)
 
     async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
         """A PNG of one element of the latest view, clipped to the viewport (task 327).
@@ -237,6 +288,12 @@ class RunFiles:
         """Give ``files`` straight to the captured file input (see inputs.py)."""
         await self._inputs.fill_file_input(handle, files, refusal)
 
+    async def drop_files(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
+        """Drop ``files`` on the captured drop zone (task 504, see drop.py)."""
+        await self._drops.give(handle, files, refusal)
+
     def save_screenshot(self, run_id: str, png: bytes) -> Path:
         """Write a PNG into the run's screenshots folder under the next free number."""
         folder = self.run_dir(run_id) / "screenshots"
@@ -250,32 +307,40 @@ class RunFiles:
         """The run ended: stop its downloads and drop its chooser."""
         for task in self._saving.pop(run_id, {}):
             task.cancel()
+        self._watching.pop(run_id, None)
         self._started.pop(run_id, None)
         self._too_large.pop(run_id, None)
         self._choosers.pop(run_id, None)
 
     def clear(self) -> None:
-        for run_id in (*self._saving, *self._choosers):
+        for run_id in tuple(self._watching):
             self.forget(run_id)
 
     def _on_chooser(self, run_id: str, chooser: FileChooser) -> None:
         self._choosers[run_id] = chooser
         self._note(run_id, chooser_notice(chooser.is_multiple()))
 
-    def _on_download(self, run_id: str, download: Download) -> None:
+    def _on_download(self, run_id: str, page: Page, download: Download) -> None:
         self._started[run_id] = self.started(run_id) + 1
         name = safe_file_name(download.suggested_filename)
-        task = asyncio.ensure_future(self._save(run_id, download, name))
+        task = asyncio.ensure_future(self._save(run_id, page, download, name))
         saving = self._saving.setdefault(run_id, {})
         saving[task] = name
         task.add_done_callback(lambda done: saving.pop(done, None))
 
-    async def _save(self, run_id: str, download: Download, name: str) -> None:
-        key = (download.url, download.suggested_filename)
+    async def _save(self, run_id: str, page: Page, download: Download, name: str) -> None:
+        key = (page, download.url, download.suggested_filename)
         try:
             failure = await download.failure()
             if failure is not None:
-                too_large = key in self._too_large.get(run_id, set())
+                # Playwright exposes no CDP guid on Download. Consume each
+                # cancellation once, scoped to the page that started it.
+                refused = self._too_large.get(run_id)
+                too_large = refused is not None and refused[key] > 0
+                if refused is not None and too_large:
+                    refused[key] -= 1
+                    if not refused[key]:
+                        del refused[key]
                 self._note(
                     run_id,
                     too_large_notice(name, self._max_bytes)

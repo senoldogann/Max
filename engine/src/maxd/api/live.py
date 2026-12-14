@@ -11,7 +11,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 
 from maxd.api.auth import API_VERSION, API_VERSION_MISMATCH, api_version_error, api_version_matches
 from maxd.live import BrowserIdle, BrowserLiveHub, LiveSubscription, LiveSubscriptionClosed
-from maxd.live.control import Control, DesktopAck, KeyFrame, Stop, Watch, parse_control
+from maxd.live.browser_input import InputUnavailable
+from maxd.live.control import Control, DesktopAck, Input, KeyFrame, Stop, Watch, parse_control
 from maxd.live.desktop import DesktopLiveHub, DesktopSubscription
 from maxd.live.desktop_capture import DesktopLiveError
 from maxd.live.frames import StreamKind
@@ -208,13 +209,42 @@ def _acknowledge(viewer: _Viewer, sequence: object) -> bool:
 async def _hand_over(
     websocket: WebSocket, viewer: _Viewer, command: Control, send_lock: asyncio.Lock
 ) -> None:
-    """Give the owner control of a run, or hand it back; reply with who holds it now."""
+    """Give the owner control of a run, or hand it back; reply with who holds it now.
+
+    A hand-back that ends the hold lets go of any button the owner's
+    input left down before the run continues from the page as left.
+    """
     if command.holder is Holder.OWNER:
-        state = viewer.control.take_over(command.run_id, viewer.connection)
+        state = viewer.control.take_over(command.run_id, viewer.connection, command.finish_step)
     else:
+        before = viewer.control.get(command.run_id)
         state = viewer.control.hand_back(command.run_id, viewer.connection)
+        if before.owners and not state.owners:
+            await viewer.browser.release_input(command.run_id, state.tally.buttons_down)
     async with send_lock:
         await websocket.send_json({"control": holder(state).value, "run_id": command.run_id})
+
+
+async def _owner_input(
+    websocket: WebSocket, viewer: _Viewer, command: Input, send_lock: asyncio.Lock
+) -> None:
+    """Do one batch of the owner's input on the held run's page.
+
+    Accepted only from the connection that holds the run; the batch is
+    counted (clicks, scrolls, typed) before it is sent, and nothing of
+    it is stored or logged. Success is silent, like a desktop ACK; a
+    refusal answers the usual ``{"error": ...}`` and echoes no input.
+    """
+    before = viewer.control.get(command.run_id).tally
+    if viewer.control.record_input(command.run_id, viewer.connection, command.batch.events) is None:
+        async with send_lock:
+            await websocket.send_json({"error": "the run is not held by this connection"})
+        return
+    try:
+        await viewer.browser.send_input(command.run_id, command.batch.events, before)
+    except InputUnavailable:
+        async with send_lock:
+            await websocket.send_json({"error": "the held page cannot take input right now"})
 
 
 async def _controls(
@@ -244,6 +274,8 @@ async def _controls(
                         return ending
                 case Control():
                     await _hand_over(websocket, viewer, command, send_lock)
+                case Input():
+                    await _owner_input(websocket, viewer, command, send_lock)
                 case str():
                     async with send_lock:
                         await websocket.send_json({"error": command})
@@ -266,8 +298,10 @@ async def _watch(
         return viewer.terminal
     finally:
         # A connection that ends while it holds a run never strands the agent;
-        # first, so a second cancellation cannot skip it.
-        control.hand_back_all(viewer.connection)
+        # first, so a second cancellation cannot skip it. Buttons its
+        # input left down are let go on the page.
+        for run_id, buttons in control.hand_back_all(viewer.connection):
+            await browser.release_input(run_id, buttons)
         reading.cancel()
         ended.cancel()
         await asyncio.gather(reading, ended, return_exceptions=True)

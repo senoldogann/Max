@@ -52,7 +52,7 @@ def test_migration_15_backfills_folded_search_and_indexes(
     monkeypatch.setattr(migrations, "MIGRATIONS", shipped)
     db.initialize_database(path)
 
-    assert _version(path) == 20
+    assert _version(path) == 28
     with sqlite3.connect(path) as connection:
         indexes = {
             row[0]
@@ -232,7 +232,7 @@ def test_a_dropped_event_log_names_its_type_not_its_content(
     run = runs.create_run(chat.id)
     assert runs.try_end_run(run.id, Error("interrupted", "Stopped."))
 
-    with caplog.at_level(logging.WARNING, logger="maxd.api.run_execute"):
+    with caplog.at_level(logging.WARNING, logger="maxd.api.run_stream"):
         asyncio.run(persist_event(runs, run.id, TextDelta("secret words")))
 
     records = [r for r in caplog.records if r.getMessage() == "run_event_dropped_after_terminal"]

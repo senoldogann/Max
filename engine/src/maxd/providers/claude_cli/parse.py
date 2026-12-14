@@ -9,6 +9,8 @@ JSON object; this module maps the lines that matter to the engine's typed stream
 - top-level assistant ``tool_use`` blocks → ``ToolCall``; Max's MCP tools lose their
   ``mcp__max__`` prefix, the CLI's own ``WebSearch`` becomes ``web_search``, and its
   ``ToolSearch`` definition lookups are dropped (internal, not an owner-facing step)
+- top-level ``tool_result`` blocks → ``ToolResult``, the internal event run execution
+  folds into the assistant message's tool digest (task 338); never a run event
 - ``result`` → ``Usage`` then ``Done``, or ``Error`` with a code from the API status
 
 Model message starts delimit reply turns; other framing lines do not emit events on their
@@ -16,154 +18,63 @@ own. A retried stream is one reply, not two: when the CLI retries after a break,
 message repeats the fragment (or the whole answer) and ``ReplyStream`` emits only the text
 past what already went out. A message that streamed no deltas still yields its whole
 assistant text, from its ``assistant`` line or, failing that, from the ``result`` line.
+
+The command, the prompt and the version check live in ``command`` and are re-exported here;
+the names both halves share live in ``names`` (task 549 split the file under the 400-line
+rule without changing a caller).
 """
 
 import json
-import re
-from collections.abc import Sequence
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import cast
 
 from maxd.providers.base import (
-    ChatMessage,
     Done,
     Error,
     ErrorCode,
-    StreamEvent,
+    ProviderEvent,
     TextDelta,
     ToolCall,
+    ToolResult,
     Usage,
 )
+from maxd.providers.claude_cli.command import (
+    MINIMUM_CLAUDE_VERSION,
+    build_command,
+    build_prompt,
+    format_cli_version,
+    parse_cli_version,
+)
+from maxd.providers.claude_cli.names import (
+    MCP_TOKEN_ENV,
+    MCP_WAIT_MS,
+    TOOL_SEARCH_TOOL,
+    WEB_SEARCH_TOOL,
+)
+from maxd.providers.claude_cli.recovery_steps import RecoverySteps
 from maxd.providers.claude_cli.retry import align_leading_whitespace, plan_emission
+
+__all__ = [
+    "MCP_TOKEN_ENV",
+    "MCP_WAIT_MS",
+    "MINIMUM_CLAUDE_VERSION",
+    "TOOL_SEARCH_TOOL",
+    "WEB_SEARCH_TOOL",
+    "ReplyStream",
+    "build_command",
+    "build_prompt",
+    "format_cli_version",
+    "parse_cli_version",
+    "parse_stream_line",
+]
 
 JsonObject = dict[str, object]
 
 _STATUS_CODES: dict[int, ErrorCode] = {401: "auth", 403: "entitlement", 429: "quota"}
 
 
-MCP_TOKEN_ENV = "MAX_LOCAL_MCP_TOKEN"
-MCP_WAIT_MS = 720_000
-
-
-#: The one built-in tool Max lets the CLI use on the owner's behalf: its own web
-#: search. Physical browsing (opening pages, clicking, signing in) stays on Max's
-#: browser tools.
-WEB_SEARCH_TOOL = "WebSearch"
-
-#: The CLI's own lookup for deferred MCP tool definitions (task 343). Tool search
-#: is on by default in Claude Code, but leaving ``ToolSearch`` out of ``--tools``
-#: loads every MCP definition upfront instead, so a run with Max's tools names
-#: it explicitly. It is an internal lookup, never an owner-facing step: the
-#: parser drops its calls instead of emitting them as run events.
-TOOL_SEARCH_TOOL = "ToolSearch"
-
-#: The oldest CLI Max trusts: 2.1.7 is where MCP tool search became the default, which is
-#: what keeps the rarely used definitions deferred (task 343); an older CLI would load all
-#: of them upfront or reject ``ToolSearch`` in ``--tools``, so it is refused instead of
-#: running on a slower prompt. The 2.x stream-json output is what the parser is built and
-#: tested against (the owner's installed CLI is 2.1.337); see ``parse_cli_version``.
-MINIMUM_CLAUDE_VERSION: tuple[int, int, int] = (2, 1, 7)
-
-_VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-
-
-def parse_cli_version(output: str) -> tuple[int, int, int] | None:
-    """The first dotted triple in ``claude --version`` output, or ``None`` when it has none.
-
-    The real CLI prints ``2.1.337 (Claude Code)``; anything without a triple (a broken
-    install, a stand-in executable) is unparseable and the caller decides what to do.
-    """
-    match = _VERSION_RE.search(output)
-    if match is None:
-        return None
-    return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
-
-
-def format_cli_version(version: tuple[int, int, int]) -> str:
-    """A dotted triple back to the ``2.1.337`` form the CLI itself prints."""
-    return ".".join(str(part) for part in version)
-
-
 #: The CLI's built-in tool names as Max's run events and apps name them.
 _BUILT_IN_TOOL_NAMES: dict[str, str] = {WEB_SEARCH_TOOL: "web_search"}
-
-
-def build_command(
-    executable: Path,
-    system_prompt_file: Path,
-    mcp_url: str | None,
-    built_in_tools: Sequence[str],
-) -> list[str]:
-    """The CLI invocation: print mode, streamed JSON with partial messages, Max's own system
-    prompt from a private file (never argv, where any local process could read
-    SOUL and MEMORY), only the named built-in tools, no settings from the owner's
-    Claude Code setup, and no saved session. The prompt itself goes to stdin.
-
-    Print mode denies any tool that is not allowed, so each built-in tool is both made
-    available (``--tools``) and allowed (``--allowedTools``), like Max's MCP tools.
-    A run with Max's MCP tools also gets ``ToolSearch`` (see :data:`TOOL_SEARCH_TOOL`)
-    so the rarely used definitions stay deferred out of the prompt; a tool-free run
-    gets neither it nor any other built-in the caller did not name.
-    """
-    tools = list(built_in_tools)
-    if mcp_url is not None and TOOL_SEARCH_TOOL not in tools:
-        tools.append(TOOL_SEARCH_TOOL)
-    command = [
-        str(executable),
-        "-p",
-        "--output-format",
-        "stream-json",
-        "--verbose",
-        "--include-partial-messages",
-        "--system-prompt-file",
-        str(system_prompt_file),
-        "--tools",
-        ",".join(tools),
-        "--strict-mcp-config",
-        "--setting-sources",
-        "",
-        "--no-session-persistence",
-    ]
-    allowed: list[str] = list(tools)
-    if mcp_url is not None:
-        config = {
-            "mcpServers": {
-                "max": {
-                    "type": "http",
-                    "url": mcp_url,
-                    "timeout": MCP_WAIT_MS,
-                    "headers": {"Authorization": f"Bearer ${{{MCP_TOKEN_ENV}}}"},
-                }
-            }
-        }
-        command.extend(["--mcp-config", json.dumps(config)])
-        allowed.insert(0, "mcp__max__*")
-    if allowed:
-        command.extend(["--allowedTools", ",".join(allowed)])
-    return command
-
-
-def _escape(text: str) -> str:
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-
-def build_prompt(messages: Sequence[ChatMessage]) -> str:
-    """One prompt from the conversation: earlier turns as a tagged transcript, then the
-    latest user message as is. The CLI keeps no session, so the history travels each time.
-
-    Raises ``ValueError`` when the conversation does not end with a user message.
-    """
-    if not messages or messages[-1].role != "user":
-        raise ValueError("the conversation must end with a user message")
-    latest: str = messages[-1].text
-    earlier: Sequence[ChatMessage] = messages[:-1]
-    if not earlier:
-        return latest
-    turns: str = "\n".join(
-        f'<message role="{message.role}">{_escape(message.text)}</message>' for message in earlier
-    )
-    return f"<conversation_history>\n{turns}\n</conversation_history>\n\n{latest}"
 
 
 def _object(value: object) -> JsonObject | None:
@@ -191,7 +102,7 @@ def _delta_text(line: JsonObject) -> str | None:
     return text if isinstance(text, str) and text else None
 
 
-def _text_delta(line: JsonObject) -> list[StreamEvent]:
+def _text_delta(line: JsonObject) -> list[ProviderEvent]:
     text = _delta_text(line)
     return [TextDelta(text=text)] if text is not None else []
 
@@ -217,14 +128,14 @@ def _tool_call(block: JsonObject) -> ToolCall | None:
     return None
 
 
-def _tool_calls(line: JsonObject) -> list[StreamEvent]:
+def _tool_calls(line: JsonObject) -> list[ProviderEvent]:
     if line.get("parent_tool_use_id") is not None:
         return []
     message = _object(line.get("message"))
     content = message.get("content") if message is not None else None
     if not isinstance(content, list):
         return []
-    events: list[StreamEvent] = []
+    events: list[ProviderEvent] = []
     for value in cast("list[object]", content):
         block = _object(value)
         if block is None:
@@ -235,7 +146,79 @@ def _tool_calls(line: JsonObject) -> list[StreamEvent]:
     return events
 
 
-def _rate_limit(line: JsonObject) -> list[StreamEvent]:
+def _tool_search_call_ids(line: JsonObject) -> set[str]:
+    """The ids of one assistant line's ``ToolSearch`` calls (dropped, task 343)."""
+    message = _object(line.get("message"))
+    content = message.get("content") if message is not None else None
+    if not isinstance(content, list):
+        return set()
+    ids: set[str] = set()
+    for value in cast("list[object]", content):
+        block = _object(value)
+        if (
+            block is None
+            or block.get("type") != "tool_use"
+            or block.get("name") != TOOL_SEARCH_TOOL
+        ):
+            continue
+        call_id = block.get("id")
+        if isinstance(call_id, str) and call_id:
+            ids.add(call_id)
+    return ids
+
+
+def _result_text(content: object) -> str:
+    """A tool result's text: a plain string, or its text blocks joined.
+
+    An image block keeps only a marker; the digest a result feeds is text,
+    and the image itself is gone with the run either way.
+    """
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts: list[str] = []
+    for value in cast("list[object]", content):
+        block = _object(value)
+        if block is None:
+            continue
+        if block.get("type") == "text" and isinstance(block.get("text"), str):
+            parts.append(cast(str, block["text"]))
+        elif block.get("type") == "image":
+            parts.append("[image]")
+    return "\n".join(parts)
+
+
+def _tool_results(line: JsonObject) -> list[ProviderEvent]:
+    """Top-level ``tool_result`` blocks as ``ToolResult`` events (task 338).
+
+    The CLI echoes every tool result back as a ``user`` line, Max's MCP
+    tools and its own WebSearch alike; run execution folds them into the
+    assistant message's tool digest. A subagent's results
+    (``parent_tool_use_id`` set) stay inside that subagent.
+    """
+    if line.get("parent_tool_use_id") is not None:
+        return []
+    message = _object(line.get("message"))
+    content = message.get("content") if message is not None else None
+    if not isinstance(content, list):
+        return []
+    events: list[ProviderEvent] = []
+    for value in cast("list[object]", content):
+        block = _object(value)
+        if block is None or block.get("type") != "tool_result":
+            continue
+        call_id = block.get("tool_use_id")
+        if isinstance(call_id, str) and call_id:
+            events.append(
+                ToolResult(
+                    call_id, _result_text(block.get("content")), block.get("is_error") is True
+                )
+            )
+    return events
+
+
+def _rate_limit(line: JsonObject) -> list[ProviderEvent]:
     info: JsonObject | None = _object(line.get("rate_limit_info"))
     if info is None or info.get("status") != "rejected":
         return []
@@ -264,7 +247,7 @@ def _error_code(status: object) -> ErrorCode:
     return "transient" if code >= 500 else "unavailable"
 
 
-def _result(line: JsonObject) -> list[StreamEvent]:
+def _result(line: JsonObject) -> list[ProviderEvent]:
     if line.get("is_error") is True:
         message: object = line.get("result")
         return [
@@ -285,7 +268,7 @@ def _result(line: JsonObject) -> list[StreamEvent]:
     ]
 
 
-def parse_stream_line(raw: str) -> list[StreamEvent]:
+def parse_stream_line(raw: str) -> list[ProviderEvent]:
     """The events one stdout line carries, in order; most lines carry none.
 
     Raises ``ValueError`` when the line is not a JSON object, which means the CLI's output
@@ -305,12 +288,14 @@ def _decode_line(raw: str) -> JsonObject | None:
     return line
 
 
-def _line_events(line: JsonObject) -> list[StreamEvent]:
+def _line_events(line: JsonObject) -> list[ProviderEvent]:
     match line.get("type"):
         case "stream_event":
             return _text_delta(line)
         case "assistant":
             return _tool_calls(line)
+        case "user":
+            return _tool_results(line)
         case "rate_limit_event":
             return _rate_limit(line)
         case "result":
@@ -344,6 +329,7 @@ class ReplyStream:
     """
 
     def __init__(self) -> None:
+        self._steps = RecoverySteps()
         self._message_id: str | None = None
         self._has_message_starts = False
         self._has_text = False
@@ -358,17 +344,26 @@ class ReplyStream:
         #: The current message's text blocks from its ``assistant`` lines, joined in order.
         self._assistant_id: str | None = None
         self._assistant_text = ""
+        #: ToolSearch call ids: their results load a deferred definition, so
+        #: like the calls they are internal and never reach the tool digest.
+        self._tool_search_ids: set[str] = set()
 
-    def parse(self, raw: str) -> list[StreamEvent]:
+    def parse(self, raw: str) -> list[ProviderEvent]:
         line = _decode_line(raw)
         if line is None:
             return []
         message = _message_start(line)
         if message is not None:
             self._start_message(message.get("id"))
-        return self._events_for_line(line)
+        if line.get("type") == "assistant" and line.get("parent_tool_use_id") is None:
+            self._tool_search_ids.update(_tool_search_call_ids(line))
+        return [
+            event
+            for event in self._events_for_line(line)
+            if not (isinstance(event, ToolResult) and event.id in self._tool_search_ids)
+        ]
 
-    def _events_for_line(self, line: JsonObject) -> list[StreamEvent]:
+    def _events_for_line(self, line: JsonObject) -> list[ProviderEvent]:
         match line.get("type"):
             case "stream_event":
                 text = _delta_text(line)
@@ -379,6 +374,11 @@ class ReplyStream:
                 return events
             case "assistant":
                 return self._assistant_events(line)
+            case "user":
+                # Both readings of a tool-result envelope: the internal
+                # ToolResult for the digest (task 338) and the redacted
+                # recovery step the apps may see (task 577).
+                return [*_tool_results(line), *self._steps.results(line)]
             case "result":
                 events = _line_events(line)
                 if line.get("is_error") is True:
@@ -392,7 +392,7 @@ class ReplyStream:
             case _:
                 return _line_events(line)
 
-    def _emit_text(self, raw: str, emitted: int) -> tuple[list[StreamEvent], int]:
+    def _emit_text(self, raw: str, emitted: int) -> tuple[list[ProviderEvent], int]:
         """Emit the part of ``raw`` not already out for this turn group (see ``plan_emission``).
 
         Returns the events and how many characters of ``raw`` have now been emitted. A text
@@ -411,6 +411,7 @@ class ReplyStream:
         return TextDelta("\n\n" + text, starts_turn=True) if starts_turn else TextDelta(text)
 
     def _tool_call_event(self, call: ToolCall) -> ToolCall:
+        self._steps.observe(call)
         # Some CLI streams omit message starts. A top-level tool call then
         # gives us the boundary before the next assistant text.
         self._tool_call_since_text = True
@@ -422,7 +423,7 @@ class ReplyStream:
             self._assistant_text = ""
         return call
 
-    def _assistant_events(self, line: JsonObject) -> list[StreamEvent]:
+    def _assistant_events(self, line: JsonObject) -> list[ProviderEvent]:
         if line.get("parent_tool_use_id") is not None:
             return []
         message = _object(line.get("message"))
@@ -447,7 +448,7 @@ class ReplyStream:
             # deltas are; a line naming no message stands on its own.
             self._assistant_text = ""
         self._assistant_id = message_id
-        events: list[StreamEvent] = []
+        events: list[ProviderEvent] = []
         for value in cast("list[object]", content):
             block = _object(value)
             if block is None:

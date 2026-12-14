@@ -11,8 +11,11 @@ in-memory board that the live route and the tool guards share.
 """
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+
+from maxd.live.remote_input import NO_INPUT, InputEvent, InputTally, MouseButton, tally_after
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +45,11 @@ class RunControl:
     browser_view: int
     #: The release count at which the latest desktop view was taken.
     desktop_view: int
+    #: The owner took control to finish the current step themselves.
+    finish_step: bool = False
+    #: What the owner's input did during this hold, as counts only
+    #:: never what was typed.
+    tally: InputTally = NO_INPUT
 
 
 AGENT_CONTROL = RunControl(frozenset(), 0, 0, 0)
@@ -51,8 +59,15 @@ def holder(control: RunControl) -> Holder:
     return Holder.OWNER if control.owners else Holder.AGENT
 
 
-def taken_over(control: RunControl, owner: str) -> RunControl:
-    """``owner`` (one live connection) now holds control too."""
+def taken_over(control: RunControl, owner: str, finish_step: bool = False) -> RunControl:
+    """``owner`` (one live connection) now holds control too.
+
+    A hold that starts from the agent starts a fresh tally; a second
+    connection joining a hold keeps the counts and the finish-step mark
+    the hold already has.
+    """
+    if not control.owners:
+        control = replace(control, finish_step=finish_step, tally=NO_INPUT)
     return replace(control, owners=control.owners | {owner})
 
 
@@ -61,7 +76,13 @@ def handed_back(control: RunControl, owner: str) -> RunControl:
     if owner not in control.owners:
         return control
     owners = control.owners - {owner}
-    return replace(control, owners=owners, releases=control.releases + (0 if owners else 1))
+    if owners:
+        return replace(control, owners=owners)
+    # The agent holds it again and continues from the page as the owner
+    # left it: the release makes every earlier view stale, so the next
+    # act needs a fresh look. The tally stays readable until the next
+    # hold resets it; the finish-step mark ends with the hold.
+    return replace(control, owners=owners, releases=control.releases + 1, finish_step=False)
 
 
 def viewed(control: RunControl, surface: Surface, releases: int) -> RunControl:
@@ -117,23 +138,60 @@ class OwnerControl:
             self._runs[run_id] = control
         return control
 
-    def take_over(self, run_id: str, owner: str) -> RunControl:
-        control = self._set(run_id, taken_over(self.get(run_id), owner))
-        logger.info("owner_took_control", extra={"run_id": run_id, "connection": owner})
-        return control
-
-    def hand_back(self, run_id: str, owner: str) -> RunControl:
-        control = self._set(run_id, handed_back(self.get(run_id), owner))
+    def take_over(self, run_id: str, owner: str, finish_step: bool = False) -> RunControl:
+        control = self._set(run_id, taken_over(self.get(run_id), owner, finish_step))
         logger.info(
-            "owner_handed_back_control",
-            extra={"run_id": run_id, "connection": owner, "holder": holder(control).value},
+            "owner_took_control",
+            extra={"run_id": run_id, "connection": owner, "finish_step": finish_step},
         )
         return control
 
-    def hand_back_all(self, owner: str) -> None:
-        """A live connection ended: every run it held goes back to the agent."""
+    def record_input(
+        self, run_id: str, owner: str, events: Sequence[InputEvent]
+    ) -> InputTally | None:
+        """Count one input batch from ``owner`` in the hold's tally.
+
+        ``None`` when this connection does not hold the run: input is
+        accepted only from a connection that holds it, and a refused
+        batch counts nothing. The batch is counted before it is sent to
+        the page, since what is sent may be done; only the counts are
+        kept, never the events.
+        """
+        control = self.get(run_id)
+        if owner not in control.owners:
+            return None
+        tally = tally_after(control.tally, events)
+        self._set(run_id, replace(control, tally=tally))
+        return tally
+
+    def hand_back(self, run_id: str, owner: str) -> RunControl:
+        control = self._set(run_id, handed_back(self.get(run_id), owner))
+        # Counts only: what the owner typed is never logged.
+        logger.info(
+            "owner_handed_back_control",
+            extra={
+                "run_id": run_id,
+                "connection": owner,
+                "holder": holder(control).value,
+                "clicks": control.tally.clicks,
+                "scrolls": control.tally.scrolls,
+                "typed": control.tally.typed,
+            },
+        )
+        return control
+
+    def hand_back_all(self, owner: str) -> list[tuple[str, frozenset[MouseButton]]]:
+        """A live connection ended: every run it held goes back to the agent.
+
+        Returns the runs whose hold ended with buttons still down, so
+        the caller can let go of them on the page.
+        """
+        released: list[tuple[str, frozenset[MouseButton]]] = []
         for run_id in [run for run, control in self._runs.items() if owner in control.owners]:
-            self.hand_back(run_id, owner)
+            control = self.hand_back(run_id, owner)
+            if not control.owners and control.tally.buttons_down:
+                released.append((run_id, control.tally.buttons_down))
+        return released
 
     def viewed(self, run_id: str, surface: Surface, releases: int) -> None:
         self._set(run_id, viewed(self.get(run_id), surface, releases))

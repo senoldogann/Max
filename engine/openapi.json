@@ -250,6 +250,45 @@
         }
       }
     },
+    "/v1/conversations/{conversation_id}/change": {
+      "get": {
+        "summary": "Get Conversation Change",
+        "operationId": "get_conversation_change_v1_conversations__conversation_id__change_get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationChangeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/conversations/{conversation_id}/messages": {
       "get": {
         "summary": "List Messages",
@@ -579,6 +618,18 @@
                       "$ref": "#/components/schemas/ApprovalResolvedEvent"
                     },
                     {
+                      "$ref": "#/components/schemas/VaultFillEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolStepEventOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SecretRequestedEvent"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SecretResolvedEvent"
+                    },
+                    {
                       "$ref": "#/components/schemas/StartedEvent"
                     }
                   ],
@@ -592,6 +643,10 @@
                       "error": "#/components/schemas/ErrorEvent",
                       "approval_requested": "#/components/schemas/ApprovalRequestedEvent",
                       "approval_resolved": "#/components/schemas/ApprovalResolvedEvent",
+                      "vault_fill": "#/components/schemas/VaultFillEvent",
+                      "tool_step": "#/components/schemas/ToolStepEventOut",
+                      "secret_requested": "#/components/schemas/SecretRequestedEvent",
+                      "secret_resolved": "#/components/schemas/SecretResolvedEvent",
                       "started": "#/components/schemas/StartedEvent"
                     }
                   },
@@ -793,6 +848,198 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApprovalOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/secret-requests": {
+      "get": {
+        "summary": "List Secret Requests",
+        "operationId": "list_secret_requests_v1_secret_requests_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/SecretRequestStatus"
+              },
+              "default": [
+                "pending"
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SecretRequestOut"
+                  },
+                  "title": "Response List Secret Requests V1 Secret Requests Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/secret-requests/{request_id}/save": {
+      "post": {
+        "summary": "Save Secret",
+        "operationId": "save_secret_v1_secret_requests__request_id__save_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretRequestOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body exceeds 16384 bytes."
+          },
+          "422": {
+            "description": "Invalid secret input."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$defs": {
+                  "ProofBody": {
+                    "additionalProperties": false,
+                    "description": "The proof a loosening PATCH carries; extra fields are refused.\n\nOne shape for every loosening route (``docs/device-proof.md``\nsection 3): the client sends only the new value and this object.",
+                    "properties": {
+                      "challenge_id": {
+                        "title": "Challenge Id",
+                        "type": "string"
+                      },
+                      "signature": {
+                        "title": "Signature",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "challenge_id",
+                      "signature"
+                    ],
+                    "title": "ProofBody",
+                    "type": "object"
+                  }
+                },
+                "additionalProperties": false,
+                "properties": {
+                  "value": {
+                    "format": "password",
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "title": "Value",
+                    "type": "string",
+                    "writeOnly": true
+                  },
+                  "proof": {
+                    "anyOf": [
+                      {
+                        "$ref": "#/$defs/ProofBody"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "value"
+                ],
+                "title": "SecretSaveBody",
+                "type": "object"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/secret-requests/{request_id}/cancel": {
+      "post": {
+        "summary": "Cancel Secret",
+        "operationId": "cancel_secret_v1_secret_requests__request_id__cancel_post",
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Request Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretRequestOut"
                 }
               }
             }
@@ -1710,6 +1957,114 @@
         }
       }
     },
+    "/v1/attachments/{attachment_id}": {
+      "put": {
+        "summary": "Put Attachment",
+        "operationId": "put_attachment_v1_attachments__attachment_id__put",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "summary": "Get Attachment",
+        "operationId": "get_attachment_v1_attachments__attachment_id__get",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete Attachment",
+        "operationId": "delete_attachment_v1_attachments__attachment_id__delete",
+        "parameters": [
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No attachment has this id."
+          },
+          "409": {
+            "description": "A message already uses this attachment."
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices": {
       "get": {
         "summary": "Devices",
@@ -1957,6 +2312,94 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SettingsPutOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/settings/claude": {
+      "put": {
+        "summary": "Put Claude Settings",
+        "description": "Save the Claude choice without restarting over an active run.",
+        "operationId": "put_claude_settings_v1_settings_claude_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaudeSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsPutOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schedules/{schedule_id}/claude": {
+      "put": {
+        "summary": "Put Schedule Choice",
+        "operationId": "put_schedule_choice_v1_schedules__schedule_id__claude_put",
+        "parameters": [
+          {
+            "name": "schedule_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Schedule Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleClaudeChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleOut"
                 }
               }
             }
@@ -2711,6 +3154,76 @@
           "generic"
         ]
       },
+      "AttachmentLimitsOut": {
+        "properties": {
+          "max_per_message": {
+            "type": "integer",
+            "title": "Max Per Message"
+          },
+          "max_message_bytes": {
+            "type": "integer",
+            "title": "Max Message Bytes"
+          },
+          "max_message_pdf_pages": {
+            "type": "integer",
+            "title": "Max Message Pdf Pages"
+          },
+          "max_upload_bytes": {
+            "type": "integer",
+            "title": "Max Upload Bytes"
+          },
+          "image_max_edge_px": {
+            "type": "integer",
+            "title": "Image Max Edge Px"
+          },
+          "image_max_bytes": {
+            "type": "integer",
+            "title": "Image Max Bytes"
+          },
+          "image_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Image Media Types"
+          },
+          "pdf_max_bytes": {
+            "type": "integer",
+            "title": "Pdf Max Bytes"
+          },
+          "pdf_max_pages": {
+            "type": "integer",
+            "title": "Pdf Max Pages"
+          },
+          "text_max_bytes": {
+            "type": "integer",
+            "title": "Text Max Bytes"
+          },
+          "text_suffixes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Text Suffixes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "max_per_message",
+          "max_message_bytes",
+          "max_message_pdf_pages",
+          "max_upload_bytes",
+          "image_max_edge_px",
+          "image_max_bytes",
+          "image_media_types",
+          "pdf_max_bytes",
+          "pdf_max_pages",
+          "text_max_bytes",
+          "text_suffixes"
+        ],
+        "title": "AttachmentLimitsOut",
+        "description": "The composer attachment limits this engine enforces.\n\nThe apps read these instead of keeping their own copy, so a limit changes\nwith the engine alone (docs/composer-attachments.md, \"Limits\"). Sizes are\nbytes; ``text_suffixes`` are lowercased with their dot."
+      },
       "AutomationGrant": {
         "type": "string",
         "enum": [
@@ -2888,6 +3401,50 @@
           "block"
         ]
       },
+      "ClaudeSettingsBody": {
+        "properties": {
+          "claude_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Model"
+          },
+          "claude_effort": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claude Effort"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ClaudeSettingsBody",
+        "description": "Only Claude settings, separate from the stable API 3 write body."
+      },
+      "ConversationChangeOut": {
+        "properties": {
+          "change_token": {
+            "type": "string",
+            "title": "Change Token"
+          }
+        },
+        "type": "object",
+        "required": [
+          "change_token"
+        ],
+        "title": "ConversationChangeOut",
+        "description": "The change token of one conversation, for the live-update poll.\n\nOpaque: a client records it and reloads the conversation when a\nlater token differs. It moves when a message lands and when a run\nis claimed or finishes, so the bubble, the typing state and the\nreply each show within one poll of the other device's action."
+      },
       "ConversationOut": {
         "properties": {
           "id": {
@@ -3058,7 +3615,7 @@
           "text": {
             "type": "string",
             "maxLength": 100000,
-            "minLength": 1,
+            "minLength": 0,
             "title": "Text"
           },
           "message_id": {
@@ -3072,14 +3629,24 @@
               }
             ],
             "title": "Message Id"
+          },
+          "attachment_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid4"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Attachment Ids"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "text"
         ],
         "title": "CreateMessageBody",
-        "description": "Body of POST /v1/conversations/{id}/messages."
+        "description": "Body of POST /v1/conversations/{id}/messages.\n\n``text`` may be empty when the message carries attachments: the files\nare the message. Unknown fields are refused, so an engine that does not\nknow ``attachment_ids`` fails loudly instead of answering without the\nfile (docs/composer-attachments.md, \"Data\")."
       },
       "CreatedRun": {
         "properties": {
@@ -3103,6 +3670,17 @@
               }
             ],
             "title": "Run State"
+          },
+          "steered_into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steered Into"
           }
         },
         "type": "object",
@@ -3256,6 +3834,15 @@
           "allow",
           "ask",
           "block"
+        ]
+      },
+      "Effort": {
+        "type": "string",
+        "enum": [
+          "default",
+          "low",
+          "medium",
+          "high"
         ]
       },
       "ErrorEvent": {
@@ -3459,6 +4046,30 @@
             "title": "Progress Note",
             "default": ""
           },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "previous_status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReopenGoalStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -3531,6 +4142,20 @@
               }
             ],
             "title": "Progress Note"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           }
         },
         "additionalProperties": false,
@@ -3563,6 +4188,20 @@
             "pattern": "^[^\\r\\n]*$",
             "title": "Progress Note",
             "default": ""
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1,
+                "pattern": "^[^\\r\\n]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
           }
         },
         "additionalProperties": false,
@@ -3722,6 +4361,64 @@
           "memory"
         ]
       },
+      "MessageAttachmentOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "pdf",
+              "text"
+            ],
+            "title": "Kind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "byte_size": {
+            "type": "integer",
+            "title": "Byte Size"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Width"
+          },
+          "height": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Height"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "byte_size",
+          "width",
+          "height"
+        ],
+        "title": "MessageAttachmentOut",
+        "description": "One stored file a message carries.\n\n``width`` and ``height`` are set for an image and null for a PDF or a\ntext file, which have no dimensions to show."
+      },
       "MessageFailureOut": {
         "properties": {
           "code": {
@@ -3823,6 +4520,17 @@
             ],
             "title": "Run State"
           },
+          "steered_into": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steered Into"
+          },
           "text_kind": {
             "anyOf": [
               {
@@ -3860,12 +4568,16 @@
                     },
                     {
                       "$ref": "#/components/schemas/QuestionItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PageItem"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "type",
                     "mapping": {
                       "cards": "#/components/schemas/CardsItem",
+                      "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }
                   }
@@ -3877,6 +4589,25 @@
               }
             ],
             "title": "Items"
+          },
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/MessageAttachmentOut"
+            },
+            "type": "array",
+            "title": "Attachments"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "scheduled_event"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
           }
         },
         "type": "object",
@@ -3900,11 +4631,56 @@
             "title": "Text"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "text"
         ],
-        "title": "MessageText"
+        "title": "MessageText",
+        "description": "Body of the idempotent message PUT.\n\nUnknown fields are refused here too: this route carries no attachments, so\na client asking to send one must fail loudly rather than have the engine\nanswer without the file (docs/composer-attachments.md, \"Data\")."
+      },
+      "PageItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "page",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Title"
+          },
+          "html": {
+            "type": "string",
+            "maxLength": 65536,
+            "minLength": 1,
+            "title": "Html"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "title",
+          "html"
+        ],
+        "title": "PageItem",
+        "description": "One entry of the stored array: a workspace page shown whole (task 559).\n\n``html`` is the page with the files it names written in and its sandbox\npolicy at the top; the app shows it in a sandboxed web view that loads\nnothing else. It is built by ``present_page``, never from page text."
       },
       "PairingCodeOut": {
         "properties": {
@@ -4271,6 +5047,13 @@
         ],
         "title": "RenameDeviceBody"
       },
+      "ReopenGoalStatus": {
+        "type": "string",
+        "enum": [
+          "tracking",
+          "active"
+        ]
+      },
       "RunErrorDetail": {
         "properties": {
           "kind": {
@@ -4357,6 +5140,40 @@
         ],
         "title": "ScheduleBlocked",
         "description": "Why a schedule cannot run, structured so the apps word it themselves."
+      },
+      "ScheduleClaudeChoice": {
+        "properties": {
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "model",
+          "effort"
+        ],
+        "title": "ScheduleClaudeChoice",
+        "description": "Replace both overrides; null follows the engine settings."
       },
       "ScheduleCreate": {
         "properties": {
@@ -4535,6 +5352,28 @@
             "title": "Enabled",
             "default": true
           },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 100
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "effort": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Effort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "title": "Id"
@@ -4571,6 +5410,17 @@
                 "type": "null"
               }
             ]
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
           }
         },
         "additionalProperties": false,
@@ -4717,6 +5567,207 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SchedulePatch"
+      },
+      "SecretKind": {
+        "type": "string",
+        "enum": [
+          "password",
+          "api_key",
+          "code"
+        ]
+      },
+      "SecretRequestOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SecretKind"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SecretRequestStatus"
+          },
+          "entry_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Ref"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by_device": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Device"
+          },
+          "decided_credential_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DecidedCredentialKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "run_id",
+          "label",
+          "reason",
+          "site",
+          "kind",
+          "status",
+          "entry_ref",
+          "created_at",
+          "decided_at",
+          "decided_by_device"
+        ],
+        "title": "SecretRequestOut"
+      },
+      "SecretRequestStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "saved",
+          "cancelled",
+          "expired"
+        ]
+      },
+      "SecretRequestedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "secret_requested",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "site": {
+            "type": "string",
+            "title": "Site"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SecretKind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "label",
+          "reason",
+          "site",
+          "kind"
+        ],
+        "title": "SecretRequestedEvent",
+        "description": "The private card asking the owner for a secret. Copy only:\nthe value the owner types is never in an event."
+      },
+      "SecretResolution": {
+        "type": "string",
+        "enum": [
+          "saved",
+          "cancelled",
+          "expired"
+        ]
+      },
+      "SecretResolvedEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "secret_resolved",
+            "title": "Type"
+          },
+          "request_id": {
+            "type": "string",
+            "title": "Request Id"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SecretResolution"
+          },
+          "entry_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Ref"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "request_id",
+          "status"
+        ],
+        "title": "SecretResolvedEvent"
       },
       "SettingsBody": {
         "properties": {
@@ -5015,6 +6066,202 @@
         "title": "ToolCallEvent",
         "description": "A request from the model to call a tool.\n\n``id`` is the provider's call id; the tool result must echo it back.\nStored events omit ``arguments_json`` when there are none, so it has a\ndefault; the wire always carries it (``null`` when absent), so the\npublished schema marks it required."
       },
+      "ToolStepCountsEvent": {
+        "properties": {
+          "results": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Results"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "tabs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tabs"
+          },
+          "items": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "ToolStepCountsEvent",
+        "description": "How much a step touched, where the call itself said so."
+      },
+      "ToolStepEventOut": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "tool_step",
+            "title": "Type"
+          },
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "agent": {
+            "type": "integer",
+            "title": "Agent"
+          },
+          "depth": {
+            "type": "integer",
+            "title": "Depth"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ToolStepKind"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/ToolStepOutcome"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolStepReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ToolStepCountsEvent"
+          },
+          "started_at": {
+            "type": "string",
+            "title": "Started At"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "call_id",
+          "agent",
+          "depth",
+          "kind",
+          "tool",
+          "target",
+          "outcome",
+          "reason",
+          "counts",
+          "started_at",
+          "duration_ms"
+        ],
+        "title": "ToolStepEventOut",
+        "description": "One tool call a run made, as an account plus technical details.\n\n``target`` names a site's host, an app or a file, never content: no\ntyped value, query or page text rides in a step. ``kind``,\n``outcome`` and ``reason`` are closed sets the apps read openly, so\na newer engine's value decodes as unknown there; an older app skips\nthe whole event type, which is how this member joins the union\nwithout an API version bump."
+      },
+      "ToolStepKind": {
+        "type": "string",
+        "enum": [
+          "page_open",
+          "page_read",
+          "page_act",
+          "page_search",
+          "web_search",
+          "web_fetch",
+          "app_open",
+          "app_read",
+          "app_act",
+          "calendar_read",
+          "calendar_write",
+          "reminder_write",
+          "memory_search",
+          "memory_write",
+          "soul_write",
+          "identity_write",
+          "goal_read",
+          "goal_write",
+          "schedule_read",
+          "schedule_write",
+          "file_read",
+          "file_write",
+          "file_move",
+          "file_trash",
+          "command_run",
+          "approval_ask",
+          "subagent_start"
+        ]
+      },
+      "ToolStepOutcome": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "failed",
+          "denied",
+          "timed_out",
+          "stopped",
+          "unknown"
+        ]
+      },
+      "ToolStepReason": {
+        "type": "string",
+        "enum": [
+          "owner_denied",
+          "approval_expired",
+          "already_asking",
+          "policy_blocked",
+          "policy_unreadable",
+          "hard_denied",
+          "owner_control",
+          "run_ended",
+          "cancelled",
+          "tool_error"
+        ]
+      },
       "UsageEvent": {
         "properties": {
           "type": {
@@ -5094,6 +6341,46 @@
         ],
         "title": "ValidationError"
       },
+      "VaultFillEvent": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "vault_fill",
+            "title": "Type"
+          },
+          "ref": {
+            "type": "string",
+            "title": "Ref"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "host": {
+            "type": "string",
+            "title": "Host"
+          },
+          "field_role": {
+            "type": "string",
+            "title": "Field Role"
+          },
+          "length": {
+            "type": "integer",
+            "title": "Length"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "ref",
+          "kind",
+          "host",
+          "field_role",
+          "length"
+        ],
+        "title": "VaultFillEvent",
+        "description": "A saved password was filled into a field; the trail records the\nlength, never the value."
+      },
       "VersionOut": {
         "properties": {
           "api_version": {
@@ -5137,6 +6424,21 @@
               }
             ],
             "title": "Features"
+          },
+          "attachment_limits": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentLimitsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goal_hierarchy": {
+            "type": "boolean",
+            "title": "Goal Hierarchy",
+            "default": true
           }
         },
         "type": "object",
@@ -5147,7 +6449,7 @@
           "chat_queue"
         ],
         "title": "VersionOut",
-        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it."
+        "description": "The engine and API versions.\n\n``engine_build`` identifies the exact installed engine source; it is null in a\ndevelopment checkout, which has no build id. ``push_available`` is whether\nthis Mac is configured for APNs (key id, team id and topic set); the key\nitself is checked once at startup, and a bad key still logs\n``push_disabled``. The apps ask for notification permission only when it\nis true, so a Mac that sends no pushes says so instead of asking. The\nengine always sends it; the field carries a schema default only so that\nadding it is compatible with an app built against an engine without it.\n``features`` names the optional route families this engine has, so an app\nreaches one of those routes only when its name is listed and hides the\naction on a Mac that has not updated; an engine that predates it omits it.\n``attachment_limits`` is set when ``features`` lists ``attachments``.\n``conversation_change`` there says the engine serves\n``GET /v1/conversations/{id}/change``, so a device polls it only when the\nname is listed and never reads an older engine's unknown route as a\ndeleted chat."
       }
     }
   }

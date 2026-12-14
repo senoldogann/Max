@@ -24,6 +24,7 @@ from maxd.api.run_launch import RunLauncher
 from maxd.api.text_job import TextJob, TextJobInvalid
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Error,
@@ -42,7 +43,11 @@ class _RaisingProvider:
     """A provider whose stream fails before it yields anything."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         raise ConnectionError("provider went away")
         yield TextDelta("never")
@@ -52,7 +57,11 @@ class _AuthErrorProvider:
     """A provider that ends its stream with an ``auth`` error event."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield Error("auth", "signed out")
 
@@ -61,7 +70,11 @@ class _NoEndProvider:
     """A provider whose stream stops without a terminal event."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("partial")
 
@@ -70,7 +83,11 @@ class _ToolCallingProvider:
     """A provider that calls a tool, which a text job rejects."""
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield ToolCall("call-1", "browser_open", None)
 
@@ -121,7 +138,7 @@ def _run_with(
 
 
 def _chat(launcher: RunLauncher, conversation_id: str) -> str | None:
-    return launcher.interactive(conversation_id, "first", None)
+    return launcher.interactive(conversation_id, "first", None, ())
 
 
 def _text_job(launcher: RunLauncher, conversation_id: str) -> str | None:
@@ -192,7 +209,7 @@ def test_a_stopped_stream_writes_an_interrupted_provider_line(tmp_path: Path) ->
 
         async def scenario() -> str:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            run_id = launcher.interactive(chat.id, "first", None)
+            run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             assert await launcher.stop(run_id) == "stopped"
@@ -248,8 +265,8 @@ def _two_messages(tmp_path: Path, act: _Act) -> _TwoEnded:
 
         async def scenario() -> tuple[str, str]:
             chat = ConversationStore(settings.database_path).create_conversation("chat")
-            first = launcher.interactive(chat.id, "first", None)
-            second = launcher.interactive(chat.id, "second", None)
+            first = launcher.interactive(chat.id, "first", None, ())
+            second = launcher.interactive(chat.id, "second", None, ())
             assert first is not None
             assert second is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)

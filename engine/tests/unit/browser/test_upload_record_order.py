@@ -30,7 +30,7 @@ class _Record:
         self._order = order
 
     async def evaluate(self, expression: str) -> bool:
-        self._order.append("read")
+        self._order.append("read" if "inPage" in expression else "stop")
         return True
 
     async def dispose(self) -> None:
@@ -47,7 +47,8 @@ class _Handle:
     async def owner_frame(self) -> Frame:
         return cast(Frame, _Frame())
 
-    async def evaluate_handle(self, expression: str) -> JSHandle:
+    async def evaluate_handle(self, expression: str, expected: list[list[str | int]]) -> JSHandle:
+        assert expected == [["notes.txt", 1]]
         self._order.append("install")
         return cast(JSHandle, _Record(self._order))
 
@@ -76,7 +77,8 @@ def _refused_once_installed(order: list[str]) -> str | None:
 def test_a_take_over_during_the_install_delivers_nothing_to_the_input() -> None:
     """The refusal is read after the install, so a take-over
     during the install's round trip is seen: the input is never
-    filled, the record is never read, and its handle is disposed."""
+    filled, the record is never read, and disposing stops its
+    listener before releasing the handle."""
     order: list[str] = []
     handle = _Handle(order)
     error: Exception | None = None
@@ -90,7 +92,7 @@ def test_a_take_over_during_the_install_delivers_nothing_to_the_input() -> None:
         error = refused
     assert error is not None and _REFUSED in str(error)
     assert not handle.filled
-    assert order == ["install", "dispose"]
+    assert order == ["install", "stop", "dispose"]
 
 
 def test_a_take_over_during_the_install_leaves_the_chooser_unanswered() -> None:
@@ -109,4 +111,4 @@ def test_a_take_over_during_the_install_leaves_the_chooser_unanswered() -> None:
         error = refused
     assert error is not None and _REFUSED in str(error)
     assert not chooser.answered
-    assert order == ["install", "dispose"]
+    assert order == ["install", "stop", "dispose"]

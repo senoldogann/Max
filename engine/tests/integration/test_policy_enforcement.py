@@ -10,6 +10,7 @@ import sqlite3
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
+from time import monotonic
 
 import httpx
 import pytest
@@ -27,12 +28,14 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.recall import RecallTools
 from maxd.api.app import create_app_with_approvals
+from maxd.approvals.types import Approval
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from maxd.desktop.view import AxNode
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent
 from maxd.store import DeviceTokenStore
 from maxd.store.policy import CategoryId
@@ -49,6 +52,9 @@ class _Driver:
 
     def identify(self, app: str | None) -> str:
         return "test.editor"
+
+    def window_key(self, app: str | None) -> int | None:
+        return 42
 
     def resolve_open(self, app: str) -> ResolvedApp:
         return ResolvedApp(app, app)
@@ -68,7 +74,14 @@ class _Driver:
         self.applied.append("restore_focus")
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
+
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Send", ()),
             lambda: self.applied.append("click"),
@@ -79,7 +92,7 @@ def test_blocked_desktop_act_applies_no_step(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = PolicyFixture(tmp_path, 3)
         driver = _Driver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         try:
             tools = DesktopTools(service, fixture.gate).registry()
             run = fixture.run("full_auto")
@@ -106,8 +119,7 @@ def test_ask_and_block_apply_in_full_auto(tmp_path: Path) -> None:
         fixture.set_policy("send", "ask")
         run = fixture.run("full_auto")
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await _pending_card(fixture)
         assert pending.category == "send"
         assert pending.categories == ("web_browsing", "send")
         assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
@@ -131,8 +143,7 @@ def test_overlapping_categories_block_beats_ask(tmp_path: Path) -> None:
         fixture.set_policy("send", "ask")
         run = fixture.run("full_auto")
         task = asyncio.create_task(fixture.gate.check(run, "desktop_act", target))
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await _pending_card(fixture)
         assert pending.categories == ("desktop_control", "send")
         assert pending.category == "send"
         assert fixture.broker.decide(pending.id, False, fixture.device_id, None) is not None
@@ -231,7 +242,11 @@ def test_self_control_is_hard_denied_at_the_gate(tmp_path: Path) -> None:
 
 class _Provider:
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncGenerator[StreamEvent]:
         yield Done()
 
@@ -258,8 +273,7 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         )
         assert allowed.allowed and allowed.live is not None and allowed.live()
         task = asyncio.create_task(fixture.gate.check(run, "browser_act", _SEND))
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await _pending_card(fixture)
         revision = fixture.policy.read().revision
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -286,6 +300,19 @@ def test_mid_run_block_expires_the_card_and_refuses_the_next_step(tmp_path: Path
         assert allowed.live is not None and not allowed.live()
 
     asyncio.run(scenario())
+
+
+async def _pending_card(fixture: PolicyFixture) -> Approval:
+    """The one pending card, once the gate has stored it.
+
+    A fixed sleep raced the gate on a loaded CI runner (#321's engine job read
+    no card after 50 ms), so this waits on the store under the hang guard.
+    """
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (cards := fixture.store.list(["pending"], 10)):
+            await asyncio.sleep(0.01)
+    [pending] = cards
+    return pending
 
 
 @asynccontextmanager
@@ -334,7 +361,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         files.ensure_seeded()
         before = (tmp_path / "MEMORY.md").read_bytes()
         driver = _Driver()
-        service = DesktopService(driver)
+        service = DesktopService(driver, monotonic)
         browser = BrowserService(
             BrowserConfig(tmp_path / "profile", tmp_path / "runs", channel=None, headless=True),
             None,

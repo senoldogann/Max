@@ -2,8 +2,14 @@
 
 import asyncio
 import logging
+from collections.abc import Callable
+
+from playwright.async_api import Page
 
 from maxd.browser.driver import BrowserConfig, ChromeSession
+from maxd.browser.driver.extensions import ExtensionLoader
+from maxd.browser.driver.fill_secret import FillSecretResult, fill_secret_field
+from maxd.browser.driver.types import ElementRef
 from maxd.browser.view import BrowserView
 from maxd.live.handoff import OwnerControl
 
@@ -29,6 +35,7 @@ class BrowserService:
     ) -> None:
         self._lifecycle = asyncio.Lock()
         self._run_locks: dict[str, asyncio.Lock] = {}
+        self._config = config
         self._session = session if session is not None else ChromeSession(config)
         self._views: dict[str, BrowserView] = {}
         self._keep: dict[str, asyncio.Task[None]] = {}
@@ -62,6 +69,56 @@ class BrowserService:
             await self._session.start()
             return self._session
 
+    async def fill_secret(
+        self,
+        run_id: str,
+        ref: str,
+        expected: ElementRef,
+        host: str,
+        secret: str,
+        expected_url: str,
+        live: Callable[[], bool],
+    ) -> FillSecretResult:
+        """Fill a saved password into the field ``ref`` points at (task 310).
+
+        The ref is resolved against the issuing snapshot, then one
+        evaluate in the element's own frame asserts the frame, the
+        top-level host and the field before setting the value.
+        ``expected_url`` is the URL the gate judged; a page that
+        moved on is refused as changed. ``live`` is required: a
+        missing check must never silently skip the re-check. One
+        check function — owner control, then the gate's ``live`` —
+        runs inside ``on_page`` before the field is resolved, and
+        again immediately before the secret is sent, with no await
+        in between, so a Stop, a policy change to Block or the owner
+        taking control while the snapshot resolves still refuses
+        the fill instead of filling it.
+        """
+        session = await self.session()
+
+        def check() -> str | None:
+            if self.owner_control.get(run_id).owners:
+                return "owner_control"
+            if not live():
+                return "run_ended"
+            return None
+
+        async def _fill(page: Page) -> FillSecretResult:
+            if refusal := check():
+                return FillSecretResult(False, refusal, None)
+            return await fill_secret_field(
+                page,
+                ref,
+                {ref: expected},
+                self._config.action_timeout_ms,
+                host,
+                secret,
+                expected_url,
+                check,
+            )
+
+        return await session.on_page(run_id, _fill)
+
     def view(self, run_id: str) -> BrowserView:
         """The calling run's own view; never another run's."""
         view = self._views.get(run_id)
@@ -75,6 +132,11 @@ class BrowserService:
         """How many ended runs still hold their tab open for the owner."""
         return len(self._keep)
 
+    @property
+    def extensions(self) -> ExtensionLoader:
+        """The unpacked extensions of Max's profile (task 560)."""
+        return self._session.extensions
+
     def has_tab(self, run_id: str) -> bool:
         """Whether this run still owns a tab."""
         return self._session.has_page(run_id)
@@ -85,7 +147,8 @@ class BrowserService:
         Set when a human check is left unfinished for the owner; the tab then
         outlives the run by ``handoff_keep_seconds``.
         """
-        self._held.add(run_id)
+        if not self._closed and run_id not in self._keep and self.has_tab(run_id):
+            self._held.add(run_id)
 
     def release_hold(self, run_id: str) -> None:
         """The owner no longer needs the run's tab after it ends."""

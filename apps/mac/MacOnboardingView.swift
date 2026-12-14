@@ -5,8 +5,8 @@ import SwiftUI
 
 /// The first-launch window: a short welcome, then the setup checklist
 /// (running in the background, the macOS permissions, the dictation
-/// model) as a grouped form, and Done once the permissions Max needs are
-/// given.
+/// model) and the iPhone access step as a grouped form, and Done once the
+/// permissions Max needs are given.
 ///
 /// It reads `GET /v1/permissions` again whenever Max becomes active, so a grant given
 /// in System Settings shows without a restart. "Not now" closes it for this
@@ -14,8 +14,11 @@ import SwiftUI
 struct MacOnboardingView: View {
     @Bindable var session: OnboardingSession
     @Bindable var agent: AgentRegistration
+    let loginItem: LoginItemRegistration
     let engineInstall: EngineInstallSession
     @Environment(\.dismissWindow) private var dismissWindow
+    /// The "What should I call you?" question, once the engine can answer.
+    @State private var ownerNotes: OwnerNotesSession?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,7 +26,15 @@ struct MacOnboardingView: View {
                 Section {
                     header
                 }
-                SetupChecklist(session: session, agent: agent, engineInstall: engineInstall)
+                if let ownerNotes {
+                    OwnerNotesSection(session: ownerNotes)
+                }
+                SetupChecklist(
+                    session: session, agent: agent, loginItem: loginItem, engineInstall: engineInstall
+                )
+                if setupCanReadGrants(engineInstall.stage) {
+                    MacOnboardingIPhoneAccess()
+                }
             }
             .formStyle(.grouped)
             Divider()
@@ -33,16 +44,27 @@ struct MacOnboardingView: View {
         .frame(minWidth: 520, minHeight: 480)
         .task(id: setupCanReadGrants(engineInstall.stage)) {
             guard setupCanReadGrants(engineInstall.stage) else { return }
+            await startOwnerNotes()
             await session.refresh()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in
             agent.refresh()
+            loginItem.refresh()
             engineInstall.startIfNeeded(agent: agent)
             guard setupCanReadGrants(engineInstall.stage) else { return }
             Task { await session.refresh() }
         }
+    }
+
+    /// Asks about the owner's name once the engine answers, and only while its
+    /// notes are missing; a failed check leaves the window as it was.
+    private func startOwnerNotes() async {
+        if ownerNotes == nil, let client = try? MacConnection.localClient() {
+            ownerNotes = OwnerNotesSession(client: client, defaults: .standard)
+        }
+        await ownerNotes?.start()
     }
 
     private var header: some View {

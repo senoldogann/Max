@@ -2,8 +2,13 @@
 
 - **Runs and the loop:** with the Claude subscription, `claude -p --output-format stream-json` owns the loop and
   calls Max's tools through a loopback MCP server with Claude Code's built-in tools disabled; the approval gate runs
-  inside those MCP handlers. maxd runs no tool loop of its own: `opencode-go` is chat only, and an API provider
-  with a maxd-owned loop is **planned**. Tool schemas are defined once in Python.
+  inside those MCP handlers. In an interactive OpenCode Go chat maxd owns the loop for public
+  read-only `web_fetch` only. It validates the whole completed batch before dispatching calls
+  sequentially, using the same gate, approval broker and call lifecycle as MCP but an in-process
+  run lease instead of a bearer token. Stop ends the run and its approval waits. One Go run
+  has at most five model rounds, eight tool calls, and 15 minutes total (including approval
+  waits). An interrupted or malformed tool batch is not replayed. Tool schemas are defined
+  once in Python.
   The loopback `/mcp` endpoint accepts only the bearer issued to the current run, not a paired device token.
   The one built-in tool a chat or scheduled run gets is the CLI's own `WebSearch` (owner's decision): web
   searches use it instead of a search engine in Max's browser, and its call reaches the run events as
@@ -12,6 +17,19 @@
   and neither does a run that starts while Web browsing is Block in Permissions (an unreadable policy counts as
   Block). The CLI's search cannot pause for a card, so Ask leaves it on; a Block set mid-run reaches the next run.
   The base prompt follows the provider: a provider without its own search keeps searching in the browser.
+  Go has no built-in search or browser tools; it may only read a public page with `web_fetch`.
+- **Tool steps (task 548):** every tool call a run makes is persisted as a `tool_step` run event: a closed
+  `kind` (no catch-all; a tool with no kind fails the unit test that walks the registry), the tool, a target
+  only where an allowlisted extractor can name one without content (a site's host with port and userinfo
+  stripped and punycoded, never an IP literal or a local-network name; an app's name; a file's name without
+  its folder), a closed outcome and reason, counts the arguments carry, and timing. Typed values, queries
+  and page text never enter a step; `browser_act`, `desktop_act` and memory queries name no target. Cards
+  (the secret card included) and a question are part of the answer and record no step. An approval wait is its own `approval_ask`
+  step with the decision as its outcome, recorded before the call it gated. The CLI's own `WebSearch`
+  never reaches the MCP server, so its step is built from the stream's tool call with outcome `unknown`
+  and no duration. Steps ride the run-event stream like every other event: an older app skips the unknown
+  type, and `kind`, `outcome` and `reason` are listed in `open-response-fields.json` with MaxKit decode
+  proofs, so their sets can grow once a `stable-*` tag carries the list. API stays 3.
 - **Deferred tool definitions (task 343):** Claude Code defers MCP tool definitions by default
   (tool search; only names load at session start, the model loads a definition with its built-in
   `ToolSearch` before calling), but leaving `ToolSearch` out of `--tools` loads every definition
@@ -43,6 +61,21 @@
   `anthropic/alwaysLoad` key, and the 2.1.7 changelog entry enables MCP tool search auto mode by
   default; that the owner's CLI (2.1.337) actually defers in a Max run was not verified live, and
   neither was the live eval suite (it spends the owner's subscription).
+- **Owner steering (task 340):** a message the owner sends while a chat run is working is stored
+  at once with its own queued run, as before, and delivered to the running run at its next MCP
+  tool boundary: after the tool result is built, one atomic store claim takes every queued owner
+  message in the same conversation — only while that run is still running and is an interactive
+  chat run (no schedule), so parallel tool calls race and exactly one result carries the notes,
+  and the memory tidy endpoint, which has no steering store, never steers. The model sees one
+  extra text block after the tool result (result text and error flag untouched), each message in
+  order inside an `<owner_message>` fence under a line saying the owner sent it while the run was
+  working and it steers the current reply; the base prompt says owner messages can arrive this
+  way. A steered run ends `done` with `chat_started` set, a terminal `Done` event and
+  `runs.steered_into` naming the run that received it, so its watchers see started then done; it
+  gets no activity row, and the transcript keeps the owner message where it was sent, before the
+  reply that answers it. `steered_into` rides additively on the message and created-run responses
+  (API 3). If the run ends or stops before any boundary, nothing is claimed and the queued run
+  starts next, as it did before steering.
 - **`web_fetch` (task 325):** Max's own read-only fetch, for a page, a PDF or a text file whose text is
   all that is wanted. It reaches public http and https addresses only, on ports 80 and 443, follows at most
   3 redirects, and allows 15 s for one hop and 30 s for the whole call. The body is read raw and decoded here:
@@ -53,11 +86,25 @@
   text, its title and its final address reach the model inside the same `web_content` fence the browser tools
   use, so one prompt rule covers both. Two limits stay: the wire bytes of a response are not capped (only the
   deadlines bound them), and the PDF worker's memory is not capped.
+- **History across turns (task 338):** Max stays stateless — no CLI session — so a run's tool
+  calls and short results are stored as a digest with its assistant message (migration 27) and
+  travel inside that turn in later histories, under a `[Tool record from that turn]` header the
+  prompt names as data, not instructions. The digest is engine-internal: the API never sends it,
+  and private runs (memory tidy, text jobs) never store one, because their tool results can hold
+  memory text or private input. History has a budget (24,000 characters, digests and summary
+  included): past it, older turns fold extractively — one short line each, tool record kept —
+  into a summary stored on the conversation with the last folded message as its watermark, and
+  the newest twelve turns stay verbatim unless they alone pass the budget; the latest turn never
+  folds. Folding is a pure function, no provider call. The summary carries no taint yet: that
+  arrives with task 319, and until then a summary is only as trusted as the turns it folded,
+  which the prompt rule above covers.
 - **Approval gate:** two modes per conversation and per schedule, under the owner's
   permission policy (see [Permissions](../permissions.md)). The gate reads the policy on
   every check: an explicit Ask or Block applies in every mode, Full Auto included,
   while Inherit follows the mode. Block refuses without asking; Ask pauses for a
-  decision.
+  decision. Each check, and the per-step `live` re-check inside a multi-step act,
+  reads the policy and the run state in one statement on one connection, off the
+  event loop, so a locked database waits in a thread instead of holding the loop.
   `ask_risky` pauses on paying, sending messages or mail, deleting and changing system settings, and asks on the Mac
   or by an actionable push on the phone. The gate classifies the resolved target (element name and role, URL, form
   fields), not the bare call, using Dot's payment guard as the starting point. Regardless of mode: web page text
@@ -99,12 +146,32 @@
   at call time; when it is missing or empty the vault is unavailable, with no fallback and no cached
   values. The engine speaks one JSON object per invocation over stdin/stdout (see
   `engine/src/maxd/vault/protocol.py`); values never appear in argv or in any log line.
+  `vault_list` returns metadata for the current tab's top-level host only, and `fill_secret(ref, field)`
+  fills a saved password in an isolated world (`Page.createIsolatedWorld`, world `max-fill`) in the
+  element's own frame, which Python resolved and origin-checked first; the fill fails closed on any
+  setup failure, with no main-world fallback. The entry's metadata is read before the gate, so a
+  host mismatch refuses before the gate is asked, and the URL the gate judged travels into the fill
+  (a page that moved on refuses as changed). One check — owner control, then the gate's live check —
+  runs before the field is resolved and again immediately before the secret is sent, with no await
+  in between. The model never sees the value, its length or the account. A filled value and its
+  encoded forms (WHATWG form encoding, `quote_plus`, JSON-escaped, matched case-insensitively;
+  digits-only, spaced and dashed forms for card-like values only) are redacted out of every
+  model-bound string for the rest of the run — one run only, so a later run can see an echo left
+  behind, for example in a URL — password and card-field values are hidden in every page read,
+  `desktop_look` screenshots of the visible Max Chrome window are not masked after a fill (their
+  text is redacted, the image is not), maxd refuses to start with `DEBUG` containing `pw:`, a
+  non-empty `PWDEBUG` or `DEBUGP` present, and Playwright tracing is never enabled. Each fill writes one
+  `vault_fill` run event carrying the length only (see `docs/vault.md` section (b)).
   Browser and desktop actions release the input lock while the gate is deciding. They re-check the live target
   and stop if it changed; an action the classifier marks risky has to be sent on its own, in either mode.
 - **Notifications:** maxd sends APNs pushes directly with the owner's `.p8` key (no server): run finished, approval
   needed (actionable), run blocked, run failed, schedule disabled, SOUL.md changed. Each device stores the
   APNs environment of its build with its push token, so
-  the host (sandbox or production) follows the phone, not a Mac-wide setting. A blocked run pushes once per usage
+  the host (sandbox or production) follows the phone, not a Mac-wide setting. A chat run pushes its finished reply
+  (the first words as the body, the `conversation_id` beside it) or why it failed, and only when no device held the
+  run's event stream: a device reading the stream already has the reply on screen. A chat the owner stopped and a
+  used-up usage window stay silent there, since the stop is the owner's own act and the window has its own push.
+  A blocked run pushes once per usage
   window, and only for runs the owner can open; when the provider said when the window resets, the blocked
   push also carries `resets_at` (epoch seconds) beside the unchanged body. A schedule counts its failures in a
   row (a success or switching it on resets the count; a blocked or desktop-readiness run never feeds it): the
@@ -115,3 +182,19 @@
   Tapping a finished push opens its chat (`conversation_id`). Allow or Deny on an approval push is sent before
   the phone tells iOS it is done; one that does not reach maxd posts a local "couldn't allow/deny, open Max" notice.
   The phone registers its token again on every connection that reaches maxd.
+
+## Working through a failure
+
+A chat in **Run without asking** makes safe assumptions instead of presenting a clarification.
+If there is no safe assumption, it does only the safe part and reports what it left undone.
+The normal approval broker, policy Blocks, device proof and separate private-data rules still
+apply. A blocked or denied operation is not a reason to try another tool or account.
+
+In any tool-enabled chat, the prompt allows at most two different recovery routes within
+90 seconds of an ordinary failure, within the run's usual deadline. The model does not retry
+an outward action with an uncertain result until it has checked whether that action happened.
+The daemon does not auto-retry a different action on the model's behalf.
+
+The provider emits up to three redacted `recovery_step` events after a failed route. These include
+only the call ID, a channel category and the outcome, not the arguments or returned text. Older
+apps skip the new event. Both apps show the rows in the conversation while following the run.

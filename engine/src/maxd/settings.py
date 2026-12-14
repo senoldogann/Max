@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Self, cast
 
+from maxd.model_choice import DEFAULT_EFFORT, Effort, ModelChoice, valid_effort, valid_model
+
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8770
 DEFAULT_TAILNET_PORT = 8771
@@ -46,6 +48,8 @@ class SettingSpec:
 SETTINGS: tuple[SettingSpec, ...] = (
     SettingSpec("provider", "MAX_PROVIDER", False),
     SettingSpec("opencode_go_model", "MAX_OPENCODE_GO_MODEL", False),
+    SettingSpec("claude_model", "MAX_CLAUDE_MODEL", False),
+    SettingSpec("claude_effort", "MAX_CLAUDE_EFFORT", False),
     SettingSpec("public_url", "MAX_PUBLIC_URL", False),
     SettingSpec("tailnet_port", "MAX_TAILNET_PORT", False),
     SettingSpec("apns_key_id", "MAX_APNS_KEY_ID", True),
@@ -57,6 +61,8 @@ FILE_KEYS: tuple[str, ...] = tuple(spec.key for spec in SETTINGS)
 DEFAULTS: dict[str, str | int] = {
     "provider": DEFAULT_PROVIDER,
     "opencode_go_model": DEFAULT_OPENCODE_GO_MODEL,
+    "claude_model": "",
+    "claude_effort": DEFAULT_EFFORT,
     "public_url": "",
     "tailnet_port": DEFAULT_TAILNET_PORT,
     "apns_key_id": "",
@@ -145,6 +151,23 @@ def _text(value: object) -> str:
     return value.strip()
 
 
+def _model(value: object) -> str:
+    text = _text(value)
+    if not valid_model(text):
+        raise BadValue(
+            "must be a model name or alias such as sonnet, opus or haiku,"
+            " or empty for the CLI's own default"
+        )
+    return text
+
+
+def _effort(value: object) -> Effort:
+    text = _text(value)
+    if not valid_effort(text):
+        raise BadValue("must be one of: default, low, medium, high")
+    return cast(Effort, text)
+
+
 def check_value(key: str, value: object) -> str | int:
     """Return the normalized value of one setting, or raise ``BadValue``.
 
@@ -159,6 +182,10 @@ def check_value(key: str, value: object) -> str | int:
         return cast(str, value)
     if key == "tailnet_port":
         return _port(value)
+    if key == "claude_model":
+        return _model(value)
+    if key == "claude_effort":
+        return _effort(value)
     return _text(value)
 
 
@@ -247,6 +274,10 @@ class Settings:
     port: int = DEFAULT_PORT
     provider: ProviderName = DEFAULT_PROVIDER
     opencode_go_model: str = DEFAULT_OPENCODE_GO_MODEL
+    #: The Claude Code model and effort every run uses: an empty model and the
+    #: ``default`` effort leave the CLI's own choice alone.
+    claude_model: str = ""
+    claude_effort: Effort = DEFAULT_EFFORT
     tailnet_port: int = DEFAULT_TAILNET_PORT
     public_url: str | None = None
     apns_key_id: str = ""
@@ -327,6 +358,8 @@ class Settings:
             port=_test_port(env, test_mode),
             provider=_provider_name(str(pick("provider")), test_mode),
             opencode_go_model=str(pick("opencode_go_model")) or DEFAULT_OPENCODE_GO_MODEL,
+            claude_model=_model(pick("claude_model")),
+            claude_effort=_effort(pick("claude_effort")),
             tailnet_port=int(pick("tailnet_port")),
             public_url=str(pick("public_url")) or None,
             apns_key_id=str(pick("apns_key_id")),
@@ -351,6 +384,11 @@ class Settings:
         return bool(self.apns_key_id and self.apns_team_id and self.apns_topic)
 
     @property
+    def claude_choice(self) -> ModelChoice:
+        """The model and effort a run uses unless its schedule overrides them."""
+        return ModelChoice(self.claude_model, self.claude_effort)
+
+    @property
     def settings_path(self) -> Path:
         """Path of the file that holds the settings only maxd writes."""
         return self.data_dir / SETTINGS_FILE_NAME
@@ -361,9 +399,19 @@ class Settings:
         return self.data_dir / "maxd.sqlite3"
 
     @property
+    def attachments_dir(self) -> Path:
+        """Stored composer attachments, one file per id (docs/composer-attachments.md)."""
+        return self.data_dir / "attachments"
+
+    @property
     def runs_dir(self) -> Path:
         """Each run's own files, such as its browser downloads and screenshots."""
         return self.data_dir / "runs"
+
+    @property
+    def workspace_dir(self) -> Path:
+        """The Max workspace: pages ``present_page`` may show stand here."""
+        return self.data_dir / "workspace"
 
     @property
     def chrome_profile_dir(self) -> Path:

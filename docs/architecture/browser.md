@@ -33,6 +33,20 @@
   up to 60 s for the downloads they started. A file chooser is intercepted, so no native dialog opens;
   the run's next result says it opened, and `browser_upload` answers the run's latest chooser on its
   current tab, or, given a file input's ref from the latest view, fills that input with no chooser.
+  A page that takes files only through a drop zone takes the same tool with `drop` and the zone's ref:
+  the same files, the same plan, the same approval card, whose Action row reads drop and whose Control
+  row names the zone. The approved buffers are built into a synthetic `DataTransfer` in the page's main
+  world and `dragenter`, `dragover` and `drop` are dispatched on the captured element; CDP
+  `Input.dispatchDragEvent` was refused because its file list carries paths the browser opens itself,
+  after Max's checks. A capture listener on the target's window records whether a drop with exactly the
+  approved names and sizes reached the page, and whether the zone was still in the page then. The result
+  says the drop reached the page and tells the agent to look, never that the page uploaded it; no record
+  is unconfirmed. The events are composed, so a zone inside a shadow root is recorded too. Page script can
+  fake a matching record, so a confirmed drop is never proof the page kept the files. A zone gone before the
+  drop reads as a changed target; one removed during it leaves no record and reads as unconfirmed. A page that refuses untrusted events refuses
+  this drop, because a dispatched event is untrusted, and `webkitGetAsEntry()` returns nothing for a File
+  built in the page, so a widget that reads file-system entries does not take it. A zone with no role and
+  no accessible name has no ref in the snapshot, and Max refuses instead of guessing by coordinates.
   Only a file the run itself downloaded goes as web browsing; any other file, including one from the
   owner's `~/Downloads`, is a Send, one absolute path per call, shown in full (as resolved on disk, with
   its size) on the approval card, and it always asks, Full Auto included: the upload happens after the run
@@ -56,20 +70,29 @@
   fill's two steps are bounded separately and the refusal is read again between them; after that last
   check a file can still land within one bounded step (the action timeout, 5 s by default). A take-over
   during that step puts its note on the result. A Stop cancels the call (the file may still land). A
-  policy change to Block in that window is not reported. Before the fill, a one-shot capture listener
-  for `input` is installed on the input itself, recording into an object only Max holds whether the
+  policy change to Block in that window is not reported. Before the fill, a capture listener for
+  `input` is installed on the input itself, recording into an object only Max holds whether the
   event's composed path reached the window; the record is read once, bounded, after a successful fill
-  or chooser answer. It means the input was in the page at the moment the files were given: a page
-  that takes the files and then removes or replaces the input (the ordinary upload widget) is a
-  success, an input already out of the page at that moment is its own result telling the agent to look
-  and to upload again only if the page does not show the files, and no record or a failed read is the
-  unconfirmed result. What the record cannot tell: a page that stops the `input` event before the
-  record's listener (a capture listener on an ancestor, or an earlier capture listener on the input
-  itself) leaves no record, so that upload reads as unconfirmed even though the page may have the
-  files; an input out of the page reads as its own result even when the page still holds it and
-  listens on it, which is why that result says to look first; and a page that dispatches its own
-  `input` event on the input between the install and the fill, or that rewrites the DOM's own
-  functions (the listener runs in the page's main world), can forge the record. A file rewritten in
+  or chooser answer. The record belongs to the fill's own event and no other: the listener keeps
+  listening past `input` events the page dispatches itself and records only an event at which the
+  input holds exactly the files being given (the expected names and sizes, in order, passed in at
+  the install) as file objects other than the ones already on the input at the install, so a page
+  that dispatches its own `input` between the install and the fill -- even on the same file
+  objects it already holds -- and then replaces the input reads as replaced or
+  unconfirmed, never as a success. It means the input was in the page at the moment the files were
+  given: a page that takes the files and then removes or replaces the input (the ordinary upload
+  widget) is a success, an input already out of the page at that moment is its own result telling
+  the agent to look and to upload again only if the page does not show the files, and no record or a
+  failed read is the unconfirmed result. What the record still cannot tell: a page that stops the
+  fill's `input` event before the record's listener (a capture listener on an ancestor, or an
+  earlier capture listener on the input itself), or that clears the files before the record's
+  listener runs, leaves no record, so that upload reads as unconfirmed even though the page may have
+  the files; an input out of the page reads as its own result even when the page still holds it and
+  listens on it, which is why that result says to look first; and a page that sets files with the
+  expected names and sizes on the input itself and dispatches `input` -- including copies of files
+  the input already holds, since only the same file objects are rejected and swapping one held
+  file for a copy of itself passes that check -- or that rewrites the DOM's own functions (the
+  listener runs in the page's main world), can still forge the record. A file rewritten in
   place (same inode, same size) after the plan is sent with its new bytes, by design. Hidden files and
   files in hidden folders, anything in Max's data folder other than the run's own downloads, and a path
   the card cannot show exactly as spelled (a double space, a tab, a control character, or run-download
@@ -103,3 +126,37 @@
   Opening or reading a page on the owner's own network (by its address, in every spelling Chrome accepts, or by
   the address it was served from) is System settings in the gate; a click or redirect that lands there is not
   read until a gated look. maxd's own ports are never opened.
+
+## Saved browser actions
+
+When the owner asks Max to save a routine, `browser_action_save` can name the
+chat's latest supported, successful browser sequence. Saving does not execute
+it or give it any new permission. Recipes are local to Max, kept under
+`<data_dir>/browser-actions`, and an existing name is not replaced silently.
+The recent trail is kept in memory only. Saved steps carry a fingerprint of a
+target's role, accessible name and ancestors, not a Playwright ref, arbitrary
+selector, screenshot, page content, or typed value. For ordinary text fields,
+replay takes explicitly supplied inputs by name. Credentials, human checks,
+payment fields, account creation and uploads are not recorded or replayed.
+A failed, unsupported or disrupted action can make the sequence ineligible.
+
+`browser_action_run` starts from the saved plain HTTP(S) address, checks the exact
+origin and path, and re-resolves a single, unambiguous control before each
+step. It uses the same browser tools and current approval gate as a model
+step, including owner take-over, Stop and current permission policy. Prior
+approval is never reused. If the page changed, a step was refused, or the
+owner took control, Max stops and shows the latest page state it was permitted
+to read. A partially executed action is not automatically repeated.
+
+An unchanged recurring schedule can use a recipe only after two distinct
+successful firings produced the same supported sequence. Only a form value
+found once verbatim in the schedule prompt can become a scheduled input; the
+record stores offsets, not the value. The recipe is tried before the next
+provider turn. The provider learns whether it completed or stopped so it can
+check the outcome without repeating completed steps. The recording is set
+aside before the attempt; an interrupted or unsuccessful replay has to be
+learned again. It never edits the schedule itself. An Ask for a replayed step
+waits for the owner as it would during a regular scheduled run. A firing that
+waited in its home chat keeps its original slot binding. A queued firing
+recovered after a restart has no in-memory binding and runs normally without
+a pre-model replay.

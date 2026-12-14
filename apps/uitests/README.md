@@ -28,20 +28,26 @@ mutate engine state:
    the short `30`. A slow runner can show the card near the end of a short
    window, and the click then lands after expiry; the expire
    test keeps the short window, so a long one there fails it instead of
-   hiding an expiry regression.
+   hiding an expiry regression. The Mac act window also runs the menu bar
+   status test (task 446), which needs one waiting approval to see the
+   needs-you state.
 3. The ideas fixture (`fixtures/ideas.json`, `MAX_E2E_IDEAS=1`) with only
    the Mac ideas tests, then the ideas fixture again, fresh, with only the
    iOS ideas tests.
-4. The permissions phase per platform:
+4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
+   platform: one ~1,800-character reply, counted as two or three part bubbles by
+   accessibility identifier (task 575).
+5. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the
    test expects revision 1 before it tightens Send to Block.
-5. The pairing phase (see below).
-6. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+6. The pairing phase (see below).
+7. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
-   be allowed to signal another process), and the read-only test
-   (`MAX_E2E_OFFLINE=1`) relaunches onto the cache.
-7. The Mac live-offline phase: one test
+   be allowed to signal another process), and the offline test
+   (`MAX_E2E_OFFLINE=1`) relaunches onto the cache, where the
+   existing chat's composer stays writable.
+8. The Mac live-offline phase: one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -51,24 +57,23 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: the first
    invocation's app quits when the session ends, so no attach test can
    join it.
-8. The Mac stopped phase: no
+9. The Mac stopped phase: no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
-9. Last, the recover phases: one test per platform
+10. Last, the recover phases: one test per platform
    (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
-   on the chat fixture. The test sends one turn, types an unsent
-   draft, signals the kill and waits for the not-reachable line,
-   signals again, and the script restarts maxd on the same data
-   directory and port; the same test then asserts within 10 s that
-   the line is gone, the composer is enabled, the draft is still in
-   the composer, and sending it round-trips against the restarted
-   maxd. Both signals go through the one listener
-   (`run_two_signal_test`), which serves one POST per expected name
-   on 127.0.0.1:8772.
+   on the chat fixture. The test sends one turn, types a draft,
+   signals the kill and waits for the not-reachable line, sends the
+   draft offline and sees it waiting to go out, signals again, and
+   the script restarts maxd on the same data directory and port;
+   the same test then asserts within 10 s that the line is gone and
+   the queued message went out against the restarted maxd. Both
+   signals go through the one listener (`run_two_signal_test`), which
+   serves one POST per expected name on 127.0.0.1:8772.
 
 CI runs the same script. The Mac suite needs Automation Mode; on a personal
 Mac the first run asks for the owner's password.
@@ -83,6 +88,12 @@ runs out or exits prints the tail of `<data-dir>/maxd.log`; "exited" is said
 only when the process is gone. A cold run therefore pays the build once, not
 per phase.
 
+The build runs before the simulator boot starts, and the boot then overlaps
+the Xcode builds (task 494). A CPU-bound bytecode compile beside a cold
+CoreSimulator boot took 89-200 s on the iOS job while the Mac job, which
+boots nothing, did the same sync in 3 s; the boot does not need to wait for
+the build, and the phases start after both.
+
 maxd's output goes to `<data-dir>/maxd.log`, and the script prints that log
 into the job log before it removes the data directory, so a failed phase's
 maxd is still readable afterwards. A hand run of `e2e-maxd.sh` without a data
@@ -94,6 +105,38 @@ that is not a whole number of at most 6 digits or has a leading zero, and a
 `MAX_E2E_START_SECONDS` or `UI_TEST_LAUNCH_ATTEMPTS` of 0. `ARTIFACT_MAX_MB=0`
 keeps only the logs of a failed phase: every result bundle is dropped. A hand
 run of `e2e-maxd.sh` does not check them.
+
+## The screen tour
+
+`apps/scripts/mac-screen-tour.sh` saves one screenshot of every Mac page, so the
+Mac can be compared with `docs/design.md` (macOS) and the Mac mockup without
+launching it. A plain `xcodebuild test` skips the tour; `MAX_E2E_TOUR` picks its
+pass:
+
+- `chat` (the chat fixture): the welcome window, the chat with history, the Live
+  view and Approvals inspectors, Activity, Feed, Ideas, Goals, Schedules,
+  Settings → Devices, Permissions and Appearance, and the menu bar panel.
+- `approvals` (the approvals fixture with `MAX_E2E_APPROVALS=1`): a pending
+  card, then the same card in the Approvals inspector.
+
+Each test launches the app light and then dark (`-appearance`), so one run
+holds two appearances; the script runs English and Turkish, four `xcodebuild`
+runs in all. Every stop asserts accessibility identifiers only, never words. The
+screenshot's name is `<page>-<appearance>-<language>`, kept whatever the test's
+outcome.
+
+The PNGs are exported from each result bundle with
+`xcrun xcresulttool export attachments` and renamed by
+`apps/scripts/mac-screen-tour-export.py`; the folder is
+`UI_TEST_ARTIFACTS_DIR/mac-screen-tour` (default
+`${TMPDIR:-/tmp}/max-ui-artifacts`). The `ui tests (mac)` job uploads it as the
+`mac-screen-tour` artifact on every run of the script, pass or fail. A failing
+tour does not stop the export: the pages reached before the failure are still
+kept, and the script exits with the test's status. `docs/mac-tour-findings.md`
+holds the findings read from that artifact.
+
+The tour needs Automation Mode, like the other Mac UI tests, and 8770/8771 free.
+No Mac UI test runs on the owner's Mac: CI only.
 
 ## What a failed phase keeps
 
@@ -202,6 +245,12 @@ Mac (`MaxMacUITests`, sources in `mac/`, shared harness in `shared/`):
 - `testChatLaunchesInDarkMode` — launches with `-appearance dark`, which
   pins the mode for that launch over the stored settings, and reaches the
   composer. It does not screenshot-verify the palette.
+- `testInspectorToggleStaysAtTheTrailingEdge` — the floating panel toggle
+  (`inspector-show` / `inspector-hide`) sits right of the window's midpoint
+  with the panel closed and open, the panel opens and closes through it,
+  and the one Settings entry (`rail-settings`) sits at the foot of the
+  rail (task 534). The Settings flows below open the window from that
+  rail icon (`E2EHarness.openSettings`).
 - `testActivityReloadsOnReappear` — opens Etkinlik, returns to Sohbet,
   opens Etkinlik again, and asserts it loads both times (refresh toolbar
   button plus the empty state or a row; a failed load shows an error line
@@ -224,18 +273,19 @@ an empty one made through the API would never open:
   in its own phase (30 s), while allow and deny run with 120 s; the tests
   read `MAX_APPROVAL_TIMEOUT_SECONDS` (the phase's window) and fail fast
   when allow or deny got the short one, or expire the long one.
-- `testOfflineHistoryPrime` + `testOfflineHistoryIsReadOnly` — chat
+- `testOfflineHistoryPrime` + `testOfflineHistoryStaysWritable` — chat
   fixture phase of their own: prime sends one turn and terminates, the
-  script kills maxd via `<data-dir>/e2e-maxd.pid`, then the read-only
-  test relaunches; cached history shows under the not-reachable line,
-  composer disabled.
+  script kills maxd via `<data-dir>/e2e-maxd.pid`, then the offline
+  test relaunches; cached history shows under the not-reachable line
+  and the existing chat's composer still takes text (typed, not sent:
+  a journaled message would leak into the next phase).
 - `testOfflineLiveNoticesKilledMaxd` — chat fixture phase
   of its own, one invocation: the test sends one turn, POSTs
   `offline-live-ready` to the script's one-shot signal listener on
   127.0.0.1:8772, the script kills maxd via
   `<data-dir>/e2e-maxd.pid`, and the same test watches the
   not-reachable line appear within 10 s of the signal, the reply stay
-  on screen, composer disabled.
+  on screen, composer still taking text.
 
 Mac stopped screen (`MaxMacStoppedUITests`, guarded by
 `MAX_E2E_STOPPED=1`):
@@ -252,14 +302,15 @@ Mac stopped screen (`MaxMacStoppedUITests`, guarded by
 Mac recover (`MaxMacRecoverUITests`; chat fixture, one
 `xcodebuild` invocation in its own phase, `MAX_E2E_OFFLINE_RECOVER=1`):
 
-- `testOfflineLiveRecoversWhenMaxdRestarts` — sends one turn, types an
-  unsent draft, POSTs `offline-recover-kill` and waits for the
-  not-reachable line and the disabled composer, POSTs
+- `testOfflineLiveRecoversWhenMaxdRestarts` — sends one turn, types a
+  draft, POSTs `offline-recover-kill` and waits for the
+  not-reachable line with the composer still writable, sends the
+  draft offline and sees its "Waiting to send" caption, POSTs
   `offline-recover-restart`, and the script restarts maxd on the same
-  data directory and port; within 10 s the line is gone, the composer
-  is enabled, the draft is still in the composer, and sending it
-  round-trips (the run finishes with the composer empty: a failed send
-  puts the draft back instead). The listener serves both names
+  data directory and port; within 10 s the line is gone, the caption
+  leaves and the queued message's run finishes with the composer
+  empty (a post maxd never accepted would keep the caption, or put
+  the text back for review). The listener serves both names
   (`run_two_signal_test`); the restarted maxd reuses the local device
   token and the same store, so the watch sees the same chat come back.
 
@@ -329,6 +380,18 @@ phase in `run-ui-tests.sh`, against a fresh maxd started with
 expired-code flow to seconds. The tests read the same values from the
 test process environment (`TEST_RUNNER_MAX_PAIRING_CODE_SECONDS` and
 `TEST_RUNNER_MAX_PAIRING_CONFIRM_SECONDS`), defaulting to 10 and 30.
+
+Mac engine settings (`MaxMacEngineSettingsUITests`, in its own file in `mac/`,
+guarded by `MAX_E2E_PAIRING=1` as well):
+
+- `testEngineSettingsDraftStates` — Settings → Devices → Pair an iPhone shows
+the Tailscale setup text (`pairing-needs-tailscale`); Settings → Engine shows
+the address and port fields (`engine-public-url`, `engine-tailnet-port`);
+the port 443 shows its reason (`engine-draft-problem`) and keeps Save off; a
+valid `ts.net` address and a free port turn Save on; Revert
+(`engine-revert`) turns it off again. Nothing is saved: the engine stops after
+`PUT /v1/settings` and the script does not start the phase's maxd again, so the
+restart itself is covered by the engine's own tests, not here.
 
 iOS (`MaxIOSUITests`, sources in `ios/`):
 
@@ -402,7 +465,7 @@ one (`E2EHarness.assertOnlyMainWindow`).
   creates the conversation and sets `ask_risky` before the send.
 - The offline flow covers the relaunch path: maxd dying under a running
   app shows no live banner today, so the phase kills maxd between the
-  prime and read-only tests and relaunches onto the cached history.
+  prime and offline tests and relaunches onto the cached history.
 - The live-offline test runs in one `xcodebuild` invocation with an
   HTTP signal: the XCUITest session ends the app when the invocation
   ends, so a second invocation cannot attach to the

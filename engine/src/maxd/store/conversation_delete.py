@@ -1,6 +1,7 @@
 """Deleting a conversation and everything that belongs to it."""
 
 import logging
+import sqlite3
 from contextlib import closing
 from pathlib import Path
 from typing import Literal, cast
@@ -16,20 +17,33 @@ DeleteConversationResult = Literal["deleted", "missing", "active"]
 
 #: Every row that names the conversation or one of its runs, children
 #: first so no foreign key is left dangling. ``messages.run_id`` references
-#: ``runs``, so messages go before runs. Activity and Feed rows are read
-#: from runs, so they go with them. Nothing else in the store or under the
-#: data dir is keyed by a conversation: schedules, goals, ideas and problem
-#: reports do not reference one by key.
+#: ``runs``, so messages go before runs. Attachments belong to the chat and
+#: reference its messages, so they go before those. Activity and Feed rows are
+#: read from runs, so they go with them. A schedule does reference a
+#: conversation now: its home pointer (``schedules.conversation_id``,
+#: task 566) is ``ON DELETE SET NULL``, so deleting a home chat leaves
+#: the schedule homeless and its next run creates a fresh dedicated
+#: chat; the delete still refuses a queued or running run. Goals, ideas
+#: and problem reports do not reference a conversation by key.
 _DELETES: tuple[str, ...] = (
     "DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
+    "DELETE FROM attachments WHERE conversation_id = ?",
     "DELETE FROM messages WHERE conversation_id = ?",
     "DELETE FROM runs WHERE conversation_id = ?",
     "DELETE FROM conversations WHERE id = ?",
 )
 
 
-def delete_conversation(database_path: Path, conversation_id: str) -> DeleteConversationResult:
+def _ids(connection: sqlite3.Connection, query: str, conversation_id: str) -> list[str]:
+    """The first column of ``query``'s rows for one conversation."""
+    rows = cast("list[tuple[str]]", connection.execute(query, (conversation_id,)).fetchall())
+    return [row[0] for row in rows]
+
+
+def delete_conversation(
+    database_path: Path, attachments_root: Path, conversation_id: str
+) -> DeleteConversationResult:
     """Delete a conversation in one transaction: its approvals, run
     events, messages and runs go with it, so no row is left referencing
     the chat or its runs.
@@ -58,19 +72,16 @@ def delete_conversation(database_path: Path, conversation_id: str) -> DeleteConv
         ).fetchone()
         if active is not None:
             return "active"
-        run_ids = [
-            row[0]
-            for row in cast(
-                "list[tuple[str]]",
-                connection.execute(
-                    "SELECT id FROM runs WHERE conversation_id = ?", (conversation_id,)
-                ).fetchall(),
-            )
-        ]
+        run_ids = _ids(connection, "SELECT id FROM runs WHERE conversation_id = ?", conversation_id)
+        attachment_ids = _ids(
+            connection, "SELECT id FROM attachments WHERE conversation_id = ?", conversation_id
+        )
         for statement in _DELETES:
             connection.execute(statement, (conversation_id,))
     for run_id in run_ids:
         notify_run_changed(database_path, run_id)
+    for attachment_id in attachment_ids:
+        (attachments_root / attachment_id).unlink(missing_ok=True)
     logger.info(
         "conversation_deleted",
         extra={"conversation_id": conversation_id, "runs": len(run_ids)},

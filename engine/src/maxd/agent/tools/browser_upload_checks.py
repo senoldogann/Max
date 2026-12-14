@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from playwright.async_api import ElementHandle, FileChooser
 
 from maxd.agent.tools.browser_read import changed
-from maxd.agent.tools.gate import GateDecision
+from maxd.agent.tools.gate import GateDecision, refusal_off_loop
 from maxd.agent.tools.registry import ToolResult
 from maxd.approvals.summary import site_origin
 from maxd.browser.driver import (
@@ -33,6 +33,7 @@ NO_CHOOSER = (
     "the result says when the page opened a file chooser."
 )
 NOT_ISSUED = "Look again and use an element from the latest browser view."
+NO_DROP_TARGET = "To drop files, give the drop zone's ref from the latest browser view."
 _NO_SITE = (
     "The frame holding the file input has no site of its own (it is an "
     "about:blank, about:srcdoc, data: or blob: frame), so Max cannot "
@@ -69,6 +70,11 @@ class UploadStart:
     #: itself runs at capture on both paths, so a folder input is
     #: refused before the card too (round 9).
     multiple: bool
+    #: Whether the files go on this element as a drop (task 504): a page
+    #: with a drop zone and no file input. Then the element is not checked
+    #: as a file input, it takes any number of files, and the driver
+    #: dispatches ``dragenter``, ``dragover`` and ``drop`` on it.
+    drop: bool = False
 
 
 def single_file_refusal(count: int) -> str:
@@ -109,14 +115,23 @@ async def _checked_multiple(
 
 
 async def capture(
-    browser: BrowserService, view: BrowserView, run_id: str, ref: str | None
+    browser: BrowserService, view: BrowserView, run_id: str, ref: str | None, *, drop: bool = False
 ) -> UploadStart | ToolResult:
-    """The upload's starting point, read in one lock hold, or why it cannot start."""
+    """The upload's starting point, read in one lock hold, or why it cannot start.
+
+    A drop (task 504) takes the element's ref and nothing else: there is no
+    chooser, the element is not checked as a file input, and it takes any
+    number of files. The frame, the origin and the handle are read the same
+    way, so the card's site and the post-decision identity checks stay the
+    ones a file input gets.
+    """
     async with browser.actions(run_id):
         epoch = view.epoch
         chooser = view.chooser()
         downloads = view.downloads_dir()
         element = None if ref is None else view.issued_ref(ref)
+        if drop and ref is None:
+            return ToolResult(NO_DROP_TARGET, True)
         if ref is not None:
             if element is None:
                 return ToolResult(NOT_ISSUED, True)
@@ -131,11 +146,14 @@ async def capture(
                 return ToolResult(f"The browser could not read this page: {error}.", True)
             if frame.handle is None:
                 raise RuntimeError("input_frame returned no handle for a ref upload")
-            checked = await _checked_multiple(view, frame.handle, ref)
-            if isinstance(checked, ToolResult):
-                await view.dispose_handle(frame.handle)
-                return checked
-            multiple = checked
+            if drop:
+                multiple = True
+            else:
+                checked = await _checked_multiple(view, frame.handle, ref)
+                if isinstance(checked, ToolResult):
+                    await view.dispose_handle(frame.handle)
+                    return checked
+                multiple = checked
         elif chooser is not None:
             top_url = chooser.page.url
             # Playwright's own read for the count; the check below
@@ -165,7 +183,9 @@ async def capture(
         if frame.handle is not None:
             await view.dispose_handle(frame.handle)
         return ToolResult(_NO_SITE, True)
-    return UploadStart(epoch, chooser, downloads, top_url, element, ref, frame, origin, multiple)
+    return UploadStart(
+        epoch, chooser, downloads, top_url, element, ref, frame, origin, multiple, drop
+    )
 
 
 async def recheck(
@@ -213,7 +233,9 @@ async def recheck(
     handle = start.frame.handle
     if handle is None and start.chooser is not None:
         handle = start.chooser.element
-    if handle is not None:
+    # A drop target is not a file input (task 504): its own live check runs
+    # in the driver, right before the events, under this same lock.
+    if handle is not None and not start.drop:
         try:
             multiple = await view.check_file_input(handle, start.ref)
         except BrowserClosedError as error:
@@ -224,6 +246,6 @@ async def recheck(
             return ToolResult(f"The browser could not give the page the files: {error}.", True)
         if count > 1 and not multiple:
             return ToolResult(single_file_refusal(count), True)
-    if denied := decision.refusal("Max did not allow this upload."):
+    if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
         return ToolResult(denied, True)
     return None

@@ -255,7 +255,9 @@ def test_live_socket_accepts_only_an_active_device(
         (reply,) = asyncio.run(_live_exchange(app, engine.active))
         assert reply["type"] == "websocket.send"
         assert json.loads(reply["text"]) == {
-            "error": "expected watch browser, watch desktop, request key frame, stop, or control"
+            "error": (
+                "expected watch browser, watch desktop, request key frame, stop, control, or input"
+            )
         }
 
 

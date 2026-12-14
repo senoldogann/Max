@@ -12,7 +12,8 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_logging import JsonFormatter
-from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
+from maxd.model_choice import CLI_DEFAULT
+from maxd.providers.base import ChatMessage, Done, Error, ProviderEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider, McpConnection
 from support.gates import FullAutoGate
 
@@ -20,22 +21,25 @@ _TOKEN = "private-fixture-mcp-token"
 _PRIVATE_INPUT = "private-fixture-value"
 
 
-def _fake_run(tmp_path: Path, script: str) -> list[StreamEvent]:
+def _fake_run(tmp_path: Path, script: str) -> list[ProviderEvent]:
     connection = McpConnection("http://127.0.0.1:8770/mcp", _TOKEN, web_search=True)
     return _fake_run_with(tmp_path, script, connection)
 
 
 def _fake_run_with(
     tmp_path: Path, script: str, connection: McpConnection | None
-) -> list[StreamEvent]:
+) -> list[ProviderEvent]:
     executable = tmp_path / "fake-claude"
     executable.write_text("#!/bin/sh\ncat >/dev/null\n" + script, encoding="utf-8")
     executable.chmod(0o700)
     provider = ClaudeSubscriptionProvider(executable, tmp_path)
 
-    async def collect() -> list[StreamEvent]:
+    async def collect() -> list[ProviderEvent]:
         return [
-            event async for event in provider.stream([ChatMessage("user", "hello")], "", connection)
+            event
+            async for event in provider.stream(
+                [ChatMessage("user", "hello")], "", connection, CLI_DEFAULT
+            )
         ]
 
     return asyncio.run(collect())
@@ -95,7 +99,7 @@ def test_browser_failure_logs_action_and_trace_without_typed_values(
         BrowserTools(browser, FullAutoGate())
         .registry()
         .call(
-            RunContext("fixture", "full_auto", None),
+            RunContext("fixture", "full_auto", None, "fixture-chat"),
             "browser_navigate",
             {"url": "https://example.test/"},
         )

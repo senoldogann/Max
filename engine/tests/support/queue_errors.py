@@ -117,18 +117,25 @@ class FlakyWaiting:
 
 
 class FailingEnd:
-    """Makes ``try_end_run`` raise for the runs in ``run_ids`` while they stay there."""
+    """Makes both end writes raise for the runs in ``run_ids`` while they stay there."""
 
     def __init__(self, monkeypatch: MonkeyPatch) -> None:
         self.run_ids: set[str] = set()
         original = RunStore.try_end_run
+        original_queued = RunStore.try_end_queued_run
 
         def failing(store: RunStore, run_id: str, event: Error) -> bool:
             if run_id in self.run_ids:
                 raise sqlite3.OperationalError("disk I/O error")
             return original(store, run_id, event)
 
+        def failing_queued(store: RunStore, run_id: str, event: Error) -> bool:
+            if run_id in self.run_ids:
+                raise sqlite3.OperationalError("disk I/O error")
+            return original_queued(store, run_id, event)
+
         monkeypatch.setattr(RunStore, "try_end_run", failing)
+        monkeypatch.setattr(RunStore, "try_end_queued_run", failing_queued)
 
 
 def break_first_history_read(monkeypatch: MonkeyPatch) -> None:
