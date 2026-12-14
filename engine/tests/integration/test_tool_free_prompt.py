@@ -61,7 +61,7 @@ def _chat_prompt(tmp_path: Path, access: RunToolAccess | None) -> str:
             disabled_keep_awake(),
         )
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        assert launcher.interactive(chat.id, "Remember that I like tea.", None) is not None
+        assert launcher.interactive(chat.id, "Remember that I like tea.", None, ()) is not None
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while not provider.prompts or launcher.tasks:
                 await asyncio.sleep(0.01)

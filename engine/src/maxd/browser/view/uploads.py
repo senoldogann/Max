@@ -110,3 +110,9 @@ class UploadsView:
         the tool read after the gate, never paths.
         """
         await self._session.files.fill_file_input(handle, files, refusal)
+
+    async def drop_files(
+        self, handle: ElementHandle, files: list[FilePayload], refusal: UploadRefusal
+    ) -> None:
+        """Drop ``files`` on the captured drop zone handle (task 504)."""
+        await self._session.files.drop_files(handle, files, refusal)

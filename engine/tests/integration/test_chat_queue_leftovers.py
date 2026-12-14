@@ -58,7 +58,7 @@ def _status(settings: Settings, run_id: str) -> str:
 
 def _queued(settings: Settings, conversation_id: str, text: str) -> str:
     run_id = accept_chat_message(
-        settings.database_path, conversation_id, text, settings.provider, None
+        settings.database_path, conversation_id, text, settings.provider, None, ()
     )
     assert run_id is not None
     return run_id

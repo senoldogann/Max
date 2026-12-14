@@ -56,11 +56,18 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: tools: after shortening both features' descriptions the run sends 40,228,
 #: and cutting the remaining 1,228 would drop guidance the owner relies on
 #: (never ask for a secret in chat; the extension persistence approval).
-#: 42,500 since task 559's present_page and ref-mark screenshot guidance
-#: joined that surface: on main 3975b857 the run sends 42,461 (911 over the
-#: 41,550 main had), and cutting it would gut present_page's own description
-#: (workspace-only, sandboxed, nothing loaded from the network or this Mac).
-SURFACE_CEILING_CHARS = 42_500
+#: 41,700 since the attachments branch (task 248, read_attachment) merged
+#: main's browser_action tools: the union sends 41,655, and neither side's
+#: guidance can be cut in a merge without dropping reviewed text.
+#: 41,900 since task 504's drop-zone upload (browser_upload's drop flag and
+#: when to use it) joined main's attachments: the run sends 41,883, and the
+#: flag's one-line description is what tells the model a drop zone is not a
+#: file input.
+#: 42,900 since task 559's present_page and ref-mark screenshot guidance
+#: joined main's drop-zone upload: the run sends 42,845, and cutting it would
+#: gut present_page's own description (workspace-only, sandboxed, nothing
+#: loaded from the network or this Mac).
+SURFACE_CEILING_CHARS = 42_900
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

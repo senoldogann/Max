@@ -50,6 +50,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.browser_read import changed, gated_read
 from maxd.agent.tools.browser_upload_checks import (
+    NO_DROP_TARGET,
     NOT_ISSUED,
     UploadStart,
     capture,
@@ -105,6 +106,10 @@ class _Upload(_NoArguments):
         min_length=1, max_length=10
     )
     ref: str | None = _REF
+    drop: bool = Field(
+        default=False,
+        description="Drop the files on ref (a drop zone) instead of filling it.",
+    )
 
 
 class _Screenshot(_NoArguments):
@@ -123,15 +128,32 @@ def _files_row(plan: UploadPlan) -> str:
     return ", ".join(file.real.name for file in plan.browsing_files)
 
 
-def _target(origin: str, plan: UploadPlan, element: ElementRef | None) -> ToolTarget:
+def _target(
+    origin: str, plan: UploadPlan, element: ElementRef | None, drop: bool = False
+) -> ToolTarget:
     """The gate's view of an upload: a send for any file outside the run's downloads.
 
     The card names the file's whole resolved path and its size; the origin
-    of the frame holding the input is the site the file goes to.
+    of the frame holding the input is the site the file goes to. A drop
+    (task 504) also names the drop zone, so the owner sees where it lands.
     """
     role = "file chooser" if element is None else element.role
     action = "upload" if plan.other_files else "upload_run_file"
-    return ToolTarget(origin, action, role, _files_row(plan))
+    return ToolTarget(
+        origin,
+        action,
+        role,
+        _files_row(plan),
+        drop_target=_drop_zone(element) if drop else None,
+    )
+
+
+def _drop_zone(element: ElementRef | None) -> str | None:
+    """The card's Control row for a drop: the zone's role and accessible name."""
+    if element is None:
+        return None
+    name = clean_label(element.name, 100)
+    return f'{element.role} "{name}"' if name else element.role
 
 
 def _unshowable(plan: UploadPlan) -> str | None:
@@ -155,11 +177,16 @@ def _unshowable(plan: UploadPlan) -> str | None:
     return None
 
 
-def _uploaded(payloads: list[FilePayload], element: str | None) -> str:
+def _uploaded(payloads: list[FilePayload], element: str | None, drop: bool = False) -> str:
     """What was sent: each file's name and the bytes the page got."""
     named = ", ".join(
         f'"{payload["name"]}" ({format_size(len(payload["buffer"]))})' for payload in payloads
     )
+    if drop:
+        # A drop only says the events reached the page: whether the page's
+        # own handler used the files is for the agent to look at (task 504).
+        zone = "the drop zone" if element is None else f"the drop zone {element}"
+        return f"Max dropped {named} on {zone}. Look at the page to see what it did with the files."
     into = "the page's file chooser" if element is None else f"the file input {element}"
     return f"Max gave {into}: {named}. Look at the page to see what it did with the files."
 
@@ -188,7 +215,7 @@ class BrowserFileTools:
                         "downloaded by their bare names; only those go without asking. "
                         "Any other file needs its absolute path, goes on its own, and "
                         "the owner approves it as a send. Hidden files and Max's own "
-                        "data are refused.",
+                        "data are refused. For a drop zone, give its ref with drop.",
                         _Upload,
                     ),
                     self.upload,
@@ -243,7 +270,9 @@ class BrowserFileTools:
         except ValidationError:
             return ToolResult("Give browser_upload between one and ten files.", True)
         view = self._browser.view(run.run_id)
-        start = await capture(self._browser, view, run.run_id, parsed.ref)
+        if parsed.drop and parsed.ref is None:
+            return ToolResult(NO_DROP_TARGET, True)
+        start = await capture(self._browser, view, run.run_id, parsed.ref, drop=parsed.drop)
         if isinstance(start, ToolResult):
             return start
         try:
@@ -265,7 +294,7 @@ class BrowserFileTools:
         if len(parsed.files) > 1 and not start.multiple:
             return ToolResult(single_file_refusal(len(parsed.files)), True)
         decision = await self._gate.check(
-            run, "browser_upload", _target(start.origin, plan, start.element)
+            run, "browser_upload", _target(start.origin, plan, start.element, start.drop)
         )
         async with self._browser.actions(run.run_id):
             if denied := await refusal_off_loop(decision, "Max did not allow this upload."):
@@ -290,7 +319,9 @@ class BrowserFileTools:
                 def refusal() -> str | None:
                     return decision.refusal("Max did not allow this upload.")
 
-                if parsed.ref is not None and start.frame.handle is not None:
+                if start.drop and start.frame.handle is not None:
+                    await view.drop_files(start.frame.handle, payloads, refusal)
+                elif parsed.ref is not None and start.frame.handle is not None:
                     await view.fill_file_input(start.frame.handle, payloads, refusal)
                 elif start.chooser is not None:
                     await view.upload(start.chooser, payloads, refusal)
@@ -312,4 +343,4 @@ class BrowserFileTools:
                     f"{closed_hint(reason)}",
                     True,
                 )
-        return ToolResult(_uploaded(payloads, parsed.ref), False)
+        return ToolResult(_uploaded(payloads, parsed.ref, start.drop), False)
