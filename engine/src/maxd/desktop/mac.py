@@ -4,6 +4,7 @@ import logging
 import re
 import sys
 import time
+from collections.abc import Callable
 from importlib import import_module
 from pathlib import Path
 from typing import cast
@@ -38,7 +39,7 @@ from maxd.desktop.launch import (
     activate,
 )
 from maxd.desktop.native_input import Events, click, keyboard, scroll
-from maxd.desktop.opening import open_resolved
+from maxd.desktop.opening import checked_sleep, open_resolved
 from maxd.desktop.protected import (
     PROTECTED_INPUT_DENIED,
     app_refused,
@@ -217,7 +218,13 @@ class MacDriver:
             raise DesktopError(f"{bundle} could not be brought forward. Try again.")
 
     def _bring_in(
-        self, apps: Apps, frontmost: Front, front: AppInfo | None, target: AppInfo, settle_s: float
+        self,
+        apps: Apps,
+        frontmost: Front,
+        front: AppInfo | None,
+        target: AppInfo,
+        settle_s: float,
+        sleep: Callable[[float], None],
     ) -> str:
         """Activate a focus or open step's app and remember the owner's; its bundle."""
         bundle = self._bundle(target)
@@ -225,7 +232,7 @@ class MacDriver:
             raise DesktopError(PROTECTED_INPUT_DENIED)
         self._require_not_max(front, target)
         plan = plan_focus("focus", bundle, front.bundle_id if front else None)
-        if not activate(apps, frontmost, target, settle_s, time.monotonic, time.sleep, self._home):
+        if not activate(apps, frontmost, target, settle_s, time.monotonic, sleep, self._home):
             raise DesktopError(f"{bundle} could not be brought forward. Look again before acting.")
         # Only remember the owner's app when this step really moved focus.
         moved = front is not None and plan.restore_to is not None
@@ -242,26 +249,29 @@ class MacDriver:
         running = self._find(apps, frontmost, app)
         if not same_bundle(app, self._bundle(running)):
             raise DesktopError("Focus a running Mac app by its bundle ID.")
-        return self._bring_in(apps, frontmost, front, running, FOCUS_SETTLE_SECONDS)
+        return self._bring_in(apps, frontmost, front, running, FOCUS_SETTLE_SECONDS, time.sleep)
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         """Launch ``app`` (a bundle ID or name) when it is not running, and activate it.
 
         The selector resolves to one installed bundle first; the launch
         sequence and giving the owner's front app back on any failure
-        live in ``maxd.desktop.opening``.
+        live in ``maxd.desktop.opening``. ``live`` is read between polls,
+        so a stopped run frees the desktop worker at the next poll.
         """
         _, _, _, apps, frontmost = self._interfaces()
         resolved = self._resolve(apps, app)
+        sleep = checked_sleep(live, time.sleep)
         return open_resolved(
             apps,
             frontmost,
             resolved,
             self._home,
             lambda owner, running: self._bring_in(
-                apps, frontmost, owner, running, OPEN_SETTLE_SECONDS
+                apps, frontmost, owner, running, OPEN_SETTLE_SECONDS, sleep
             ),
             FOCUS_SETTLE_SECONDS,
+            sleep,
         )
 
     def restore_focus(self) -> str | None:

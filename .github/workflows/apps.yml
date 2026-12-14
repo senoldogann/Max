@@ -83,7 +83,7 @@ jobs:
           -destination 'generic/platform=iOS' -configuration Debug
           CODE_SIGNING_ALLOWED=NO build
 
-  # The UI suites run as two jobs on two macOS runners (task 115), so the wall
+  # The UI suites run as two jobs on two macOS runners, so the wall
   # time is the slower platform instead of the sum. Each job builds only its own
   # scheme with build-for-testing and then runs its phases with
   # test-without-building: the separate "Build the iOS app" and "Build the Mac
@@ -121,11 +121,37 @@ jobs:
       - name: Check the UI test phase and start-wait logic
         run: apps/scripts/test-ui-test-phases-record.sh
 
+      - name: Check the UI test launch retry
+        run: apps/scripts/test-ui-test-launch-retry.sh
+
+      - name: Check the UI test artifact collection
+        run: apps/scripts/test-ui-test-failed-artifacts.sh
+
       - name: Check the Mac signing guard
         run: apps/scripts/test-check-mac-entitlements.sh
 
       - name: End-to-end UI tests (Mac) against a scripted maxd
+        env:
+          UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
         run: apps/scripts/run-ui-tests.sh mac
+
+      # A failed phase keeps its app log, result bundle and maxd output in the
+      # folder above, and the run prints and summarises each one; a passing
+      # run keeps nothing. This step uploads when the job failed or was
+      # cancelled, since a job that hits its timeout is cancelled, so the
+      # artifact holds the phases that need explaining, and a cancelled job's
+      # artifact also holds the phase it stopped in: that phase's files are
+      # kept as the run left them, without the token search or the size
+      # bound. The attempt number keeps a re-run's files apart, and a week is
+      # enough for a failure bundle.
+      - name: Keep what a failed UI test phase wrote (Mac)
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-test-artifacts-mac-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/max-ui-artifacts
+          if-no-files-found: warn
+          retention-days: 7
 
   ui-ios:
     name: ui tests (ios)
@@ -157,8 +183,27 @@ jobs:
       - name: Check the UI test phase and start-wait logic
         run: apps/scripts/test-ui-test-phases-record.sh
 
+      - name: Check the UI test launch retry
+        run: apps/scripts/test-ui-test-launch-retry.sh
+
+      - name: Check the UI test artifact collection
+        run: apps/scripts/test-ui-test-failed-artifacts.sh
+
       - name: End-to-end UI tests (iOS) against a scripted maxd
+        env:
+          UI_TEST_ARTIFACTS_DIR: ${{ runner.temp }}/max-ui-artifacts
         run: apps/scripts/run-ui-tests.sh ios
+
+      # See the Mac job: only a failed or cancelled phase leaves anything to
+      # upload, and a re-run gets its own artifact name.
+      - name: Keep what a failed UI test phase wrote (iOS)
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-test-artifacts-ios-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/max-ui-artifacts
+          if-no-files-found: warn
+          retention-days: 7
 
   # Decode fixtures: this engine's responses decoded by the baseline
   # tag's MaxKit (the owner's common pairing, checked first), then
