@@ -271,20 +271,37 @@ class MemoryTools:
             return _Stale(self._files.snapshot(request.file))
         return _Replaced(written)
 
+    def _notify(self, file: MemoryFile, notify: Callable[[], None]) -> None:
+        """Tell a listener about a committed write.
+
+        The write is already saved when this runs, so a listener failure
+        is logged, never returned: a failed result would make the model
+        retry and add the same line twice.
+        """
+        try:
+            notify()
+        except Exception as error:
+            _LOG.warning(
+                "memory_change_notification_failed",
+                extra={"file": file, "error": type(error).__name__},
+            )
+
     def _written_result(
         self, run: RunContext, file: MemoryFile, written: MemorySnapshot
     ) -> ToolResult:
         """On the loop: report a write and tell the listeners."""
         if file == "soul":
             if self._soul_changed is not None:
-                self._soul_changed(run.run_id)
+                soul_changed = self._soul_changed
+                self._notify(file, lambda: soul_changed(run.run_id))
             return ToolResult(
                 f"SOUL.md updated, revision {written.revision}. "
                 "Tell the owner what changed in one sentence.",
                 False,
             )
         if self._changed is not None:
-            self._changed(len(written.data))
+            changed = self._changed
+            self._notify(file, lambda: changed(len(written.data)))
         return _memory_result(f"MEMORY.md updated, revision {written.revision}.", len(written.data))
 
     def _keep_copy(self, run_id: str, file: MemoryFile, replaced: bytes) -> None:
@@ -324,7 +341,8 @@ class MemoryTools:
             return ToolResult(_UNWRITABLE, True)
         byte_count = len(appended.data)
         if self._changed is not None:
-            self._changed(byte_count)
+            changed = self._changed
+            self._notify("memory", lambda: changed(byte_count))
         return _memory_result(f"Appended to MEMORY.md, revision {appended.revision}.", byte_count)
 
 
