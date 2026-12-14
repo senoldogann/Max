@@ -54,6 +54,11 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # shared reminder), as their own descriptions say.
     "calendar_events": "untrusted",
     "reminders_list": "untrusted",
+    # A command's output can carry any file's text or a fetched page.
+    # Polling returns the same output; a kill returns its last output.
+    "shell_run": "untrusted",
+    "shell_poll": "untrusted",
+    "shell_kill": "untrusted",
     # The owner's own stored rows and write confirmations. A goal or
     # schedule written while tainted was approved by the owner on a card
     # showing its full text, so reading it back does not taint.
@@ -64,6 +69,7 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     "schedule_create": "trusted",
     "memory_write": "trusted",
     "memory_append": "trusted",
+    "memory_edit": "trusted",
     "memory_recall": "conditional",
     "present_items": "trusted",
     # A page from Max's own workspace, like present_items: the result
@@ -111,6 +117,7 @@ TAINTED_CARD_REFUSAL = (
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
         "memory_append",
+        "memory_edit",
         "memory_write",
         "goal_create",
         "goal_update_progress",

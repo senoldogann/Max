@@ -1,0 +1,234 @@
+"""Which permission categories a gated tool call falls under.
+
+Split from :mod:`maxd.agent.tools.approval_gate` (review-424-r2, the
+400-line limit): pure policy over the tool name and its resolved
+target, with no broker, store or run state. The gate reads the policy
+and decides; this module only names the categories that decision
+covers, which of them is most specific, and the calls that always ask.
+"""
+
+from maxd.agent.gate.classifier import RiskCategory, classify
+from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.targets import classifier_target
+from maxd.desktop.protected import (
+    PROTECTED_APP_BUNDLE_IDS,
+    PROTECTED_INPUT_DENIED,
+    REFUSED_APP_BUNDLE_IDS,
+    refused_app_message,
+)
+from maxd.desktop.service import MAX_BUNDLE_IDS, SELF_CONTROL_DENIED
+from maxd.schedules.models import ApprovalMode
+from maxd.store.gate_state import GateState
+from maxd.store.policy import CATEGORIES, CategoryId, effective_result
+
+_RISK_CATEGORIES: dict[RiskCategory, CategoryId] = {
+    RiskCategory.PAYMENT: "payment",
+    RiskCategory.SEND: "send",
+    RiskCategory.DELETE: "delete",
+    RiskCategory.SYSTEM_SETTINGS: "system_settings",
+    # An unreadable click asks under the send choice: no wire category
+    # names it, and a form commit it might be is most often a send.
+    RiskCategory.UNKNOWN: "send",
+}
+
+
+#: Goal and schedule writes have no category of their own; while the
+#: conversation is tainted they take Memory for that check, because a
+#: goal or a schedule is something Max keeps beyond this chat and the
+#: danger is outside text saving itself (lead decision, task 319).
+_TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "schedule_create"})
+
+
+def line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | None:
+    """The category the sink's gate line names: the primary one, else the first.
+
+    A goal tool has no category at all, so its line carries none rather than
+    failing the check it reports on.
+    """
+    categories, primary = applicable_categories(tool, target, tainted)
+    if primary is not None:
+        return primary
+    return categories[0] if categories else None
+
+
+def tool_category(tool: str, tainted: bool) -> CategoryId | None:
+    """The tool's own category; goal and schedule tools have none of
+    their own (risk only), except a tainted write, which is Memory.
+
+    ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
+    browser tools: a Block refuses it and an Ask asks (task 325 review).
+    """
+    if tool.startswith("browser_") or tool == "web_fetch":
+        return "web_browsing"
+    if tool == "fill_secret":
+        # A fill can sign in, so it is web browsing on the top-level host.
+        return "web_browsing"
+    if tool.startswith("desktop_"):
+        return "desktop_control"
+    if tool.startswith("memory_"):
+        return "memory"
+    if tainted and tool in _TAINTED_MEMORY_TOOLS:
+        return "memory"
+    return None
+
+
+def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
+    match kind:
+        case "delete":
+            return "delete"
+        case "send":
+            return "send"
+        case "run_commands" | "always_ask":
+            return "system_settings"
+        case "safe" if tainted:
+            return "system_settings"
+        case _:
+            return None
+
+
+def shell_categories(target: ToolTarget) -> tuple[CategoryId, ...]:
+    """The categories a shell command's classification maps to (task 321).
+
+    A line carries the union of its segments' kinds (review-424-r4),
+    so it can fall under several categories at once: ``rm x; curl -d
+    @f URL`` is delete and send, and a Block on either blocks it. A
+    safe read-only command has none and never asks in a clean chat;
+    in a tainted chat every command asks, safe ones included, in every
+    mode (lead decision on task 321, matching memory writes). Deletes
+    and network senders use their own categories. Everything else is
+    the ``run_commands`` category of task 320, which has not landed:
+    until it does, it interim-maps to ``system_settings`` and always
+    asks (see ``always_asks``), which is stricter than the design,
+    never looser. Landing 320 replaces this mapping with
+    ``run_commands``.
+    """
+    found = {
+        category
+        for kind in target.shell_kinds
+        if (category := _kind_category(kind, target.tainted)) is not None
+    }
+    return tuple(category for category in CATEGORIES if category in found)
+
+
+def shell_category(target: ToolTarget) -> CategoryId | None:
+    """The primary shell category: the primary kind's mapping."""
+    primary = target.shell_kind
+    return _kind_category(primary, target.tainted) if primary is not None else None
+
+
+def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    if tool == "memory_write" and target.name == "soul":
+        # A SOUL.md write changes standing behavior: system settings on top
+        # of memory, so a Block on either refuses it.
+        return "system_settings"
+    if tool == "shell_run":
+        return shell_category(target)
+    return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
+
+
+def applicable_categories(
+    tool: str, target: ToolTarget, tainted: bool
+) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
+    """Applicable categories in catalog order, and the most specific one.
+
+    The most specific is the resolved risk category when there is one,
+    else the tool category; it drives the card's summary and the single
+    ``category`` older readers see.
+    """
+    own = tool_category(tool, tainted)
+    risk = risk_category(tool, target)
+    found = {category for category in (own, risk) if category is not None}
+    if tool == "shell_run":
+        # Every kind in the union applies, not only the primary (r4).
+        found |= set(shell_categories(target))
+    return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def never_asks(tool: str) -> bool:
+    """``memory_recall`` reads the owner's own past chats: a Memory
+    Block refuses it, but an Ask never turns the read into a card."""
+    return tool == "memory_recall"
+
+
+def always_asks(tool: str, target: ToolTarget) -> bool:
+    """A SOUL.md write asks in every mode, Full Auto included (owner
+    decision 2026-12-11). A Block still refuses it; an Allow or the mode
+    cannot relax it below Ask. So does giving a page a file the run did
+    not download itself (task 327): the upload happens after the run read
+    a web page, so the instruction may have come from the page, and a file
+    that leaves the Mac cannot be taken back. A download given to a
+    different origin than it came from, or one whose origin is
+    unknown, is the same case (task 398): the page asking for it may be
+    another site harvesting a file from a signed-in one. Both reach the
+    gate as ``upload``; only a download going back to its own origin
+    reaches it as ``upload_run_file``."""
+    if tool == "memory_write" and target.name == "soul":
+        return True
+    if tool == "shell_run":
+        # osascript always asks, and so does every command in a tainted
+        # conversation, safe ones included, Full Auto included (lead
+        # decision on task 321). A plain run_commands command also asks
+        # until the category lands (task 320): the interim mapping is
+        # stricter than the design, and landing 320 drops that clause.
+        if target.shell_kinds & {"run_commands", "always_ask"}:
+            return True
+        return target.tainted and bool(target.shell_kinds) and "refused" not in target.shell_kinds
+    # Loading an extension is code that sees every page and every sign-in and is
+    # loaded again at each start (task 560): both cards are asked in every mode.
+    if tool == "browser_extension_load" and target.action in ("install", "persistence"):
+        return True
+    return tool == "browser_upload" and target.action == "upload"
+
+
+def blocking_category(
+    state: GateState, categories: tuple[CategoryId, ...], mode: ApprovalMode
+) -> CategoryId | None:
+    """The first applicable Block in catalog order, from one snapshot.
+
+    An unreadable policy blocks categorized tools, reported against
+    their first applicable category.
+    """
+    if not categories:
+        return None
+    if state.policy is None:
+        return categories[0]
+    for category in categories:
+        if effective_result(category, state.policy.choice_for(category), mode) == "block":
+            return category
+    return None
+
+
+def blocked_reason(category: CategoryId) -> str:
+    return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."
+
+
+_MAX_FOLDED = frozenset(bundle.casefold() for bundle in MAX_BUNDLE_IDS)
+_PROTECTED_FOLDED = frozenset(bundle.casefold() for bundle in PROTECTED_APP_BUNDLE_IDS)
+_REFUSED_FOLDED = frozenset(bundle.casefold() for bundle in REFUSED_APP_BUNDLE_IDS)
+
+
+def hard_deny(tool: str, target: ToolTarget) -> str | None:
+    """The refusal no policy choice or approval overrides, or None.
+
+    Moved from the gate at the #312 merge (the 400-line limit).
+    """
+    if tool == "shell_run" and "refused" in target.shell_kinds:
+        # Defense in depth: the tool refuses sudo before the gate, and no
+        # approval may allow it here either.
+        return "sudo is refused; the owner runs it."
+    if tool != "desktop_act":
+        return None
+    # Bundle IDs compare case-folded: Launch Services resolves them
+    # case-insensitively, so a wrong-case ID is the same app (task 323).
+    bundle = (target.app_bundle_id or "").casefold()
+    if bundle in _MAX_FOLDED:
+        return SELF_CONTROL_DENIED
+    if bundle in _PROTECTED_FOLDED:
+        # Native input into a protected app, always (task 226).
+        return PROTECTED_INPUT_DENIED
+    if target.app_bundle_id and bundle in _REFUSED_FOLDED:
+        # A refused system agent never reaches a card, so Ask mode cannot
+        # approve what the driver would refuse anyway (task 323 round 2).
+        # One message with the driver.
+        return refused_app_message(target.app_bundle_id)
+    return None

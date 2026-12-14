@@ -62,9 +62,11 @@ final class PushRegistrar: NSObject {
 
     /// The category maxd puts in `aps.category` for an approval push.
     static let categoryID = "APPROVAL"
-    /// Open and Deny only, no Allow (task 319 round 2). An older build
-    /// that never registered this category shows such a push with no
-    /// action buttons, which is the safe side.
+    /// Open and Deny only, no Allow: for a card whose whole stored text
+    /// the owner approves (task 319 round 2) or whose Command row the
+    /// push cannot show whole (review-424-r2), a tap opens the full card.
+    /// An older build that never registered this category shows such a
+    /// push with no action buttons, which is the safe side.
     static let openCategoryID = "APPROVAL_OPEN"
     static let allowActionID = "APPROVAL_ALLOW"
     static let openActionID = "APPROVAL_OPEN_ACTION"
@@ -133,7 +135,8 @@ final class PushRegistrar: NSObject {
             identifier: Self.openCategoryID,
             actions: [open, deny],
             intentIdentifiers: [],
-            options: []
+            hiddenPreviewsBodyPlaceholder: String(localized: "An approval request", table: table),
+            options: [.hiddenPreviewsShowTitle]
         )
         let finishedCategory = UNNotificationCategory(
             identifier: finishedCategoryID,

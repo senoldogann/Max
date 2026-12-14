@@ -66,7 +66,8 @@ final class ApprovalNotifier: NSObject {
     private nonisolated static let categoryID = "approval-waiting"
     /// Open and Deny only, no Allow: the card shows the whole stored
     /// text the owner approves, the notification only its summary
-    /// (task 319 round 2).
+    /// (task 319 round 2), or a command the banner cannot show whole
+    /// (review-424-r2).
     private nonisolated static let openCategoryID = "approval-open"
     private nonisolated static let failedCategoryID = "approval-decision-failed"
     private static let allowActionID = "approval-allow"
@@ -194,8 +195,11 @@ final class ApprovalNotifier: NSObject {
         // The localized question, never the engine's English debug summary.
         content.body = approvalListTitle(for: approval, locale: .current)
         content.sound = .default
+        // Allow only when the summary names the whole action (task 319
+        // round 2) and the card has no Command row (review-424-r2).
         content.categoryIdentifier =
             approvalNotificationOffersAllow(approval.titleKey)
+                && approvalNotificationKind(details: approval.details) == .actionable
             ? Self.categoryID : Self.openCategoryID
         var userInfo: [AnyHashable: Any] = [
             Self.approvalIDKey: approval.id,

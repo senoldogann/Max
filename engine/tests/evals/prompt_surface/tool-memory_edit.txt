@@ -1,0 +1,126 @@
+{
+  "name": "memory_edit",
+  "description": "Change MEMORY.md by keyed ops: at most 5, all-or-nothing. add {section, key, text, source}, update {key, text, source}, move {key, section}, remove {key, reason}. Sections: About you, Preferences, People, Projects, Routines, How-to, Lessons. Text is one line, at most 240 characters, in the owner's language; keys are short readable slugs. Never store secrets, temporary facts, or anything the owner did not say or the work did not verify.",
+  "input_schema": {
+    "$defs": {
+      "_OpIn": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "add",
+              "update",
+              "move",
+              "remove"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Section"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Key"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "said",
+                  "work"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Source"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Quote"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "forget",
+                  "wrong",
+                  "outdated",
+                  "duplicate"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "_OpIn",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "ops": {
+        "items": {
+          "$ref": "#/$defs/_OpIn"
+        },
+        "minItems": 1,
+        "title": "Ops",
+        "type": "array"
+      }
+    },
+    "required": [
+      "ops"
+    ],
+    "title": "EditRequest",
+    "type": "object"
+  }
+}

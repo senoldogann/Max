@@ -43,12 +43,16 @@ EXPECTED_TOOLS = {
     "memory_recall",
     "memory_write",
     "memory_append",
+    "memory_edit",
     "present_items",
     "present_page",
     "ask_owner",
     "calendar_events",
     "reminders_list",
     "web_fetch",
+    "shell_run",
+    "shell_poll",
+    "shell_kill",
     "request_secret",
 }
 

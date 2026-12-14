@@ -29,17 +29,20 @@ public struct LivePanelView: View {
     private let browser: LiveViewModel
     private let desktop: DesktopLiveViewModel
     private let chatBrowser: LiveViewModel?
+    private let teachClient: MaxClient?
     @State private var selection: LivePanelSelection
 
     public init(
         browser: LiveViewModel,
         desktop: DesktopLiveViewModel,
         choice: LiveStreamChoice,
-        chatBrowser: LiveViewModel? = nil
+        chatBrowser: LiveViewModel? = nil,
+        teachClient: MaxClient? = nil
     ) {
         self.browser = browser
         self.desktop = desktop
         self.chatBrowser = chatBrowser
+        self.teachClient = teachClient
         self._selection = State(initialValue: LivePanelSelection(choice: choice))
     }
 
@@ -71,6 +74,11 @@ public struct LivePanelView: View {
                 openButton
             case .desktop:
                 LiveDesktopView(model: desktop)
+            }
+            // Teaching is an explicit action in its own tab; entering Live
+            // or changing its picker must not subscribe to a browser stream.
+            if selection.choice == .browser, let teachClient {
+                BrowserTeachView(client: teachClient)
             }
         }
         // The inspector proposes its full height: fill it so the picker

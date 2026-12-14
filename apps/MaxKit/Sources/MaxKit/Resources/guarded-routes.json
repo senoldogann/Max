@@ -1,0 +1,30 @@
+[
+  {
+    "route": "GET /v1/schedules/hold",
+    "capability": "scheduler_hold"
+  },
+  {
+    "route": "PUT /v1/schedules/hold",
+    "capability": "scheduler_hold"
+  },
+  {
+    "route": "GET /v1/browser-teach",
+    "capability": "browser_teach"
+  },
+  {
+    "route": "POST /v1/browser-teach/start",
+    "capability": "browser_teach"
+  },
+  {
+    "route": "POST /v1/browser-teach/stop",
+    "capability": "browser_teach"
+  },
+  {
+    "route": "POST /v1/browser-teach/discard",
+    "capability": "browser_teach"
+  },
+  {
+    "route": "POST /v1/browser-teach/save",
+    "capability": "browser_teach"
+  }
+]

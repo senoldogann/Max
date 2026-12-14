@@ -105,7 +105,9 @@ def test_a_tainted_conversation_asks_in_a_real_second_run(tmp_path: Path) -> Non
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 30)
         tokens = RunTokens()
         gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
-        tools = MemoryTools(files, gate, tmp_path / "memory-backups").registry()
+        tools = MemoryTools(
+            files, gate, tmp_path / "memory-backups", settings.database_path
+        ).registry()
         provider = _AppendingProvider(tools, tokens)
         launcher = RunLauncher(
             settings,

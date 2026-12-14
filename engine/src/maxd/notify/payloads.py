@@ -1,8 +1,10 @@
 """APNs payloads for the pushes Max sends; pure, so no key or network."""
 
 import json
+from collections.abc import Iterable
 from typing import Literal
 
+from maxd.approvals.types import ApprovalDetail
 from maxd.json_types import JsonObject
 
 #: Apple rejects a payload larger than this many bytes.
@@ -12,11 +14,11 @@ TITLE_LIMIT = 64
 
 #: The category the apps register for the Allow and Deny actions.
 APPROVAL_CATEGORY = "APPROVAL"
-#: The category the apps register for Open and Deny only, no Allow: an
-#: approval whose card promises the whole stored text must be opened
-#: and read there, never allowed from the summary alone (task 319
-#: round 2). An older app that does not know this category shows the
-#: push with no action buttons, which is the safe side.
+#: The category with no Allow, for an approval whose card the owner must
+#: open to see what they would allow: the whole stored text a write
+#: will keep (task 319 round 2) or a shell command (review-424-r2). An
+#: older app that does not know this category shows the push with no
+#: action buttons, which is the safe side.
 APPROVAL_OPEN_CATEGORY = "APPROVAL_OPEN"
 #: The title keys whose notification may offer Allow: the summary
 #: names the whole action. Every other key -- memory, goal and
@@ -102,9 +104,27 @@ def _aps(
     return aps
 
 
-def approval_category(title_key: str) -> str:
-    """The notification category for an approval with this title key."""
-    return APPROVAL_CATEGORY if title_key in _ALLOW_TITLE_KEYS else APPROVAL_OPEN_CATEGORY
+def approval_category(title_key: str, actionable: bool = True) -> str:
+    """The notification category for an approval with this title key.
+
+    ``actionable`` is false when the card has a Command row, which
+    opens the card whatever the title key (review-424-r2).
+    """
+    if actionable and title_key in _ALLOW_TITLE_KEYS:
+        return APPROVAL_CATEGORY
+    return APPROVAL_OPEN_CATEGORY
+
+
+def has_command_row(details: Iterable[ApprovalDetail]) -> bool:
+    """Whether a presentation carries a command row.
+
+    A shell command is chunked across ``command``-kind rows; a
+    notification cannot show it whole (the body is cut), so such an
+    approval gets no Allow or Deny action and a tap opens the full
+    card instead (review-424-r2). The row kind is the explicit engine
+    field; the English label is never read (review-424-r3).
+    """
+    return any(detail.kind == "command" for detail in details)
 
 
 def approval_payload(
@@ -113,6 +133,7 @@ def approval_payload(
     title_key: str,
     run_id: str,
     conversation_id: str | None,
+    actionable: bool = True,
 ) -> JsonObject:
     """An actionable push: Allow and Deny, or Open and Deny when the
     card's whole stored text is what the owner approves.
@@ -121,12 +142,20 @@ def approval_payload(
     chat the approval belongs to (a scheduled run's home chat, task
     566); the conversation is omitted only when it is not known. The
     title key decides the category, and rides along so the app words
-    the same question the card asks.
+    the same question the card asks. ``actionable`` is false when the
+    card has a Command row: a notification cannot show the command
+    whole, so the owner opens the full card before deciding
+    (review-424-r2).
     """
     body = _body(summary)
     alert: JsonObject = {"title-loc-key": APPROVAL_TITLE_KEY, "body": body}
     payload: JsonObject = {
-        "aps": _aps(alert, approval_category(title_key), conversation_id, level="time-sensitive"),
+        "aps": _aps(
+            alert,
+            approval_category(title_key, actionable),
+            conversation_id,
+            level="time-sensitive",
+        ),
         "kind": KIND_APPROVAL,
         "approval_id": approval_id,
         "summary": body,

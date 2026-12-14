@@ -1,4 +1,4 @@
-"""Migration 31: the run_commands policy column and the approvals rebuild (task 320)."""
+"""The run_commands migration: the policy column and the approvals rebuild (task 320)."""
 
 import sqlite3
 from pathlib import Path
@@ -9,7 +9,7 @@ from maxd.approvals.types import categories_of, category_of
 from maxd.store import db, migrations
 from maxd.store.policy import PolicyStore
 
-_RUN_COMMANDS_MIGRATION = 31
+_RUN_COMMANDS_MIGRATION = 34
 
 
 def test_a_fresh_store_inherits_and_checks_the_new_column(tmp_path: Path) -> None:

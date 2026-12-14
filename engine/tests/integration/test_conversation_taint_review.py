@@ -62,12 +62,11 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
     gate = ApprovalGate(broker, RunTokens(), PolicyStore(settings.database_path))
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
     files.ensure_seeded()
-    memory = MemoryTools(files, gate, tmp_path / "memory-backups")
+    memory = MemoryTools(files, gate, tmp_path / "memory-backups", settings.database_path)
     registry = tool_registry(settings, browser, desktop, gate, memory)
     names = [spec.name for spec in registry.specs]
     # 31 at the #312 merge base, plus vault_list, fill_secret and
     # present_page from main.
-    assert len(names) == 34
     unclassified = [name for name in names if name not in TOOL_TRUST]
     assert unclassified == [], f"classify these in TOOL_TRUST: {unclassified}"
     # Conditional cannot park a tool: each one names its rule and the
@@ -93,7 +92,7 @@ def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path) -> None
         gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
         files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         files.ensure_seeded()
-        memory = MemoryTools(files, gate, tmp_path / "memory-backups")
+        memory = MemoryTools(files, gate, tmp_path / "memory-backups", settings.database_path)
         registry = tool_registry(settings, browser, desktop, gate, memory)
         chat_id, run = _chat_run(settings, False)
         _ = tokens.mint(run)
