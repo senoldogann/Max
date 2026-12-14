@@ -1,5 +1,6 @@
 """Authorization data fixed when a run starts."""
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from threading import Lock
 
@@ -13,6 +14,8 @@ from maxd.agent.progress import (
 )
 from maxd.rich_items import MessageItem
 from maxd.schedules.models import ApprovalMode
+from maxd.tool_steps import ToolStepEvent
+from maxd.vault.redaction import redact_text
 
 #: How many finished calls the progress watchdog remembers. Every pattern
 #: it judges is a suffix far shorter than this; the cap only bounds memory.
@@ -30,14 +33,32 @@ class RunActivity:
     tool call is in flight" is a count, not a flag. Counting is what the
     drawn-too-early rule reads: a card presented in the same model step as
     another tool call is refused, because its results are not back yet.
+
+    The secrets a run filled live here too (task 310). The run keeps each
+    filled value in memory for redaction — it does not "drop it" — so every
+    model-bound string for the rest of the run has the value stripped out
+    of it. The values never leave this object except into the page they
+    were filled in.
     """
 
     presented: list[MessageItem] = field(default_factory=list)
+    #: Where a finished tool call's step is persisted, set by the run's
+    #: executor, which owns the store. The MCP call and the approval gate
+    #: reach the run through its token, so this shared ledger is the one
+    #: channel both can record through; a run with no sink (a fixture)
+    #: records nothing.
+    step_sink: Callable[[ToolStepEvent], None] | None = field(
+        default=None, compare=False, repr=False
+    )
     _in_flight: int = 0
     _history: list[HistoryEntry] = field(default_factory=list)
     _stop_reason: str | None = None
     _turn_ended: bool = False
     _lock: Lock = field(default_factory=Lock)
+    #: repr=False: printing a RunContext or its activity (a pytest
+    #: assertion, a %r log line, a traceback with locals) must never
+    #: show a filled password (task 310, third review).
+    _secrets: list[str] = field(default_factory=list, repr=False)
 
     def begin(self) -> bool:
         """Count one tool call and report whether another was already running."""
@@ -53,6 +74,11 @@ class RunActivity:
         """Whether any tool call is running right now (the silence watch)."""
         with self._lock:
             return self._in_flight > 0
+
+    def record_step(self, step: ToolStepEvent) -> None:
+        """Persist one tool step, when the executor wired a sink."""
+        if self.step_sink is not None:
+            self.step_sink(step)
 
     def add(self, item: MessageItem) -> None:
         with self._lock:
@@ -83,6 +109,22 @@ class RunActivity:
         with self._lock:
             return self._stop_reason
 
+    def add_secret(self, value: str) -> None:
+        """Remember a filled value so later model-bound strings redact it."""
+        with self._lock:
+            self._secrets.append(value)
+
+    def has_secrets(self) -> bool:
+        """Whether this run registered a filled secret: its screenshots mask secret fields."""
+        with self._lock:
+            return bool(self._secrets)
+
+    def redact(self, text: str) -> str:
+        """``text`` with every filled value (and its forms) redacted."""
+        with self._lock:
+            secrets = tuple(self._secrets)
+        return redact_text(text, secrets)
+
     def end_turn(self) -> None:
         """Mark the reply finished, so the run stops reading the provider stream.
 
@@ -109,3 +151,6 @@ class RunContext:
     #: It is state, not identity, so two contexts for the same run compare
     #: equal.
     activity: RunActivity = field(default_factory=RunActivity, compare=False)
+
+    #: Trusted runtime metadata, not part of the tool token identity.
+    schedule_goal: str | None = field(default=None, repr=False, compare=False)

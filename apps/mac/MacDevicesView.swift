@@ -16,8 +16,11 @@ struct MacDevicesSection: View {
     @State private var revoking: Device?
     @State private var renaming: Device?
     @State private var renameText = ""
+    /// Switches Settings to the Engine pane, where the iPhone address is set.
+    private let showEngineSettings: () -> Void
 
-    init(client: MaxClient) {
+    init(client: MaxClient, showEngineSettings: @escaping () -> Void) {
+        self.showEngineSettings = showEngineSettings
         _session = State(initialValue: DevicesSession(client: client))
     }
 
@@ -48,7 +51,7 @@ struct MacDevicesSection: View {
         // The sheet reloads only every few seconds while open, so a device
         // approved just before Done would otherwise stay missing from the list.
         .sheet(isPresented: $showingPairing, onDismiss: reloadAfterPairing) {
-            MacPairingSheet(session: session)
+            MacPairingSheet(session: session, showEngineSettings: showEngineSettings)
         }
         .confirmationDialog(
             revokeTitle,

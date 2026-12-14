@@ -1,0 +1,19 @@
+{
+  "name": "browser_action_save",
+  "description": "At the owner's request, name this chat's last supported browser sequence. Excludes typed values, secrets, verification and uploads.",
+  "input_schema": {
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "pattern": "^[a-z0-9][a-z0-9_-]{0,47}$",
+        "title": "Name",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ],
+    "title": "_Named",
+    "type": "object"
+  }
+}

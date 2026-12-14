@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from maxd import __version__
 from maxd.agent.local_time import system_locale, system_zone
 from maxd.agent.tools.mcp_server import MCP_PATH, MEMORY_MCP_PATH, LocalMcp
+from maxd.api.go_run import public_go_tools
 from maxd.api.idea_generation import IdeaGeneration
 from maxd.api.lifespan import engine_lifespan
 from maxd.api.listeners import McpTransportRoute
@@ -35,6 +36,7 @@ from maxd.private_data import (
     tighten_private_files,
 )
 from maxd.providers.base import Provider
+from maxd.providers.opencode_go import OpenCodeGo
 from maxd.recovery import recover_interrupted_runs
 from maxd.run_watchers import RunWatchers
 from maxd.schedules.scheduler import SystemClock
@@ -43,6 +45,7 @@ from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, initialize_database
 from maxd.store.approvals import ApprovalStore
+from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
@@ -170,12 +173,18 @@ def _build_launcher(
             mcp.tokens,
             web_search=True,
             policy=PolicyStore(settings.database_path),
+            scheduled_actions=mcp.scheduled_actions,
         )
         if mcp
         else None
     )
     approval_broker = broker or ApprovalBroker(
         ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS
+    )
+    go_tools = (
+        public_go_tools(approval_broker, PolicyStore(settings.database_path))
+        if mcp is None and settings.provider == "opencode-go" and isinstance(provider, OpenCodeGo)
+        else None
     )
     # The vault seam stays unavailable until tasks 309/310 wire the
     # signed helper; the card, the wait and the signed save are live.
@@ -195,6 +204,7 @@ def _build_launcher(
         browser,
         system_keep_awake(),
         secrets,
+        go_tools=go_tools,
     )
     return approval_broker, secrets, launcher
 
@@ -255,6 +265,7 @@ def _build_parts(
         goals,
         ideas,
         mcps,
+        AttachmentStore(settings.database_path, settings.attachments_dir),
         browser.owner_control,
         RunWatchers(),
     )
@@ -285,6 +296,7 @@ def _build_surfaces(
             parts.ideas,
             parts.pairing,
             parts.desktop,
+            parts.attachments,
         ),
     )
     tailnet = FastAPI(title="Max tailnet API", docs_url=None, redoc_url=None, openapi_url=None)

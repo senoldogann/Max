@@ -13,7 +13,7 @@ import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Callable
 
 from maxd.agent.run_context import RunActivity
-from maxd.providers.base import StreamEvent
+from maxd.providers.base import ProviderEvent
 
 logger = logging.getLogger(__name__)
 
@@ -23,11 +23,11 @@ class SilenceTimeout(Exception):
 
 
 async def watched_events(
-    stream: AsyncIterator[StreamEvent],
+    stream: AsyncIterator[ProviderEvent],
     activity: RunActivity,
     approval_waiting: Callable[[], bool],
     limit_seconds: float,
-) -> AsyncGenerator[StreamEvent]:
+) -> AsyncGenerator[ProviderEvent]:
     """``stream`` with the silence watch; closing this closes ``stream``.
 
     The next event is awaited in slices so tool and approval state are
@@ -37,7 +37,7 @@ async def watched_events(
     iterator = stream.__aiter__()
     poll_seconds = min(5.0, limit_seconds / 4)
     silent_for = 0.0
-    pending: asyncio.Task[StreamEvent] | None = None
+    pending: asyncio.Task[ProviderEvent] | None = None
     try:
         while True:
             pending = asyncio.ensure_future(iterator.__anext__())
@@ -77,7 +77,7 @@ async def watched_events(
             await stream.aclose()
 
 
-def _read_abandoned(pending: asyncio.Task[StreamEvent]) -> None:
+def _read_abandoned(pending: asyncio.Task[ProviderEvent]) -> None:
     """Read what an abandoned read ended with, so it is never left unretrieved.
 
     The watch has already decided this run's outcome, so a provider cleanup

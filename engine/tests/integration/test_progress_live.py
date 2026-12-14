@@ -185,7 +185,7 @@ async def _run(
             "last section. Do not use browser_find. The last section "
             "gives a harbour code; reply with that code."
         )
-        run_id = launcher.interactive(chat.id, prompt, None)
+        run_id = launcher.interactive(chat.id, prompt, None, ())
         assert run_id is not None
         run = await _finished(settings, run_id)
         await launcher.close()

@@ -1,0 +1,117 @@
+"""The shared tool-call lifecycle after run authorization.
+
+Both tool routes run through here: the MCP server's calls and the Go
+run's in-process ``web_fetch``. Counting the call, the diagnostics
+line and the persisted ``tool_step`` event (task 548) therefore live
+in one place, so a Go call records its step exactly like an MCP one.
+"""
+
+import asyncio
+import logging
+from time import perf_counter
+
+from maxd.agent.run_context import RunContext
+from maxd.agent.tools.progress_watch import observed_result, stop_refusal
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
+from maxd.diagnostics.current import write_line
+from maxd.diagnostics.lines import ToolStep
+from maxd.tool_step_targets import TOOL_STEP_TOOLS, call_step
+from maxd.tool_steps import call_outcome, clear_step_refusal, take_step_refusal, utc_now_iso
+
+logger = logging.getLogger(__name__)
+
+#: Tools that draw something for the owner. They must run alone in a model
+#: step, so a card never shows results another running tool has not returned.
+ITEM_TOOLS = frozenset({"present_items", "present_page", "ask_owner", "request_secret"})
+
+
+def _sink_step(
+    run_id: str, registry: ToolRegistry, name: str, result: ToolResult, started: float
+) -> None:
+    """One ``tool_step`` line per call; a name the registry does not know is ``external``."""
+    tool = name if name in {spec.name for spec in registry.specs} else "external"
+    write_line(
+        ToolStep(
+            run_id,
+            tool,
+            "error" if result.is_error else "ok",
+            round((perf_counter() - started) * 1000, 3),
+            None,
+        )
+    )
+
+
+def _record_step(
+    run: RunContext,
+    registry: ToolRegistry,
+    name: str,
+    arguments: JsonObject,
+    result: ToolResult,
+    started_at: str,
+    started: float,
+    cancelled: bool,
+) -> None:
+    """Persist this call's ``tool_step`` run event (task 548).
+
+    A name the registry does not know records nothing: it is the model's
+    word, not a tool, and the closed kind table has no kind for it. The
+    diagnostics line above still counts it as ``external``.
+    """
+    refusal = take_step_refusal()
+    if name not in TOOL_STEP_TOOLS or name not in {spec.name for spec in registry.specs}:
+        return
+    outcome, reason = (
+        ("stopped", "cancelled") if cancelled else call_outcome(result.is_error, refusal)
+    )
+    step = call_step(
+        name,
+        arguments,
+        outcome=outcome,
+        reason=reason,
+        started_at=started_at,
+        duration_ms=round((perf_counter() - started) * 1000),
+    )
+    if step is None:
+        return
+    try:
+        run.activity.record_step(step)
+    except Exception as error:
+        # The step is an account of the call, never a reason to fail it.
+        logger.warning(
+            "tool_step_record_failed",
+            extra={"run_id": run.run_id, "error": type(error).__name__},
+        )
+
+
+async def dispatch_tool(
+    run: RunContext, registry: ToolRegistry, name: str, arguments: JsonObject
+) -> ToolResult:
+    started = perf_counter()
+    started_at = utc_now_iso()
+    clear_step_refusal()
+    # A run the progress watchdog stopped runs no more tools; the
+    # refusal repeats the reason until the stream ends the run.
+    refusal = stop_refusal(run)
+    if refusal is not None:
+        _sink_step(run.run_id, registry, name, refusal, started)
+        _record_step(run, registry, name, arguments, refusal, started_at, started, False)
+        return refusal
+    # Count this call so an item tool can tell whether another tool is
+    # still running in the same model step (the drawn-too-early rule).
+    alongside = run.activity.begin()
+    result = ToolResult("", True)
+    cancelled = False
+    try:
+        result = (
+            ToolResult("draw it from the results", True)
+            if name in ITEM_TOOLS and alongside
+            else await registry.call(run, name, arguments)
+        )
+    except asyncio.CancelledError:
+        cancelled = True
+        raise
+    finally:
+        run.activity.end()
+        _sink_step(run.run_id, registry, name, result, started)
+        _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
+    return observed_result(run, name, arguments, result)

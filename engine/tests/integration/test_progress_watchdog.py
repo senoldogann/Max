@@ -160,7 +160,7 @@ def test_repeated_failing_calls_nudge_ask_and_stop_the_run(
     async def scenario() -> str:
         launcher = _launcher(settings, provider, tokens, broker)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = launcher.interactive(chat.id, "click it", None)
+        run_id = launcher.interactive(chat.id, "click it", None, ())
         assert run_id is not None
         assert (await _finished(settings, run_id)).status == "error"
         await launcher.close()
@@ -268,7 +268,7 @@ def test_a_silent_run_fails_after_the_silence_limit(
     async def scenario() -> str:
         launcher = _launcher(settings, provider, tokens, broker)
         chat = ConversationStore(settings.database_path).create_conversation("chat")
-        run_id = launcher.interactive(chat.id, "wait quietly", None)
+        run_id = launcher.interactive(chat.id, "wait quietly", None, ())
         assert run_id is not None
         assert (await _finished(settings, run_id)).status == "error"
         await launcher.close()
@@ -304,7 +304,7 @@ def test_an_approval_wait_does_not_count_toward_silence(
         conversations = ConversationStore(settings.database_path)
         chat = conversations.create_conversation("chat")
         conversations.update_conversation(chat.id, None, "ask_risky")
-        run_id = launcher.interactive(chat.id, "send it", None)
+        run_id = launcher.interactive(chat.id, "send it", None, ())
         assert run_id is not None
         await _until(lambda: len(approvals.list(["pending"], 10)) == 1)
         # Longer than the silence limit: only the approval wait passes.

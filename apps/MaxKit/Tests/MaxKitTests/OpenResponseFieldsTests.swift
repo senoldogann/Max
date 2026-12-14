@@ -57,6 +57,8 @@ final class OpenResponseFieldsTests: XCTestCase {
         ]
         if field == "actions" {
             row[field] = ["a_value_from_the_future"]
+        } else if field == "error_detail" {
+            row[field] = ["kind": "a_value_from_the_future"]
         } else {
             row[field] = "a_value_from_the_future"
         }
@@ -70,11 +72,27 @@ final class OpenResponseFieldsTests: XCTestCase {
         case "state": return item.state.isUnknown
         case "engine_title_kind": return item.engineTitleKind?.isUnknown == true
         case "actions": return item.actions.first?.isUnknown == true
+        case "error_detail": return item.errorDetail?.kind == "a_value_from_the_future"
         default: return false
         }
     }
 
     private func approvalRow(_ field: String) throws -> Bool {
+        let data = try JSONSerialization.data(withJSONObject: [approvalObject(field)])
+        let decoded = try JSONDecoder().decode([Approval].self, from: data)
+        guard decoded.count == 1, let approval = decoded.first else { return false }
+        return approvalFieldIsUnknown(approval, field)
+    }
+
+    /// The decision route answers one approval object, not a list;
+    /// the same fields must read openly there.
+    private func approvalDecisionRow(_ field: String) throws -> Bool {
+        let data = try JSONSerialization.data(withJSONObject: approvalObject(field))
+        let approval = try JSONDecoder().decode(Approval.self, from: data)
+        return approvalFieldIsUnknown(approval, field)
+    }
+
+    private func approvalObject(_ field: String) -> [String: Any] {
         var row: [String: Any] = [
             "id": "approval-1",
             "run_id": "run-1",
@@ -84,18 +102,56 @@ final class OpenResponseFieldsTests: XCTestCase {
             "summary": "Send a file",
             "status": "pending",
             "created_at": "2026-12-12T10:00:00+00:00",
+            "title_key": "generic",
+            "icon": "generic",
         ]
         if field == "categories" {
             row[field] = ["a_value_from_the_future"]
         } else {
             row[field] = "a_value_from_the_future"
         }
-        let data = try JSONSerialization.data(withJSONObject: [row])
-        let decoded = try JSONDecoder().decode([Approval].self, from: data)
-        guard decoded.count == 1, let approval = decoded.first else { return false }
+        return row
+    }
+
+    private func approvalFieldIsUnknown(_ approval: Approval, _ field: String) -> Bool {
         switch field {
         case "status": return approval.status.isUnknown
+        case "category": return approval.category.isUnknown
         case "categories": return approval.categories.first?.isUnknown == true
+        case "title_key": return approval.titleKey?.isUnknown == true
+        case "icon": return approval.icon?.isUnknown == true
+        default: return false
+        }
+    }
+
+    /// One tool step event with `field` set to an unknown value; the
+    /// other fields hold known values, so only the listed field is
+    /// from the future. The row is the run event itself: a step whose
+    /// kind, outcome or reason this build does not know must still
+    /// decode, with the field read openly.
+    private func toolStepRow(_ field: String) throws -> Bool {
+        var row: [String: Any] = [
+            "type": "tool_step",
+            "call_id": "call-1",
+            "agent": 0,
+            "depth": 0,
+            "kind": "page_open",
+            "tool": "browser_navigate",
+            "target": "example.com",
+            "outcome": "denied",
+            "reason": "owner_denied",
+            "counts": [String: Any](),
+            "started_at": "2026-12-14T00:00:00+00:00",
+            "duration_ms": 12,
+        ]
+        row[field] = "a_value_from_the_future"
+        let data = try JSONSerialization.data(withJSONObject: row)
+        let decoded = try JSONDecoder().decode(RunEvent.self, from: data)
+        guard case .toolStep(let step) = decoded else { return false }
+        switch field {
+        case "kind": return step.kind.isUnknown
+        case "outcome": return step.outcome.isUnknown
+        case "reason": return step.reason?.isUnknown == true
         default: return false
         }
     }
@@ -121,6 +177,58 @@ final class OpenResponseFieldsTests: XCTestCase {
             return try approvalRow("status")
         case "GET /v1/approvals response 200[].categories[]":
             return try approvalRow("categories")
+        case "GET /v1/approvals response 200[].category":
+            return try approvalRow("category")
+        case "GET /v1/approvals response 200[].title_key":
+            return try approvalRow("title_key")
+        case "GET /v1/approvals response 200[].icon":
+            return try approvalRow("icon")
+        case "POST /v1/approvals/{approval_id}/decision response 200.category":
+            return try approvalDecisionRow("category")
+        case "POST /v1/approvals/{approval_id}/decision response 200.categories[]":
+            return try approvalDecisionRow("categories")
+        case "POST /v1/approvals/{approval_id}/decision response 200.title_key":
+            return try approvalDecisionRow("title_key")
+        case "POST /v1/approvals/{approval_id}/decision response 200.icon":
+            return try approvalDecisionRow("icon")
+        case "GET /v1/policy response 200.categories[].id":
+            return try policyRow()
+        case "PATCH /v1/policy/categories/{category_id} response 200.categories[].id":
+            return try policyRow()
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.category":
+            return try approvalRequestedRow("category")
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.categories[]":
+            return try approvalRequestedRow("categories")
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.title_key":
+            return try approvalRequestedRow("title_key")
+        case "GET /v1/runs/{run_id}/events response 200<approval_requested>.icon":
+            return try approvalRequestedRow("icon")
+        case "GET /v1/activity response 200[].error_detail.kind":
+            return try activityRow("error_detail")
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.code":
+            return try messageFailureRow("code")
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.error_detail.kind":
+            return try messageFailureRow("error_detail")
+        case "GET /v1/feed response 200[].error_detail.kind":
+            let decoded = try rows(
+                FeedItem.self,
+                """
+                [{"id":"feed-1","schedule_id":"schedule-1","title":"Morning summary",\
+                "title_kind":"prompt","summary":"It failed","status":"failed",\
+                "finished_at":"2026-12-14T08:30:00Z","conversation_id":"home-1",\
+                "error_detail":{"kind":"a_value_from_the_future"}}]
+                """
+            )
+            return decoded.count == 1
+                && decoded.first?.errorDetail?.kind == "a_value_from_the_future"
+        case "GET /v1/runs/{run_id}/events response 200<error>.code":
+            return try errorEventRow("code")
+        case "GET /v1/runs/{run_id}/events response 200<error>.error_detail.kind":
+            return try errorEventRow("error_detail")
+        case "GET /v1/memory/{file} response 200.file":
+            return try memoryDocumentRow()
+        case "PUT /v1/memory/{file} response 200.file":
+            return try memoryDocumentRow()
         case "GET /v1/goals response 200[].status":
             let decoded = try rows(
                 Goal.self,
@@ -151,69 +259,12 @@ final class OpenResponseFieldsTests: XCTestCase {
                 """
             )
             return decoded.count == 1 && decoded.first?.status?.isUnknown == true
-        case "GET /v1/activity response 200[].error_detail.kind":
-            let decoded = try rows(
-                ActivityItem.self,
-                """
-                [{"id":"r","conversation_id":"c","kind":"interrupted","title":"T",
-                  "icon":"alert","title_kind":"prompt","state":"interrupted","detail":"legacy",
-                  "time":"2026-12-12T10:00:00+00:00","engine_title_kind":"literal",
-                  "error_code":"timed_out",
-                  "error_detail":{"kind":"a_value_from_the_future"}}]
-                """
-            )
-            return decoded.first?.errorDetail?.kind == "a_value_from_the_future"
-        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.code":
-            let decoded = try rows(
-                MessageOut.self,
-                """
-                [{"id":"0123456789abcdef0123456789abcdef","conversation_id":"c","role":"user",
-                  "text":"Hi","created_at":"2026-12-10T00:00:00Z",
-                  "failure":{"code":"a_value_from_the_future","message":"legacy text"}}]
-                """
-            )
-            return decoded.first?.failure?.code.rawValue == "a_value_from_the_future"
-        case "GET /v1/conversations/{conversation_id}/messages response 200[].failure.error_detail.kind":
-            let decoded = try rows(
-                MessageOut.self,
-                """
-                [{"id":"0123456789abcdef0123456789abcdef","conversation_id":"c","role":"user",
-                  "text":"Hi","created_at":"2026-12-10T00:00:00Z",
-                  "failure":{"code":"timed_out","message":"legacy text",
-                  "error_detail":{"kind":"a_value_from_the_future"}}}]
-                """
-            )
-            return decoded.first?.failure?.errorDetail?.kind == "a_value_from_the_future"
-        case "GET /v1/feed response 200[].error_detail.kind":
-            let decoded = try rows(
-                FeedItem.self,
-                """
-                [{"id":"r","schedule_id":"s","conversation_id":"c","title":"Morning",
-                  "title_kind":"prompt","summary":"legacy text","finished_at":"2026-12-10T00:00:00Z",
-                  "status":"failed","error_code":"timed_out",
-                  "error_detail":{"kind":"a_value_from_the_future"}}]
-                """
-            )
-            return decoded.first?.errorDetail?.kind == "a_value_from_the_future"
-        case "GET /v1/runs/{run_id}/events response 200<error>.code":
-            let event = try JSONDecoder().decode(
-                RunEvent.self,
-                from: Data(
-                    #"{"type":"error","code":"a_value_from_the_future","message":"legacy"}"#.utf8
-                )
-            )
-            guard case .error(let code, _, _) = event else { return false }
-            return code.rawValue == "a_value_from_the_future"
-        case "GET /v1/runs/{run_id}/events response 200<error>.error_detail.kind":
-            let event = try JSONDecoder().decode(
-                RunEvent.self,
-                from: Data(
-                    #"{"type":"error","code":"timed_out","message":"legacy","error_detail":{"kind":"a_value_from_the_future"}}"#
-                        .utf8
-                )
-            )
-            guard case .error(_, _, let detail) = event else { return false }
-            return detail?.kind == "a_value_from_the_future"
+        case "GET /v1/runs/{run_id}/events response 200<tool_step>.kind":
+            return try toolStepRow("kind")
+        case "GET /v1/runs/{run_id}/events response 200<tool_step>.outcome":
+            return try toolStepRow("outcome")
+        case "GET /v1/runs/{run_id}/events response 200<tool_step>.reason":
+            return try toolStepRow("reason")
         case "GET /v1/conversations/{conversation_id}/messages response 200[].kind":
             let decoded = try rows(
                 MessageOut.self,
@@ -250,11 +301,12 @@ final class OpenResponseFieldsTests: XCTestCase {
                 from: Data(
                     """
                     {"api_version":3,"engine_version":"0.1.0","chat_queue":true,\
-                    "features":["message_edit","a_value_from_the_future"]}
+                    "features":["message_edit","live_remote_input","a_value_from_the_future"]}
                     """.utf8
                 )
             )
             return decoded.supports(.messageEdit)
+                && decoded.supports(.liveRemoteInput)
                 && decoded.features?.contains("a_value_from_the_future") == true
         default:
             XCTFail("open-response-fields.json lists \(field) with no row decode check")

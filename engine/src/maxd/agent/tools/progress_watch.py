@@ -1,11 +1,11 @@
-"""Wire the progress watchdog into the MCP tool handlers (task 339).
+"""Wire the progress watchdog into the shared tool dispatch (task 339).
 
 Every result a handler returns is judged by ``observe`` against the run's
 history. A nudge or an ask is appended to that result, so the next thing
 the model reads carries it. A stop marks the run: the result becomes an
 error carrying the reason, later tool calls are refused without running,
 and the run's stream ends with the reason as its terminal error (see
-``run_execute``). The apps show their own ``no_progress`` line in its place.
+``run_stream``). The apps show their own ``no_progress`` line in its place.
 """
 
 from dataclasses import replace

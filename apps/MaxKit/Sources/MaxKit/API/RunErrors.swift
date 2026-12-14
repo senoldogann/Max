@@ -20,6 +20,18 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public static let tooLate = Self(rawValue: "too_late")
     public static let noProgress = Self(rawValue: "no_progress")
 
+    /// Whether the engine sent a code this build does not know yet.
+    /// The raw value is kept either way, so the error stays legible.
+    public var isUnknown: Bool {
+        switch self {
+        case .auth, .entitlement, .quota, .reset, .transient, .malformed,
+            .unavailable, .interrupted, .timedOut, .tooLate:
+            return false
+        default:
+            return true
+        }
+    }
+
     // Reserved for a display-only caption in the local chat cache.
     static let cachedCaption = Self(rawValue: "cached_caption")
 
