@@ -2556,6 +2556,54 @@
           }
         }
       }
+    },
+    "Max couldn’t turn this on. Try again, or allow Max in System Settings → General → Login Items." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t turn this on. Try again, or allow Max in System Settings → General → Login Items."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bunu açamadı. Tekrar dene ya da Sistem Ayarları → Genel → Oturum Açma Öğeleri bölümünde Max’e izin ver."
+          }
+        }
+      }
+    },
+    "Max couldn’t turn this off. Change it in System Settings → General → Login Items." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max couldn’t turn this off. Change it in System Settings → General → Login Items."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bunu kapatamadı. Sistem Ayarları → Genel → Oturum Açma Öğeleri bölümünde değiştir."
+          }
+        }
+      }
+    },
+    "Open Max at login" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Max at login"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max oturum açıldığında açılsın"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
