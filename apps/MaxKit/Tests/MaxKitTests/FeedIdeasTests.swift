@@ -106,7 +106,8 @@ final class FeedIdeasTests: XCTestCase {
                 meta: "30 min ago",
                 icon: .clock,
                 tint: .destructive,
-                conversationID: "chat-1"
+                conversationID: "chat-1",
+                runID: "run-1"
             )
         )
     }

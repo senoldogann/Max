@@ -20,7 +20,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.browser.view import BrowserView
 from support.gates import FullAutoGate
 
-_RUN = RunContext("run-tabs", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("run-tabs", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _LONG = "This sentence is long enough to skip key-by-key typing in the driver."
 
 _FORM = """<!doctype html><title>Form</title>

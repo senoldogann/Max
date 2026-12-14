@@ -1,9 +1,8 @@
-"""Unit tests: the fill's failure shapes, on a fake handle (task 327 rounds 7, 8).
+"""Unit tests: the fill's failure shapes, on a fake handle.
 
-The integration tests prove the busy-frame and blocking-change
-scenarios on real Chromium; these pin which step's failure is
-target-changed, which is unconfirmed, which is closed, and that the
-live refusal is read again between the fill's two steps.
+These pin which step's failure is target-changed, which is
+unconfirmed, which is closed, and that the live refusal is read
+again between the fill's two steps.
 """
 
 import asyncio
@@ -47,11 +46,7 @@ class _Frame:
 
 
 class _Record:
-    """The in-page record handle: its reading, or how reading it fails.
-
-    ``hang`` names the step that never answers: ``"read"`` or
-    ``"dispose"``; ``None`` answers both.
-    """
+    """The record handle; ``hang`` names the step that never answers."""
 
     def __init__(
         self,
@@ -65,8 +60,8 @@ class _Record:
         self.disposed = False
 
     async def evaluate(self, expression: str) -> bool | None:
-        self.order.append("read")
-        if self._hang == "read":
+        self.order.append("read" if "inPage" in expression else "stop")
+        if self._hang == "read" and "inPage" in expression:
             await asyncio.Event().wait()
         if isinstance(self._reading, Exception):
             raise self._reading
@@ -110,9 +105,11 @@ class _Handle:
             raise self._owner
         return cast(Frame, _Frame())
 
-    async def evaluate_handle(self, expression: str) -> JSHandle:
+    async def evaluate_handle(self, expression: str, expected: list[list[str | int]]) -> JSHandle:
         self.order.append("install")
         assert "addEventListener" in expression and "composedPath" in expression
+        # The record matches the fill's own event by name and size.
+        assert expected == [["notes.txt", 1]]
         if isinstance(self._record, Exception):
             raise self._record
         if isinstance(self._record, str):
@@ -206,6 +203,8 @@ def test_a_refusal_between_the_fill_steps_delivers_nothing(tmp_path: Path) -> No
     assert isinstance(error, UploadRefusedError)
     assert "run has ended" in str(error)
     assert not handle.filled
+    # The read never ran, so disposing stops the listener itself.
+    assert handle.order == ["install", "stop", "dispose"]
 
 
 def test_a_closed_browser_during_capture_is_the_closed_result(

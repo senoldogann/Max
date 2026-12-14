@@ -33,7 +33,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 
 CLICKS = 50
 RUN = "bench-act"
-_CONTEXT = RunContext(RUN, "full_auto", None, ConversationTaint(False))
+_CONTEXT = RunContext(RUN, "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class _AllowEveryAction:

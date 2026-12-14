@@ -10,6 +10,7 @@ import asyncio
 import re
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.owner_control import controlled_tools
@@ -20,7 +21,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from support.gates import FullAutoGate
 
-RUN = RunContext("fixture", "full_auto", None, ConversationTaint(False))
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 PAGE = """<!doctype html><title>Upload</title>
@@ -34,6 +35,9 @@ class _NoDesktop:
     """A desktop driver the browser-only tests never reach."""
 
     def identify(self, app: str | None) -> str:
+        raise AssertionError("desktop not used")
+
+    def window_key(self, app: str | None) -> int | None:
         raise AssertionError("desktop not used")
 
     def resolve_open(self, app: str) -> ResolvedApp:
@@ -51,7 +55,14 @@ class _NoDesktop:
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
+
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("desktop not used")
 
 
@@ -82,7 +93,7 @@ async def _open_page(browser: BrowserService, tmp_path: Path) -> None:
 def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None:
     async def run() -> None:
         browser = _browser(tmp_path)
-        desktop = DesktopService(_NoDesktop())
+        desktop = DesktopService(_NoDesktop(), monotonic)
         tools = controlled_tools(
             browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
         )
@@ -117,7 +128,7 @@ def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None
 def test_a_screenshot_after_a_release_is_a_fresh_view(tmp_path: Path) -> None:
     async def run() -> None:
         browser = _browser(tmp_path)
-        desktop = DesktopService(_NoDesktop())
+        desktop = DesktopService(_NoDesktop(), monotonic)
         tools = controlled_tools(
             browser, desktop, FullAutoGate(), home=tmp_path, data_dir=tmp_path / "data"
         )

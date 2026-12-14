@@ -23,7 +23,12 @@ in openapi.json; task 391), error statuses and codes (401, 403
 and omitted versus null. A route added is compatible for both pairs
 by the project's rule that an app reaches a new route only when
 ``GET /v1/version`` lists its feature; the gate cannot read the app's
-gating.
+gating. A value added to a request enum (a parameter or a request
+body field) is likewise compatible for both pairs: an older app
+only sends values that already existed, and a newer app sends the
+new value only where the engine serves it; removing a request
+value still breaks the old app, and response values keep their
+open-fields rule.
 
 An untagged union becoming a discriminated one is visible but
 over-strict: it reports unclassified until a rule exists. Only
@@ -266,6 +271,22 @@ def _additional(
     return _r.both("unclassified", "unclassified", f"{where}: additionalProperties changed")
 
 
+def _gated_goal_parent(context: Context, where: str, required: bool) -> bool:
+    """Task 244: these two writes only send parent_id when version advertises it.
+
+    This is deliberately not a generic exception for optional request fields.
+    The client-side guard has a separate MaxKit test.
+    """
+    if required or where not in {
+        "POST /v1/goals request.parent_id",
+        "PATCH /v1/goals/{goal_id} request.parent_id",
+    }:
+        return False
+    version = _s.obj(context.head_components.get("VersionOut"))
+    capability = _s.obj(_s.obj(version.get("properties")).get("goal_hierarchy"))
+    return capability.get("type") == "boolean" and capability.get("default") is True
+
+
 def _object(
     context: Context,
     where: str,
@@ -286,7 +307,13 @@ def _object(
         if field not in head_props:
             differences += _r.field_removed(field_where, direction, field in base_required)
         elif field not in base_props:
-            differences += _r.field_added(field_where, direction, base, field in head_required)
+            required = field in head_required
+            if direction == "request" and _gated_goal_parent(context, field_where, required):
+                differences += _r.both(
+                    "compatible", "compatible", f"{field_where}: capability-gated field added"
+                )
+            else:
+                differences += _r.field_added(field_where, direction, base, required)
         else:
             if (field in base_required) != (field in head_required):
                 differences += _r.required_changed(field_where, direction, field in head_required)

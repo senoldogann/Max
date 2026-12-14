@@ -10,6 +10,7 @@ removed.
 import asyncio
 import sqlite3
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -48,13 +49,15 @@ def _chat_run(settings: Settings, tainted: bool) -> tuple[str, RunContext]:
     assert record is not None
     if tainted:
         ConversationTaintStore(settings.database_path).mark_run(record.id)
-    return chat.id, RunContext(record.id, "full_auto", None, ConversationTaint(tainted))
+    return chat.id, RunContext(
+        record.id, "full_auto", None, record.conversation_id, ConversationTaint(tainted)
+    )
 
 
 def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path)
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    desktop = DesktopService(MacDriver(tmp_path))
+    desktop = DesktopService(MacDriver(tmp_path), monotonic)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
     gate = ApprovalGate(broker, RunTokens(), PolicyStore(settings.database_path))
     files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
@@ -62,7 +65,8 @@ def test_every_registered_tool_is_classified(tmp_path: Path) -> None:
     memory = MemoryTools(files, gate, tmp_path / "memory-backups")
     registry = tool_registry(settings, browser, desktop, gate, memory)
     names = [spec.name for spec in registry.specs]
-    assert len(names) == 22
+    # 29 before #412, plus browser_action_save and browser_action_run.
+    assert len(names) == 31
     unclassified = [name for name in names if name not in TOOL_TRUST]
     assert unclassified == [], f"classify these in TOOL_TRUST: {unclassified}"
     # Conditional cannot park a tool: each one names its rule and the
@@ -82,7 +86,7 @@ def test_a_browser_tool_through_the_real_registry_taints(tmp_path: Path) -> None
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
         browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-        desktop = DesktopService(MacDriver(tmp_path))
+        desktop = DesktopService(MacDriver(tmp_path), monotonic)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)
         tokens = RunTokens()
         gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
@@ -189,7 +193,7 @@ def test_an_unknown_run_is_withheld_not_silently_unmarked(tmp_path: Path) -> Non
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
         ConversationStore(settings.database_path).create_conversation("review")
-        run = RunContext("no-such-run", "full_auto", None, ConversationTaint(False))
+        run = RunContext("no-such-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
         probe = _Probe("ok")
         result = await _probe_registry(settings, probe).call(run, "browser_probe", {})
         assert result.is_error and result.text == WITHHELD

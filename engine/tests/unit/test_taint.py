@@ -87,8 +87,8 @@ def test_the_latch_only_sets_and_is_not_identity() -> None:
     taint.mark()
     taint.mark()
     assert taint.is_set()
-    clean = RunContext("run", "full_auto", None, ConversationTaint(False))
-    assert RunContext("run", "full_auto", None, taint) == clean
+    clean = RunContext("run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    assert RunContext("run", "full_auto", None, "fixture-chat", taint) == clean
 
 
 def test_the_latch_knows_whether_the_flag_is_stored() -> None:

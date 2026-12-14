@@ -1,4 +1,4 @@
-"""Migration 21: the conversation taint column and its backfill (task 319)."""
+"""Migration 27: the conversation taint column and its backfill (task 319)."""
 
 import json
 import sqlite3
@@ -14,7 +14,7 @@ from maxd.store.conversation_taint import (
     RunMissingError,
 )
 
-_TAINT_MIGRATION = 21
+_TAINT_MIGRATION = 27
 
 
 def _tainted(path: Path) -> dict[str, int]:
@@ -94,7 +94,7 @@ def test_backfill_covers_every_tool_trust_source_in_isolation(
 ) -> None:
     """Astra's PR #312 review: web_fetch was missing from the backfill.
 
-    One isolated chat per classified tool, upgraded from schema 20, so a
+    One isolated chat per classified tool, upgraded from schema 26, so a
     source the migration list forgets cannot hide behind another tool in
     the same chat. Historical memory_recall counts too (next test), so it
     is the one conditional tool expected tainted here.

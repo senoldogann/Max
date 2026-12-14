@@ -17,7 +17,7 @@ from maxd.store.policy import Choice, PolicyStore
 from maxd.web.pdf import PdfUnavailable
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _LIMITS = FetchLimits(
     timeout_seconds=15.0, total_timeout_seconds=30.0, max_bytes=5 * 1024 * 1024, max_redirects=3
 )
@@ -47,7 +47,7 @@ def _real_gate(
     policy = PolicyStore(database)
     policy.patch("web_browsing", choice, policy.read().revision)
     tokens = RunTokens()
-    run = RunContext("web-fetch-run", "full_auto", None, ConversationTaint(False))
+    run = RunContext("web-fetch-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("fetch")
     with sqlite3.connect(database) as connection:

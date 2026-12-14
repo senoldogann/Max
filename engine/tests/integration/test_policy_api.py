@@ -178,7 +178,9 @@ def test_run_pending_and_revoked_credentials_never_reach_the_routes(
 ) -> None:
     client, settings, headers = _client(tmp_path)
     store = DeviceTokenStore(settings.database_path)
-    run_token = RunTokens().mint(RunContext("fixture", "full_auto", None, ConversationTaint(False)))
+    run_token = RunTokens().mint(
+        RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    )
     _, pending_token = store.create_pending(
         "Phone", None, datetime.now(UTC), approval_seconds=600, proof_public_key=None
     )

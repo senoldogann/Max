@@ -64,9 +64,9 @@ final class ApiCompatibilityTests: XCTestCase {
     }
 
     func testAnEngineDecodesThePublishedVersionFields() throws {
-        let json = Data(#"{"api_version":3,"engine_version":"0.1.0"}"#.utf8)
+        let json = Data(#"{"api_version":4,"engine_version":"0.1.0"}"#.utf8)
         let decoded = try JSONDecoder().decode(VersionOut.self, from: json)
-        XCTAssertEqual(decoded, server(3))
+        XCTAssertEqual(decoded, server(4))
         XCTAssertEqual(compatibility(server: decoded, client: .current), .ok)
     }
 

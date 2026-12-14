@@ -28,6 +28,14 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
 )
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
+#: Why no card opened for a request, so the gate can answer truthfully
+#: instead of reporting an owner decision on a card never shown (task 424):
+#: the run is not running, a category is Blocked (or the policy unreadable)
+#: at opening time, another card is already waiting for this run, or an
+#: earlier card in this run was denied or expired and sticks.
+type ApprovalOpenRefusal = Literal[
+    "not_running", "blocked", "already_pending", "earlier_denied", "earlier_expired"
+]
 #: How a decision was made (task 215): signed with the deciding
 #: device's proof key, or by its bearer alone on a device with no
 #: proof key. None on rows decided before it was recorded.

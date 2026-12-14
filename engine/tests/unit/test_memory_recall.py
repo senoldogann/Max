@@ -18,7 +18,7 @@ from maxd.store.conversation_delete import delete_conversation
 from maxd.store.conversation_taint import ConversationTaintStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class _DenyGate:
@@ -199,7 +199,7 @@ def test_recall_from_a_tainted_chat_taints_this_one(tmp_path: Path) -> None:
     past = _chat(db, "Browsed", ["hedef sayfa"])
     current = _chat(db, "Current", ["şimdi"], run_id="current-run")
     tools = RecallTools(db, FullAutoGate()).registry()
-    clean = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+    clean = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     result = asyncio.run(tools.call(clean, "memory_recall", {"query": "hedef"}))
     assert not result.is_error, result.text
     assert not clean.taint.is_set()
@@ -207,7 +207,7 @@ def test_recall_from_a_tainted_chat_taints_this_one(tmp_path: Path) -> None:
 
     ConversationTaintStore(db).mark_run(f"run-{past}")
     assert ConversationTaintStore(db).is_tainted(past)
-    run = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+    run = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     result = asyncio.run(tools.call(run, "memory_recall", {"query": "hedef"}))
     assert not result.is_error, result.text
     assert "hedef sayfa" in result.text
@@ -232,7 +232,7 @@ def test_recall_withholds_the_result_when_the_mark_cannot_be_stored(
 
     monkeypatch.setattr(ConversationTaintStore, "mark_run", fail)
     tools = RecallTools(db, FullAutoGate()).registry()
-    run = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+    run = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     result = asyncio.run(tools.call(run, "memory_recall", {"query": "hedef"}))
     assert result.is_error
     assert result.text == WITHHELD

@@ -192,7 +192,9 @@ def test_a_local_mcp_call_outside_the_registry_is_written_as_external(tmp_path: 
             BrowserConfig(tmp_path / "profile", tmp_path / "runs"), None, HANDOFF_KEEP_SECONDS
         )
         mcp = LocalMcp(browser, _registry(), RunTokens())
-        token = mcp.tokens.mint(RunContext("run-1", "full_auto", None, ConversationTaint(False)))
+        token = mcp.tokens.mint(
+            RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "application/json, text/event-stream",

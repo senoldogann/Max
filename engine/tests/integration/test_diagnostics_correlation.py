@@ -20,6 +20,7 @@ from maxd.api import create_app
 from maxd.api.listeners import Listeners
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore
@@ -42,7 +43,11 @@ class _HeldProvider:
         self._release = True
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta(text="Hello")
         while not self._release:

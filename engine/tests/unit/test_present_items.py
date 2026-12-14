@@ -14,7 +14,7 @@ from maxd.store import ConversationStore, RunStore
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "full_auto", None, ConversationTaint(False))
+    return RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _card(url: str = "https://shop.example/1") -> dict[str, object]:

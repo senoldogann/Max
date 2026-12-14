@@ -1,0 +1,192 @@
+import AppKit
+import Foundation
+import MaxKit
+import Observation
+import os
+
+/// The app's own picture of maxd for as long as Max runs: the menu bar glyph,
+/// the Dock badge and the news about work that ends or waits.
+///
+/// Owned by the app and started with it, because a scheduled run finishes, or
+/// stops for an approval, with no chat and possibly no window open. One loop
+/// reads the runs in flight, the waiting approvals and the feed together; the
+/// snapshots go to the notifiers that word them, so the app polls maxd in one
+/// place instead of one loop per feature. The notifiers run in their own task,
+/// chained one poll after the next, so the permission question or a banner can
+/// never hold the bar, the badge and the next poll (task 584: the bar stayed on
+/// needs-you with the approval already denied). It connects on its own and
+/// reconnects when polls keep failing, because maxd may have restarted and
+/// written a new local token.
+@MainActor
+@Observable
+final class MaxStatusPoller {
+    /// What the menu bar item and its panel show, for the whole app.
+    private(set) var status: MenuBarStatus = .unknown
+    /// The runs in flight: the kill switch stops these.
+    private(set) var runs: [ActiveRun] = []
+    /// How many approvals wait for the owner: the Dock badge's number.
+    private(set) var needsYou = 0
+    private(set) var isStopping = false
+    /// The panel's line about the last stop, until the panel closes.
+    private(set) var resultText: String?
+
+    private let approvals: ApprovalNotifier
+    private let finishedRuns: RunNotifier
+    private var client: MaxClient?
+    private var pollTask: Task<Void, Never>?
+    /// The notifier work of the polls so far, chained so each poll's
+    /// notifications run after the one before it and the loop never waits
+    /// for them: the first approval of a run asks for the notification
+    /// permission, and the owner may take their time to answer.
+    private var notifierWork: Task<Void, Never>?
+    private var failedPolls = 0
+    private let logger = Logger(subsystem: "dev.senoldogan.max", category: "MaxStatusPoller")
+
+    private static let pollInterval = Duration.seconds(5)
+    private static let approvalLimit = 30
+    private static let feedLimit = 20
+    /// How many failed polls in a row reread maxd's token.
+    private static let failedPollsBeforeReconnect = 3
+
+    init(approvals: ApprovalNotifier, finishedRuns: RunNotifier) {
+        self.approvals = approvals
+        self.finishedRuns = finishedRuns
+    }
+
+    /// Starts polling, once. Later calls are no-ops, so a second window never
+    /// starts a second poller.
+    func start() {
+        guard pollTask == nil else { return }
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await pollOnce()
+                try? await Task.sleep(for: Self.pollInterval)
+            }
+        }
+    }
+
+    /// Stops every run in flight, then reads the state again.
+    func stopEverything() async {
+        guard let client = connectedClient(), !isStopping else { return }
+        isStopping = true
+        resultText = nil
+        do {
+            let stopped = try await client.stopAllRuns()
+            resultText =
+                stopped.isEmpty
+                ? String(localized: "Nothing was running.")
+                : String(localized: "Stopped \(stopped.count) tasks.")
+        } catch {
+            resultText = localEngineErrorText(for: error)
+        }
+        isStopping = false
+        await pollOnce()
+    }
+
+    /// Forgets the last stop's line when the panel opens, so a stop that
+    /// finished after the last close does not greet the owner here.
+    func clearResult() {
+        resultText = nil
+    }
+
+    /// One poll: publish what maxd says, and hand each part to its notifier.
+    /// A failed poll marks the engine unreachable and keeps no stale count; the
+    /// next poll retries, and after three in a row the client is reread.
+    private func pollOnce() async {
+        guard let client = connectedClient() else {
+            markUnreachable()
+            return
+        }
+        let polled: PolledState
+        do {
+            polled = try await read(client)
+        } catch {
+            logger.warning("status poll failed: \(error.localizedDescription, privacy: .public)")
+            failedPolls += 1
+            if failedPolls >= Self.failedPollsBeforeReconnect {
+                self.client = nil
+                failedPolls = 0
+            }
+            markUnreachable()
+            return
+        }
+        failedPolls = 0
+        apply(polled)
+    }
+
+    /// Publishes one poll's state, then hands its approvals and feed to the
+    /// notifiers without waiting for them. The state comes first and on its
+    /// own: what the bar, the badge and the next poll show must not depend on
+    /// a banner.
+    private func apply(_ polled: PolledState) {
+        let waiting = polled.approvals.count
+        runs = polled.runs
+        needsYou = waiting
+        status = menuBarStatus(
+            hasPolled: true,
+            isConnected: true,
+            activeRuns: polled.runs,
+            needsYou: waiting
+        )
+        NSApp.dockTile.badgeLabel = dockBadgeLabel(needsYou: waiting)
+        scheduleNotifierWork(polled)
+    }
+
+    /// Runs one poll's notifier work after the work of the polls before it. A
+    /// notifier marks what it has seen before it awaits anything, so the chain
+    /// still never notifies twice, and a poll that finds a new approval keeps
+    /// polling while the permission question or the banner is on screen.
+    private func scheduleNotifierWork(_ polled: PolledState) {
+        let previous = notifierWork
+        let approvals = approvals
+        let finishedRuns = finishedRuns
+        notifierWork = Task {
+            await previous?.value
+            await approvals.applyPolled(polled.approvals)
+            await finishedRuns.applyPolled(polled.feed)
+        }
+    }
+
+    /// No answer: the bar says Max is not running and the Dock badge clears,
+    /// since an unknown count must not keep a number nobody can act on.
+    private func markUnreachable() {
+        runs = []
+        needsYou = 0
+        status = menuBarStatus(
+            hasPolled: true, isConnected: false, activeRuns: [], needsYou: 0
+        )
+        NSApp.dockTile.badgeLabel = nil
+    }
+
+    /// The three reads one poll makes, together: one round trip each, all
+    /// needed for the bar, the badge or the banners.
+    private func read(_ client: MaxClient) async throws -> PolledState {
+        async let runs = client.listActiveRuns()
+        async let approvals = client.listApprovals(status: .pending, limit: Self.approvalLimit)
+        async let feed = client.feed(limit: Self.feedLimit)
+        return try await PolledState(runs: runs, approvals: approvals, feed: feed)
+    }
+
+    /// The client, made from maxd's current token file when there is none.
+    private func connectedClient() -> MaxClient? {
+        if let client { return client }
+        do {
+            let connected = try MacConnection.localClient()
+            client = connected
+            return connected
+        } catch {
+            logger.warning(
+                "status could not read maxd's token: \(error.localizedDescription, privacy: .public)"
+            )
+            return nil
+        }
+    }
+}
+
+/// Everything one poll answered. A poll either has all three or failed.
+private struct PolledState: Sendable {
+    let runs: [ActiveRun]
+    let approvals: [Approval]
+    let feed: [FeedItem]
+}

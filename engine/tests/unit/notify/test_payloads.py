@@ -41,7 +41,9 @@ def test_a_single_long_word_is_cut_at_the_limit() -> None:
 
 
 def test_an_approval_matches_the_contract_exactly() -> None:
-    payload = approval_payload("approval-1", "Send: Send reply to Ada", "browser_submit_form")
+    payload = approval_payload(
+        "approval-1", "Send: Send reply to Ada", "browser_submit_form", "run-1", "conv-1"
+    )
     assert payload == {
         "aps": {
             "alert": {
@@ -55,13 +57,25 @@ def test_an_approval_matches_the_contract_exactly() -> None:
         "approval_id": "approval-1",
         "summary": "Send: Send reply to Ada",
         "title_key": "browser_submit_form",
+        "run_id": "run-1",
+        "conversation_id": "conv-1",
     }
-    assert set(payload) == {"aps", "kind", "approval_id", "summary", "title_key"}
+    assert set(payload) == {
+        "aps",
+        "kind",
+        "approval_id",
+        "summary",
+        "title_key",
+        "run_id",
+        "conversation_id",
+    }
     assert set(_alert(payload)) == {"title-loc-key", "body"}
 
 
 def test_a_long_summary_is_cut_and_stays_inside_the_size_limit() -> None:
-    payload = approval_payload("approval-1", "çok uzun bir özet " * 500, "browser_submit_form")
+    payload = approval_payload(
+        "approval-1", "çok uzun bir özet " * 500, "browser_submit_form", "run-1", "conv-1"
+    )
     body = _alert(payload)["body"]
     assert isinstance(body, str) and body.endswith("…")
     assert "\n" not in body
@@ -99,7 +113,7 @@ def test_a_finished_run_without_a_reply_keeps_its_prompt_title() -> None:
 
 
 def test_a_blocked_run_matches_the_contract_exactly() -> None:
-    payload = blocked_payload("run-1", "The five-hour limit is used up.", None)
+    payload = blocked_payload("run-1", "conv-1", "The five-hour limit is used up.", None)
     assert payload == {
         "aps": {
             "alert": {
@@ -111,13 +125,14 @@ def test_a_blocked_run_matches_the_contract_exactly() -> None:
         },
         "kind": "run_blocked",
         "run_id": "run-1",
+        "conversation_id": "conv-1",
     }
-    assert set(payload) == {"aps", "kind", "run_id"}
+    assert set(payload) == {"aps", "kind", "run_id", "conversation_id"}
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
 
 def test_a_blocked_run_carries_the_reset_time_outside_the_body() -> None:
-    payload = blocked_payload("run-1", "The five-hour limit is used up.", 1796883000)
+    payload = blocked_payload("run-1", "conv-1", "The five-hour limit is used up.", 1796883000)
     assert payload["resets_at"] == 1796883000
     assert _aps(payload)["category"] == BLOCKED_CATEGORY
     assert _alert(payload)["body"] == "The five-hour limit is used up."
@@ -135,7 +150,7 @@ def test_a_soul_change_has_a_fixed_title_and_no_file_text() -> None:
 
 
 def test_a_failed_run_matches_the_contract_exactly() -> None:
-    payload = failed_payload("run-1", "schedule-1", "Check the inbox")
+    payload = failed_payload("run-1", "conv-1", "schedule-1", "Check the inbox")
     assert payload == {
         "aps": {
             "alert": {
@@ -146,18 +161,20 @@ def test_a_failed_run_matches_the_contract_exactly() -> None:
         },
         "kind": "run_failed",
         "run_id": "run-1",
+        "conversation_id": "conv-1",
         "schedule_id": "schedule-1",
     }
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
 
 def test_a_disabled_schedule_pushes_the_final_localized_body() -> None:
-    payload = disabled_payload("run-1", "schedule-1", None)
+    payload = disabled_payload("run-1", "conv-1", "schedule-1", None)
     assert _alert(payload) == {
         "title-loc-key": "Scheduled work",
         "body-loc-key": "It failed 10 times in a row, so Max turned this schedule off.",
     }
     assert payload["kind"] == "schedule_disabled"
+    assert payload["run_id"] == "run-1" and payload["conversation_id"] == "conv-1"
     assert payload_size(payload) <= MAX_PAYLOAD_BYTES
 
 
@@ -177,7 +194,7 @@ def test_a_stored_text_approval_push_has_no_allow_category(title_key: str) -> No
     # approval whose card promises the whole stored text (and any title
     # key this engine does not know) opens the card instead of offering
     # Allow from the notification.
-    payload = approval_payload("approval-1", "Memory: memory_append", title_key)
+    payload = approval_payload("approval-1", "Memory: memory_append", title_key, "run-1", "conv-1")
     assert _aps(payload)["category"] == APPROVAL_OPEN_CATEGORY
 
 
@@ -195,5 +212,7 @@ def test_a_stored_text_approval_push_has_no_allow_category(title_key: str) -> No
     ],
 )
 def test_an_ordinary_approval_push_keeps_the_allow_category(title_key: str) -> None:
-    payload = approval_payload("approval-1", "Send: Send reply to Ada", title_key)
+    payload = approval_payload(
+        "approval-1", "Send: Send reply to Ada", title_key, "run-1", "conv-1"
+    )
     assert _aps(payload)["category"] == APPROVAL_CATEGORY

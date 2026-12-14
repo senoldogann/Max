@@ -111,7 +111,8 @@ mac_approvals_act() {
   ui_test MaxMac 'platform=macOS' \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalAllowContinuesRun \
     -only-testing:MaxMacUITests/MaxMacApprovalUITests/testApprovalDenyEndsRun \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testSendWhileReplyWaitsAndShowsBothRepliesInOrder \
+    -only-testing:MaxMacUITests/MaxMacMenuBarUITests
 }
 
 mac_approvals_expire() {
@@ -150,8 +151,8 @@ mac_pairing() {
 
 # The offline phase: prime the cached history
 # against the live maxd, kill maxd here -- the Mac test runner may not be
-# allowed to signal another process -- then relaunch onto the read-only
-# cache.
+# allowed to signal another process -- then relaunch onto the cache,
+# where the existing chat's composer stays writable.
 mac_offline() {
   TEST_RUNNER_MAX_E2E_OFFLINE_PRIME=1
   export TEST_RUNNER_MAX_E2E_OFFLINE_PRIME
@@ -164,7 +165,7 @@ mac_offline() {
   TEST_RUNNER_MAX_E2E_OFFLINE=1
   export TEST_RUNNER_MAX_E2E_OFFLINE
   ui_test MaxMac 'platform=macOS' \
-    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryIsReadOnly
+    -only-testing:MaxMacUITests/MaxMacApprovalUITests/testOfflineHistoryStaysWritable
   unset TEST_RUNNER_MAX_E2E_OFFLINE
 }
 
@@ -193,11 +194,12 @@ start_live_maxd() {
 }
 
 # The recover phases: one test per platform, one xcodebuild
-# invocation each, on the chat fixture. The test sends one turn, types an
-# unsent draft, signals the kill, waits for the not-reachable line, signals
-# again, and the script restarts maxd on the same data directory and port;
-# the test then asserts within 10 s that the line is gone, the composer is
-# enabled, the draft is kept, and sending it round-trips. The iOS test
+# invocation each, on the chat fixture. The test sends one turn, types a
+# draft, signals the kill, waits for the not-reachable line, sends the
+# draft offline and sees it waiting to go out, signals again, and the
+# script restarts maxd on the same data directory and port; the test then
+# asserts within 10 s that the line is gone and the queued message went
+# out. The iOS test
 # runner is a host process, so its POST reaches the same listener.
 mac_recover() {
   TEST_RUNNER_MAX_E2E_OFFLINE_RECOVER=1

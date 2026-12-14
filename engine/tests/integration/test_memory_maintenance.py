@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import cast
 
@@ -23,6 +23,7 @@ from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.json_types import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import BACKUP_DIR_NAME, COOLDOWN, MemoryConsolidation
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -38,7 +39,7 @@ from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("owner-chat", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("owner-chat", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def _never_refuses() -> None:
@@ -53,7 +54,11 @@ class WaitingProvider:
         self.finish = asyncio.Event()
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         self.prompts.append(messages[-1].text)
         self.connections.append(mcp)
@@ -131,7 +136,9 @@ async def _scenario(tmp_path: Path) -> None:
         assert len(app.state.run_tasks) == 1
         [tidy_run] = RunStore(settings.database_path).list_in_flight()
         edit = await setup.restricted.call(
-            RunContext(tidy_run.id, "full_auto", None, ConversationTaint(False)),
+            RunContext(
+                tidy_run.id, "full_auto", None, tidy_run.conversation_id, ConversationTaint(False)
+            ),
             "memory_write",
             {"file": "memory", "content": "stale rewrite"},
         )
@@ -146,10 +153,16 @@ async def _scenario(tmp_path: Path) -> None:
         rows = cast(list[JsonObject], response.json())
         assert [row["title"] for row in rows] == ["Tidy up memory"]
         assert rows[0]["engine_title_kind"] == "memory_tidy"
+        # The tidy conversation is an engine chat: out of the list
+        # (task 565), opened by id from its Activity row.
         listed = await client.get("/v1/conversations", headers=headers)
         assert listed.status_code == 200
-        assert listed.json()[0]["title_kind"] == "memory_tidy"
-        assert listed.json()[0]["preview_kind"] == "memory_tidy_prompt"
+        assert listed.json() == []
+        tidy_chat = await client.get(
+            f"/v1/conversations/{rows[0]['conversation_id']}", headers=headers
+        )
+        assert tidy_chat.json()["title_kind"] == "memory_tidy"
+        assert tidy_chat.json()["preview_kind"] == "memory_tidy_prompt"
         chat = await client.get(
             f"/v1/conversations/{rows[0]['conversation_id']}/messages", headers=headers
         )
@@ -195,7 +208,7 @@ async def _exercise_mcp_boundary(setup: _Setup, provider: WaitingProvider) -> No
         assert connection is not None
         limited = {"X-Max-API": "3", "Authorization": f"Bearer {connection.token}"}
         chat_token = setup.mcp.tokens.mint(
-            RunContext("chat-run", "full_auto", None, ConversationTaint(False))
+            RunContext("chat-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
         )
         broad = {"X-Max-API": "3", "Authorization": f"Bearer {chat_token}"}
         assert (await client.post(MEMORY_MCP_PATH, json=listing)).status_code == 401
@@ -383,5 +396,85 @@ def test_tidy_still_over_budget_after_finish_rechecks_on_its_own(tmp_path: Path)
         async with asyncio.timeout(HANG_GUARD_SECONDS):
             while launched < 2:
                 await asyncio.sleep(0.01)
+
+    asyncio.run(scenario())
+
+
+def _started_tidy(
+    tmp_path: Path, launch: Callable[[str], asyncio.Task[None]]
+) -> tuple[MemoryConsolidation, list[asyncio.Task[None]]]:
+    files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
+    files.ensure_seeded()
+    (tmp_path / "MEMORY.md").write_text("a" * 17000, encoding="utf-8")
+    consolidation = MemoryConsolidation(
+        tmp_path, files, PolicyStore(tmp_path / "maxd.sqlite3"), COOLDOWN
+    )
+    tasks: list[asyncio.Task[None]] = []
+
+    def start(snapshot: str) -> asyncio.Task[None]:
+        task = launch(snapshot)
+        tasks.append(task)
+        return task
+
+    consolidation.start_with(start, None, _never_refuses)
+    consolidation.changed(17000)
+    assert len(tasks) == 1
+    return consolidation, tasks
+
+
+def test_a_cancelled_tidy_cannot_write_after_it_ended(tmp_path: Path) -> None:
+    """State machine audit M65 (task 519): a cancelled tidy left its
+    snapshot and wrote flag behind, so a rewrite landing after the
+    cancel was still accepted."""
+
+    async def scenario() -> None:
+        release = asyncio.Event()
+
+        async def run() -> None:
+            await release.wait()
+
+        consolidation, tasks = _started_tidy(tmp_path, lambda _snapshot: asyncio.create_task(run()))
+        assert consolidation.snapshot_text() == "a" * 17000
+        tasks[0].cancel()
+        # The cancel has been asked for; the tidy is ending, so its
+        # rewrite is refused and the file is unchanged.
+        assert consolidation.rewrite("tidier") is not None
+        assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "a" * 17000
+        with pytest.raises(asyncio.CancelledError):
+            await tasks[0]
+        await asyncio.sleep(0)
+        assert consolidation.snapshot_text() is None
+        assert consolidation.rewrite("tidier") is not None
+        assert (tmp_path / "MEMORY.md").read_text(encoding="utf-8") == "a" * 17000
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("ending", ["success", "error"])
+def test_a_finished_tidy_leaves_no_in_flight_value(tmp_path: Path, ending: str) -> None:
+    """Task 519: on every exit the in-flight tidy is gone, so no
+    snapshot or wrote flag outlives the run that owned it."""
+
+    async def scenario() -> None:
+        release = asyncio.Event()
+
+        async def run() -> None:
+            await release.wait()
+            if ending == "error":
+                raise RuntimeError("fixture tidy failure")
+
+        consolidation, tasks = _started_tidy(tmp_path, lambda _snapshot: asyncio.create_task(run()))
+        if ending == "success":
+            assert consolidation.rewrite("tidier") is None
+            assert consolidation.rewrite("twice") is not None
+        release.set()
+        if ending == "error":
+            with pytest.raises(RuntimeError, match="fixture tidy failure"):
+                await tasks[0]
+        else:
+            await tasks[0]
+        await asyncio.sleep(0)
+        assert consolidation.snapshot_text() is None
+        assert consolidation.rewrite("late") is not None
 
     asyncio.run(scenario())

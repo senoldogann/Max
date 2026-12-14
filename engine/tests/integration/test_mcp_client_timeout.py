@@ -75,7 +75,9 @@ async def _call_slow_tool(tmp_path: Path) -> types.CallToolResult:
         listener.bind(("127.0.0.1", 0))
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         provider = ClaudeSubscriptionProvider(Path("never-started"), tmp_path)
-        token = mcp.tokens.mint(RunContext("slow", "full_auto", None, ConversationTaint(False)))
+        token = mcp.tokens.mint(
+            RunContext("slow", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         async with (
             _serve(listener, create_app_with_mcp(settings, provider, mcp)),
             asyncio.timeout(HANG_GUARD_SECONDS),

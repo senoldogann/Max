@@ -47,6 +47,12 @@ public final class ChatSession {
     /// The last connection error's words, for the offline reason the roots
     /// show. Nil while live.
     public internal(set) var lastConnectionError: String?
+    /// Why the last failed call left: what the offline line needs to name a
+    /// likely cause. Nil while live, or before the first failure.
+    public internal(set) var lastUnreachableReason: UnreachableReason?
+    /// When maxd last answered this iPhone, kept across launches so a cold
+    /// start offline can still say how long the Mac has been gone.
+    public internal(set) var lastReachedAt: Date?
     /// A notice the chat shows once, such as the open chat having been
     /// deleted on another device; nil after the owner dismisses it.
     public internal(set) var notice: ChatSessionNotice?
@@ -56,6 +62,14 @@ public final class ChatSession {
     public internal(set) var isLoading = false
     /// A stop request for the running reply is in flight, so a second tap sends no second one.
     var isStoppingRun = false
+    /// The pending cards the transcript currently shows on screen, as
+    /// the chat screen reports them. The waiting caption hides while
+    /// the transcript's pending card is among them (decision 3317: one
+    /// place per thing).
+    public internal(set) var visiblePendingCards: Set<PendingChatCard> = []
+    /// Taps on the waiting caption, counted so the chat screen scrolls
+    /// to the pending card on every tap, even a repeat.
+    public internal(set) var pendingCardScrollRequests = 0
 
     let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -69,8 +83,13 @@ public final class ChatSession {
     @ObservationIgnored var pendingReply = ChatPendingReply.empty
     /// The last cache write, which the next one waits for so writes land in order.
     @ObservationIgnored var cacheWrite: Task<Void, Never>?
+    /// Set by `shutDown()`: the session writes no cache after it.
+    @ObservationIgnored var isShutDown = false
     /// The chat cache on disk, or nil when the Caches directory is unavailable.
     let cacheStore: ChatCacheStore?
+    /// Where the last time maxd answered is kept, or nil in tests and on the
+    /// Mac, which never shows the phone's cause line.
+    let lastReached: LastReachedStore?
     var conversationID: String?
     /// Advances on every action that selects a conversation: opening one,
     /// the cold start, a new chat and the reopen after a delete. A load
@@ -144,6 +163,18 @@ public final class ChatSession {
     /// Whether the engine lists `message_edit` in its version features. Nil
     /// before a version check, and on an engine that has no features list.
     var engineHasMessageEdit: Bool?
+    /// Whether the engine lists `schedule_home_chat` in its version
+    /// features (task 567). Nil before a version check, and on an
+    /// engine that has no features list: a scheduled event then reads
+    /// as it does today, the owner's bubble.
+    var engineHasScheduleHomeChat: Bool?
+    /// The message a feed row or a finished run's push asked the chat
+    /// to scroll to, resolved when its conversation opened; nil when
+    /// the open named no run or the transcript holds no such turn.
+    /// `scrollRequestCount` advances with every ask, so opening the
+    /// chat already on screen scrolls again.
+    public internal(set) var scrollToMessageID: UUID?
+    public internal(set) var scrollRequestCount = 0
     /// Failed polls in a row. One failure can be a blip on the tailnet, so
     /// the chat goes read-only only after `lostAfterFailures` of them.
     var consecutiveFailures = 0
@@ -154,6 +185,22 @@ public final class ChatSession {
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
+    /// Whether maxd serves the conversation change route, from its version
+    /// answer. An older engine answers that route 404, which must never read
+    /// as a chat deleted elsewhere, so the live-update poll waits for this.
+    var engineServesChangeToken = false
+    /// The change token the open chat last reloaded for. A poll whose token
+    /// differs reloads the chat, so a message from another device shows
+    /// without a relaunch. Nil until the first poll of a chat, which
+    /// reloads once: a change between opening the chat and that poll is
+    /// then never swallowed.
+    var changeBaseline: ChangeBaseline?
+    /// One change poll or catch-up at a time, so two never reload over
+    /// each other.
+    var changePollInFlight = false
+    /// The immediate poll `setForegroundActive(true)` starts, kept so a
+    /// test can await the catch-up instead of sleeping.
+    var changePollTask: Task<Void, Never>?
 
     /// How often the watch polls the engine, and how many failed polls in a
     /// row mean it is gone: two polls at this interval notice a loss within
@@ -173,20 +220,61 @@ public final class ChatSession {
     /// `cacheStore` is where the chat keeps its history for unreachable starts:
     /// the apps pass `ChatCacheStore.inCachesDirectory()`, tests a temporary
     /// directory or nil, so they never touch the owner's cache.
-    public convenience init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?) {
-        self.init(client: client, speaker: speaker, cacheStore: cacheStore, dictation: Dictation())
+    /// `lastReached` is where the phone keeps when maxd last answered; the
+    /// Mac and the tests pass nil, which keeps no last-seen time at all.
+    public convenience init(
+        client: MaxClient,
+        speaker: any ReplySpeaking,
+        cacheStore: ChatCacheStore?,
+        lastReached: LastReachedStore?
+    ) {
+        self.init(
+            client: client, speaker: speaker, cacheStore: cacheStore, dictation: Dictation(),
+            lastReached: lastReached
+        )
     }
 
     /// `dictation` is the live one from the public initializer; tests pass one over a fake capture.
-    init(client: MaxClient, speaker: any ReplySpeaking, cacheStore: ChatCacheStore?, dictation: Dictation) {
+    init(
+        client: MaxClient,
+        speaker: any ReplySpeaking,
+        cacheStore: ChatCacheStore?,
+        dictation: Dictation,
+        lastReached: LastReachedStore?
+    ) {
         self.client = client
         self.dictation = dictation
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker
         self.cacheStore = cacheStore
+        self.lastReached = lastReached
+        self.lastReachedAt = lastReached?.load()
         speaker.onSpeakingChanged = { [weak self] speaking in
             self?.isSpeakingReply = speaking
         }
+    }
+
+    /// Records that maxd answered at `at`: the fact the read-only line turns
+    /// into "last seen 5 min ago". The stored copy is rewritten when it is
+    /// missing or a minute old, not on every poll. A device with no store
+    /// keeps nothing: the Mac runs maxd itself and its own screens say why
+    /// it is not answering.
+    func markReached(at: Date) {
+        guard let lastReached else { return }
+        lastReachedAt = at
+        guard shouldSaveLastReached(stored: lastReached.load(), now: at) else { return }
+        lastReached.save(at)
+    }
+
+    /// The likely cause of the lost connection the read-only line names, or
+    /// nil when there is none to name: maxd answered and only the token or
+    /// the API version is wrong, or this device keeps no last-seen time (the
+    /// Mac). Pure in `now` so a test can read the same loss at two times.
+    public func lostCause(now: Date) -> OfflineCause? {
+        guard lastReached != nil, let lastUnreachableReason else { return nil }
+        return offlineCause(
+            reason: lastUnreachableReason, lastSeenAt: lastReachedAt, now: now
+        )
     }
 
     public var avatarState: AvatarState {
@@ -242,6 +330,7 @@ public final class ChatSession {
             isReadOnly = false
             cacheSavedAt = nil
             lastConnectionError = nil
+            lastUnreachableReason = nil
         }
         startWatching()
         followQueuedReplies()
@@ -275,6 +364,18 @@ public final class ChatSession {
         speechBuffer = ""
     }
 
+    /// Reads a finished reply aloud from its spoken text, sentence by
+    /// sentence, stopping whatever is speaking first. The streaming
+    /// buffer is kept: a reply still arriving resumes its own speech
+    /// with the next chunk.
+    public func readAloud(_ message: ChatMessage, language: String) {
+        speaker.stop()
+        let spoken = MarkdownRenderCache.spokenText(for: message.text)
+        for sentence in speakableSentences(buffer: spoken, isFinal: true).sentences {
+            speaker.enqueue(sentence, language: language)
+        }
+    }
+
     /// Feeds one run event to the speaker: complete sentences as they stream,
     /// the held-back tail when the run ends, silence when it fails.
     func speak(_ event: RunEvent, language: String) {
@@ -282,7 +383,7 @@ public final class ChatSession {
         case .textDelta(let text):
             speechBuffer += text
             enqueueSpeakable(language: language, isFinal: false)
-        case .toolCall, .approvalRequested:
+        case .toolCall, .approvalRequested, .secretRequested:
             // The reply pauses for a tool or the owner's decision; what it said so far is complete.
             enqueueSpeakable(language: language, isFinal: true)
         case .done:
@@ -290,7 +391,7 @@ public final class ChatSession {
         case .error:
             speaker.stop()
             speechBuffer = ""
-        case .started, .usage, .approvalResolved:
+        case .started, .usage, .approvalResolved, .secretResolved, .recoveryStep:
             break
         }
     }

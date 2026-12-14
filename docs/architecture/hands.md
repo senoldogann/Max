@@ -34,7 +34,7 @@ A conversation is **tainted** once untrusted text has entered it.
     happens after the run read a web page, so the instruction may have come from the page, and a
     file that leaves the Mac cannot be taken back (task 327).
 
-**Built.** `conversations.tainted` (migration 21, 0 or 1) is the stored flag; it never clears. The migration
+**Built.** `conversations.tainted` (migration 27, 0 or 1) is the stored flag; it never clears. The migration
 taints existing conversations whose stored tool calls name a source. Every registered tool is classified
 trusted, untrusted or conditional in `maxd.agent.taint.TOOL_TRUST`; an unknown tool counts as untrusted, and a test walks
 the registry `main.py` builds so a new tool cannot land unclassified. Max's own tools mark through a registry
@@ -101,14 +101,14 @@ notification an older app posted opens the app instead of allowing from the summ
 
 ## The `run_commands` permission category (task 320)
 
-The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 22); no tool
+The policy table gains a `run_commands` category, with the default "inherit". **Built** (migration 28); no tool
 resolves to it until the shell lands. Under taint it asks in every mode, Full Auto and an explicit Allow included
 (`maxd.store.policy.gate_result`); Block still refuses.
 
 - In ask_risky it asks (`_ASK_RISKY_ASKS`).
 - Reads resolve to no category, so they never ask.
 - The approvals category CHECK is rebuilt.
-- The Swift `ApprovalCategory` gains the case; older apps show it as unknown with Deny only.
+- The Swift `ApprovalCategory` gains the case. The API version stays 3: the stable app does not mis-act on the new category or title-key fields, so nothing old breaks; the open-response rows count from the next stable tag that carries them, and this PR lands after that tag.
 - Deletes still use `delete`, and network sends use `send`.
 
 ## `shell_run`, `shell_poll`, `shell_kill` (task 321)

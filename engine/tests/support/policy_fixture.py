@@ -37,7 +37,7 @@ class PolicyFixture:
             MessageRun(conversation.id, "fixture", "claude-subscription", mode, None),
         )
         assert record is not None
-        run = RunContext(record.id, mode, None, ConversationTaint(False))
+        run = RunContext(record.id, mode, None, record.conversation_id, ConversationTaint(False))
         self._run_tokens[run.run_id] = self.tokens.mint(run)
         return run
 

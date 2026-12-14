@@ -11,7 +11,7 @@ from pathlib import Path
 
 from maxd.store import db, migrations
 
-FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema_migration_22.sql"
+FIXTURE = Path(__file__).parent.parent / "fixtures" / "schema_migration_28.sql"
 
 
 def _schema_dump(connection: sqlite3.Connection) -> str:
@@ -30,5 +30,15 @@ def test_fresh_database_matches_the_recorded_schema() -> None:
     with sqlite3.connect(":memory:") as connection:
         db.migrate(connection)
         version = connection.execute("PRAGMA user_version").fetchone()[0]
-        assert version == len(migrations.MIGRATIONS) == 22
+        assert version == len(migrations.MIGRATIONS) == 28
         assert _schema_dump(connection) == FIXTURE.read_text()
+
+
+def test_no_placeholder_migrations_and_taint_follows_migration_26() -> None:
+    # Postoffice msg 3786: no reserved numbers, no placeholder
+    # migrations. #378's real migration 26 is followed directly by this
+    # PR's taint (27) and run_commands (28).
+    assert all(sql.strip() != "SELECT 1;" for sql in migrations.MIGRATIONS)
+    assert "parent_id" in migrations.MIGRATIONS[25]
+    assert "tainted" in migrations.MIGRATIONS[26]
+    assert "run_commands" in migrations.MIGRATIONS[27]

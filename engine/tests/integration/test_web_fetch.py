@@ -31,7 +31,7 @@ from maxd.net.fetch import (
 )
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, ConversationTaint(False))
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _LIMITS = FetchLimits(
     timeout_seconds=TIMEOUT_SECONDS,
     total_timeout_seconds=TOTAL_TIMEOUT_SECONDS,

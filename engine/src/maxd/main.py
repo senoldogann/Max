@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from time import monotonic
 from typing import cast
 
 import httpx
@@ -18,6 +19,7 @@ from maxd.agent.local_time import system_zone
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.ask import AskOwner
+from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.goals import GoalTools
@@ -27,6 +29,8 @@ from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.present import PresentItems
 from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
+from maxd.agent.tools.request_secret import RequestSecret
+from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.agent.tools.taint import tainting
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
@@ -38,6 +42,8 @@ from maxd.api.app import (
 from maxd.api.listeners import serve_listeners
 from maxd.approvals.broker import APPROVAL_TIMEOUT_SECONDS, ApprovalBroker
 from maxd.browser.driver import BrowserConfig
+from maxd.browser.replay_trail import ReplayTrail
+from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
@@ -53,6 +59,9 @@ from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.providers.scripted import ScriptedProvider, load_script
 from maxd.providers.secrets import Secrets
+from maxd.run_watchers import RunWatchers
+from maxd.secret_requests.broker import SecretBroker
+from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
@@ -61,6 +70,7 @@ from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
+from maxd.store.secret_requests import SecretRequestStore
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +134,7 @@ async def _run_scripted(settings: Settings, config: ScriptedConfig) -> None:
     tokens = RunTokens()
     gate = ApprovalGate(broker, tokens, PolicyStore(settings.database_path))
     provider = ScriptedProvider(load_script(config.script_file), gate, tokens)
-    mcp = LocalMcp(browser, ToolRegistry(()), tokens)
+    mcp = LocalMcp(browser, ToolRegistry(()), tokens, steering_database=settings.database_path)
     await _serve(settings, create_app_with_approvals(settings, provider, mcp, broker))
 
 
@@ -140,13 +150,30 @@ def tool_registry(
     desktop: DesktopService,
     gate: Gate,
     memory_tools: MemoryTools,
+    replay_trail: ReplayTrail | None = None,
+    secret_broker: SecretBroker | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
     Public so the eval harness renders the same tools the daemon serves.
+    The daemon passes its shared secret broker, so the card the tool
+    opens is the one the device routes settle; without one (the eval
+    harness) the tool still renders, over an unavailable vault seam.
     """
+    secrets = secret_broker or SecretBroker(
+        SecretRequestStore(settings.database_path),
+        APPROVAL_TIMEOUT_SECONDS,
+        UnavailableSecretVault(),
+    )
     return (
-        controlled_tools(browser, desktop, gate, home=Path.home(), data_dir=settings.data_dir)
+        controlled_tools(
+            browser,
+            desktop,
+            gate,
+            home=Path.home(),
+            data_dir=settings.data_dir,
+            replay_trail=replay_trail,
+        )
         .combined(
             GoalTools(
                 GoalStore(settings.database_path),
@@ -168,6 +195,7 @@ def tool_registry(
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
         .combined(AskOwner().registry())
+        .combined(RequestSecret(secrets).registry())
         .wrapped(tainting(ConversationTaintStore(settings.database_path)))
     )
 
@@ -175,8 +203,15 @@ def tool_registry(
 async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
     claude = _claude_executable()
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    desktop = DesktopService(MacDriver(settings.data_dir))
+    desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
     broker = ApprovalBroker(ApprovalStore(settings.database_path), APPROVAL_TIMEOUT_SECONDS)
+    # The vault seam is unavailable until tasks 309/310 wire the signed
+    # helper; the card, the wait and the signed save ship now (task 576).
+    secret_broker = SecretBroker(
+        SecretRequestStore(settings.database_path),
+        APPROVAL_TIMEOUT_SECONDS,
+        UnavailableSecretVault(),
+    )
     tokens = RunTokens()
     policy = PolicyStore(settings.database_path)
     gate = ApprovalGate(broker, tokens, policy)
@@ -185,29 +220,60 @@ async def _run_claude(settings: Settings, config: ClaudeConfig) -> None:
         consolidation = MemoryConsolidation(settings.data_dir, memory_files, policy, COOLDOWN)
         memory_tools = MemoryTools(memory_files, gate, settings.data_dir / BACKUP_DIR_NAME)
         memory_tools.on_memory_change(consolidation.changed)
-        registry = tool_registry(settings, browser, desktop, gate, memory_tools)
-        mcp = LocalMcp(browser, registry, tokens)
+        trail = ReplayTrail()
+        registry = tool_registry(
+            settings,
+            browser,
+            desktop,
+            gate,
+            memory_tools,
+            replay_trail=trail,
+            secret_broker=secret_broker,
+        )
+        scheduled_actions = ScheduledActions(
+            ReplayRunner(browser, registry),
+            trail,
+            ScheduleRecordings(settings.data_dir / "browser-actions" / "schedules"),
+            settings.database_path,
+        )
+        mcp = LocalMcp(
+            browser,
+            registry,
+            tokens,
+            scheduled_actions=scheduled_actions,
+            steering_database=settings.database_path,
+        )
         claude_provider = ClaudeSubscriptionProvider(
             executable=claude,
             cwd=config.cwd,
         )
-        # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp.
+        # Tidy runs get a separate endpoint and token set: their tokens open nothing on /mcp,
+        # and with no steering database the tidy endpoint can never steer (task 340).
         # Their gate shares the broker and policy but checks liveness
         # against the tidy token set, never the chat one.
         tidy_tokens = RunTokens()
         tidy_gate = ApprovalGate(broker, tidy_tokens, policy)
         tidy = LocalMcp(browser, consolidation_registry(consolidation, tidy_gate), tidy_tokens)
         app = create_app_with_maintenance(
-            settings, claude_provider, mcp, broker, MemoryMaintenance(consolidation, tidy)
+            settings,
+            claude_provider,
+            mcp,
+            broker,
+            MemoryMaintenance(consolidation, tidy),
+            secret_broker,
         )
         # Pushes are off unless the key id, the team id, the topic and the key
         # are all present; this logs which one is missing and never fails.
+        # The watcher registry is the app's own: the SSE route records the
+        # devices reading a run there, and the notifier skips their pushes.
         notifier = await build_notifier(
             settings,
             Secrets.system(),
             DeviceTokenStore(settings.database_path),
             ScheduleStore(settings.database_path),
             broker,
+            cast(RunWatchers, app.state.run_watchers),
+            secret_broker,
         )
         if notifier is not None:
             memory_tools.on_soul_change(notifier.soul_changed)

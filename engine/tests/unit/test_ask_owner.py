@@ -13,6 +13,7 @@ from maxd.api.run_execute import (
     _stream_run,  # pyright: ignore[reportPrivateUsage]
     keep_event,
 )
+from maxd.model_choice import ModelChoice
 from maxd.providers.base import (
     ChatMessage,
     Done,
@@ -33,7 +34,7 @@ from maxd.store import ConversationStore, RunStore
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "full_auto", None, ConversationTaint(False))
+    return RunContext("run-1", "ask_risky", None, "fixture-chat", ConversationTaint(False))
 
 
 def _options() -> list[dict[str, object]]:
@@ -49,6 +50,15 @@ def _arguments() -> dict[str, object]:
 
 def _call(run: RunContext, arguments: dict[str, object]) -> ToolResult:
     return asyncio.run(AskOwner().call(run, cast(JsonObject, arguments)))
+
+
+def test_full_auto_chat_refuses_a_clarifying_question_without_ending_the_run() -> None:
+    """Task 577: full auto cannot present a clarification if the model asks anyway."""
+    run = RunContext("full-auto-chat", "full_auto", None, "fixture-chat", ConversationTaint(False))
+    result = _call(run, _arguments())
+    assert result.is_error
+    assert run.activity.items() == ()
+    assert not run.activity.turn_ended()
 
 
 def test_ask_owner_puts_one_question_on_the_run() -> None:
@@ -156,7 +166,11 @@ class _QuestioningProvider:
         self._run = run
 
     async def stream(
-        self, messages: list[ChatMessage], system_prompt: str, mcp: McpConnection | None
+        self,
+        messages: list[ChatMessage],
+        system_prompt: str,
+        mcp: McpConnection | None,
+        choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         yield TextDelta("Before the question.")
         result = await AskOwner().call(self._run, cast(JsonObject, _arguments()))
@@ -169,11 +183,12 @@ def test_the_run_stops_at_the_question_and_drops_the_text_after_it(tmp_path: Pat
     settings = Settings(data_dir=tmp_path)
     conversation = ConversationStore(settings.database_path).create_conversation("ask")
     record = RunStore(settings.database_path).create_run(conversation.id)
-    run = RunContext(record.id, "full_auto", None, ConversationTaint(False))
+    run = RunContext(record.id, "ask_risky", None, record.conversation_id, ConversationTaint(False))
     plan = RunPlan(
         prompt=lambda: ProviderPrompt([ChatMessage("user", "Pick one")], "system"),
         access=None,
         keep=keep_event,
+        choice=settings.claude_choice,
     )
     outcome = asyncio.run(_stream_run(settings, _QuestioningProvider(run), run, plan, None))
 

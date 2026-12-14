@@ -22,6 +22,7 @@ from maxd.providers.base import ErrorCode
 from maxd.rich_items import MessageItem
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
+from maxd.secret_requests.types import SecretKind, SecretResolution
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
 
 
@@ -48,6 +49,18 @@ class ConversationOut(BaseModel):
     preview_kind: EngineMessageKind | None = Field(
         default=None, exclude_if=lambda kind: kind is None
     )
+
+
+class ConversationChangeOut(BaseModel):
+    """The change token of one conversation, for the live-update poll.
+
+    Opaque: a client records it and reloads the conversation when a
+    later token differs. It moves when a message lands and when a run
+    is claimed or finishes, so the bubble, the typing state and the
+    reply each show within one poll of the other device's action.
+    """
+
+    change_token: str
 
 
 class MessageFailureOut(BaseModel):
@@ -77,12 +90,23 @@ class MessageOut(BaseModel):
     failure: MessageFailureOut | None
     run_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: The running run this message steered instead of starting its own
+    #: reply (task 340); omitted unless the message was steered.
+    steered_into: str | None = Field(default=None, exclude_if=lambda value: value is None)
     text_kind: EngineMessageKind | None = Field(default=None, exclude_if=lambda kind: kind is None)
     #: The envelope version and the typed items of an assistant reply. Both
     #: are omitted for a plain text message, so an old app reads the same
     #: bytes it reads today.
     items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: ``scheduled_event`` on a scheduled run's user turn in its home
+    #: chat (task 566), omitted on every other message, so an old app
+    #: reads the same bytes. An open field gated by the
+    #: ``schedule_home_chat`` version feature, like
+    #: ``ScheduleOut.conversation_id``.
+    kind: Literal["scheduled_event"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CreatedRun(BaseModel):
@@ -90,6 +114,9 @@ class CreatedRun(BaseModel):
 
     run_id: str
     run_state: ChatRunState | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Set when the message already steered the running run it joined
+    #: (task 340) by the time this answer was read; omitted otherwise.
+    steered_into: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ActiveRunOut(BaseModel):
@@ -122,6 +149,10 @@ class VersionOut(BaseModel):
     ``features`` names the optional route families this engine has, so an app
     reaches one of those routes only when its name is listed and hides the
     action on a Mac that has not updated; an engine that predates it omits it.
+    ``conversation_change`` there says the engine serves
+    ``GET /v1/conversations/{id}/change``, so a device polls it only when the
+    name is listed and never reads an older engine's unknown route as a
+    deleted chat.
     """
 
     api_version: int
@@ -130,6 +161,7 @@ class VersionOut(BaseModel):
     chat_queue: bool
     push_available: bool = False
     features: list[str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    goal_hierarchy: bool = True
 
 
 class HealthOut(BaseModel):
@@ -229,6 +261,26 @@ class ApprovalResolvedEvent(BaseModel):
     status: ApprovalResolution
 
 
+class SecretRequestedEvent(BaseModel):
+    """The private card asking the owner for a secret. Copy only:
+    the value the owner types is never in an event."""
+
+    type: Literal["secret_requested"]
+    request_id: str
+    label: str
+    reason: str
+    site: str
+    kind: SecretKind
+
+
+class SecretResolvedEvent(BaseModel):
+    type: Literal["secret_resolved"]
+    request_id: str
+    status: SecretResolution
+    #: The opaque vault entry ref once saved; null otherwise.
+    entry_ref: str | None = None
+
+
 class StartedEvent(BaseModel):
     type: Literal["started"]
 
@@ -241,6 +293,8 @@ RunEventOut = Annotated[
     | ErrorEvent
     | ApprovalRequestedEvent
     | ApprovalResolvedEvent
+    | SecretRequestedEvent
+    | SecretResolvedEvent
     | StartedEvent,
     Field(discriminator="type"),
 ]

@@ -12,6 +12,7 @@ from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.types import Approval
+from maxd.model_choice import CLI_DEFAULT
 from maxd.providers.base import Done, Error, McpConnection, StreamEvent, TextDelta, ToolCall, Usage
 from maxd.providers.scripted import ScriptedProvider, ScriptError, load_script
 from maxd.settings import Settings
@@ -63,7 +64,7 @@ def _provider(tmp_path: Path, script: object) -> ScriptedProvider:
 
 def _collect(provider: ScriptedProvider, mcp: McpConnection | None = None) -> list[StreamEvent]:
     async def run() -> list[StreamEvent]:
-        return [event async for event in provider.stream([], "", mcp)]
+        return [event async for event in provider.stream([], "", mcp, CLI_DEFAULT)]
 
     return asyncio.run(run())
 
@@ -128,11 +129,13 @@ async def _approval_turn(tmp_path: Path, allow: bool | None) -> list[StreamEvent
     devices = DeviceTokenStore(database)
     device_id = devices.device_id(devices.create_device_token("fixture phone"))
     assert device_id is not None
-    token = fixture.tokens.mint(RunContext(run.id, "ask_risky", None, ConversationTaint(False)))
+    token = fixture.tokens.mint(
+        RunContext(run.id, "ask_risky", None, run.conversation_id, ConversationTaint(False))
+    )
     mcp = McpConnection("http://127.0.0.1:8771/mcp", token, web_search=False)
 
     async def collect() -> list[StreamEvent]:
-        return [event async for event in fixture.provider.stream([], "", mcp)]
+        return [event async for event in fixture.provider.stream([], "", mcp, CLI_DEFAULT)]
 
     turn = asyncio.create_task(collect())
     if allow is not None:

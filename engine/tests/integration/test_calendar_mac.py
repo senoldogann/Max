@@ -36,7 +36,9 @@ pytestmark = [
 
 def test_reads_todays_events_and_open_reminders() -> None:
     tools = CalendarTools.on_this_mac(FullAutoGate()).registry()
-    run = RunContext("calendar-mac-test", "full_auto", None, ConversationTaint(False))
+    run = RunContext(
+        "calendar-mac-test", "full_auto", None, "fixture-chat", ConversationTaint(False)
+    )
     today = datetime.now().astimezone().date()
     events = asyncio.run(
         tools.call(

@@ -23,8 +23,10 @@ from maxd.agent.taint import TAINTED_CARD_REFUSAL
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.card_fit import stored_text_fits_card
+from maxd.schedules.home import dedicated_home_title
 from maxd.schedules.models import (
     Cron,
+    GoalFields,
     GoalSpec,
     Line,
     Progress,
@@ -108,7 +110,7 @@ class GoalTools:
                         "goal_create",
                         "Create a goal for the owner. Give a one-line title and "
                         "category; status defaults to tracking.",
-                        GoalSpec,
+                        GoalFields,
                     ),
                     self.create_goal,
                 ),
@@ -133,7 +135,9 @@ class GoalTools:
                     _spec(
                         "schedule_create",
                         "Create a schedule for the owner. It starts switched off "
-                        "for the owner to review and switch on. Cron schedules "
+                        "for the owner to review and switch on. A one-off runs "
+                        "in this chat; a recurring schedule runs in its own new "
+                        "chat, which the result names. Cron schedules "
                         "need a five-field cron expression (at least 15 minutes "
                         "between runs); one-off schedules need run_at with a UTC "
                         "offset. Timezone defaults to the owner's.",
@@ -181,7 +185,7 @@ class GoalTools:
 
     async def create_goal(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         try:
-            args = GoalSpec.model_validate(arguments)
+            args = GoalFields.model_validate(arguments)
         except ValidationError:
             return ToolResult(
                 "Give a one-line title and category, an optional status "
@@ -198,7 +202,9 @@ class GoalTools:
             return refused
         if denied := await self._authorize(run, "goal_create", args.title, stored):
             return denied
-        goal = await asyncio.to_thread(self._store.create, args)
+        # The tool creates top-level goals only; nesting is an owner action in the app.
+        spec = GoalSpec.model_validate(args.model_dump() | {"parent_id": None})
+        goal = await asyncio.to_thread(self._store.create, spec)
         return ToolResult(f"Goal created.\n{_wrapped('goal', goal.model_dump(mode='json'))}", False)
 
     async def update(self, run: RunContext, arguments: JsonObject) -> ToolResult:
@@ -273,14 +279,29 @@ class GoalTools:
             return refused
         if denied := await self._authorize(run, "schedule_create", spec.prompt[:100], stored):
             return denied
+        # A one-off an owner run creates homes in this chat; a
+        # scheduled run's creates get a dedicated chat, as do
+        # recurring ones. The store checks the chat's kind, so an
+        # engine job's chat never becomes a home either.
+        calling_chat = run.conversation_id if run.schedule_id is None else None
         try:
-            schedule = await asyncio.to_thread(self._schedules.create, spec, self._now())
+            schedule = await asyncio.to_thread(
+                self._schedules.create_from_chat, spec, self._now(), calling_chat
+            )
         except UnknownGoalError:
             return ToolResult("Goal not found.", True)
         except ValidationError as error:
             return ToolResult(f"Invalid schedule: {_first_error(error)}", True)
+        if schedule.conversation_id == run.conversation_id:
+            home = "Its run will appear in this chat."
+        else:
+            home = (
+                "Its runs will appear in a new chat named "
+                f"{dedicated_home_title(spec.prompt)!r} "
+                f"(conversation {schedule.conversation_id})."
+            )
         return ToolResult(
-            "Schedule created, switched off for the owner to review.\n"
-            f"{_wrapped('schedule', schedule.model_dump(mode='json'))}",
+            "Schedule created, switched off for the owner to review. "
+            f"{home}\n{_wrapped('schedule', schedule.model_dump(mode='json'))}",
             False,
         )
