@@ -45,19 +45,18 @@ struct MacRootView: View {
         // Control still name the page.
         .navigationTitle(Text(verbatim: selection?.title ?? "Max"))
         .toolbar {
-            if sideChatList != nil {
-                Button {
-                    startNewChat()
-                } label: {
-                    Label {
-                        Text("New chat")
-                    } icon: {
-                        MaxIcon.squarePen.image
-                    }
+            // The toolbar reads from the window title out: New chat, then the
+            // inspector's toggle declared last, so it sits at the trailing
+            // edge beside the panel it opens in both of its states (task 534).
+            ToolbarItem(placement: .primaryAction) {
+                if sideChatList != nil {
+                    newChatButton
                 }
-                .keyboardShortcut("n", modifiers: .command)
-                .help("New chat")
-                .accessibilityLabel("New chat")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                if showsInspectorToggle {
+                    inspectorToggle
+                }
             }
         }
         .task(id: engineConnectionGeneration) {
@@ -117,10 +116,40 @@ struct MacRootView: View {
         .safeAreaInset(edge: .top) {
             MacSidebarLiveIdentity(session: connection.session)
         }
-        // Side chats scroll under the avatar; the soft edge fades them instead of
-        // cutting them off.
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        // Settings stays at the foot of the sidebar while the chats scroll
+        // above it, the way the avatar stays at the top (task 534).
+        .safeAreaInset(edge: .bottom) {
+            MacSidebarSettingsRow()
+        }
+        // Side chats scroll under the avatar and the Settings row; the soft
+        // edges fade them instead of cutting them off.
+        .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
         .navigationSplitViewColumnWidth(min: 220, ideal: 240)
+    }
+
+    /// New chat: opens a new conversation in the Chat destination and
+    /// refreshes the list, so the chat it replaced shows up there.
+    private var newChatButton: some View {
+        Button {
+            startNewChat()
+        } label: {
+            Label {
+                Text("New chat")
+            } icon: {
+                MaxIcon.squarePen.image
+            }
+        }
+        .keyboardShortcut("n", modifiers: .command)
+        .help("New chat")
+        .accessibilityLabel("New chat")
+    }
+
+    /// The inspector belongs to the chat: its toggle shows while a live chat
+    /// is the column on screen, and rides at the trailing edge of the toolbar
+    /// in both of the panel's states.
+    private var showsInspectorToggle: Bool {
+        guard selection == .chat, case .ready = connection else { return false }
+        return true
     }
 
     /// The open chat while Chat shows, so its row in the list carries the
@@ -310,6 +339,24 @@ struct MacRootView: View {
             inspectorPanel = .approvals
         }
         showInspector = true
+    }
+
+    /// The one toolbar toggle for the right panel, at the trailing edge of the
+    /// toolbar next to it. The badge counts approvals waiting.
+    private var inspectorToggle: some View {
+        Button {
+            toggleInspector()
+        } label: {
+            Label {
+                Text(showInspector ? "Hide panel" : "Show panel")
+            } icon: {
+                MaxIcon.panelRight.image
+            }
+        }
+        .keyboardShortcut("i", modifiers: [.command, .option])
+        .help(showInspector ? "Hide panel" : "Show panel")
+        .accessibilityIdentifier(showInspector ? "inspector-hide" : "inspector-show")
+        .badge(approvalNotifier.pendingCount)
     }
 }
 
