@@ -37,6 +37,7 @@ from maxd.providers.base import (
     RunEvent,
     StreamEvent,
     TextDelta,
+    ToolCall,
     event_to_dict,
 )
 from maxd.rich_items import MessageItem, stored_reply
@@ -67,13 +68,16 @@ class RunToolAccess:
     tokens: RunTokens
     web_search: bool
     policy: PolicyStore
+    private_diagnostics: bool = False
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
         web_search = self.web_search and self._search_allowed(run)
         token = self.tokens.mint(run)
         try:
-            yield McpConnection(self.url, token, web_search=web_search)
+            yield McpConnection(
+                self.url, token, web_search=web_search, private_diagnostics=self.private_diagnostics
+            )
         finally:
             self.tokens.revoke(token)
 
@@ -133,7 +137,10 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """A chat or scheduled run records every provider event as it came."""
+    """Record chat events without the private text of skill proposals."""
+
+    if isinstance(event, ToolCall) and event.name == "skill_propose":
+        return ToolCall(event.id, event.name)
     return event
 
 

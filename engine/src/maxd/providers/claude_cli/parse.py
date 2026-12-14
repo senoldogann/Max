@@ -211,7 +211,8 @@ def _tool_call(block: JsonObject) -> ToolCall | None:
     call_id = block.get("id")
     raw_name = block.get("name")
     name = _tool_name(raw_name) if isinstance(raw_name, str) else ""
-    arguments = _object(block.get("input"))
+    # MCP receives proposal fields separately; never copy them to run events.
+    arguments = None if name == "skill_propose" else _object(block.get("input"))
     if isinstance(call_id, str) and call_id and name:
         return ToolCall(call_id, name, json.dumps(arguments) if arguments is not None else None)
     return None

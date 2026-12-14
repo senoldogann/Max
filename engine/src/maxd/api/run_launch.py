@@ -4,6 +4,7 @@ import asyncio
 import logging
 import sqlite3
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 
@@ -37,19 +38,22 @@ from maxd.desktop.service import DesktopError
 from maxd.engine_closing import EngineClosing as EngineClosing
 from maxd.memory.consolidation import PROMPT, SYSTEM_PROMPT, TITLE, tidy_event, tidy_history
 from maxd.providers.base import ChatMessage, Error, Provider, ProviderPrompt
+from maxd.providers.user_input import skill_user_input
 from maxd.run_error_detail import STOPPED_MESSAGE as STOPPED_MESSAGE
 from maxd.schedules.due import DueSlot, slot_too_late
 from maxd.schedules.models import ScheduleOut
 from maxd.settings import Settings
 from maxd.store import ConversationStore, Run, RunStore
 from maxd.store.chat_queue import (
-    accept_chat_message,
+    SkillInvocation,
+    admit_chat_message,
     claim_next_chat_message,
     finish_chat_message,
     waiting_chats,
 )
 from maxd.store.message_revise import revise_message
 from maxd.store.run_queue import MessageRun, enqueue, record_skipped_schedule
+from maxd.store.skills import SkillStore
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +110,7 @@ class RunLauncher:
         self._scheduled = ScheduledQueue(
             limits.scheduled_concurrency, self._launch_scheduled, self._paused
         )
+        self.skills_enabled = False  # Only an explicit test harness may opt in.
         self._closing = False
         self._stopping_all = 0
         self._stop_alls: set[asyncio.Task[list[str]]] = set()
@@ -381,12 +386,26 @@ class RunLauncher:
         )
         return started[0] if started is not None else None
 
-    def interactive(self, conversation_id: str, text: str, message_id: str | None) -> str | None:
+    def interactive(
+        self,
+        conversation_id: str,
+        text: str,
+        message_id: str | None,
+        *,
+        skill: SkillInvocation | None = None,
+    ) -> str | None:
         self.refuse_when_closing()
-        run_id = accept_chat_message(
-            self.settings.database_path, conversation_id, text, self.settings.provider, message_id
+        admission = admit_chat_message(
+            self.settings.database_path,
+            conversation_id,
+            text,
+            self.settings.provider,
+            message_id,
+            skill=skill,
         )
-        if run_id is not None:
+        if admission is None:
+            return None
+        if skill is None or admission.created:
             # The owner's message, sent after stop everything has
             # finished, un-holds the chat it held back, even while its
             # failed start's end write is still retrying: that retry
@@ -394,7 +413,7 @@ class RunLauncher:
             # owner message releases.
             self.advances.release(conversation_id)
             self._advance(conversation_id)
-        return run_id
+        return admission.run_id
 
     def revise(self, conversation_id: str, message_id: str, text: str | None) -> str | None:
         """Cut the chat back to one message and start the run that answers it.
@@ -485,7 +504,23 @@ class RunLauncher:
                 False,
             )
         )
+        skill = SkillStore(self.settings.database_path).invocation_skill(run.id)
+        if skill is not None:
+            if not self.skills_enabled or skill.instructions is None:
+                failure = StartFailure("Skill is not available on this engine.", False)
+            else:
+                visible = history[-1].text
+                prefix = "/" + skill.slug
+                if visible != prefix and not visible.startswith(prefix + " "):
+                    raise ValueError("Skill invocation text does not match the stored revision.")
+                words = visible[len(prefix) + 1 :]
+                history[-1] = ChatMessage("user", skill_user_input(skill.instructions, words))
         plan = self._chat_plan(system_zone, history)
+        if skill is not None and plan.access is not None:
+            # Provider-native search is not an engine-mediated action.
+            plan = replace(
+                plan, access=replace(plan.access, web_search=False, private_diagnostics=True)
+            )
         self._spawn(run, plan, failure, True, finish_chat_message, "chat")
 
     def resume_queue(self) -> None:

@@ -133,3 +133,17 @@ crash replay, older engine after discovery, and no execution from non-owner inpu
 Capture CLI stdin and argv on empty history, resumed/queued turns, refused or reserved
 commands, and input with leading spaces or a BOM; assert no provider command is reached. Use synthetic ordinary prompts to show policy remains effective when saved text
 requests more access. Review the capability check and old-engine refusal before app work.
+
+## Engine pilot rollout gate
+
+The engine implementation is exercised only through an explicit in-process test harness.
+Starting Max normally, including with test mode set in the environment, does not advertise
+`skills`, register the device routes or expose the proposal tool to a live model. Before
+turning it on, integrate the production features list (Task 453), wire verified run
+provenance to the proposal tool, and make all proposal-capable sessions private from their
+first provider byte. Verify native CLI behavior with inert prompts on a test Mac; the
+offline adapter tests capture exact input but do not validate the native parser.
+
+The current engine sends no finished-reply push for an interactive chat. Do not add a
+preview containing a skill body or model-echoed skill content if interactive pushes are
+added later. The assistant's ordinary chat reply remains in the transcript.

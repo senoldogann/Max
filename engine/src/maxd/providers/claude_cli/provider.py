@@ -13,10 +13,11 @@ import re
 import tempfile
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing, suppress
+from dataclasses import replace
 from pathlib import Path
 
 from maxd.private_data import SYSTEM_PROMPT_FILE_PREFIX, SYSTEM_PROMPT_FILE_SUFFIX
-from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent
+from maxd.providers.base import ChatMessage, Done, Error, McpConnection, StreamEvent, ToolCall
 from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
@@ -28,6 +29,7 @@ from maxd.providers.claude_cli.parse import (
     format_cli_version,
     parse_cli_version,
 )
+from maxd.providers.user_input import has_skill_input
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +38,7 @@ _STDERR_TAIL_CHARS = 500
 _VERSION_TIMEOUT_SECONDS = 10
 _HIDDEN_ENV = frozenset({"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "MAX_OPENCODE_GO_KEY"})
 _BEARER = re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._~+/=-]+")
+_SLASH_LEADING = re.compile(r"^[\s\ufeff]*/")
 
 
 def _child_env(connection: McpConnection | None) -> dict[str, str]:
@@ -196,7 +199,10 @@ class ClaudeSubscriptionProvider:
             )
             logger.info("claude_run_started", extra={"pid": process.pid, "turns": len(messages)})
             try:
-                async with aclosing(self._events(process, prompt, mcp)) as events:
+                private = has_skill_input(messages[-1].text) or (
+                    mcp is not None and mcp.private_diagnostics
+                )
+                async with aclosing(self._events(process, prompt, mcp, private=private)) as events:
                     async for event in events:
                         yield event
             finally:
@@ -205,7 +211,12 @@ class ClaudeSubscriptionProvider:
             prompt_file.unlink(missing_ok=True)
 
     async def _events(
-        self, process: asyncio.subprocess.Process, prompt: str, mcp: McpConnection | None
+        self,
+        process: asyncio.subprocess.Process,
+        prompt: str,
+        mcp: McpConnection | None,
+        *,
+        private: bool,
     ) -> AsyncGenerator[StreamEvent]:
         stdin, stdout, stderr = process.stdin, process.stdout, process.stderr
         if stdin is None or stdout is None or stderr is None:
@@ -213,6 +224,11 @@ class ClaudeSubscriptionProvider:
         stderr_task: asyncio.Task[bytes] = asyncio.create_task(stderr.read())
         reply_stream = ReplyStream()
         try:
+            # The CLI can interpret a leading slash as a command, even from stdin.
+            # Guard the complete prompt after transcript formatting. Preserve the
+            # owner's exact text after the fixed non-command header.
+            if _SLASH_LEADING.match(prompt):
+                prompt = "User message (literal text):\n" + prompt
             stdin.write(prompt.encode())
             await stdin.drain()
             stdin.close()
@@ -221,7 +237,11 @@ class ClaudeSubscriptionProvider:
                     line = _redact_local_token(raw.decode(), mcp)
                     events = reply_stream.parse(line)
                 except (UnicodeDecodeError, ValueError):
-                    excerpt = _diagnostic(raw.decode(errors="replace"), mcp).strip()[:200]
+                    excerpt = (
+                        "[withheld]"
+                        if private
+                        else _diagnostic(raw.decode(errors="replace"), mcp).strip()[:200]
+                    )
                     logger.warning(
                         "claude_stream_malformed",
                         extra={"pid": process.pid, "line_excerpt": excerpt},
@@ -229,8 +249,15 @@ class ClaudeSubscriptionProvider:
                     yield Error("malformed", f"Claude sent invalid stream data: {excerpt}")
                     return
                 for event in events:
+                    if isinstance(event, ToolCall) and event.name == "skill_propose":
+                        private = True
                     if isinstance(event, Error):
-                        event = Error(event.code, _diagnostic(event.message, mcp))
+                        message = (
+                            "Claude could not finish this private request."
+                            if private
+                            else _diagnostic(event.message, mcp)
+                        )
+                        event = replace(event, message=message)
                     yield event
                     if isinstance(event, Done | Error):
                         logger.info(
@@ -239,9 +266,14 @@ class ClaudeSubscriptionProvider:
                         )
                         return
             code = await process.wait()
-            stderr_tail = _diagnostic((await stderr_task).decode(errors="replace"), mcp).strip()[
-                -_STDERR_TAIL_CHARS:
-            ]
+            stderr_bytes = await stderr_task
+            stderr_tail = (
+                "[withheld]"
+                if private
+                else _diagnostic(stderr_bytes.decode(errors="replace"), mcp).strip()[
+                    -_STDERR_TAIL_CHARS:
+                ]
+            )
             logger.warning(
                 "claude_run_ended_early",
                 extra={"pid": process.pid, "exit_code": code, "stderr_tail": stderr_tail},

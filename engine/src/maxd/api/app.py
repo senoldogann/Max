@@ -43,11 +43,14 @@ from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import GoalStore, ScheduleStore
 from maxd.store.policy import PolicyStore
 from maxd.store.run_queue import latest_tidy_finish
+from maxd.store.skills import SkillStore
 
 logger = logging.getLogger(__name__)
 
 
-def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
+def create_app(
+    settings: Settings, provider: Provider | None, *, skills_test_harness: bool = False
+) -> FastAPI:
     """Create the engine API app.
 
     Add every route except ``GET /v1/health`` to the protected router so the
@@ -55,7 +58,9 @@ def create_app(settings: Settings, provider: Provider | None) -> FastAPI:
     provider for runs, or ``None`` when none is configured yet.
     """
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    return _create_app(settings, provider, browser, None, None, None)
+    return _create_app(
+        settings, provider, browser, None, None, None, skills_test_harness=skills_test_harness
+    )
 
 
 def create_app_with_browser(
@@ -287,8 +292,17 @@ def _create_app(
     mcp: LocalMcp | None,
     broker: ApprovalBroker | None,
     memory: MemoryMaintenance | None,
+    *,
+    skills_test_harness: bool = False,
 ) -> FastAPI:
+    if skills_test_harness and (
+        not settings.test_mode or settings.provider != "claude-subscription"
+    ):
+        raise ValueError("Skills require an explicit supported test harness.")
     parts = _build_parts(settings, provider, browser, mcp, broker, memory)
+    if skills_test_harness:
+        SkillStore(settings.database_path).expire()
+        parts.launcher.skills_enabled = True
     app, tailnet, restart = _build_surfaces(settings, provider, browser, parts, mcp, memory)
     register_routes(settings, app, tailnet, parts, restart)
     logger.info("app_created", extra={"data_dir": str(settings.data_dir)})

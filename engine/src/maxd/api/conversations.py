@@ -1,6 +1,7 @@
 """Device-authenticated conversation routes."""
 
 import logging
+from collections.abc import Callable, Mapping
 from typing import Annotated, Self
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -105,7 +106,11 @@ def _apply_patch(
 
 
 def register_conversations(
-    protected: APIRouter, conversations: ConversationStore, runs: RunStore
+    protected: APIRouter,
+    conversations: ConversationStore,
+    runs: RunStore,
+    *,
+    pending_skills: Callable[[str], Mapping[str, str]] | None = None,
 ) -> None:
     """Register conversation and message-listing routes."""
 
@@ -167,4 +172,4 @@ def register_conversations(
         conversation = conversations.get_conversation(conversation_id)
         if conversation is None:
             raise HTTPException(status_code=404, detail="conversation not found")
-        return message_responses(conversations, runs, conversation)
+        return message_responses(conversations, runs, conversation, pending_skills=pending_skills)

@@ -1,8 +1,11 @@
 """Durable acceptance, serial claims, and atomic completion of chat messages."""
 
+import hashlib
 import json
 import logging
+import sqlite3
 from contextlib import closing
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
@@ -14,6 +17,7 @@ from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
 from maxd.store.run_wake import notify_run_changed
 from maxd.store.runs import Run, RunRow, run_from_row
+from maxd.store.skills import active_revision, invocation_pin, pin_invocation
 
 logger = logging.getLogger(__name__)
 
@@ -27,9 +31,64 @@ class MessageIDConflict(Exception):
     """An existing message ID was reused for different content or a different chat."""
 
 
+@dataclass(frozen=True, slots=True)
+class SkillInvocation:
+    skill_id: str
+    revision: int
+
+    def digest(self, owner_text: str) -> str:
+        data = json.dumps([self.skill_id, self.revision, owner_text], ensure_ascii=True)
+        return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+
+def _same_queue_request(
+    db: sqlite3.Connection,
+    row: tuple[str, str, str, str | None],
+    conversation_id: str,
+    text: str,
+    skill: SkillInvocation | None,
+) -> str:
+    if row[0] != conversation_id or row[2] != "user" or row[3] is None:
+        raise MessageIDConflict
+    run_id = row[3]
+    pin = invocation_pin(db, run_id)
+    if skill is None:
+        matches = pin is None and row[1] == text
+    else:
+        matches = pin is not None and pin.request_digest == skill.digest(text)
+    if not matches:
+        raise MessageIDConflict
+    return run_id
+
+
+@dataclass(frozen=True, slots=True)
+class ChatAdmission:
+    run_id: str
+    created: bool
+
+
 def accept_chat_message(
-    path: Path, conversation_id: str, text: str, provider: str, message_id: str | None
+    path: Path,
+    conversation_id: str,
+    text: str,
+    provider: str,
+    message_id: str | None,
+    *,
+    skill: SkillInvocation | None = None,
 ) -> str | None:
+    result = admit_chat_message(path, conversation_id, text, provider, message_id, skill=skill)
+    return result.run_id if result is not None else None
+
+
+def admit_chat_message(
+    path: Path,
+    conversation_id: str,
+    text: str,
+    provider: str,
+    message_id: str | None,
+    *,
+    skill: SkillInvocation | None = None,
+) -> ChatAdmission | None:
     run_id = uuid4().hex
     with closing(connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -42,9 +101,9 @@ def accept_chat_message(
                 ).fetchone(),
             )
             if row is not None:
-                if row[:3] != (conversation_id, text, "user") or row[3] is None:
-                    raise MessageIDConflict
-                return row[3]
+                return ChatAdmission(
+                    _same_queue_request(db, row, conversation_id, text, skill), False
+                )
         stamp = datetime.now(UTC).isoformat()
         inserted = db.execute(
             "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider)"
@@ -53,13 +112,17 @@ def accept_chat_message(
         )
         if inserted.rowcount != 1:
             return None
+        if skill is not None:
+            selected = active_revision(db, skill.skill_id, skill.revision)
+            pin_invocation(db, run_id, skill.skill_id, skill.revision, skill.digest(text))
+            text = f"/{selected.slug} {text}" if text else f"/{selected.slug}"
         folded, turkish = search_keys(text)
         db.execute(
             "INSERT INTO messages (id, conversation_id, role, text, created_at, run_id,"
             " search_text, search_text_tr) VALUES (?, ?, 'user', ?, ?, ?, ?, ?)",
             (message_id or uuid4().hex, conversation_id, text, stamp, run_id, folded, turkish),
         )
-    return run_id
+    return ChatAdmission(run_id, True)
 
 
 def existing_message_run(

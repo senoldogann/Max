@@ -40,6 +40,16 @@ CREATE INDEX runs_status_conversation ON runs(status, conversation_id);
 -- index schedules_goal_id on schedules
 CREATE INDEX schedules_goal_id ON schedules(goal_id);
 
+-- index skill_invocations_revision on skill_invocations
+CREATE INDEX skill_invocations_revision ON skill_invocations(skill_id, revision);
+
+-- index skill_proposals_conversation on skill_proposals
+CREATE INDEX skill_proposals_conversation ON skill_proposals(conversation_id);
+
+-- index skill_proposals_pending_expiry on skill_proposals
+CREATE INDEX skill_proposals_pending_expiry ON skill_proposals(expires_at)
+    WHERE status = 'pending';
+
 -- index sqlite_autoindex_approvals_1 on approvals
 -- (implicit);
 
@@ -64,7 +74,25 @@ CREATE INDEX schedules_goal_id ON schedules(goal_id);
 -- index sqlite_autoindex_runs_1 on runs
 -- (implicit);
 
+-- index sqlite_autoindex_saved_skills_1 on saved_skills
+-- (implicit);
+
+-- index sqlite_autoindex_saved_skills_2 on saved_skills
+-- (implicit);
+
 -- index sqlite_autoindex_schedules_1 on schedules
+-- (implicit);
+
+-- index sqlite_autoindex_skill_invocations_1 on skill_invocations
+-- (implicit);
+
+-- index sqlite_autoindex_skill_proposals_1 on skill_proposals
+-- (implicit);
+
+-- index sqlite_autoindex_skill_proposals_2 on skill_proposals
+-- (implicit);
+
+-- index sqlite_autoindex_skill_revisions_1 on skill_revisions
 -- (implicit);
 
 -- index sqlite_autoindex_vault_entries_1 on vault_entries
@@ -213,6 +241,14 @@ CREATE TABLE runs (
     , approval_mode TEXT NOT NULL DEFAULT 'full_auto'
         CHECK (approval_mode IN ('full_auto', 'ask_risky')), provider TEXT, schedule_id TEXT, chat_started INTEGER NOT NULL DEFAULT 0, prompt_version INTEGER CHECK (prompt_version >= 1));
 
+-- table saved_skills on saved_skills
+CREATE TABLE saved_skills (
+    id TEXT PRIMARY KEY NOT NULL,
+    slug TEXT NOT NULL UNIQUE,
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    retired_at REAL
+);
+
 -- table schedules on schedules
 CREATE TABLE schedules (
         id TEXT PRIMARY KEY NOT NULL,
@@ -235,6 +271,47 @@ CREATE TABLE schedules (
             OR (kind = 'once' AND cron IS NULL AND run_at IS NOT NULL)
         )
     );
+
+-- table skill_invocations on skill_invocations
+CREATE TABLE skill_invocations (
+    run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+    skill_id TEXT NOT NULL REFERENCES saved_skills(id),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    request_digest TEXT NOT NULL
+);
+
+-- table skill_proposals on skill_proposals
+CREATE TABLE skill_proposals (
+    id TEXT PRIMARY KEY NOT NULL,
+    run_id TEXT NOT NULL UNIQUE REFERENCES runs(id) ON DELETE CASCADE,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    slug TEXT,
+    title TEXT,
+    instructions TEXT,
+    digest TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('pending', 'approved', 'declined', 'expired')),
+    created_at REAL NOT NULL,
+    expires_at REAL NOT NULL,
+    decided_at REAL,
+    skill_id TEXT REFERENCES saved_skills(id),
+    CHECK (
+        (status IN ('pending', 'approved') AND slug IS NOT NULL AND title IS NOT NULL
+            AND instructions IS NOT NULL)
+        OR (status IN ('declined', 'expired') AND slug IS NULL AND title IS NULL
+            AND instructions IS NULL)
+    ),
+    CHECK ((status = 'approved') = (skill_id IS NOT NULL)),
+    CHECK ((status = 'pending') = (decided_at IS NULL))
+);
+
+-- table skill_revisions on skill_revisions
+CREATE TABLE skill_revisions (
+    skill_id TEXT NOT NULL REFERENCES saved_skills(id),
+    revision INTEGER NOT NULL CHECK (revision >= 1),
+    title TEXT NOT NULL,
+    instructions TEXT NOT NULL,
+    PRIMARY KEY (skill_id, revision)
+);
 
 -- table sqlite_sequence on sqlite_sequence
 CREATE TABLE sqlite_sequence(name,seq);
@@ -286,3 +363,23 @@ CREATE TABLE vault_entries (
             OR (length(card_last4) = 4 AND card_last4 NOT GLOB '*[^0-9]*')
         )
     );
+
+-- trigger skill_release_retired_body on runs
+CREATE TRIGGER skill_release_retired_body
+AFTER UPDATE OF status ON runs
+WHEN OLD.status IN ('queued', 'running') AND NEW.status NOT IN ('queued', 'running')
+     AND EXISTS (SELECT 1 FROM skill_invocations WHERE run_id = NEW.id)
+BEGIN
+    DELETE FROM skill_revisions
+    WHERE (skill_id, revision) = (
+        SELECT skill_id, revision FROM skill_invocations WHERE run_id = NEW.id
+    )
+    AND EXISTS (
+        SELECT 1 FROM saved_skills WHERE id = skill_revisions.skill_id AND retired_at IS NOT NULL
+    )
+    AND NOT EXISTS (
+        SELECT 1 FROM skill_invocations i JOIN runs r ON r.id = i.run_id
+        WHERE i.skill_id = skill_revisions.skill_id AND i.revision = skill_revisions.revision
+            AND r.status IN ('queued', 'running')
+    );
+END;

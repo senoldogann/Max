@@ -34,6 +34,7 @@ from maxd.api.responses import (
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.api.settings import RestartSignal, register_settings
+from maxd.api.skills import register_skills
 from maxd.build import ENGINE_BUILD_FILE, read_engine_build
 from maxd.diagnostics.current import request_id_of, write_line
 from maxd.diagnostics.lines import AdmitOutcome, RunAdmitted
@@ -43,6 +44,7 @@ from maxd.store.activity import ActivityStore
 from maxd.store.chat_queue import MessageIDConflict, existing_message_run
 from maxd.store.message_revise import ChatBusy, MessageNotFound, NotRevisable
 from maxd.store.policy import PolicyStore
+from maxd.store.skills import SkillStore
 
 # One message is at most this many characters; over it the route answers 422.
 MAX_MESSAGE_TEXT_LENGTH = 100_000
@@ -216,7 +218,7 @@ def _register_run_stop_routes(
         return Response(status_code=204)
 
 
-def _version_router(settings: Settings) -> APIRouter:
+def _version_router(settings: Settings, *, skills_enabled: bool) -> APIRouter:
     # Version discovery stays reachable for an older app (so it can be
     # told to update), but still device-authenticated as before.
     versioned = APIRouter(dependencies=[Depends(require_device_token)])
@@ -230,7 +232,7 @@ def _version_router(settings: Settings) -> APIRouter:
             engine_build=engine_build,
             chat_queue=True,
             push_available=settings.apns_configured,
-            features=list(VERSION_FEATURES),
+            features=[*VERSION_FEATURES, *(["skills"] if skills_enabled else [])],
         )
 
     return versioned
@@ -252,10 +254,18 @@ def register_routes(
     protected = APIRouter(
         dependencies=[Depends(require_device_token), Depends(require_api_version)]
     )
-    versioned = _version_router(settings)
+    versioned = _version_router(settings, skills_enabled=parts.launcher.skills_enabled)
 
-    register_conversations(protected, parts.conversation_store, parts.run_store)
+    skills = SkillStore(settings.database_path) if parts.launcher.skills_enabled else None
+    register_conversations(
+        protected,
+        parts.conversation_store,
+        parts.run_store,
+        pending_skills=skills.pending_references if skills is not None else None,
+    )
     _register_message_route(protected, parts.launcher)
+    if skills is not None:
+        register_skills(protected, parts.launcher)
     register_run_events(protected, parts.run_store, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)

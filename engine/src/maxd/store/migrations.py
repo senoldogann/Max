@@ -5,6 +5,8 @@ One SQLite file holds the whole store. Migrations are keyed by
 never edit one that has shipped. ``store.db`` runs them.
 """
 
+from maxd.store.skills_migration import SKILLS_SCHEMA
+
 MIGRATIONS: tuple[str, ...] = (
     """
     CREATE TABLE devices (
@@ -350,4 +352,5 @@ MIGRATIONS: tuple[str, ...] = (
         ON vault_entries(host, COALESCE(username_hint, ''))
         WHERE kind = 'password';
     """,
+    SKILLS_SCHEMA,
 )

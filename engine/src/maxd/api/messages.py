@@ -7,14 +7,14 @@ function over stored rows; the adapter below reads the rows and calls it.
 """
 
 from bisect import bisect_left
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import cast
 
 from maxd.api.responses import ChatRunState, MessageFailureOut, MessageOut
 from maxd.engine_message_copy import engine_message_kind
 from maxd.providers.base import ErrorCode
-from maxd.rich_items import decode_items
+from maxd.rich_items import SkillProposalCard, decode_items
 from maxd.run_error_detail import error_detail
 from maxd.store import ConversationStore, RunStore
 from maxd.store.conversations import Conversation, Message
@@ -103,12 +103,28 @@ def _run_state(message: Message, failed: bool) -> ChatRunState | None:
     return None
 
 
+def _skill_card(message: Message, references: Mapping[str, str]) -> SkillProposalCard | None:
+    if message.role != USER_ROLE or message.run_id is None:
+        return None
+    proposal_id = references.get(message.run_id)
+    return SkillProposalCard(proposal_id=proposal_id) if proposal_id is not None else None
+
+
 def message_responses(
-    conversation_store: ConversationStore, run_store: RunStore, conversation: Conversation
+    conversation_store: ConversationStore,
+    run_store: RunStore,
+    conversation: Conversation,
+    *,
+    pending_skills: Callable[[str], Mapping[str, str]] | None = None,
 ) -> list[MessageOut]:
     """A conversation's messages with their run error and engine presentation hints."""
     messages = conversation_store.list_messages(conversation.id)
     failures = conversation_failures(messages, run_store, conversation.id)
+    references: Mapping[str, str] = (
+        pending_skills(conversation.id)
+        if pending_skills is not None and conversation.origin == "chat"
+        else {}
+    )
     return [
         MessageOut(
             id=message.id,
@@ -124,6 +140,7 @@ def message_responses(
             ),
             items_schema=message.items_schema if items else None,
             items=items,
+            skill_proposal=_skill_card(message, references),
         )
         for position, message in enumerate(messages, start=1)
         for items in [decode_items(message.items_json, message.items_schema)]

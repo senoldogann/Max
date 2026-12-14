@@ -19,7 +19,7 @@ from maxd.approvals.types import (
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
-from maxd.rich_items import MessageItem
+from maxd.rich_items import MessageItem, SkillProposalCard
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversations import ConversationOrigin, ConversationTitleKind
@@ -77,6 +77,11 @@ class MessageOut(BaseModel):
     #: bytes it reads today.
     items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: Additive, so it leaves the legacy items discriminator untouched. Only
+    #: the owner message for a run with an active proposal carries this card.
+    skill_proposal: SkillProposalCard | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CreatedRun(BaseModel):
