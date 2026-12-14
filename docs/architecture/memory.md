@@ -63,17 +63,26 @@
   no memory write tool. `memory_write` is `SOUL.md` only, with the same compare-and-swap the owner's editor
   uses; `memory_append` stays for one release as an alias that adds into `Preferences`. Under Memory Block
   there are no memory writes at all; under Ask, in-chat edits ask on a card and the background passes are
-  skipped, since no card may appear without a chat. Under taint, `memory_edit` asks in every mode.
-- **Forget, undo, history.** "Forget that" removes the entry and writes a tombstone for its key hash, so an
-  older chat cannot re-teach it under the same or a different key; only a newer owner quote lifts it. The
-  reply says what was forgotten and that it may still sit in past chats and in backups until they rotate
-  out. Every committed change is a history row — actor, op, section, before and after, why — and the Soul
+  skipped, since no card may appear without a chat. Under taint, `memory_edit` asks in every mode (the taint ask lands with task 319; until then the Memory category alone decides).
+- **Forget, undo, history.** "Forget that" removes the entry and writes a tombstone for its key hash and
+  text hash, so an older chat cannot re-teach it under the same or a different key; only a newer owner quote
+  that itself states the re-added text as whole words (folded as the text hash folds) lifts it, and when
+  unsure the forget stays. The forget blanks history up to it: every row of its key and any row under another
+  key carrying the same text. It scrubs from every backup each version of the key that history holds, and
+  any line under the key; a version also goes from an entry line whose whole text hashes as it, and from a
+  line that is not a keyed entry when it holds the version as a substring. When another live entry still
+  holds the forgotten text, the forget goes by its key alone: that entry's history rows and backup lines
+  stay, since it was never forgotten, and the forget is not refused. A forget is never refused as stale
+  evidence; any other remove is, and stale evidence compares with the newest evidence time stored for the
+  key, so a key changed earlier in the same turn can still change or be forgotten. The reply names the key
+  and section, never the text, and says it is out of memory, its history and its backups but may still sit
+  in past chats; when another entry still holds the same text, it names that entry's key instead. Every committed change is a history row — actor, op, section, before and after, why — and the Soul
   and Memory screen lists Recent changes with Undo on each row where undo is offered; a forget is not
   undoable. The owner's editor and Undo are not assistant actions and are not gated. All writers, the editor
   and Undo end in one atomic replace under one lock, after the checks; backups keep the ten latest copies
-  per file plus the newest copy of each of the last seven local days, taken before a review, an owner save
-  or an op that normalizes a line. A `SOUL.md` write asks in every mode, Full Auto included (owner's
-  decision), sends a `soul_changed` push with a fixed title and none of the file's text, and is refused
+  per file plus the newest copy of each of the last seven local days, taken under the write lock before a
+  review, a tidy, an owner save or an op that normalizes a line. A `SOUL.md` write asks in every mode, Full
+  Auto included (owner's decision), sends a `soul_changed` push with a fixed title and none of the file's text, and is refused
   before approval when its diff does not fit the card in full.
 - **Budget and recall.** The prompt copy of `MEMORY.md` is capped at 16 KiB: over it, the first 75% and last
   25% stay, cut on line boundaries around a marker naming the omitted bytes, and an op naming a key outside

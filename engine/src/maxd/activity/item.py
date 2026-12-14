@@ -4,11 +4,16 @@ The derivation lives in ``maxd.activity.feed``; this module holds only the
 types the API and the store share with it.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from maxd.activity.actions import ActivityActionKind
+from maxd.step_refused import StepRefusal, refusal_from_dict
 from maxd.store.conversations import EngineTitleKind
+
+if TYPE_CHECKING:
+    from maxd.store.runs import RunEvent
 
 ActivityKind = Literal["chat", "scheduled", "interrupted", "failed"]
 ActivityIcon = Literal["chat", "clock", "alert"]
@@ -67,6 +72,10 @@ class ActivityItem:
     second line and as the title when the run's message has no text;
     ``is_main_chat`` says the run belongs to the owner's main chat, so the
     apps can name that instead. Older clients ignore both.
+
+    ``refusal`` is the last step the engine refused before any card in
+    this run (task 387), or ``None`` when no step was refused that way;
+    the apps word it from its reason and title key. Additive.
     """
 
     id: str
@@ -86,3 +95,19 @@ class ActivityItem:
     actions: tuple[ActivityActionKind, ...]
     conversation_title: str | None
     is_main_chat: bool
+    #: The run was cut off and the owner may resume it (task 333).
+    can_resume: bool = False
+    refusal: StepRefusal | None = None
+
+
+def refusal_of(events: Iterable["RunEvent"]) -> StepRefusal | None:
+    """The last step refused before any card in a run, if any (task 387);
+    a malformed stored event reads as no refusal, never a failed feed."""
+    refusal: StepRefusal | None = None
+    for event in events:
+        if event.type == "step_refused":
+            try:
+                refusal = refusal_from_dict(event.data)
+            except ValueError:
+                refusal = None
+    return refusal

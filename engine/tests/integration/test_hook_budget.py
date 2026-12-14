@@ -1,0 +1,83 @@
+"""The rejected-attempt budget holds under concurrency and Keychain failures.
+
+Found in review-511-r2 finding 1: the budget was only peeked before the
+awaited secret read and recorded after it, so bad signatures sent at once
+all passed the peek and each spawned a Keychain read, and a failed read
+(503) was never counted at all.
+"""
+
+import asyncio
+import time
+from pathlib import Path
+from typing import cast
+
+import httpx
+from fastapi.testclient import TestClient
+from starlette.types import ASGIApp
+
+from maxd.schedules.hooks import HOOK_REJECTED_LIMIT, hook_signature
+from support.hook_fixture import HookFixture, call_hook, hook_fixture
+from support.waits import HANG_GUARD_SECONDS
+
+FLOOD = 300
+
+
+async def _flood(fixture: HookFixture, app: ASGIApp) -> list[int]:
+    """FLOOD bad signatures at once, the secret reads held until every call
+    is either reading or answered, so none can finish before the others start."""
+    gate = asyncio.Event()
+    fixture.secrets.gate = gate
+    timestamp = int(time.time())
+    headers = {
+        "X-Max-Hook-Timestamp": str(timestamp),
+        "X-Max-Hook-Signature": hook_signature("wrong-secret", timestamp, b"x"),
+    }
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1") as client:
+        url = f"/hooks/{fixture.schedule_id}"
+        calls = [
+            asyncio.create_task(client.post(url, content=b"x", headers=headers))
+            for _ in range(FLOOD)
+        ]
+        async with asyncio.timeout(HANG_GUARD_SECONDS):
+            while fixture.secrets.reads + sum(call.done() for call in calls) < FLOOD:
+                await asyncio.sleep(0)
+        gate.set()
+        return [response.status_code for response in await asyncio.gather(*calls)]
+
+
+def test_concurrent_bad_signatures_turn_to_429_after_the_budget(tmp_path: Path) -> None:
+    """review-511-r2 finding 1: 300 bad signatures at once answered 401 to all 300 and read
+    the secret 300 times; the budget now counts each one before its read."""
+    with hook_fixture(tmp_path) as fixture:
+        client = cast(TestClient, fixture.client)
+        portal = client.portal
+        assert portal is not None
+        statuses = portal.call(_flood, fixture, client.app)
+        assert statuses.count(401) == HOOK_REJECTED_LIMIT
+        assert statuses.count(429) == FLOOD - HOOK_REJECTED_LIMIT
+        assert fixture.secrets.reads <= HOOK_REJECTED_LIMIT
+
+
+def test_failed_keychain_reads_spend_the_budget(tmp_path: Path) -> None:
+    """review-511-r2 finding 1: a 503 from the Keychain was not counted, so while the
+    Keychain failed every call spawned another read."""
+    with hook_fixture(tmp_path) as fixture:
+        fixture.secrets.fails = True
+        failed = [call_hook(fixture, b"x") for _ in range(HOOK_REJECTED_LIMIT)]
+        assert {response.status_code for response in failed} == {503}
+        assert call_hook(fixture, b"x").status_code == 429
+        assert fixture.secrets.reads == HOOK_REJECTED_LIMIT
+
+
+def test_accepted_calls_give_their_place_back(tmp_path: Path) -> None:
+    """review-511-r2 finding 1: the place is taken before the read, so a real caller
+    must get it back, or its own accepted calls would lock it out."""
+    with hook_fixture(tmp_path) as fixture:
+        base = int(time.time())
+        for offset in range(HOOK_REJECTED_LIMIT + 1):
+            response = call_hook(fixture, b"", at=base - offset)
+            # Past the accepted-rate limit the answer is 429 from that
+            # limiter; what matters is that it never reads as rejected.
+            assert response.status_code in (202, 429), response.text
+        assert call_hook(fixture, b"x", secret="wrong-secret").status_code == 401

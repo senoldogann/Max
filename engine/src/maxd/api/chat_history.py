@@ -22,6 +22,7 @@ from maxd.providers.base import ChatMessage
 from maxd.store import ConversationStore, Message
 from maxd.store.attachments import AttachmentStore
 from maxd.store.history import read_history_summary, store_history_summary
+from maxd.store.run_resume import resume_origins, resume_root
 
 log = logging.getLogger(__name__)
 
@@ -95,6 +96,9 @@ def chat_history(
     stubs named them while the turn travelled verbatim.
     """
     turns = chat_turns(ConversationStore(database_path).list_messages(conversation_id), run_id)
+    # A resume run (task 333) answers the original run's owner message,
+    # so that message's files go as content, not stubs.
+    answered = resume_root(resume_origins(database_path, conversation_id), run_id)
     by_message = AttachmentStore(database_path, attachments_root).by_message(conversation_id)
     history_turns = [
         HistoryTurn(
@@ -104,7 +108,8 @@ def chat_history(
             turn.tool_digest,
             (
                 load_attachments(attachments_root, by_message.get(turn.id, ()))
-                if (turn.run_id == run_id and turn.role == "user") or turn.steered_into == run_id
+                if (turn.run_id == answered and turn.role == "user")
+                or turn.steered_into in (run_id, answered)
                 else stub_attachments(by_message.get(turn.id, ()))
             ),
         )

@@ -27,13 +27,10 @@ from maxd.desktop.view import (
 from maxd.desktop.view.fence import LOOK_MAX_CHARS as LOOK_MAX_CHARS
 from maxd.desktop.view.fence import fenced_view, presentation_budget
 from maxd.desktop.window_root import focused_window_key
-
-ACTION_STOPPED = "This run has ended. The action was not taken."
-
-
-class DesktopError(RuntimeError):
-    """A safe, user-facing desktop error."""
-
+from maxd.desktop.errors import ACTION_STOPPED as ACTION_STOPPED
+from maxd.desktop.errors import DesktopError as DesktopError
+from maxd.desktop.errors import DesktopRefusal as DesktopRefusal
+from maxd.desktop.errors import hard_denied as hard_denied
 
 #: Max's own bundle ids, named once: desktop_act against either is
 #: hard-denied at the gate and again, by bundle id and pid, right before

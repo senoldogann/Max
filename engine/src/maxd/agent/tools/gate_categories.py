@@ -1,0 +1,232 @@
+"""Which permission categories a gated tool call falls under.
+
+Split from :mod:`maxd.agent.tools.approval_gate` (review-424-r2, the
+400-line limit): pure policy over the tool name and its resolved
+target, with no broker, store or run state. The gate reads the policy
+and decides; this module only names the categories that decision
+covers, which of them is most specific, and the calls that always ask.
+"""
+
+from dataclasses import replace
+
+from maxd.agent.gate.classifier import RiskCategory, classify
+from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.targets import classifier_target
+from maxd.schedules.models import ApprovalMode
+from maxd.store.gate_state import GateState
+from maxd.store.policy import CATEGORIES, CategoryId, effective_result
+
+_RISK_CATEGORIES: dict[RiskCategory, CategoryId] = {
+    RiskCategory.PAYMENT: "payment",
+    RiskCategory.SEND: "send",
+    RiskCategory.DELETE: "delete",
+    RiskCategory.SYSTEM_SETTINGS: "system_settings",
+    # An unreadable click asks under the send choice: no wire category
+    # names it, and a form commit it might be is most often a send.
+    RiskCategory.UNKNOWN: "send",
+}
+
+
+def line_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    """The category the sink's gate line names: the primary one, else the first.
+
+    A goal tool has no category at all, so its line carries none rather than
+    failing the check it reports on.
+    """
+    categories, primary = applicable_categories(tool, target)
+    if primary is not None:
+        return primary
+    return categories[0] if categories else None
+
+
+def tool_category(tool: str) -> CategoryId | None:
+    """The tool's own category; goal tools have none, risk only.
+
+    ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
+    browser tools: a Block refuses it and an Ask asks (task 325 review).
+    ``watch_video`` reads a video's captions through the same fetch (task 331),
+    and ``web_search`` reads a result page the same way (task 351).
+    """
+    if tool.startswith("browser_") or tool in {"web_fetch", "watch_video", "web_search"}:
+        return "web_browsing"
+    if tool == "fill_secret":
+        # A fill can sign in, so it is web browsing on the top-level host.
+        return "web_browsing"
+    if tool.startswith("desktop_"):
+        return "desktop_control"
+    if tool.startswith("memory_"):
+        return "memory"
+    return None
+
+
+def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
+    match kind:
+        case "delete":
+            return "delete"
+        case "send":
+            return "send"
+        case "run_commands" | "always_ask":
+            return "system_settings"
+        case "safe" if tainted:
+            return "system_settings"
+        case _:
+            return None
+
+
+def shell_categories(target: ToolTarget) -> tuple[CategoryId, ...]:
+    """The categories a shell command's classification maps to (task 321).
+
+    A line carries the union of its segments' kinds (review-424-r4),
+    so it can fall under several categories at once: ``rm x; curl -d
+    @f URL`` is delete and send, and a Block on either blocks it. A
+    safe read-only command has none and never asks in a clean chat;
+    in a tainted chat every command asks, safe ones included, in every
+    mode (lead decision on task 321, matching memory writes). Deletes
+    and network senders use their own categories. Everything else is
+    the ``run_commands`` category of task 320, which has not landed:
+    until it does, it interim-maps to ``system_settings`` and always
+    asks (see ``always_asks``), which is stricter than the design,
+    never looser. Landing 320 replaces this mapping with
+    ``run_commands``.
+    """
+    found = {
+        category
+        for kind in target.shell_kinds
+        if (category := _kind_category(kind, target.tainted)) is not None
+    }
+    return tuple(category for category in CATEGORIES if category in found)
+
+
+def shell_category(target: ToolTarget) -> CategoryId | None:
+    """The primary shell category: the primary kind's mapping."""
+    primary = target.shell_kind
+    return _kind_category(primary, target.tainted) if primary is not None else None
+
+
+#: Desktop gestures classified as the plain action they act through.
+_DESKTOP_CLASSIFIED_AS = {
+    "drag": "click",
+    "right_click": "click",
+    "double_click": "click",
+    "expect_text": "read",
+}
+
+
+def desktop_risks(target: ToolTarget) -> tuple[CategoryId, ...]:
+    """A ``desktop_act`` step's risk categories, most specific first (task 610).
+
+    A gesture with a second control (a drag's drop target, a right
+    click's menu item) is classified on both; the second control comes
+    first, as it is the one the operation acts on. A drag nothing
+    classifies still asks under the send choice: it moves something
+    somewhere.
+    """
+    resolved = classifier_target("desktop_act", target)
+    action = _DESKTOP_CLASSIFIED_AS.get(target.action, target.action)
+    primary = _RISK_CATEGORIES.get(classify(replace(resolved, action=action)).category)
+    secondary = None
+    if target.desktop_destination is not None:
+        role, label = target.desktop_destination
+        alternate = replace(
+            resolved,
+            action="menu" if target.action == "right_click" else "click",
+            element_role=role,
+            element_name=label,
+        )
+        secondary = _RISK_CATEGORIES.get(classify(alternate).category)
+    risks: tuple[CategoryId, ...] = tuple(
+        dict.fromkeys(category for category in (secondary, primary) if category is not None)
+    )
+    return risks or (("send",) if target.action == "drag" else ())
+
+
+def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
+    if tool == "memory_write" and target.name == "soul":
+        # A SOUL.md write changes standing behavior: system settings on top
+        # of memory, so a Block on either refuses it.
+        return "system_settings"
+    if tool == "shell_run":
+        return shell_category(target)
+    if tool == "desktop_act":
+        risks = desktop_risks(target)
+        return risks[0] if risks else None
+    return _RISK_CATEGORIES.get(classify(classifier_target(tool, target)).category)
+
+
+def applicable_categories(
+    tool: str, target: ToolTarget
+) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
+    """Applicable categories in catalog order, and the most specific one.
+
+    The most specific is the resolved risk category when there is one,
+    else the tool category; it drives the card's summary and the single
+    ``category`` older readers see.
+    """
+    own = tool_category(tool)
+    risk = risk_category(tool, target)
+    found = {category for category in (own, risk) if category is not None}
+    if tool == "shell_run":
+        # Every kind in the union applies, not only the primary (r4).
+        found |= set(shell_categories(target))
+    if tool == "desktop_act":
+        # Both controls of a two-control gesture apply (task 610).
+        found |= set(desktop_risks(target))
+    return tuple(category for category in CATEGORIES if category in found), risk or own
+
+
+def never_asks(tool: str) -> bool:
+    """``memory_recall`` reads the owner's own past chats: a Memory
+    Block refuses it, but an Ask never turns the read into a card."""
+    return tool == "memory_recall"
+
+
+def always_asks(tool: str, target: ToolTarget) -> bool:
+    """A SOUL.md write asks in every mode, Full Auto included (owner
+    decision 2026-12-11). A Block still refuses it; an Allow or the mode
+    cannot relax it below Ask. So does giving a page a file the run did
+    not download itself (task 327): the upload happens after the run read
+    a web page, so the instruction may have come from the page, and a file
+    that leaves the Mac cannot be taken back. A download given to a
+    different origin than it came from, or one whose origin is
+    unknown, is the same case (task 398): the page asking for it may be
+    another site harvesting a file from a signed-in one. Both reach the
+    gate as ``upload``; only a download going back to its own origin
+    reaches it as ``upload_run_file``."""
+    if tool == "memory_write" and target.name == "soul":
+        return True
+    if tool == "shell_run":
+        # osascript always asks, and so does every command in a tainted
+        # conversation, safe ones included, Full Auto included (lead
+        # decision on task 321). A plain run_commands command also asks
+        # until the category lands (task 320): the interim mapping is
+        # stricter than the design, and landing 320 drops that clause.
+        if target.shell_kinds & {"run_commands", "always_ask"}:
+            return True
+        return target.tainted and bool(target.shell_kinds) and "refused" not in target.shell_kinds
+    # Loading an extension is code that sees every page and every sign-in and is
+    # loaded again at each start (task 560): both cards are asked in every mode.
+    if tool == "browser_extension_load" and target.action in ("install", "persistence"):
+        return True
+    return tool == "browser_upload" and target.action == "upload"
+
+
+def blocking_category(
+    state: GateState, categories: tuple[CategoryId, ...], mode: ApprovalMode
+) -> CategoryId | None:
+    """The first applicable Block in catalog order, from one snapshot.
+
+    An unreadable policy blocks categorized tools, reported against
+    their first applicable category.
+    """
+    if not categories:
+        return None
+    if state.policy is None:
+        return categories[0]
+    for category in categories:
+        if effective_result(category, state.policy.choice_for(category), mode) == "block":
+            return category
+    return None
+
+
+def blocked_reason(category: CategoryId) -> str:
+    return f"Blocked by permissions: {category}. Do not retry this or an equivalent action."

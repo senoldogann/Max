@@ -256,8 +256,6 @@ def _schedule_launcher(
         RunToolAccess(
             "http://127.0.0.1:1/mcp",
             tokens,
-            False,
-            PolicyStore(settings.database_path),
             scheduled,
         ),
         broker,
