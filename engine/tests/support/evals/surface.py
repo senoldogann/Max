@@ -67,11 +67,19 @@ REGENERATE_COMMAND = "uv run python scripts/generate_prompt_surface.py"
 #: joined main's drop-zone upload: the run sends 42,845, and cutting it would
 #: gut present_page's own description (workspace-only, sandboxed, nothing
 #: loaded from the network or this Mac).
-#: 45,900 since task 321's shell_run, shell_poll and shell_kill joined main's
-#: present_page and drop-zone guidance: the run sends 45,840, and the shell
-#: descriptions carry the review, approval and background-job rules the gate
-#: relies on (what runs without a card, what always asks, who owns a job).
-SURFACE_CEILING_CHARS = 45_900
+#: 43,100 since task 338's history-records line joined main's present_page and
+#: drop-zone guidance: the run sends 43,033, and the line is what tells the model
+#: that earlier tool results come back as digests it can rely on.
+#: 44,100 since task 310's fill_secret and vault_list joined main's history-records
+#: line, present_page and drop-zone upload: the run sends 44,075, and the two vault
+#: descriptions carry the never-see-the-value guidance the fill's safety rests on.
+#: 47,100 since task 321's shell_run, shell_poll and shell_kill joined
+#: main's 44,100 surface (fill_secret, vault_list and the history-records line):
+#: the run sends 47,070, and the shell descriptions carry the review,
+#: approval and background-job rules the gate relies on (what runs without a card,
+#: what always asks, who owns a job), so neither side's guidance can be cut in
+#: this merge without dropping reviewed text.
+SURFACE_CEILING_CHARS = 47_100
 #: The owner's facts every rendering and every eval case uses.
 FIXED_MOMENT = datetime(2026, 12, 12, 6, 30, tzinfo=UTC)
 FIXED_ZONE = "Europe/Istanbul"

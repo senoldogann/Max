@@ -65,6 +65,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "shell_run": "command_run",
     "shell_poll": None,
     "shell_kill": "command_run",
+    # A vault fill types into a field on the page as browser_act does; its
+    # target stays None, so neither the entry nor the field names a step.
+    "fill_secret": "page_act",
     "web_fetch": "web_fetch",
     "desktop_look": "app_read",
     "desktop_act": "app_act",
@@ -88,6 +91,9 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "present_page": None,
     "ask_owner": None,
     "request_secret": None,
+    # The vault list answers with saved logins' labels and hosts; like the
+    # secret card, nothing about the vault enters a step.
+    "vault_list": None,
 }
 
 

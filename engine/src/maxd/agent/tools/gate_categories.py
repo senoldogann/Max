@@ -42,6 +42,9 @@ def tool_category(tool: str) -> CategoryId | None:
     """
     if tool.startswith("browser_") or tool == "web_fetch":
         return "web_browsing"
+    if tool == "fill_secret":
+        # A fill can sign in, so it is web browsing on the top-level host.
+        return "web_browsing"
     if tool.startswith("desktop_"):
         return "desktop_control"
     if tool.startswith("memory_"):

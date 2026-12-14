@@ -25,6 +25,8 @@ EXPECTED_TOOLS = {
     "browser_check",
     "browser_screenshot",
     "browser_upload",
+    "vault_list",
+    "fill_secret",
     "browser_extension_load",
     "browser_extension_list",
     "browser_extension_remove",

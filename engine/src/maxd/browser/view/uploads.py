@@ -7,7 +7,7 @@ so that module keeps room for the tab readers the open pull requests add.
 
 from pathlib import Path
 
-from playwright.async_api import ElementHandle, FileChooser, FilePayload
+from playwright.async_api import ElementHandle, FileChooser, FilePayload, Page
 
 from maxd.browser.driver import ChromeSession, UploadRefusal
 from maxd.browser.driver.inputs import InputFrame
@@ -54,6 +54,27 @@ class UploadsView:
             png = await self._session.approved_image(
                 self._run_id, approved, lambda page: files.element_screenshot(page, ref, issued)
             )
+        return Screenshot(png, files.save_screenshot(self._run_id, png))
+
+    async def screenshot_masked(
+        self, mask_refs: frozenset[str], approved: ApprovedRead
+    ) -> Screenshot:
+        """A PNG of the run's current tab with the secret fields covered (task 310).
+
+        The mask is built from the refs of the snapshot that just read
+        them, so a filled value never reaches the model through a
+        screenshot. The mask is required, never optional: an unmasked
+        shot is the plain :meth:`screenshot`, not a default. The shot
+        goes through the same approved-read guard as the plain one.
+        """
+        files = self._session.files
+
+        async def take(page: Page) -> bytes:
+            return await files.screenshot_masked(
+                page, [page.locator(f"aria-ref={ref}") for ref in sorted(mask_refs)]
+            )
+
+        png = await self._session.approved_image(self._run_id, approved, take)
         return Screenshot(png, files.save_screenshot(self._run_id, png))
 
     def downloads_dir(self) -> Path:

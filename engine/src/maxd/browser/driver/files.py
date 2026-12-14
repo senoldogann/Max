@@ -16,7 +16,7 @@ from contextlib import suppress
 from pathlib import Path
 from typing import cast
 
-from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Page
+from playwright.async_api import Download, ElementHandle, FileChooser, FilePayload, Locator, Page
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.act import resolve_ref
@@ -208,6 +208,16 @@ class RunFiles:
         finally:
             with suppress(PlaywrightError):
                 await page.evaluate(REMOVE_OVERLAY_SCRIPT)
+
+    async def screenshot_masked(self, page: Page, mask: list[Locator]) -> bytes:
+        """A PNG of the page's viewport with the secret fields covered.
+
+        ``mask`` covers the secret fields (task 310): a masked shot
+        never shows a filled value, even one the page rendered. The
+        mask is required, never optional: an unmasked shot of a run
+        with a registered secret is a different call, not a default.
+        """
+        return await page.screenshot(type="png", timeout=self._timeout_ms, mask=mask)
 
     async def element_screenshot(self, page: Page, ref: str, issued: ElementRef) -> bytes:
         """A PNG of one element of the latest view, clipped to the viewport (task 327).

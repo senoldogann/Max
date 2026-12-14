@@ -551,6 +551,22 @@
         }
       }
     },
+    "Max changed its SOUL.md" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max changed its SOUL.md"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max SOUL.md’yi değiştirdi"
+          }
+        }
+      }
+    },
     "Max finished a task for you" : {
       "localizations" : {
         "en" : {

@@ -68,6 +68,8 @@ EXPECTED_TOOLS = {
     "shell_run",
     "shell_poll",
     "shell_kill",
+    "fill_secret",
+    "vault_list",
 }
 
 _SPEC = re.compile(r'(?:_spec|ToolSpec)\(\s*"([a-z][a-z_0-9]*)"')
@@ -158,6 +160,8 @@ def test_every_registered_tool_is_classified() -> None:
         ("shell_run", "command_run"),
         ("shell_poll", None),
         ("shell_kill", "command_run"),
+        ("vault_list", None),
+        ("fill_secret", "page_act"),
     ],
 )
 def test_each_tool_maps_to_its_kind(tool: str, kind: str | None) -> None:
