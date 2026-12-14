@@ -41,6 +41,11 @@ extension IOSRootView {
             Task { await checkVersionThenOpenApprovals(client: client) }
         case .reconnectThenOpen:
             opensApprovalsAfterAttempt = true
+            // The else cannot run: this action is only chosen when no
+            // attempt is in flight, which includes the gate being idle,
+            // and nothing awaits between that reading and this request
+            // in the same main-actor turn, so the gate always lets it
+            // through now.
             guard reconnectGate.request(.engineBack) else { return }
             Task { await runReconnects(from: .engineBack) }
         case .openWhenAttemptEnds:
@@ -52,9 +57,11 @@ extension IOSRootView {
 
     /// Asks the engine for its version with the client the app already
     /// has, keeping every session: a mismatch makes the app unavailable as
-    /// the connect path does, anything else opens Approvals. A connect or
+    /// the connect path does, a rejected token reconnects as one does and
+    /// opens nothing, anything else opens Approvals. A connect or
     /// reconnect that replaced the client while the check ran decides
-    /// instead, as if the tap had come during it.
+    /// instead, as if the tap had come during it. Where the check lands
+    /// is `updateNoticeVersionLanding` in MaxKit.
     private func checkVersionThenOpenApprovals(client: MaxClient) async {
         let server: Result<VersionOut, any Error>
         do {
@@ -62,19 +69,29 @@ extension IOSRootView {
         } catch {
             server = .failure(error)
         }
-        guard case .connected(let current, _) = connection, current === client else {
-            opensApprovalsAfterAttempt = true
-            openApprovalsIfTapWaits()
-            return
+        let isSameClient: Bool
+        if case .connected(let current, _) = connection {
+            isSameClient = current === client
+        } else {
+            isSameClient = false
         }
-        switch updateNoticeVersionVerdict(server: server, client: .current) {
+        let landing = updateNoticeVersionLanding(
+            isSameClient: isSameClient,
+            verdict: updateNoticeVersionVerdict(server: server, client: .current)
+        )
+        switch landing {
         case .openApprovals:
             profileSheetSegment = .approvals
-        case .updateNeeded(let side):
+        case .unavailable(let side):
             becomeUnavailable(
                 reason: IOSConnection.updateReason(side: side),
                 transition: .unavailableUpdateNeeded(side)
             )
+        case .tokenRejected:
+            Task { await reconnect(trigger: .tokenRejected(currentToken)) }
+        case .deferToAttempt:
+            opensApprovalsAfterAttempt = true
+            openApprovalsIfTapWaits()
         }
     }
 
@@ -88,11 +105,20 @@ extension IOSRootView {
 
     /// Consumes a waiting tap once no attempt is running: Approvals opens
     /// unless the app became unavailable, whose screen a sheet would cover.
+    /// The decision is `updateNoticeWaitingTapAction` in MaxKit.
     func openApprovalsIfTapWaits() {
-        guard opensApprovalsAfterAttempt, !isAttemptInFlight else { return }
-        opensApprovalsAfterAttempt = false
-        if opensApprovalsAfterUpdateNoticeTap(connection: updateNoticeTapConnection) {
+        switch updateNoticeWaitingTapAction(
+            opensApprovalsAfterAttempt: opensApprovalsAfterAttempt,
+            isAttemptInFlight: isAttemptInFlight,
+            connection: updateNoticeTapConnection
+        ) {
+        case .consumeAndOpenApprovals:
+            opensApprovalsAfterAttempt = false
             profileSheetSegment = .approvals
+        case .consumeOnly:
+            opensApprovalsAfterAttempt = false
+        case .wait:
+            break
         }
     }
 }

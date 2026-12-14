@@ -7,6 +7,10 @@ import XCTest
 /// the code review of the tap: it rebuilt every session (cutting a reply
 /// that was streaming), raced the first connect of a cold launch, and
 /// opened Approvals over the update screen while a reconnect still ran.
+/// The waiting-tap consumer, the version check's landing and the 401 case
+/// come from re-check 3 of task 390 (task 506): a tap in the turn after
+/// Try again was dropped, and a 401 opened Approvals only for the chat
+/// watch's next poll to take it away again.
 final class UpdateNoticeTapTests: XCTestCase {
 
     /// Connected and idle: the version is checked with the client the app
@@ -49,8 +53,12 @@ final class UpdateNoticeTapTests: XCTestCase {
         )
     }
 
-    /// On the update screen or another unavailable one, the tap changes
-    /// nothing, whether or not Try again is running.
+    /// On the update screen or another unavailable one with nothing
+    /// running, the tap changes nothing. With an attempt in flight it
+    /// waits for that attempt instead: a tap handled in the turn after
+    /// Try again was pressed still reads unavailable, and the attempt
+    /// it waits for may be the one that makes Approvals openable. An
+    /// unavailable end still opens nothing (the consumer's decision).
     func testAnUnavailableScreenStaysAsItIs() {
         XCTAssertEqual(
             updateNoticeTapAction(connection: .unavailable, isAttemptInFlight: false),
@@ -58,7 +66,7 @@ final class UpdateNoticeTapTests: XCTestCase {
         )
         XCTAssertEqual(
             updateNoticeTapAction(connection: .unavailable, isAttemptInFlight: true),
-            .nothing
+            .openWhenAttemptEnds
         )
     }
 
@@ -68,6 +76,67 @@ final class UpdateNoticeTapTests: XCTestCase {
         XCTAssertTrue(opensApprovalsAfterUpdateNoticeTap(connection: .connected))
         XCTAssertTrue(opensApprovalsAfterUpdateNoticeTap(connection: .offline))
         XCTAssertFalse(opensApprovalsAfterUpdateNoticeTap(connection: .unavailable))
+    }
+
+    // MARK: - Waiting tap
+
+    /// No tap waiting: the consumer spends nothing, whatever runs or shows.
+    func testNoWaitingTapIsSpent() {
+        for connection in [UpdateNoticeTapConnection.connected, .offline, .unavailable] {
+            for inFlight in [false, true] {
+                XCTAssertEqual(
+                    updateNoticeWaitingTapAction(
+                        opensApprovalsAfterAttempt: false,
+                        isAttemptInFlight: inFlight,
+                        connection: connection
+                    ),
+                    .wait
+                )
+            }
+        }
+    }
+
+    /// A waiting tap is not spent while its attempt still runs.
+    func testAWaitingTapWaitsForItsAttempt() {
+        for connection in [UpdateNoticeTapConnection.connected, .offline, .unavailable] {
+            XCTAssertEqual(
+                updateNoticeWaitingTapAction(
+                    opensApprovalsAfterAttempt: true,
+                    isAttemptInFlight: true,
+                    connection: connection
+                ),
+                .wait
+            )
+        }
+    }
+
+    /// The attempt ended: the tap is spent, and Approvals opens unless
+    /// the app ended unavailable.
+    func testAWaitingTapIsSpentWhenItsAttemptEnds() {
+        XCTAssertEqual(
+            updateNoticeWaitingTapAction(
+                opensApprovalsAfterAttempt: true,
+                isAttemptInFlight: false,
+                connection: .connected
+            ),
+            .consumeAndOpenApprovals
+        )
+        XCTAssertEqual(
+            updateNoticeWaitingTapAction(
+                opensApprovalsAfterAttempt: true,
+                isAttemptInFlight: false,
+                connection: .offline
+            ),
+            .consumeAndOpenApprovals
+        )
+        XCTAssertEqual(
+            updateNoticeWaitingTapAction(
+                opensApprovalsAfterAttempt: true,
+                isAttemptInFlight: false,
+                connection: .unavailable
+            ),
+            .consumeOnly
+        )
     }
 
     // MARK: - Version check
@@ -107,8 +176,8 @@ final class UpdateNoticeTapTests: XCTestCase {
         )
     }
 
-    /// A connection error, or any other failure, opens Approvals and
-    /// changes nothing else.
+    /// A connection error, or any other failure but a 401 or a 426,
+    /// opens Approvals and changes nothing else.
     func testOtherFailuresOpenApprovals() {
         XCTAssertEqual(
             updateNoticeVersionVerdict(
@@ -118,11 +187,60 @@ final class UpdateNoticeTapTests: XCTestCase {
         )
         XCTAssertEqual(
             updateNoticeVersionVerdict(
-                server: .failure(MaxClientError.http(statusCode: 401, body: "")),
+                server: .failure(MaxClientError.http(statusCode: 500, body: "")),
                 client: client
             ),
             .openApprovals
         )
+    }
+
+    /// A 401 from the version call is a rejected token, not an open:
+    /// Approvals would only be taken away by the chat watch's next poll.
+    func testA401IsATokenRejection() {
+        XCTAssertEqual(
+            updateNoticeVersionVerdict(
+                server: .failure(MaxClientError.http(statusCode: 401, body: "")),
+                client: client
+            ),
+            .tokenRejected
+        )
+    }
+
+    // MARK: - Version landing
+
+    /// The client the check asked through is still the connection's:
+    /// the verdict lands as itself.
+    func testTheVerdictLandsOnTheSameClient() {
+        XCTAssertEqual(
+            updateNoticeVersionLanding(isSameClient: true, verdict: .openApprovals),
+            .openApprovals
+        )
+        XCTAssertEqual(
+            updateNoticeVersionLanding(isSameClient: true, verdict: .updateNeeded(.mac)),
+            .unavailable(.mac)
+        )
+        XCTAssertEqual(
+            updateNoticeVersionLanding(isSameClient: true, verdict: .updateNeeded(.app)),
+            .unavailable(.app)
+        )
+        XCTAssertEqual(
+            updateNoticeVersionLanding(isSameClient: true, verdict: .tokenRejected),
+            .tokenRejected
+        )
+    }
+
+    /// Another attempt replaced the client while the check ran: every
+    /// verdict is dropped and the tap defers to that attempt.
+    func testAReplacedClientDefersToTheAttempt() {
+        for verdict in [
+            UpdateNoticeVersionVerdict.openApprovals, .updateNeeded(.mac),
+            .updateNeeded(.app), .tokenRejected,
+        ] {
+            XCTAssertEqual(
+                updateNoticeVersionLanding(isSameClient: false, verdict: verdict),
+                .deferToAttempt
+            )
+        }
     }
 
     // MARK: - Fallback warning
