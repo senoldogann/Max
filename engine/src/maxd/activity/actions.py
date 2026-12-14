@@ -23,9 +23,9 @@ ActivityActionKind = Literal[
     "replied",
 ]
 
-#: Every tool the engine registers, mapped to the words the owner reads, plus
-#: ``web_search``: the Claude CLI's own search, as its parser names it. A search
-#: reads "Searched the web" in a row, like browsing, so it needs no new kind.
+#: Every tool the engine registers, mapped to the words the owner reads.
+#: ``web_search`` is Max's own search tool (task 351), not the Claude CLI's; a
+#: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "web_search": "browsed_web",
     "browser_navigate": "browsed_web",
@@ -46,6 +46,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_network": "browsed_web",
     "browser_extract": "browsed_web",
     "web_fetch": "browsed_web",
+    # Reading a video's captions is reading the web, like web_fetch.
+    "watch_video": "browsed_web",
     "desktop_look": "used_mac",
     "desktop_act": "used_mac",
     "goal_list": "read_goals",
@@ -56,8 +58,14 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
+    "memory_edit": "updated_memory",
     "calendar_events": "used_mac",
     "reminders_list": "used_mac",
+    # Shell work reads as using the Mac until the apps grow a dedicated
+    # kind with its own catalog words (task 321).
+    "shell_run": "used_mac",
+    "shell_poll": "used_mac",
+    "shell_kill": "used_mac",
     # Cards and a question are part of the answer itself, so a run that
     # shows them replied.
     "present_items": "replied",
@@ -65,6 +73,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "ask_owner": "replied",
     # The secret card is part of the answer itself, like the question.
     "request_secret": "replied",
+    # A drawn picture is attached to the reply itself, like a card.
+    "generate_image": "replied",
 }
 
 

@@ -38,7 +38,9 @@ class _Fixture:
         self.files = MemoryFiles(tmp_path, DEFAULT_TEMPLATES_DIR)
         self.files.ensure_seeded()
         backups = tmp_path / "memory-backups"
-        self.tools: ToolRegistry = MemoryTools(self.files, gate, backups).registry()
+        self.tools: ToolRegistry = MemoryTools(
+            self.files, gate, backups, tmp_path / "maxd.sqlite3"
+        ).registry()
 
     def run(self) -> RunContext:
         conversation = ConversationStore(self.settings.database_path).create_conversation("soul")
@@ -110,14 +112,25 @@ def test_full_auto_still_asks_for_a_soul_write(tmp_path: Path, allow: bool) -> N
     asyncio.run(scenario())
 
 
-def test_full_auto_never_asks_for_a_memory_append_or_write(tmp_path: Path) -> None:
+def test_full_auto_never_asks_for_a_memory_append_or_edit(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = _Fixture(tmp_path)
         run = fixture.run()
         appended = await fixture.tools.call(run, "memory_append", {"text": "Likes tea."})
-        revision = fixture.files.snapshot("memory").revision
         written = await fixture.tools.call(
-            run, "memory_write", {"file": "memory", "revision": revision, "content": "Tea."}
+            run,
+            "memory_edit",
+            {
+                "ops": [
+                    {
+                        "kind": "add",
+                        "section": "Preferences",
+                        "key": "tea-kind",
+                        "text": "Drinks black tea.",
+                        "source": "said",
+                    }
+                ]
+            },
         )
         assert not appended.is_error and not written.is_error
         assert fixture.store.list(["pending"], 10) == []

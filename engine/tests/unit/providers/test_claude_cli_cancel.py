@@ -39,7 +39,7 @@ async def _collect(provider: ClaudeSubscriptionProvider) -> list[ProviderEvent]:
         event
         async for event in provider.stream(
             [ChatMessage(role="user", text="hi")],
-            base_system_prompt("claude-subscription"),
+            base_system_prompt(),
             None,
             CLI_DEFAULT,
         )

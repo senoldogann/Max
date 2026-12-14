@@ -7,13 +7,15 @@ through the same adapter and replace a file atomically, so a run never
 reads a half-written identity, soul or memory file.
 """
 
+import fcntl
 import logging
 import os
 import re
 import shutil
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -176,6 +178,10 @@ class MemoryFiles:
         self._data_dir = data_dir
         self._templates_dir = templates_dir
 
+    @property
+    def data_dir(self) -> Path:
+        return self._data_dir
+
     def ensure_seeded(self) -> None:
         """Copy each template into the data dir only when the file is missing.
 
@@ -256,6 +262,25 @@ class MemoryFiles:
             _ = self._write_atomically(path, normalize_trailing_newline(content), check_and_keep)
             return self.snapshot(file)
 
+    @contextmanager
+    def locked(self) -> Generator[None]:
+        """Hold the process-wide memory write lock across a whole write:
+        reconcile, checks, backup, pending rows, replace, commit."""
+        with _WRITES:
+            yield
+
+    def replace_locked(
+        self, file: MemoryFile, content: str, check: Callable[[], None] | None = None
+    ) -> MemorySnapshot:
+        """Replace one file atomically; the caller holds :meth:`locked`.
+
+        ``check`` runs after staging, immediately before the replace, so an
+        edit made outside Max while the new text was staged is caught.
+        """
+        path = self._data_dir / _FILE_NAME_BY_KEY[file]
+        _ = self._write_atomically(path, normalize_trailing_newline(content), check)
+        return self.snapshot(file)
+
     def write(self, file: MemoryFile, content: str) -> int:
         """Replace one memory file atomically; return its size in bytes."""
         path = self._data_dir / _FILE_NAME_BY_KEY[file]
@@ -288,7 +313,32 @@ class MemoryFiles:
             if before_replace is not None:
                 before_replace()
             os.replace(temp_path, path)
+            self._fsync_directory()
         except BaseException:
             temp_path.unlink(missing_ok=True)
             raise
         return len(content.encode("utf-8"))
+
+    def _fsync_directory(self) -> None:
+        """Make the replace itself durable before the caller commits.
+
+        The file's bytes were fsynced before the replace; the rename
+        needs the directory synced too, with F_FULLFSYNC where the
+        platform has it (macOS) and a plain fsync elsewhere. A failure
+        here is logged, not raised: the file has landed, and failing
+        the write would invite a duplicate retry.
+        """
+        try:
+            descriptor = os.open(self._data_dir, os.O_RDONLY)
+        except OSError as error:
+            logger.warning("memory_directory_fsync_failed", extra={"error": type(error).__name__})
+            return
+        try:
+            if hasattr(fcntl, "F_FULLFSYNC"):
+                fcntl.fcntl(descriptor, fcntl.F_FULLFSYNC)
+            else:
+                os.fsync(descriptor)
+        except OSError as error:
+            logger.warning("memory_directory_fsync_failed", extra={"error": type(error).__name__})
+        finally:
+            os.close(descriptor)

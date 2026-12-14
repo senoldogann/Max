@@ -40,6 +40,8 @@ nonisolated struct EngineHealthCheck: Sendable {
                     return true
                 }
                 lastError = "engine build or API version did not match"
+            } catch MaxClientError.deviceTokenRejected {
+                lastError = "\(route) returned HTTP 401"
             } catch MaxClientError.http(let statusCode, _) {
                 lastError = "\(route) returned HTTP \(statusCode)"
             } catch {

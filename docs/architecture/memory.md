@@ -63,50 +63,31 @@
   `said` evidence, never in `How-to`. When the file grows over its 16 KiB budget, or loose lines remain, a
   review pass merges, shortens and moves entries; it never adds or removes a fact. Background writers apply
   per op: refused ops drop and are counted by reason, because nobody is there to retry. Scheduled runs get
-  no memory write tool. `memory_write` is `IDENTITY.md` and `SOUL.md` only: it replaces a whole file with
-  nonempty content and must name the revision the run read, the same compare-and-swap the owner's editor
-  uses — Max re-reads the file inside the write and replaces it only while it still has that revision,
-  otherwise nothing is written and the result carries the current text and its revision to read again, and
-  each tool result names the file's new revision. The agent tells the owner when it changes `IDENTITY.md`
-  or `SOUL.md`; such a write is in the Memory category and in System settings too, so a Block on either
-  refuses it, and it asks in every mode, Full Auto included (owner's decision) — no Allow relaxes it below
-  Ask, so an identity change is never silent, and it shows in Activity through the run's `memory_write`
-  like any other memory edit. The approval card shows the text to append, or for a whole-file write a
-  short line diff, bounded; the diff runs off the event loop and reports only line counts when the changed
-  part exceeds 200 lines or a side exceeds 64 KiB, and an `IDENTITY.md` or `SOUL.md` write whose added
-  and removed lines do not fit on the card in full is refused before any approval, with the tool asking
-  for one small change per write. When the owner corrects Max, or a run fails through Max's own mistake,
-  the prompt has Max record one short lesson in `MEMORY.md` (never `IDENTITY.md` or `SOUL.md`) and say so
-  in one line of its reply. `memory_append` stays for one release as an alias that adds into `Preferences`.
-  A tool write to `MEMORY.md` over 16 KiB can start the review as a separate "Tidy up memory" run in
-  Activity, in the one `engine` conversation every tidy pass reuses (kept out of the chat list; its
-  Activity row opens it by id, and the prompt is built from the snapshot alone, so earlier passes never
-  become instructions). It gets its own MCP endpoint (`/mcp/memory-tidy`) with a per-run token from a
-  separate token set, so it reaches only a `MEMORY.md` rewrite tool, never browser, desktop, goals,
-  `IDENTITY.md` or `SOUL.md`, and `/mcp` refuses its token. Only one runs at a time; it waits at least ten
-  minutes after the last finish, including across restart, and its rewrite refuses to overwrite a file
-  that changed since the backup — if the file grows during the run, Max logs the two sizes and never
-  rolls back the owner's edits. Under Memory Block there are no memory writes at all; under Ask, in-chat
-  edits ask on a card and the background passes are skipped, since no card may appear without a chat.
-  Under taint, `memory_edit` asks in every mode.
-- **Forget, undo, history.** "Forget that" removes the entry and writes a tombstone for its key hash, so an
-  older chat cannot re-teach it under the same or a different key; only a newer owner quote lifts it. The
-  reply says what was forgotten and that it may still sit in past chats and in backups until they rotate
-  out. Every committed change is a history row — actor, op, section, before and after, why — and the Soul
+  no memory write tool. `memory_write` is `IDENTITY.md` and `SOUL.md` only, with the same compare-and-swap the owner's
+  editor uses; `memory_append` stays for one release as an alias that adds into `Preferences`. Under Memory Block
+  there are no memory writes at all; under Ask, in-chat edits ask on a card and the background passes are
+  skipped, since no card may appear without a chat. Under taint, `memory_edit` asks in every mode (the taint ask lands with task 319; until then the Memory category alone decides).
+- **Forget, undo, history.** "Forget that" removes the entry and writes a tombstone for its key hash and
+  text hash, so an older chat cannot re-teach it under the same or a different key; only a newer owner quote
+  that itself states the re-added text as whole words (folded as the text hash folds) lifts it, and when
+  unsure the forget stays. The forget blanks history up to it: every row of its key and any row under another
+  key carrying the same text. It scrubs from every backup each version of the key that history holds, and
+  any line under the key; a version also goes from an entry line whose whole text hashes as it, and from a
+  line that is not a keyed entry when it holds the version as a substring. When another live entry still
+  holds the forgotten text, the forget goes by its key alone: that entry's history rows and backup lines
+  stay, since it was never forgotten, and the forget is not refused. A forget is never refused as stale
+  evidence; any other remove is, and stale evidence compares with the newest evidence time stored for the
+  key, so a key changed earlier in the same turn can still change or be forgotten. The reply names the key
+  and section, never the text, and says it is out of memory, its history and its backups but may still sit
+  in past chats; when another entry still holds the same text, it names that entry's key instead. Every committed change is a history row — actor, op, section, before and after, why — and the Soul
   and Memory screen lists Recent changes with Undo on each row where undo is offered; a forget is not
-  undoable. The owner's editor and Undo are not assistant actions and are not gated: the Mac's Soul and
-  Memory inspector lets the owner read each Markdown document and save an edit, the device-authenticated
-  API requires the digest of the version the owner opened (a changed file must be reloaded, not merged or
-  overwritten), and owner edits are logged by file and byte count only. All writers, the editor and Undo
-  end in one atomic replace under one lock, after the checks; tool writes run on a worker thread, with the
-  final check, the copy and the replace under that lock. Backups keep the ten latest copies per file plus
-  the newest copy of each of the last seven local days, in `memory-backups/` under the data directory,
-  taken before a whole-file agent write, a review or tidy, an owner save or an op that normalizes a line.
-  A run's write copies the file only when it is not what that run itself last wrote, so one run keeps its
-  starting state and any edit made by someone else since, and cannot rotate older copies out; a copy equal
-  to the newest one is skipped, a write whose compare-and-swap fails copies nothing, and an append only
-  adds text, so it is not copied. The first `SOUL.md` change in a run also sends a `soul_changed` push
-  with a fixed title and none of the file's text.
+  undoable. The owner's editor and Undo are not assistant actions and are not gated. All writers, the editor
+  and Undo end in one atomic replace under one lock, after the checks; backups keep the ten latest copies
+  per file plus the newest copy of each of the last seven local days, taken under the write lock before a
+  review, a tidy, an owner save or an op that normalizes a line. An `IDENTITY.md` or `SOUL.md` write asks in every
+  mode, Full Auto included (owner's decision), and is refused before approval when its diff does not fit the
+  card in full; a `SOUL.md` write also sends a `soul_changed` push with a fixed title and none of the file's
+  text. A lesson goes to `MEMORY.md`, never `IDENTITY.md` or `SOUL.md`.
 - **Budget and recall.** The prompt copy of `MEMORY.md` is capped at 16 KiB: over it, the first 75% and last
   25% stay, cut on line boundaries around a marker naming the omitted bytes, and an op naming a key outside
   the visible copy first gets the full file and writes nothing, so the middle is never dropped silently.
@@ -116,5 +97,5 @@
   activity first, each with its live title, last-activity date and up to three short snippets, the whole
   result fenced as untrusted excerpts and capped at 6,000 characters. The current chat, scheduled-run chats
   and engine conversations are excluded. It is in the Memory category, so a Memory Block refuses it, but it
-  never asks. Recall stores no summaries of its own; they become a later version only if recall quality falls short. (The folded history summary of task 338 is a different
+  never asks. Recall stores no summaries of its own. (The folded history summary of task 338 is a different
   record: it bounds one conversation's own history, see Agent.)

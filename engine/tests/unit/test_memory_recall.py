@@ -152,7 +152,9 @@ def test_under_budget_prompt_is_unchanged() -> None:
     assert cap_memory_text("Likes tea.\n") == "Likes tea."
 
 
-def test_truncated_prompt_write_gets_full_text_then_proceeds(tmp_path: Path) -> None:
+def test_truncated_prompt_edit_gets_full_text_then_proceeds(tmp_path: Path) -> None:
+    """Task 543: the handshake moved from whole-file writes to keyed ops
+    naming a key outside the cut prompt copy."""
     templates = tmp_path / "defaults"
     templates.mkdir()
     (templates / "IDENTITY.md").write_text("template identity\n", encoding="utf-8")
@@ -160,28 +162,34 @@ def test_truncated_prompt_write_gets_full_text_then_proceeds(tmp_path: Path) -> 
     (templates / "MEMORY.md").write_text("memory\n", encoding="utf-8")
     files = MemoryFiles(tmp_path / "data", templates)
     files.ensure_seeded()
-    big = "\n".join(f"fact {index} {'z' * 40}" for index in range(600)) + "\n"
+    big = "".join(
+        f"- Fact {index} {'z' * 40}. _said · 2026-12-01 · fact-{index}_\n" for index in range(600)
+    )
+    big = "## About you\n\n" + big
     snapshot = files.snapshot("memory")
     _ = files.write_if_current("memory", big, snapshot.sha256)
-    revision = files.snapshot("memory").revision
-    registry = MemoryTools(files, FullAutoGate(), tmp_path / "backups").registry()
+    registry = MemoryTools(
+        files, FullAutoGate(), tmp_path / "backups", tmp_path / "data" / "maxd.sqlite3"
+    ).registry()
+    ops = {
+        "ops": [
+            {
+                "kind": "update",
+                "key": "fact-300",
+                "text": "Fact 300 changed.",
+                "source": "said",
+            }
+        ]
+    }
 
     async def scenario() -> None:
-        first = await registry.call(
-            _RUN,
-            "memory_write",
-            {"file": "memory", "revision": revision, "content": "short\n"},
-        )
+        first = await registry.call(_RUN, "memory_edit", ops)  # type: ignore[arg-type]
         assert first.is_error
-        assert "prompt copy was truncated" in first.text
-        assert "fact 300" in first.text  # the omitted middle, handed back whole
+        assert "prompt copy was cut" in first.text
+        assert "fact-300" in first.text  # the omitted middle, handed back whole
         assert files.read().memory == big
-        second = await registry.call(
-            _RUN,
-            "memory_write",
-            {"file": "memory", "revision": revision, "content": "short\n"},
-        )
+        second = await registry.call(_RUN, "memory_edit", ops)  # type: ignore[arg-type]
         assert not second.is_error, second.text
-        assert files.read().memory == "short\n"
+        assert "Fact 300 changed." in files.read().memory
 
     asyncio.run(scenario())

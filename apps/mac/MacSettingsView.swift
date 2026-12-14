@@ -28,12 +28,19 @@ struct MacSettingsView: View {
         defaultDictationLocaleIdentifier(appLanguage: appInterfaceLocale(bundle: .main))
     @State private var selection: MacSettingsPane = .devices
     @State private var connection: SettingsConnection = .connecting
+    @State private var skillsLookup: UInt64 = 0
+    @State private var skillsToken: String?
+
+    private var supportsSkills: Bool {
+        guard case .connected(let token, _) = connection else { return false }
+        return skillsToken == token
+    }
 
     var body: some View {
         NavigationSplitView {
             List(selection: $selection) {
                 Section {
-                    ForEach(MacSettingsPane.mirrored) { pane in
+                    ForEach(MacSettingsPane.mirrored(supportsSkills: supportsSkills)) { pane in
                         sidebarRow(pane)
                     }
                 }
@@ -51,17 +58,39 @@ struct MacSettingsView: View {
                 .navigationTitle(selection.title)
         }
         .frame(minWidth: 720, idealWidth: 860, minHeight: 540, idealHeight: 640)
-        .onAppear { connection = readSettingsConnection(keeping: connection) }
+        .onAppear(perform: refreshSettingsConnection)
+        .task(id: skillsLookup) { await discoverSkills() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
         ) { _ in
-            connection = readSettingsConnection(keeping: connection)
+            refreshSettingsConnection()
         }
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
         ) { _ in
-            connection = readSettingsConnection(keeping: connection)
+            refreshSettingsConnection()
         }
+    }
+
+    private func refreshSettingsConnection() {
+        connection = readSettingsConnection(keeping: connection)
+        skillsLookup &+= 1
+    }
+
+    private func discoverSkills() async {
+        let lookup = skillsLookup
+        guard case .connected(let token, let client) = connection else {
+            skillsToken = nil
+            if selection == .skills { selection = .devices }
+            return
+        }
+        let info = try? await client.serverInfo()
+        guard !Task.isCancelled, lookup == skillsLookup else { return }
+        let enabled = info.map {
+            compatibility(server: $0, client: .current) == .ok && $0.supportsSkills
+        } == true
+        skillsToken = enabled ? token : nil
+        if !enabled && selection == .skills { selection = .devices }
     }
 
     private func sidebarRow(_ pane: MacSettingsPane) -> some View {
@@ -112,6 +141,13 @@ struct MacSettingsView: View {
             .id(connection.token)
         case .dictation:
             dictationPane
+        case .skills:
+            if supportsSkills {
+                connected { client, token in
+                    SkillsSettingsView(client: client)
+                        .id(token)
+                }
+            }
         case .reports:
             MacReportsPane(center: reportCenter)
         case .quickAsk:
@@ -140,7 +176,7 @@ struct MacSettingsView: View {
                     icon: .alert, title: "Max isn’t running", failure: message,
                     action: MaxStateAction(
                         title: "Try again", isRunning: false,
-                        perform: { connection = readSettingsConnection(keeping: connection) }
+                        perform: refreshSettingsConnection
                     )
                 )
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
@@ -213,6 +249,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     case claude
     case about
     case dictation
+    case skills
     case engine
     case quickAsk
     case reports
@@ -223,7 +260,12 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
     /// The sections that mirror the iOS Settings list: one per catalog row,
     /// in the catalog's order, so the two apps' lists never drift apart.
     static var mirrored: [MacSettingsPane] {
-        SettingsCatalog.rows.compactMap { MacSettingsPane(rawValue: $0.id.lowercased()) }
+        mirrored(supportsSkills: false)
+    }
+
+    static func mirrored(supportsSkills: Bool) -> [MacSettingsPane] {
+        SettingsCatalog.groups(supportsSkills: supportsSkills).flatMap { $0 }
+            .compactMap { MacSettingsPane(rawValue: $0.id.lowercased()) }
     }
 
     /// The sections whose screens only the Mac has, after the mirrored ones.
@@ -234,6 +276,8 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .devices, .permissions, .appearance, .dictation, .about:
             SettingsCatalog.rows.first { $0.id == rawValue.capitalized }
+        case .skills:
+            SettingsCatalog.skillsItem
         case .engine, .quickAsk, .claude, .reports, .setup:
             nil
         }
@@ -254,7 +298,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return String(localized: "Reports")
         case .setup:
             return String(localized: "Setup")
-        case .devices, .permissions, .appearance, .dictation, .about:
+        case .devices, .permissions, .appearance, .dictation, .skills, .about:
             return rawValue.capitalized
         }
     }
@@ -272,7 +316,7 @@ enum MacSettingsPane: String, CaseIterable, Identifiable {
             return .zap
         case .reports:
             return .reportProblem
-        case .setup, .devices, .permissions, .appearance, .dictation, .about:
+        case .setup, .devices, .permissions, .appearance, .dictation, .skills, .about:
             return .listChecks
         }
     }

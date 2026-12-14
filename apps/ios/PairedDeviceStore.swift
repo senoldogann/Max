@@ -26,17 +26,18 @@ enum PairedDeviceStore {
         try store.load()
     }
 
-    /// Stores the pairing, replacing any earlier one.
-    static func save(_ credentials: PairedCredentials) throws {
-        try store.save(credentials)
+    /// Commits the exchange unless another pairing is already usable.
+    static func saveIfUnpaired(_ credentials: PairedCredentials) throws -> Bool {
+        try store.saveIfUnpaired(credentials)
     }
 
-    /// Removes every pairing item, after unpairing or a denied pairing.
-    /// The device-proof key goes with it: a re-pairing creates a fresh
-    /// key and enrolls that one, never the removed device's.
-    static func clear() throws {
-        DeviceProofKeyStore().deleteKey()
-        try store.clear()
+    /// Forget only the captured pairing, including its proof key. A
+    /// late rejection of an earlier token cannot touch a new pairing.
+    @discardableResult
+    static func clear(matching credentials: PairedCredentials) throws -> Bool {
+        try store.clear(matching: credentials) {
+            DeviceProofKeyStore().deleteKey()
+        }
     }
 
     private struct KeychainAdapter: PairedKeychainAdapter {

@@ -10,9 +10,11 @@ import pytest
 from maxd.agent.prompt import base_system_prompt, build_system_prompt
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.memory import MemoryTools
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFiles
 from maxd.memory.consolidation import COOLDOWN, MemoryConsolidation
 from maxd.memory.files import MemoryFile, MemorySnapshot
+from maxd.store.db import initialize_database
 from maxd.store.policy import Policy, PolicyStore
 from support.gates import FullAutoGate
 
@@ -30,8 +32,14 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
     async def scenario() -> str:
         files = MemoryFiles(tmp_path / "data", _templates(tmp_path))
         files.ensure_seeded()
-        registry = MemoryTools(files, FullAutoGate(), tmp_path / "backups").registry()
-        assert [spec.name for spec in registry.specs] == ["memory_write", "memory_append"]
+        registry = MemoryTools(
+            files, FullAutoGate(), tmp_path / "backups", tmp_path / "data" / "maxd.sqlite3"
+        ).registry()
+        assert [spec.name for spec in registry.specs] == [
+            "memory_write",
+            "memory_edit",
+            "memory_append",
+        ]
         # The run writes against the revision its own prompt showed it.
         read = files.read()
         assert f'<soul revision="{read.soul_revision}">' in build_system_prompt("Base.", read, "")
@@ -51,11 +59,11 @@ def test_memory_tools_feed_the_next_system_prompt(tmp_path: Path) -> None:
         )
         assert not appended.is_error
 
-        return build_system_prompt(base_system_prompt("claude-subscription"), files.read(), "")
+        return build_system_prompt(base_system_prompt(), files.read(), "")
 
     prompt = asyncio.run(scenario())
     assert "\nAnswer in verse.\n</soul revision=" in prompt
-    assert "- The owner likes tea." in prompt
+    assert "- The owner likes tea. _note-" in prompt
     assert "template soul" not in prompt
 
 
@@ -71,44 +79,41 @@ def test_memory_tool_writes_fsync_off_the_event_loop(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Each write syncs to disk, with its check and backup; a worker thread
-    does it, never the loop."""
-    replace = MemoryFiles.replace_if_current
-    append = MemoryFiles.append_memory
+    does it, never the loop. Task 543: both writes end in replace_locked."""
+    replace = MemoryFiles.replace_locked
     seen: list[tuple[str, bool]] = []
 
     def spy_replace(
         files: MemoryFiles,
         file: MemoryFile,
         content: str,
-        base_sha256: str,
-        keep: Callable[[bytes], None],
+        check: Callable[[], None] | None = None,
     ) -> MemorySnapshot:
-        seen.append(("write", _on_loop()))
-        return replace(files, file, content, base_sha256, keep)
+        seen.append((file, _on_loop()))
+        return replace(files, file, content, check)
 
-    def spy_append(files: MemoryFiles, text: str) -> MemorySnapshot:
-        seen.append(("append", _on_loop()))
-        return append(files, text)
-
-    monkeypatch.setattr(MemoryFiles, "replace_if_current", spy_replace)
-    monkeypatch.setattr(MemoryFiles, "append_memory", spy_append)
+    monkeypatch.setattr(MemoryFiles, "replace_locked", spy_replace)
 
     async def scenario() -> None:
         files = MemoryFiles(tmp_path / "data", _templates(tmp_path))
         files.ensure_seeded()
-        registry = MemoryTools(files, FullAutoGate(), tmp_path / "backups").registry()
+        registry = MemoryTools(
+            files, FullAutoGate(), tmp_path / "backups", tmp_path / "data" / "maxd.sqlite3"
+        ).registry()
         run = RunContext("fixture", "full_auto", None, "fixture-chat")
-        revision = files.snapshot("memory").revision
+        revision = files.snapshot("soul").revision
         written = await registry.call(
-            run, "memory_write", {"file": "memory", "revision": revision, "content": "# M"}
+            run, "memory_write", {"file": "soul", "revision": revision, "content": "Calm."}
         )
         appended = await registry.call(run, "memory_append", {"text": "Likes tea."})
         assert not written.is_error and not appended.is_error
-        # The backup copy was taken on that worker thread too.
-        assert len(list((tmp_path / "backups").glob("MEMORY-*.md"))) == 1
+        # The SOUL backup copy was taken on that worker thread too; an
+        # append add is not a backup-due write (task 543).
+        assert len(list((tmp_path / "backups").glob("SOUL-*.md"))) == 1
+        assert list((tmp_path / "backups").glob("MEMORY-*.md")) == []
 
     asyncio.run(scenario())
-    assert seen == [("write", False), ("append", False)]
+    assert seen == [("soul", False), ("memory", False)]
 
 
 class _UnreadablePolicyStore(PolicyStore):
@@ -140,9 +145,13 @@ def test_a_policy_read_failure_after_an_append_still_reports_success(tmp_path: P
             "a" * (MEMORY_BUDGET_BYTES + 100) + "\n", encoding="utf-8"
         )
         policy = _UnreadablePolicyStore(tmp_path / "data" / "max.db")
-        consolidation = MemoryConsolidation(tmp_path / "data", files, policy, COOLDOWN)
+        tools = MemoryTools(
+            files, FullAutoGate(), tmp_path / "backups", tmp_path / "data" / "maxd.sqlite3"
+        )
+        consolidation = MemoryConsolidation(
+            tmp_path / "data", files, policy, COOLDOWN, tools.writer
+        )
         consolidation.start_with(_never_launch, None, _never_refuses)
-        tools = MemoryTools(files, FullAutoGate(), tmp_path / "backups")
         tools.on_memory_change(consolidation.changed)
         appended = await tools.registry().call(
             RunContext("fixture", "full_auto", None, "fixture-chat"),
@@ -155,3 +164,102 @@ def test_a_policy_read_failure_after_an_append_still_reports_success(tmp_path: P
         assert text.count("- The owner likes tea.") == 1
 
     asyncio.run(scenario())
+
+
+_HOME_CITY = "# Memory\n\n## About you\n\n- Lives in Helsinki. _said · 2026-12-01 · home-city_\n"
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+
+
+def _keyed_setup(tmp_path: Path) -> tuple[MemoryFiles, ToolRegistry]:
+    files = MemoryFiles(tmp_path, _templates(tmp_path))
+    files.ensure_seeded()
+    _ = (tmp_path / "MEMORY.md").write_text(_HOME_CITY, encoding="utf-8")
+    initialize_database(tmp_path / "maxd.sqlite3")
+    tools = MemoryTools(files, FullAutoGate(), tmp_path / "backups", tmp_path / "maxd.sqlite3")
+    return files, tools.registry()
+
+
+def _owner_message(tmp_path: Path, text: str, created_at: str) -> None:
+    with sqlite3.connect(tmp_path / "maxd.sqlite3") as connection:
+        _ = connection.execute(
+            "INSERT OR IGNORE INTO conversations (id, title, created_at) VALUES (?, ?, ?)",
+            ("fixture-chat", "chat", created_at),
+        )
+        _ = connection.execute(
+            "INSERT INTO messages (id, conversation_id, role, text, created_at)"
+            " VALUES (?, ?, 'user', ?, ?)",
+            (f"m-{created_at}", "fixture-chat", text, created_at),
+        )
+
+
+def _edit(registry: ToolRegistry, ops: list[JsonObject], run: RunContext = _RUN) -> ToolResult:
+    return asyncio.run(registry.call(run, "memory_edit", {"ops": list(ops)}))  # type: ignore[arg-type]
+
+
+def test_no_owner_message_readd_of_forgotten_text_is_refused(tmp_path: Path) -> None:
+    """No stored owner message means evidence None, never a fabricated
+    now: a quote cannot lift the forget, same key or a different one."""
+    files, registry = _keyed_setup(tmp_path)
+    _owner_message(tmp_path, "bunu unut", "2026-12-14T10:00:00+00:00")
+    forgotten = _edit(registry, [{"kind": "remove", "key": "home-city", "reason": "forget"}])
+    assert not forgotten.is_error
+    no_owner = RunContext("no-owner", "full_auto", None, "no-owner-chat")
+    quoted: JsonObject = {
+        "kind": "add",
+        "section": "About you",
+        "key": "home-city",
+        "text": "Lives in Helsinki.",
+        "source": "said",
+        "quote": "I live in Helsinki",
+    }
+    result = _edit(registry, [quoted], run=no_owner)
+    assert result.is_error and "forgotten" in result.text
+    renamed = dict(quoted, key="city-home")
+    del renamed["quote"]
+    result = _edit(registry, [renamed], run=no_owner)
+    assert result.is_error and "forgotten" in result.text
+    assert "Helsinki" not in files.read().memory
+
+
+def test_no_owner_message_ordinary_add_still_proceeds(tmp_path: Path) -> None:
+    files, registry = _keyed_setup(tmp_path)
+    no_owner = RunContext("no-owner", "full_auto", None, "no-owner-chat")
+    added = _edit(
+        registry,
+        [
+            {
+                "kind": "add",
+                "section": "Preferences",
+                "key": "tea",
+                "text": "Likes tea.",
+                "source": "said",
+            }
+        ],
+        run=no_owner,
+    )
+    assert not added.is_error, added.text
+    appended = asyncio.run(registry.call(no_owner, "memory_append", {"text": "Likes coffee."}))
+    assert not appended.is_error, appended.text
+    assert "Likes tea." in files.read().memory
+    assert "Likes coffee." in files.read().memory
+
+
+def test_memory_append_over_240_chars_refuses_by_name_and_points_to_memory_edit(
+    tmp_path: Path,
+) -> None:
+    files, registry = _keyed_setup(tmp_path)
+    result = asyncio.run(registry.call(_RUN, "memory_append", {"text": "x" * 241}))
+    assert result.is_error and "too_long" in result.text
+    assert "memory_edit" in result.text
+    assert files.read().memory == _HOME_CITY
+
+
+def test_memory_append_contact_and_send_triggers_refuse_by_name_and_point_to_memory_edit(
+    tmp_path: Path,
+) -> None:
+    files, registry = _keyed_setup(tmp_path)
+    for text in ("Email ayse@example.com for updates.", "Send to Ayse the weekly report."):
+        result = asyncio.run(registry.call(_RUN, "memory_append", {"text": text}))
+        assert result.is_error and "needs_quote" in result.text, text
+        assert "memory_edit" in result.text, text
+    assert files.read().memory == _HOME_CITY

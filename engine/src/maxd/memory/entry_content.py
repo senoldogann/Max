@@ -9,8 +9,10 @@ the trigger that needs one.
 """
 
 import re
+import string
 import unicodedata
 from datetime import date
+from hashlib import sha256
 
 #: Sections where an email or phone number may be kept with an owner quote.
 QUOTE_CONTACT_SECTIONS = frozenset({"People", "Preferences"})
@@ -104,14 +106,14 @@ _DATE_PATTERNS = (
 )
 
 
-def _fold(text: str) -> str:
+def fold(text: str) -> str:
     """Case-fold with Turkish dotted and dotless i kept apart, length kept."""
     return text.replace("I", "ı").replace("İ", "i").casefold()
 
 
 def _words(text: str) -> list[str]:
     """Word and digit tokens, folded; punctuation separates, so OTP:123456 splits."""
-    return re.findall(r"[^\W_]+", _fold(text))
+    return re.findall(r"[^\W_]+", fold(text))
 
 
 def _near(words: list[str], keywords: frozenset[str], matches: list[int]) -> bool:
@@ -182,7 +184,7 @@ def _secret(text: str) -> str | None:
         return "secret:iban"
     if _code_near_keyword(text):
         return "secret:code"
-    if _PASSWORD.search(_fold(text)):
+    if _PASSWORD.search(fold(text)):
         return "secret:password"
     if _long_token(text):
         return "secret:token"
@@ -210,7 +212,7 @@ def _passport(text: str) -> bool:
 def _full_dates(text: str) -> list[date]:
     found: list[date] = []
     for pattern in _DATE_PATTERNS:
-        for match in pattern.finditer(_fold(text)):
+        for match in pattern.finditer(fold(text)):
             parts = match.groups()
             try:
                 if parts[1] in _MONTHS:
@@ -227,7 +229,7 @@ def _full_dates(text: str) -> list[date]:
 
 
 def _looks_like_task(text: str, today: date) -> bool:
-    if not _TASK_WORD.search(_fold(text)):
+    if not _TASK_WORD.search(fold(text)):
         return False
     return any(day > today for day in _full_dates(text))
 
@@ -258,7 +260,7 @@ def quote_trigger(text: str, section: str) -> tuple[str, str] | None:
     if phone and 7 <= len(re.sub(r"\D", "", phone.group(0))) <= 15:
         return ("contact", phone.group(0))
     if section in QUOTE_VERB_SECTIONS:
-        verb = _SEND_VERB.search(_fold(text))
+        verb = _SEND_VERB.search(fold(text))
         if verb:
             return ("verb", verb.group(0))
     return None
@@ -266,7 +268,7 @@ def quote_trigger(text: str, section: str) -> tuple[str, str] | None:
 
 def quote_covers(trigger: str, quote: str) -> bool:
     """Whether ``quote`` contains ``trigger`` (digits compared for a phone)."""
-    if _fold(trigger) in _fold(quote):
+    if fold(trigger) in fold(quote):
         return True
     digits = re.sub(r"\D", "", trigger)
     return len(digits) >= 7 and digits in re.sub(r"\D", "", quote)
@@ -293,6 +295,53 @@ def content_refusal(text: str, section: str, today: date) -> str | None:
         return "invisible_char"
     if _url(text, section):
         return "url"
-    if section not in QUOTE_VERB_SECTIONS and _ADDRESSED.search(_fold(text)):
+    if section not in QUOTE_VERB_SECTIONS and _ADDRESSED.search(fold(text)):
         return "addressed_to_assistant"
     return None
+
+
+#: Trailing characters a re-spelled forgotten text may gain or lose.
+_TRAILING = (
+    string.punctuation + "\u00ab\u00bb\u201c\u201d\u2018\u2019\u201e\u2026\u2014\u2013\u00b7"
+)
+
+
+def _hash_form(text: str) -> str:
+    """The folded form :func:`text_hash` names: NFKC, the Turkish fold
+    with dotted and dotless i merged, whitespace collapsed, trailing
+    punctuation and spaces stripped."""
+    folded = " ".join(fold(unicodedata.normalize("NFKC", text)).replace("ı", "i").split())
+    while folded:
+        stripped = folded.rstrip().rstrip(_TRAILING)
+        if stripped == folded:
+            break
+        folded = stripped
+    return folded
+
+
+def text_hash(text: str) -> str:
+    """The tombstone's name for a forgotten text: SHA-256 of its folded form.
+
+    NFKC first (fullwidth digits and the like), then the Turkish fold,
+    whitespace collapsed, and trailing punctuation and spaces stripped,
+    so "Street!", "Street ." and "Street" spell the same as the text
+    that was forgotten. Abbreviations are not expanded: "St." is not
+    "Street". Dotted and dotless i merge here (unlike the content
+    rules): "İSTANBUL", "ISTANBUL" and "istanbul" name one text, so
+    neither spelling bypasses a tombstone. A real paraphrase still
+    passes: this names one text, not one fact.
+    """
+    return sha256(_hash_form(text).encode("utf-8")).hexdigest()
+
+
+def quote_carries(quote: str | None, text: str) -> bool:
+    """Whether an owner quote spells out ``text`` itself, folded as
+    :func:`text_hash` folds. Only such a quote may lift a forget: a
+    later, unrelated owner sentence must not bring the fact back. The
+    text must sit in the quote as a run of whole words."""
+    wanted = _hash_form(text)
+    if not (quote and wanted):
+        return False
+    # Whole words only: "has a catapult" does not carry "Has a cat."
+    # (task 543 review, round 3).
+    return re.search(rf"(?<!\w){re.escape(wanted)}(?!\w)", _hash_form(quote)) is not None

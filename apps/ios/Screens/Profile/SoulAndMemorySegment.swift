@@ -17,11 +17,18 @@ struct SoulAndMemorySegment: View {
     @State private var viewing: MemoryDocumentSession?
     @State private var renaming = false
     @State private var renameDraft = ""
+    /// A tapped soul_changed push asked for SOUL.md itself, so the shared
+    /// viewer opens once the reload lands (task 276).
+    private let opensSOULFile: Bool
+    /// One tap opens one viewer: a reload later, or a scene change, does not
+    /// open it again over what the owner is reading.
+    @State private var openedAnnouncedSOUL = false
 
-    init(client: MaxClient) {
+    init(client: MaxClient, opensSOULFile: Bool = false) {
         _identity = State(initialValue: MemoryDocumentSession(file: .identity, client: client))
         _soul = State(initialValue: MemoryDocumentSession(file: .soul, client: client))
         _memory = State(initialValue: MemoryDocumentSession(file: .memory, client: client))
+        self.opensSOULFile = opensSOULFile
     }
 
     /// The name IDENTITY.md carries, or the seeded name while it loads
@@ -58,7 +65,10 @@ struct SoulAndMemorySegment: View {
         }
         .scrollIndicators(.hidden)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .task { await loadAll() }
+        .task {
+            await loadAll()
+            openAnnouncedSOUL()
+        }
         .alert(String(localized: "Rename"), isPresented: $renaming) {
             TextField(String(localized: "Name"), text: $renameDraft)
             Button(String(localized: "Cancel"), role: .cancel) {}
@@ -76,7 +86,19 @@ struct SoulAndMemorySegment: View {
         .sheet(item: $viewing) { session in
             MemoryDocumentEditor(session: session) { viewing = nil }
                 .background(MaxTheme.ColorToken.background.color)
+                .accessibilityIdentifier("memory-viewer-\(session.file.rawValue)")
         }
+    }
+
+    /// Opens SOUL.md in the shared viewer for a tap, once: the change the push
+    /// announced is the file the run left, and the viewer is the one place it
+    /// shows (the rules ask for no second diff view). A load that failed opens
+    /// nothing, so the failure under the cards stays readable.
+    private func openAnnouncedSOUL() {
+        guard opensSOULFile, !openedAnnouncedSOUL, soul.document != nil else { return }
+        openedAnnouncedSOUL = true
+        guard !soul.editing else { return }
+        viewing = soul
     }
 
     private func loadAll() async {

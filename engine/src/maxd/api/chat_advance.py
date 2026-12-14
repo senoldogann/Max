@@ -165,8 +165,9 @@ class ChatAdvances:
         chat again once it ends the row, so a message sent inside the
         retry window runs after that advance ends any waiting message
         stop everything held, instead of sitting behind a retry that
-        ends the row and stops. Only an owner message releases; a
-        scheduled run and the resume retry never call this.
+        ends the row and stops. Only an owner action releases (a
+        message, or a manual resume, task 333); a scheduled run and
+        the queue resume retry never call this.
         """
         for run_id, (chat, handle, _advance) in list(self._end_pending.items()):
             if chat == conversation_id:
