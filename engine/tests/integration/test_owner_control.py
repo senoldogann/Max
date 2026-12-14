@@ -11,7 +11,7 @@ import re
 import socket
 import threading
 import time
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -109,14 +109,16 @@ class _Driver:
         self.applied.append("focus")
         return app
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         self.applied.append("open")
         return app
 
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         return PreparedControl(
             ActionIdentity("test.editor", "AXButton", "Save", ()),
             lambda: self.applied.append(step.action),

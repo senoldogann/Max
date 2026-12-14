@@ -91,6 +91,17 @@ def refused_app(bundle_id: str | None) -> bool:
     return bundle_id is not None and bundle_id.casefold() in _REFUSED_FOLDED
 
 
+def refused_app_message(bundle_id: str) -> str:
+    """The hard refusal for a refused app, for an open as well as a click or type.
+
+    One text for the driver and the approval gate's hard deny (task 323).
+    """
+    return (
+        f"{bundle_id} is a refused app and cannot be controlled. "
+        "Do not retry this or an equivalent action."
+    )
+
+
 def input_refused(bundle_id: str | None, document: object, home: Path, data_dir: Path) -> bool:
     """Whether native input into this app showing this document is refused.
 

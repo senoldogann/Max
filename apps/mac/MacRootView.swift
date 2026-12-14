@@ -77,6 +77,7 @@ struct MacRootView: View {
             }
         }
         .modifier(MacScreenDiagnostics(selection: selection))
+        .maxDeepLinkHandler(handleDeepLink)
         .modifier(MacReportHooks(center: reportCenter, connection: connection, selection: selection))
         .onChange(of: approvalNotifier.openRequestCount) { _, _ in
             _ = approvalNotifier.consumeOpenRequest()

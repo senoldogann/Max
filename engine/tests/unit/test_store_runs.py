@@ -4,6 +4,7 @@ from pathlib import Path
 
 from maxd.providers.base import Done, Error, TextDelta
 from maxd.store import ConversationStore, RunStore
+from support.run_store import finish_run
 
 
 def test_conversation_and_message_round_trip(tmp_path: Path) -> None:
@@ -28,23 +29,20 @@ def test_run_events_are_monotonic_and_resumable(tmp_path: Path) -> None:
     runs = RunStore(tmp_path / "maxd.sqlite3")
     run = runs.create_run(conversation.id)
 
-    first = runs.append_event(run.id, TextDelta(text="Hello"))
-    second = runs.append_event(run.id, TextDelta(text=" world"))
-    third = runs.append_event(run.id, Done())
-    assert first < second < third
+    runs.append_event(run.id, TextDelta(text="Hello"))
+    runs.append_event(run.id, TextDelta(text=" world"))
+    finish_run(runs, run.id, Done())
 
-    assert [event.id for event in runs.list_events(run.id, 0)] == [
-        first,
-        second,
-        third,
-    ]
+    events = runs.list_events(run.id, 0)
+    assert [event.type for event in events] == ["text_delta", "text_delta", "done"]
+    first, second, third = (event.id for event in events)
+    assert first < second < third
     resumed = runs.list_events(run.id, second)
     assert [event.id for event in resumed] == [third]
     assert resumed[0].data == {"type": "done"}
     assert runs.read_event(first) == TextDelta(text="Hello")
     assert runs.read_event(999999) is None
 
-    runs.finish_run(run.id, "done")
     finished = runs.get_run(run.id)
     assert finished is not None
     assert finished.status == "done"

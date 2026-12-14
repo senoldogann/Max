@@ -19,12 +19,20 @@ let outboxLogger = Logger(
 /// the API versions differ, because the engine would refuse the call
 /// for a reason that says nothing about the report.
 ///
+/// An entry's files are removed in one order with the report file as
+/// the commit point: state, report, then screenshot. A removal that
+/// fails stops the delete where it is, so the entry stays whole and
+/// replays to a 200 until the report file is gone; after that the next
+/// pass sweeps what is left, as it does a screenshot a crashed write
+/// left behind.
+///
 /// The roots flush on launch and when the root connection becomes
 /// usable. A retry that is backing off also schedules its own next
 /// flush, so a report written while maxd was down still leaves once
 /// maxd is back, without waiting for the next launch.
 public actor ReportOutbox {
     let directory: URL
+    let remover: any OutboxFileRemover
     private var isFlushing = false
     private var pendingFlush: PendingFlush?
     private var scheduledRetry: Task<Void, Never>?
@@ -36,6 +44,12 @@ public actor ReportOutbox {
 
     public init(directory: URL) {
         self.directory = directory
+        remover = DiskFileRemover()
+    }
+
+    init(directory: URL, remover: any OutboxFileRemover) {
+        self.directory = directory
+        self.remover = remover
     }
 
     /// The outbox in Application Support (see `directory(inApplicationSupport:)`),
@@ -141,6 +155,7 @@ public actor ReportOutbox {
     // MARK: - One flush pass
 
     private func flushPass(client: MaxClient, now: Date) async {
+        sweepLeftovers()
         for entry in loadEntries() {
             guard let report = entry.report, isDue(entry, now: now) else {
                 continue
@@ -257,7 +272,7 @@ public actor ReportOutbox {
             // Clear the handle first: `flush` cancels the scheduled
             // retry, and it must not cancel this task itself, or the
             // request it makes would be cancelled with it.
-            await self.clearScheduledRetry()
+            self.clearScheduledRetry()
             guard !Task.isCancelled else { return }
             _ = await self.flush(client: client, versionsMatch: true, now: .now)
         }
