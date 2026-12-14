@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 
 from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
@@ -18,6 +19,7 @@ from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.desktop.protected import SYSTEM_REFUSED_BUNDLE_IDS
 from maxd.desktop.service import MAX_BUNDLE_IDS
 from maxd.diagnostics.current import set_sink, utc_now
 from maxd.diagnostics.sink import SINK_FILE_NAME, DiagnosticsSink
@@ -131,15 +133,21 @@ def test_a_card_that_expires_writes_expired_twice(tmp_path: Path) -> None:
     assert line["reason"] == "expired"
 
 
-def test_a_hard_deny_writes_its_reason(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "bundle_id", [MAX_BUNDLE_IDS[0], sorted(SYSTEM_REFUSED_BUNDLE_IDS)[0]], ids=["max", "refused"]
+)
+def test_a_hard_deny_writes_its_reason(tmp_path: Path, bundle_id: str) -> None:
+    """Max itself and a refused app (review of task 323, finding 3)."""
     log_dir = tmp_path / "logs"
     set_sink(DiagnosticsSink(log_dir, utc_now))
     try:
         fixture = PolicyFixture(tmp_path, 3)
         run = fixture.run("full_auto")
-        own_app = ToolTarget("", "click", app_bundle_id=MAX_BUNDLE_IDS[0])
+        target = ToolTarget("", "click", app_bundle_id=bundle_id)
 
-        assert not asyncio.run(fixture.gate.check(run, "desktop_act", own_app)).allowed
+        decision = asyncio.run(fixture.gate.check(run, "desktop_act", target))
+        assert not decision.allowed
+        assert "cannot be opened" not in decision.reason
     finally:
         set_sink(None)
     [line] = _lines(log_dir, "gate_decision")

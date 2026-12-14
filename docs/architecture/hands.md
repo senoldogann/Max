@@ -183,12 +183,14 @@ never in a batch, and the owner's front app comes back after it.
 
 **Resolve first.** The selector is a bundle ID or an app name; both resolve to one installed app bundle
 before anything launches, because Launch Services resolves case-insensitively and by name, so the raw
-string must not be what the refusals run on. A bundle ID resolves through
+string must not be what the refusals run on. A selector shaped like a bundle ID that no app has is tried
+as a name (`draw.io`). A bundle ID resolves through
 `NSWorkspace.URLsForApplicationsWithBundleIdentifier_` (every installed copy), a name through a scan of
 the allowed folders with `fullPathForApplication_` for a localized name. The bundle's real
 `CFBundleIdentifier` and type come from its Info.plist. Only regular apps (not background agents or
-UI-element helpers) in `/Applications`, `/System/Applications` or `~/Applications` may open (Finder alone at
-its exact `/System/Library/CoreServices/Finder.app` path); a copy elsewhere (a DerivedData debug build, say) is refused with where it
+UI-element helpers) in `/Applications`, `/System/Applications`, `~/Applications` or the Cryptex app folder
+(where macOS 26 keeps Safari; `/Applications/Safari.app` is a symlink into it) may open (Finder alone at
+its exact `/System/Library/CoreServices/Finder.app` path). A bundle counts as where its path resolves to; a copy elsewhere (a DerivedData debug build, say) is refused with where it
 was found, and a name matching several apps lists their bundle IDs. Every refusal — Max itself, the
 password managers, the screen saver and the other system agents — and the permission gate run on the
 resolved ID, case-folded, before the launch.
@@ -197,9 +199,13 @@ resolved ID, case-folded, before the launch.
 activation; the owner's front app is recorded before launching and given back on every failure after
 the launch started. The running list comes from `lsappinfo`, because NSWorkspace goes stale without a
 run loop. One `lsappinfo` call times out at about 5 s, one `open` at about 10 s, and a launched app
-that disappears fails at a liveness check instead of the settle deadline.
+that disappears fails at a liveness check instead of the settle deadline. The waits poll on the single
+desktop worker thread, never the event loop, and read the run's live check between polls: a Stop frees the
+worker at the next poll (at most one `open` or `lsappinfo` call later), not after every attempt and settle
+wait.
 
-**Activate.** `AXFrontmost` plus `AXRaise` on the main window, verified by the frontmost pid. If that fails, Max opens
+**Activate.** `AXFrontmost` plus `AXRaise` on the main window, verified by the frontmost pid; an app with no
+on-screen window (Finder with none open) counts by `AXFrontmost` alone. If that fails, Max opens
 the app's exact bundle path again through Launch Services, only while its pid is still running: an app
 that quit meanwhile is never relaunched, and a restore never relaunches the owner's previous app.
 
