@@ -27,6 +27,9 @@ class NoDesktop:
     def identify(self, app: str | None) -> str:
         raise AssertionError("desktop not used")
 
+    def window_key(self, app: str | None) -> int | None:
+        raise AssertionError("desktop not used")
+
     def read(self, app: str | None) -> Snapshot:
         raise AssertionError("desktop not used")
 
@@ -36,14 +39,21 @@ class NoDesktop:
     def focus(self, app: str) -> str:
         raise AssertionError("desktop not used")
 
-    def open(self, app: str) -> str:
+    def open(self, app: str, live: Callable[[], bool]) -> str:
         raise AssertionError("desktop not used")
 
     def restore_focus(self) -> str | None:
         return None
 
-    def prepare(self, snapshot: Snapshot, key: int, step: Step) -> PreparedControl:
+    def prepare(
+        self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
         raise AssertionError("desktop not used")
+
+    def prepare_app(
+        self, snapshot: Snapshot, step: Step, live: Callable[[], bool]
+    ) -> PreparedControl:
+        raise AssertionError("no menu or key_combo step in this test")
 
 
 def notes_file(tmp_path: Path) -> Path:

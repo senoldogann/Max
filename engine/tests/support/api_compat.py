@@ -20,7 +20,15 @@ here): a changed meaning with the same type (``timed_out`` gaining
 chat/tidy/text-job timeouts), the live socket (``/v1/live`` is not
 in openapi.json; task 391), error statuses and codes (401, 403
 ``needs_device_proof``/``needs_device_key``, 426, ``X-Max-API``),
-and omitted versus null.
+and omitted versus null. A route added is compatible for both pairs
+by the project's rule that an app reaches a new route only when
+``GET /v1/version`` lists its feature; the gate cannot read the app's
+gating. A value added to a request enum (a parameter or a request
+body field) is likewise compatible for both pairs: an older app
+only sends values that already existed, and a newer app sends the
+new value only where the engine serves it; removing a request
+value still breaks the old app, and response values keep their
+open-fields rule.
 
 An untagged union becoming a discriminated one is visible but
 over-strict: it reports unclassified until a rule exists. Only
@@ -71,7 +79,14 @@ def classify(
             if method not in head_ops:
                 differences += _r.both("breaking", "compatible", f"{route}: route removed")
             elif method not in base_ops:
-                differences += _r.both("compatible", "breaking", f"{route}: route added")
+                # An app reaches a new route only when `GET /v1/version`
+                # lists its feature in `features`, so an engine without the
+                # route never sees the call and both pairs still work. The
+                # classifier cannot read that gating, so this rule is the
+                # project's: a route added to the schema is compatible, and
+                # every such route is behind a listed feature (see
+                # docs/architecture/engine-api.md, Versions).
+                differences += _r.both("compatible", "compatible", f"{route}: route added")
             else:
                 differences += _operation(
                     context, route, _s.obj(base_ops[method]), _s.obj(head_ops[method])

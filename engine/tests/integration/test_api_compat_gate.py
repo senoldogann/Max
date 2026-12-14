@@ -178,6 +178,21 @@ def test_a_planted_removed_route_method_fails() -> None:
     assert any("GET /v1/activity: route removed" in failure for failure in red), red
 
 
+def test_a_planted_added_route_is_compatible_on_both_pairs() -> None:
+    """Task 453, the lead's rule: a route an app reaches only when
+    ``GET /v1/version`` lists its feature is compatible, so adding one
+    needs no API version bump. The gate cannot read the app's gating;
+    this test pins the rule where a reader looks for it."""
+    baseline, baseline_api, head = _planted()
+    _obj(head["paths"])["/v1/planted"] = {"post": {"responses": {}}}
+    differences = classify(baseline, head, frozenset())
+    added = [item for item in differences if item.detail.endswith("POST /v1/planted: route added")]
+    assert sorted(item.verdict for item in added) == ["compatible", "compatible"], [
+        item.line() for item in differences
+    ]
+    assert _gate_failures(baseline, baseline_api, head, frozenset()) == []
+
+
 def test_a_planted_new_value_on_an_unlisted_response_field_fails() -> None:
     """ConversationOut.origin is not in the open-fields list, so a new
     value breaks the baseline app, which decodes it as a closed enum."""

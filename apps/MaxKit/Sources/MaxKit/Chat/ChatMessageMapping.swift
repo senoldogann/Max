@@ -75,6 +75,12 @@ public func chatMessage(from message: MessageOut, locale: Locale) throws -> Chat
     return mapped
 }
 
+/// The engine's id for a chat message: its 32 hex digits, no dashes. A queued
+/// message's own id is the id maxd stored it under, so the round trip holds.
+public func engineMessageID(_ id: UUID) -> String {
+    id.uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+}
+
 func uuid(fromHex hex: String) throws -> UUID {
     let characters = Array(hex)
     guard characters.count == 32 else { throw ChatMappingError.invalidID(hex) }

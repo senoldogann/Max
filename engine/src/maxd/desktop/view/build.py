@@ -8,6 +8,7 @@ emit no line of their own but their children keep the parent's indent.
 """
 
 from dataclasses import dataclass
+from hashlib import blake2b
 from types import MappingProxyType
 
 from maxd.desktop.view.nodes import (
@@ -18,6 +19,7 @@ from maxd.desktop.view.nodes import (
     ViewLimits,
     ViewNode,
 )
+from maxd.desktop.view.scopes import CONTAINER_ROLES, ScopeSurvey
 
 _TEXT_ROLES: frozenset[str] = frozenset(
     {
@@ -60,8 +62,6 @@ _PRUNED_ROLES: frozenset[str] = frozenset(
 _FREE_ROLES: frozenset[str] = frozenset(
     {"AXMenu", "AXMenuItem", "AXPopover", "AXSheet", "AXDrawer"}
 )
-_VALUE_CLIP: int = 80
-_STATIC_TEXT_CLIP: int = 120
 _LARGE_TEXT_CHARS: int = 4000
 _INVISIBLE: dict[int, None] = {
     code: None
@@ -97,6 +97,8 @@ class _Pending:
     depth: int
     indent: int
     strict: bool
+    parent: int | None
+    scope: int | None
 
 
 def clean(text: str) -> str:
@@ -121,9 +123,11 @@ def _toggle_value(node: AxNode) -> str:
 
 
 def value_of(node: AxNode) -> str:
-    """The value the model reads, by role: a toggle's state word, a number, a field's text
-    clipped, a menu item's mark and shortcut as the adapter composed them. A secure field's
-    value is never read into a view, and a huge text area is counted, not carried."""
+    """The value the model reads, by role: a toggle's state word, a number, a field's text,
+    a menu item's mark and shortcut as the adapter composed them. The text is carried whole:
+    rendering clips it for display, and a diff compares it unclipped, so typing at the end
+    of a long field is a change. A secure field's value is never read into a view, and a
+    huge text value is counted, not carried, whatever text role holds it."""
     if node.secure():
         return ""
     if node.role in _TOGGLE_NAMES:
@@ -134,10 +138,20 @@ def value_of(node: AxNode) -> str:
         return clean(node.value) if isinstance(node.value, str) else ""
     if node.role not in _TEXT_ROLES or not isinstance(node.value, str):
         return ""
-    if node.role == "AXTextArea" and len(node.value) > _LARGE_TEXT_CHARS:
+    if len(node.value) > _LARGE_TEXT_CHARS:
         return f"<{len(node.value)} chars>"
-    clip: int = _STATIC_TEXT_CLIP if node.role == "AXStaticText" else _VALUE_CLIP
-    return clean(node.value)[:clip]
+    return clean(node.value)
+
+
+def _scope_value(node: AxNode, value: str) -> str | bytes:
+    # The native adapter omits both secure-field and protected-dialog values.
+    if node.secure() or node.subrole == "AXSystemDialog":
+        return ""
+    raw = node.value
+    if node.role in _TEXT_ROLES and isinstance(raw, str) and len(raw) > _LARGE_TEXT_CHARS:
+        # Keep the display count-only, but detect edits even when the length is unchanged.
+        return blake2b(raw.encode("utf-8", errors="surrogatepass"), digest_size=16).digest()
+    return value
 
 
 def _emits(node: AxNode, label: str, value: str) -> bool:
@@ -158,6 +172,22 @@ def _outside(node: AxNode, strict: bool, limits: ViewLimits) -> bool:
     return limits.clip is not None and not node.frame.intersects(limits.clip)
 
 
+def _view_node(node: AxNode, ref: int, indent: int, label: str, value: str) -> ViewNode:
+    return ViewNode(
+        ref=ref,
+        key=node.key,
+        role=node.role or "AXUnknown",
+        subrole=node.subrole,
+        label=label,
+        value="" if value == label else value,
+        frame=node.frame,
+        enabled=node.enabled,
+        focused=node.focused,
+        indent=indent,
+        actions=node.actions,
+    )
+
+
 def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[DesktopView, RefTable]:
     """Walk ``root`` in reading order under ``limits``; return the view and the ref table.
 
@@ -170,22 +200,36 @@ def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[Deskto
     (``truncated``) and does not descend past ``max_depth``.
     """
     nodes: list[ViewNode] = []
-    seen: set[int] = set()
+    seen: dict[int, int | None] = {}
+    survey = ScopeSurvey()
     truncated: bool = False
     by_key: dict[int, int] = dict(refs.by_key)
     next_ref: int = refs.next_ref
-    stack: list[_Pending] = [_Pending(root, 0, 0, True)]
+    stack: list[_Pending] = [_Pending(root, 0, 0, True, None, None)]
     while stack:
         if len(nodes) >= limits.max_nodes:
             truncated = True
             break
         pending: _Pending = stack.pop()
         node: AxNode = pending.node
-        if node.key in seen or _outside(node, pending.strict, limits):
+        if node.key in seen:
+            survey.incomplete(seen[node.key])
+            survey.incomplete(pending.scope)
             continue
-        seen.add(node.key)
+        if _outside(node, pending.strict, limits):
+            continue
         label: str = label_of(node)
         value: str = value_of(node)
+        scope = survey.observe(
+            node,
+            pending.parent,
+            pending.scope,
+            label,
+            _scope_value(node, value)
+            if pending.scope is not None or node.role in CONTAINER_ROLES
+            else value,
+        )
+        seen[node.key] = scope
         indent: int = pending.indent
         if _emits(node, label, value):
             ref: int | None = by_key.get(node.key)
@@ -193,27 +237,16 @@ def build_view(root: AxNode, limits: ViewLimits, refs: RefTable) -> tuple[Deskto
                 ref = next_ref
                 by_key[node.key] = ref
                 next_ref += 1
-            nodes.append(
-                ViewNode(
-                    ref=ref,
-                    key=node.key,
-                    role=node.role or "AXUnknown",
-                    subrole=node.subrole,
-                    label=label,
-                    value="" if value == label else value,
-                    frame=node.frame,
-                    enabled=node.enabled,
-                    focused=node.focused,
-                    indent=indent,
-                    actions=node.actions,
-                )
-            )
+            survey.observe_ref(ref, scope)
+            nodes.append(_view_node(node, ref, indent, label, value))
             indent += 1
         if pending.depth < limits.max_depth:
             strict: bool = pending.strict and node.role not in _FREE_ROLES
             stack.extend(
-                _Pending(child, pending.depth + 1, indent, strict)
+                _Pending(child, pending.depth + 1, indent, strict, node.key, scope)
                 for child in reversed(node.children)
             )
-    view = DesktopView(nodes=tuple(nodes), truncated=truncated, limits=limits)
+        elif node.children:
+            survey.incomplete(scope)
+    view = DesktopView(tuple(nodes), truncated, limits, survey.finish())
     return view, RefTable(by_key=MappingProxyType(by_key), next_ref=next_ref)
