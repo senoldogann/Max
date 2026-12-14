@@ -75,7 +75,7 @@ def _validate_url(url: str) -> bool:
         return False
 
 
-def _result(text: str) -> ToolResult:
+def text_result(text: str) -> ToolResult:
     initial = text.split("\n<", 1)[0]
     return ToolResult(text, text.startswith("error [") or ": error [" in initial)
 
@@ -91,7 +91,7 @@ def _text_read(
     read: Callable[[BrowserView, ApprovedRead], Awaitable[str]],
 ) -> Callable[[BrowserView, ApprovedRead], Awaitable[ToolResult]]:
     async def result(view: BrowserView, approved: ApprovedRead) -> ToolResult:
-        return _result(await read(view, approved))
+        return text_result(await read(view, approved))
 
     return result
 
@@ -187,7 +187,7 @@ class BrowserTools:
                 await self._browser.session()
                 if denied := await refusal_off_loop(decision, "Max did not allow navigation."):
                     return ToolResult(denied, True)
-                return _result(await view.navigate(url))
+                return text_result(await view.navigate(url))
             except PlaywrightError as error:
                 reason = log_browser_failure("browser_navigate", error)
                 return ToolResult(
@@ -281,7 +281,7 @@ class BrowserTools:
             async with self._browser.actions(run.run_id):
                 if view.epoch != planned.epoch:
                     return changed()
-                return _result(
+                return text_result(
                     await view.act_checked(
                         steps, planned.identities, [item.live for item in decisions], commits
                     )

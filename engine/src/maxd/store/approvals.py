@@ -94,7 +94,7 @@ class ApprovalStore:
             # Either mode may ask now: an explicit Ask applies in Full
             # Auto too, so only a running run is required.
             live = db.execute(
-                "SELECT 1 FROM runs WHERE id=? AND status='running'",
+                "SELECT conversation_id FROM runs WHERE id=? AND status='running'",
                 (request.run_id,),
             ).fetchone()
             if live is None:
@@ -166,6 +166,7 @@ class ApprovalStore:
             None,
             None,
             categories=categories,
+            conversation_id=str(live[0]),
             title_key=request.title_key,
             title_args=request.title_args,
             icon=request.icon,

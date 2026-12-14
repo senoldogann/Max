@@ -47,20 +47,23 @@ def test_rename_replaces_the_title_kind_even_when_the_english_text_matches(
     settings = Settings(data_dir=tmp_path)
     app = create_app(settings, None)
     store = ConversationStore(settings.database_path)
-    chat = store.create_engine_conversation("Tidy up memory", "memory_tidy")
+    chat = store.engine_conversation("Tidy up memory", "memory_tidy")
     store.add_message(chat.id, "user", "Tidy up memory")
     token = DeviceTokenStore(settings.database_path).create_device_token("local")
     with cast(
         httpx.Client,
         TestClient(app, headers={"X-Max-API": "3", "Authorization": f"Bearer {token}"}),
     ) as client:
-        before = client.get("/v1/conversations").json()[0]
+        # An engine conversation is out of the chat list (task 565); it
+        # still reads and renames by id, as its Activity row opens it.
+        assert client.get("/v1/conversations").json() == []
+        before = client.get(f"/v1/conversations/{chat.id}").json()
         assert before["title_kind"] == "memory_tidy"
         assert before["display_title"] == "Tidy up memory"
         changed = client.patch(f"/v1/conversations/{chat.id}", json={"title": "Tidy up memory"})
         assert changed.status_code == 200 and changed.json()["title_kind"] == "literal"
         assert changed.json()["title"] == "Tidy up memory"
-        assert client.get("/v1/conversations").json()[0]["title_kind"] == "literal"
+        assert client.get(f"/v1/conversations/{chat.id}").json()["title_kind"] == "literal"
 
 
 def test_provider_mismatch_is_structured_in_activity_and_sse(tmp_path: Path) -> None:
@@ -112,7 +115,7 @@ def test_only_the_original_engine_messages_get_copy_hints(tmp_path: Path) -> Non
     app = create_app(settings, None)
     store = ConversationStore(settings.database_path)
     literal = store.create_conversation("Generate ideas")
-    ideas = store.create_engine_conversation("Generate ideas", "ideas")
+    ideas = store.engine_conversation("Generate ideas", "ideas")
     for chat in (literal, ideas):
         _ = store.add_message(chat.id, "user", "Generate ideas")
         _ = store.add_message(chat.id, "assistant", "Ideas are ready to review.")

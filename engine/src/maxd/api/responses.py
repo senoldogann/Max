@@ -80,6 +80,14 @@ class MessageOut(BaseModel):
     #: bytes it reads today.
     items_schema: int | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[MessageItem] | None = Field(default=None, exclude_if=lambda value: value is None)
+    #: ``scheduled_event`` on a scheduled run's user turn in its home
+    #: chat (task 566), omitted on every other message, so an old app
+    #: reads the same bytes. An open field gated by the
+    #: ``schedule_home_chat`` version feature, like
+    #: ``ScheduleOut.conversation_id``.
+    kind: Literal["scheduled_event"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class CreatedRun(BaseModel):

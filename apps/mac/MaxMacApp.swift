@@ -11,9 +11,12 @@ struct MaxMacApp: App {
     /// Shared so "Show live view" in the menu bar opens the main window's inspector.
     @State private var showInspector = false
     @State private var inspectorPanel: InspectorPanel = .live
-    @State private var menuSession = MenuBarSession()
-    /// Owned by the app and started with it, so approval polling runs while
-    /// Max runs, whichever window is open; the root view hears its clicks.
+    /// Owned by the app and started with it, so the menu bar glyph, the Dock
+    /// badge and the news about work that ends follow maxd whichever window is
+    /// open, and with none open at all.
+    @State private var statusPoller: MaxStatusPoller
+    /// Owned by the app and fed by the status poller, so approval polling runs
+    /// while Max runs, whichever window is open; the root view hears its clicks.
     @State private var approvalNotifier: ApprovalNotifier
     /// Shared so Settings can reopen the welcome window with the same state.
     @State private var onboardingSession = OnboardingSession()
@@ -42,7 +45,11 @@ struct MaxMacApp: App {
         _appearance = State(initialValue: appearance)
         MacAppearance.apply(appearance.settings.mode)
         let approvalNotifier = ApprovalNotifier()
-        approvalNotifier.start()
+        let statusPoller = MaxStatusPoller(
+            approvals: approvalNotifier, finishedRuns: RunNotifier()
+        )
+        statusPoller.start()
+        _statusPoller = State(initialValue: statusPoller)
         _approvalNotifier = State(initialValue: approvalNotifier)
         let pairingNotifier = PairingNotifier()
         pairingNotifier.start()
@@ -132,7 +139,7 @@ struct MaxMacApp: App {
 
         MenuBarExtra {
             MaxMenuBar(
-                session: menuSession,
+                session: statusPoller,
                 agent: agentRegistration,
                 engineInstall: engineInstall,
                 reportCenter: reportCenter,
@@ -142,8 +149,8 @@ struct MaxMacApp: App {
             .appearanceSettings(appearance)
             .macAppearance(appearance.settings.mode)
         } label: {
-            Image(nsImage: menuSession.status.icon.templateImage(size: 16))
-                .accessibilityLabel(menuSession.status.title)
+            Image(nsImage: statusPoller.status.icon.templateImage(size: 16))
+                .accessibilityLabel(statusPoller.status.title)
                 .accessibilityIdentifier("menu-bar-extra")
         }
         .menuBarExtraStyle(.window)

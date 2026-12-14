@@ -26,6 +26,7 @@ from maxd.schedules.models import ScheduleSpec
 from maxd.settings import Settings
 from maxd.store import MIGRATIONS, ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.approvals import ApprovalStore
+from maxd.store.chat_queue import claim_next_chat_message
 from maxd.store.device_proof import canonical_proof_bytes, encode_base64url
 from maxd.store.goals import ScheduleStore
 from maxd.store.policy import PolicyStore
@@ -352,6 +353,9 @@ def test_listing_names_the_chat_or_scheduled_job(tmp_path: Path) -> None:
         MessageRun(None, schedule.prompt, schedule.provider, "ask_risky", DueSlot(schedule, at)),
     )
     assert scheduled_run is not None
+    # Stored queued in its home chat (task 566); claim it first.
+    claimed = claim_next_chat_message(settings.database_path, scheduled_run.conversation_id)
+    assert claimed is not None and claimed.id == scheduled_run.id
     scheduled_approval = approvals.open(
         ApprovalRequest(
             scheduled_run.id,
@@ -413,7 +417,7 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
         )
         assert record is not None
-        run = RunContext(record.id, record.approval_mode, None)
+        run = RunContext(record.id, record.approval_mode, None, record.conversation_id)
         store = ApprovalStore(settings.database_path)
         tokens = RunTokens()
         token = tokens.mint(run)

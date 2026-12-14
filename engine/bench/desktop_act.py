@@ -47,7 +47,7 @@ async def measure() -> int:
                 await service.look(None, None)
                 looks.append((perf_counter() - started) * 1000)
                 step = Step(action="press", ref=ref, key="right")
-                target = service.resolve(step)
+                target = service.resolve(step, None)
                 if target.app != _APP:
                     raise DesktopError("TextEdit is no longer frontmost.")
                 started = perf_counter()

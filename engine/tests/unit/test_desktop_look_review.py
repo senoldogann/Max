@@ -12,7 +12,7 @@ from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from unit.test_desktop_look import DenseDriver
 
-_RUN = RunContext("fixture", "full_auto", None)
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
 
 
 def _region_ref(text: str, label: str) -> str:
@@ -132,7 +132,7 @@ def test_expand_after_desktop_act_recovers_on_the_next_look() -> None:
             refresh = _region_ref(expanded.text, "Refresh")
             # An act with no look after it: the held snapshot is stale.
             step = Step(action="click", ref=refresh)
-            await service.apply(service.resolve(step), step)
+            await service.apply(service.resolve(step, _RUN.run_id), step)
             refused = await tools.call(_RUN, "desktop_look", {"expand": messages})
             assert refused.is_error
             # A fresh look makes the regions still present expandable again.
@@ -157,7 +157,7 @@ def test_expand_after_desktop_act_recovers_on_the_next_look() -> None:
 
 def test_desktop_act_succeeds_on_a_ref_carried_through_a_diff() -> None:
     """#319 review: missing behaviour test that a ref carried through a diff
-    (its row unchanged) is still actable."""
+    (its pane unchanged) is still actable."""
 
     async def scenario() -> None:
         driver = DenseDriver()
@@ -171,7 +171,7 @@ def test_desktop_act_succeeds_on_a_ref_carried_through_a_diff() -> None:
             refresh = _region_ref(expanded.text, "Refresh")
             driver.truncated = False  # a truncated view is never diffed
             await tools.call(_RUN, "desktop_look", {})
-            driver.status = "Inbox (3)"
+            driver.first_message = "A different sender"
             diff = await tools.call(_RUN, "desktop_look", {})
             assert "# changed since your previous look" in diff.text
             assert f"[{refresh}]" not in diff.text
