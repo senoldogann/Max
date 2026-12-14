@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
+from maxd.agent.firing_frames import SCHEDULED_FIRING_FRAME
 from maxd.api import app as app_factory
 from maxd.api import create_app
 from maxd.api.go_run import GO_CHAT_PROMPT

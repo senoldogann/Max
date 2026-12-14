@@ -23,14 +23,8 @@ that way rather than by driving a real run for each one.
 
 from dataclasses import dataclass
 
-
-@dataclass(frozen=True)
-class Route:
-    name: str
-    method: str
-    template: str
-    swift_type: str
-    kind: str
+from decode_fixture_route import SKILL_ROUTES
+from decode_fixture_route import Route as Route
 
 
 def _route(name: str, method: str, template: str, swift_type: str, kind: str) -> Route:
@@ -101,6 +95,7 @@ ROUTES: tuple[Route, ...] = (
         "CreatedRun",
         "json",
     ),
+    *SKILL_ROUTES,
     _route("approvals", "GET", "/v1/approvals", "[Approval]", "json"),
     _route("approval-decision", "POST", "/v1/approvals/{approval_id}/decision", "Approval", "json"),
     _route("goals", "GET", "/v1/goals", "[Goal]", "json"),
@@ -187,6 +182,13 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
         "no MaxKit call site sets a schedule's model yet"
+    ),
+    ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
+    ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
+        "no MaxKit call site rotates a hook secret yet"
+    ),
+    ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
+        "no MaxKit call site removes a hook secret yet"
     ),
 }
 

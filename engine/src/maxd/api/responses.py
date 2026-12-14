@@ -16,7 +16,7 @@ from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
 from maxd.providers.base import ErrorCode
 from maxd.response_model import ResponseModel
-from maxd.rich_items import MessageItem
+from maxd.rich_items import MessageItem, SkillProposalCard
 from maxd.run_error_detail import RunErrorDetail, error_detail
 from maxd.schedules.models import ApprovalMode
 from maxd.secret_requests.types import SecretKind, SecretResolution
@@ -120,6 +120,11 @@ class MessageOut(ResponseModel):
     #: ``schedule_home_chat`` version feature, like
     #: ``ScheduleOut.conversation_id``.
     kind: Literal["scheduled_event"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    #: Additive, so it leaves the legacy items discriminator untouched. Only
+    #: the owner message for a run with an active proposal carries this card.
+    skill_proposal: SkillProposalCard | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 

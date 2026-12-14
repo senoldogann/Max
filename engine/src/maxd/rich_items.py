@@ -38,6 +38,18 @@ MAX_OPTION_DESCRIPTION = 120
 MAX_OPTIONS = 4
 
 
+class SkillProposalCard(BaseModel):
+    """Pending review reference, independent of the legacy reply items envelope.
+
+    The dedicated owner-device review route resolves this id to exact plain
+    text and digest. No model-supplied content is part of the chat projection.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    proposal_id: str = Field(min_length=1, max_length=128)
+
+
 class CardImage(BaseModel):
     """The engine's copy of a card image, fetched under the network guard."""
 

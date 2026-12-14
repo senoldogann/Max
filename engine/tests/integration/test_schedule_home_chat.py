@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.prompt import SCHEDULED_FIRING_FRAME
+from maxd.agent.firing_frames import SCHEDULED_FIRING_FRAME
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.goals import GoalTools
 from maxd.api.messages import message_responses
