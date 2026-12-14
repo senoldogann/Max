@@ -24,6 +24,8 @@ from maxd.desktop.pointer_look import (
     BREATHE_SECONDS,
     FADE_SECONDS,
     GLIDE_SECONDS,
+    HIDE_CHECK_SECONDS,
+    HIDE_CHECKS,
     IDLE_SECONDS,
     LABEL_CHARS,
     LABEL_FONT,
@@ -119,8 +121,7 @@ class _Stage:  # pragma: no cover - draws on the screen; commands are unit-teste
             case "hide":
                 self._panel.orderOut_(None)
                 self._hidden = True
-                sys.stdout.write(hidden_line(command.number) + "\n")
-                sys.stdout.flush()
+                self._answer_hidden(command.number, HIDE_CHECKS)
             case "reveal":
                 self._hidden = False
                 step = self._fades.revealed()
@@ -129,6 +130,26 @@ class _Stage:  # pragma: no cover - draws on the screen; commands are unit-teste
                     AppHelper.callLater(IDLE_SECONDS, self._fade, step)
             case "rest":
                 self._fade(self._fades.steps)
+
+    def _answer_hidden(self, number: int, checks_left: int) -> None:
+        """Answers ``hidden <n>`` only once the window server no longer
+        lists the panel on screen. ``orderOut_`` returns before the server
+        applies it, so answering at once let a model capture still hold
+        the arrow (found by the lead's Mac run of test_pointer_mac.py).
+        A panel still on screen after the last check gets no answer: maxd
+        then stops the helper, so a capture never contains the pointer."""
+        if not self._panel_on_screen():
+            sys.stdout.write(hidden_line(number) + "\n")
+            sys.stdout.flush()
+        elif checks_left > 0:
+            AppHelper.callLater(HIDE_CHECK_SECONDS, self._answer_hidden, number, checks_left - 1)
+
+    def _panel_on_screen(self) -> bool:
+
+        windows = Quartz.CGWindowListCopyWindowInfo(
+            Quartz.kCGWindowListOptionIncludingWindow, self._panel.windowNumber()
+        )
+        return any(bool(window.get("kCGWindowIsOnscreen")) for window in list(windows or []))
 
     def _reduce_motion(self) -> bool:
 

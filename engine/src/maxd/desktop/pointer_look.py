@@ -9,6 +9,10 @@ IDLE_SECONDS = 3.0
 FADE_SECONDS = 0.4
 #: A glide's ease-out length; a step never waits for the arrow to land.
 GLIDE_SECONDS = 0.7
+#: How often and how many times the helper checks that a hidden panel is
+#: off screen before it answers; 30 x 0.05 s stays inside maxd's 2 s wait.
+HIDE_CHECK_SECONDS = 0.05
+HIDE_CHECKS = 30
 
 #: The arrow's gradient, top to tail, and where the middle stop sits.
 GRADIENT = ((0.498, 0.753, 1.0), (0.184, 0.435, 0.871), (0.118, 0.310, 0.722))
