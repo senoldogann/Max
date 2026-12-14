@@ -12,8 +12,9 @@ enum ChatLoadFailure: Equatable, Sendable {
     case transient
     /// maxd answered 401: this device's token is no longer accepted.
     case unauthorized
-    /// maxd answered 426: it speaks another API version.
-    case updateNeeded
+    /// maxd answered 426: it speaks another API version, and the side
+    /// the 426 body names must update.
+    case updateNeeded(UpdateSide)
     /// Any other answer, any other 404 included (a route an older engine
     /// does not have, or a proxy's), or an answer that does not decode.
     /// Retrying is bounded by `ChatSession.reloadAttemptLimit`.
@@ -31,8 +32,8 @@ func chatLoadFailure(for error: any Error) -> ChatLoadFailure {
         return isConversationNotFound(body) ? .gone : .persistent
     case .http(401, _):
         return .unauthorized
-    case .http(426, _), .updateNeeded:
-        return .updateNeeded
+    case .http(426, let body), .updateNeeded(let body):
+        return .updateNeeded(updateNeededSide(body: body, client: .current))
     default:
         return .persistent
     }

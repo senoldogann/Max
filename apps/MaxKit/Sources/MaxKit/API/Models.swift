@@ -360,6 +360,10 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     case scheduleHomeChat = "schedule_home_chat"
     /// Optional Claude model and effort writes on the local Mac.
     case claudeModelChoice = "claude_model_choice"
+    /// The owner clicks and types into a held run's page from the live
+    /// view: the take-control, finish-step and input messages on the
+    /// live socket.
+    case liveRemoteInput = "live_remote_input"
 }
 
 /// The engine health check.
