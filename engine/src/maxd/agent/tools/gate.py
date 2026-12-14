@@ -43,6 +43,12 @@ class ToolTarget:
     #: accessible name, for the card's Control row. Its presence is what
     #: makes the card read "drop" instead of "upload".
     drop_target: str | None = None
+    #: The saved login a fill_secret fills (task 359): the entry label,
+    #: its username hint and the field ref, for the approval card. The
+    #: secret itself never reaches the target.
+    fill_entry_label: str | None = None
+    fill_username: str | None = None
+    fill_field_ref: str | None = None
     #: Keys a memory_edit forgets. The card names these and their count
     #: only; the removed lines are kept out of the change it shows, so
     #: the forgotten text never lands in approvals.target_json.
@@ -51,6 +57,27 @@ class ToolTarget:
     #: each file came from, distinct, in file order. ``None``
     #: is a download whose origin Max does not know (task 398).
     downloaded_from: tuple[str | None, ...] = ()
+
+    @classmethod
+    def fill_secret(
+        cls,
+        url: str,
+        role: str,
+        name: str,
+        entry_label: str,
+        username: str | None,
+        field_ref: str,
+    ) -> "ToolTarget":
+        """The gate's view of a fill: the field, and the saved login it fills."""
+        return cls(
+            url,
+            "fill_secret",
+            role,
+            name,
+            fill_entry_label=entry_label,
+            fill_username=username,
+            fill_field_ref=field_ref,
+        )
 
     @property
     def shell_kind(self) -> ShellKind | None:
