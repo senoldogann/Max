@@ -7108,6 +7108,86 @@
           }
         }
       }
+    },
+    "Your name" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your name"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adın"
+          }
+        }
+      }
+    },
+    "How should I address you?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How should I address you?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sana nasıl hitap edeyim?"
+          }
+        }
+      }
+    },
+    "Enter a name, or skip." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter a name, or skip."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir ad yaz ya da atla."
+          }
+        }
+      }
+    },
+    "Memory is over 64 KB. Shorten it before saving." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory is over 64 KB. Shorten it before saving."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hafıza 64 KB’ı aşıyor. Kaydetmeden önce kısalt."
+          }
+        }
+      }
+    },
+    "Max changed this file. Try again." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max changed this file. Try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bu dosyayı değiştirdi. Tekrar dene."
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

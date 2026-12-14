@@ -55,6 +55,7 @@ extension IOSRootView {
         // loses the connection before the task runs still takes it back.
         reportCenter.connectionUsable(client: client)
         Task { await reportCenter.flushQueued() }
+        await startOwnerNotes(client: client)
     }
 
     /// Retries once when the app comes back to the foreground in the
