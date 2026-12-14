@@ -10,7 +10,7 @@ iPhone: Max (SwiftUI, iOS 26)                 Mac: Max.app (SwiftUI, macOS 26)
                  maxd (Python 3.13 daemon, 127.0.0.1:8770; child of MaxAgent)
                    ├─ api        REST, resumable SSE, one binary WebSocket for live view
                    ├─ agent      runs, tool registry, approval gate
-                   ├─ providers  claude-subscription (CLI), opencode-go (chat only); claude-api planned
+                   ├─ providers  claude-subscription (CLI), opencode-go (chat and public web reads); claude-api planned
                    ├─ browser    Playwright + CDP on Max's own Chrome profile
                    ├─ desktop    Accessibility and CGEvent input (PyObjC)
                    ├─ live       CDP screencast frames, ScreenCaptureKit → VideoToolbox H.264
@@ -288,6 +288,14 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   excused by the same bump. The baseline is read from the tag with `git show`, so there is no
   snapshot to regenerate after a release install. What the gate cannot see is listed once, in
   `support.api_compat`'s docstring, so its green never reads as "compatible".
+  Decode fixtures check the same pairs behaviourally: the `decode-fixtures` job in
+  `.github/workflows/apps.yml` boots a seeded engine, captures every route MaxKit calls
+  (`engine/scripts/capture_decode_fixtures.py`, table in `decode_fixture_table.py`), and
+  decodes this engine's fixtures with the baseline tag's MaxKit first, then the baseline
+  engine's fixtures with this MaxKit. Every response enum value is carried by a fixture,
+  live or synthesised and marked as such, as is every error code and code-and-detail pair
+  the app words. The pairings run only while the baseline speaks the same API version; a
+  mismatched baseline checks the update-needed behaviour instead.
   `GET /v1/version` answers `api_version`, `engine_version` (the marketing version), `engine_build` (the
   installed engine's build id from `src/maxd/build-id`; null in a development checkout, which has none),
   `chat_queue` and `features`, the optional route families this engine has. An app reaches a route

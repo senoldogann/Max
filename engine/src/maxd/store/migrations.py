@@ -473,4 +473,30 @@ MIGRATIONS: tuple[str, ...] = (
         ON attachment_admissions(device_id, received_at);
     CREATE INDEX attachment_admissions_expiry ON attachment_admissions(received_at);
     """,
+    # Migration 28 (task 338): history across turns. An assistant message
+    # keeps a short digest of the tool calls its run made and what they
+    # returned, so a later run still sees a fact an earlier tool found.
+    # A conversation keeps the folded summary of its older turns and the
+    # id of the last message that summary covers, once its history passes
+    # the budget (maxd.agent.history). All nullable; older rows read as
+    # no digest and no summary. Additive only. Renumbered 28 at the
+    # merge after attachments took 27 on main (#375).
+    """
+    ALTER TABLE messages ADD COLUMN tool_digest TEXT;
+    ALTER TABLE conversations ADD COLUMN history_summary TEXT;
+    ALTER TABLE conversations ADD COLUMN history_summary_through TEXT;
+    """,
+    # Migration 29 (task 448): the scheduler-wide hold. One singleton row,
+    # like permission_policy, so "pause all schedules" survives a restart
+    # instead of silently resuming on the next launch. No row is inserted:
+    # a missing row reads as not paused, and the first PUT creates it.
+    # Additive only. Renumbered 29 at the merge after history took 28 on
+    # main (#445).
+    """
+    CREATE TABLE scheduler_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        paused INTEGER NOT NULL CHECK (paused IN (0, 1)),
+        updated_at TEXT NOT NULL
+    );
+    """,
 )

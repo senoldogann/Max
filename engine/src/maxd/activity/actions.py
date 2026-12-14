@@ -37,6 +37,8 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_check": "browsed_web",
     "browser_screenshot": "browsed_web",
     "browser_upload": "browsed_web",
+    "vault_list": "browsed_web",
+    "fill_secret": "browsed_web",
     "browser_extension_load": "browsed_web",
     "browser_extension_list": "browsed_web",
     "browser_extension_remove": "browsed_web",

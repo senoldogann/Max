@@ -65,6 +65,8 @@ EXPECTED_TOOLS = {
     "reminders_list",
     "web_fetch",
     "request_secret",
+    "fill_secret",
+    "vault_list",
 }
 
 _SPEC = re.compile(r'(?:_spec|ToolSpec)\(\s*"([a-z][a-z_0-9]*)"')
@@ -152,6 +154,8 @@ def test_every_registered_tool_is_classified() -> None:
         ("present_page", None),
         ("ask_owner", None),
         ("request_secret", None),
+        ("vault_list", None),
+        ("fill_secret", "page_act"),
     ],
 )
 def test_each_tool_maps_to_its_kind(tool: str, kind: str | None) -> None:

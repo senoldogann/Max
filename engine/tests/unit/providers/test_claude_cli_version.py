@@ -8,13 +8,13 @@ import pytest
 
 from maxd.json_logging import JsonFormatter
 from maxd.model_choice import CLI_DEFAULT
-from maxd.providers.base import ChatMessage, Done, Error, StreamEvent, TextDelta, ToolCall, Usage
+from maxd.providers.base import ChatMessage, Done, Error, ProviderEvent, TextDelta, ToolCall, Usage
 from maxd.providers.claude_cli import ClaudeSubscriptionProvider
 from maxd.providers.claude_cli.parse import MINIMUM_CLAUDE_VERSION, format_cli_version
 
 _FIXTURE = Path(__file__).parent / "fixtures" / "claude_reply_turns.jsonl"
 
-_EXPECTED: list[StreamEvent] = [
+_EXPECTED: list[ProviderEvent] = [
     TextDelta("I will "),
     TextDelta("check the notes."),
     ToolCall("fixture-tool-browser_navigate", "browser_navigate", "{}"),
@@ -44,10 +44,10 @@ def _fake_claude(tmp_path: Path, version_output: str) -> tuple[Path, Path]:
     return executable, marker
 
 
-def _collect(executable: Path, tmp_path: Path) -> list[StreamEvent]:
+def _collect(executable: Path, tmp_path: Path) -> list[ProviderEvent]:
     provider = ClaudeSubscriptionProvider(executable, tmp_path)
 
-    async def collect() -> list[StreamEvent]:
+    async def collect() -> list[ProviderEvent]:
         return [
             event
             async for event in provider.stream(

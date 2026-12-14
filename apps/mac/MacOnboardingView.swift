@@ -5,8 +5,8 @@ import SwiftUI
 
 /// The first-launch window: a short welcome, then the setup checklist
 /// (running in the background, the macOS permissions, the dictation
-/// model) as a grouped form, and Done once the permissions Max needs are
-/// given.
+/// model) and the iPhone access step as a grouped form, and Done once the
+/// permissions Max needs are given.
 ///
 /// It reads `GET /v1/permissions` again whenever Max becomes active, so a grant given
 /// in System Settings shows without a restart. "Not now" closes it for this
@@ -32,6 +32,9 @@ struct MacOnboardingView: View {
                 SetupChecklist(
                     session: session, agent: agent, loginItem: loginItem, engineInstall: engineInstall
                 )
+                if setupCanReadGrants(engineInstall.stage) {
+                    MacOnboardingIPhoneAccess()
+                }
             }
             .formStyle(.grouped)
             Divider()
