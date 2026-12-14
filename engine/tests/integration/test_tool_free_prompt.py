@@ -95,4 +95,5 @@ def test_a_run_with_tools_keeps_the_tool_instructions(tmp_path: Path) -> None:
     )
     prompt = _chat_prompt(tmp_path, access)
     assert "memory_append" in prompt
-    assert "WebSearch" in prompt
+    assert "call web_search" in prompt
+    assert "WebSearch" not in prompt
