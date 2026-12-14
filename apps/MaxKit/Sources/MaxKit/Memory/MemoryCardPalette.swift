@@ -91,5 +91,11 @@ public func memoryCardAccessibilityText(
     {
         parts.append(updated)
     }
-    return parts.joined(separator: ". ")
+    // A part that already ends a sentence must not read as "words.. Updated".
+    let joined = parts.dropLast().map { part in
+        var trimmed = Substring(part)
+        while trimmed.last == "." { trimmed = trimmed.dropLast() }
+        return String(trimmed)
+    }
+    return (joined + parts.suffix(1)).joined(separator: ". ")
 }
