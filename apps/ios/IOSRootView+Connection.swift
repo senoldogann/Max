@@ -112,34 +112,19 @@ extension IOSRootView {
     /// A rejected token still stops the attempt instead of reconnecting
     /// with the same credential. A changed client keeps the existing handover.
     private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
-        var handover: ChatSessionHandover?
-        var retainedClient: MaxClient?
+        // A manual retry can make the old watch go live, queuing the
+        // engine-back callback while this very attempt is in flight.
+        if trigger == .engineBack, let client = connection.client,
+            chatSession?.recoveredVersion(for: client, trigger: trigger) != nil
+        {
+            return false
+        }
         switch IOSConnection.connect() {
         case .connected(let client, let token):
-            guard resolveReconnectCandidate(
-                trigger: trigger, candidateToken: token
-            ) == .start else {
-                becomeUnavailable(
-                    reason: IOSConnection.tokenRejectedReason,
-                    transition: .unavailableTokenRejected
-                )
-                return true
-            }
-            let retained = recoveredChat(for: client, trigger: trigger)
-            if retained != nil {
-                retainedClient = client
-            } else {
-                handover = chatSession?.handover()
-                chatSession?.stopWatching()
-            }
-            let sessions = IOSSessions.make(client: client, retainingChat: retained)
-            if let handover {
-                sessions.chat?.prepare(replacing: handover)
-            }
-            install(sessions, client: client, token: token)
+            return await connectCandidate(client, token: token, trigger: trigger)
         case .offline:
             // connect() never returns offline; the chat keeps its session.
-            break
+            return false
         case .unpaired:
             await leavePairing()
             return true
@@ -147,30 +132,71 @@ extension IOSRootView {
             becomeUnavailable(reason: reason, transition: transition)
             return true
         }
-        if let retainedClient {
-            await restoreConnectedServices(client: retainedClient)
+    }
+
+    private func connectCandidate(
+        _ client: MaxClient, token: String, trigger: ReconnectTrigger
+    ) async -> Bool {
+        guard resolveReconnectCandidate(trigger: trigger, candidateToken: token) == .start else {
+            becomeUnavailable(
+                reason: IOSConnection.tokenRejectedReason, transition: .unavailableTokenRejected
+            )
+            return true
+        }
+        let retained: ChatSession?
+        switch await retryCurrentOfflineChat(for: client, trigger: trigger) {
+        case .keepOffline:
+            return false
+        case .recovered(let chat):
+            retained = chat
+        case .startReplacement:
+            retained = nil
+        case .superseded:
+            if case .unavailable = connection { return true }
+            return false
+        }
+        let handover = retained == nil ? chatSession?.handover() : nil
+        if retained == nil { chatSession?.stopWatching() }
+        let sessions = IOSSessions.make(client: client, retainingChat: retained)
+        if let handover {
+            sessions.chat?.prepare(replacing: handover)
+        }
+        install(sessions, client: client, token: token)
+        if retained != nil {
+            await restoreConnectedServices(client: client)
         } else {
             // The replacement still has to do the same probe as a cold start.
             await connectAndStart()
         }
-        if case .unavailable = connection {
-            return true
-        }
+        if case .unavailable = connection { return true }
         if let handover {
             chatSession?.finish(replacing: handover)
         }
-        // The drawer may still be open across the reconnect, and it now
-        // reads a fresh, empty list: fill it instead of making the owner
-        // close and open the drawer.
+        // A drawer still open across this reconnect needs its fresh list.
         await reloadDrawerIfOpen()
         return false
     }
 
-    private func recoveredChat(for client: MaxClient, trigger: ReconnectTrigger) -> ChatSession? {
-        guard case .offline(let session, _) = connection, session === chatSession,
-            session.recoveredVersion(for: client, trigger: trigger) != nil
-        else { return nil }
-        return session
+    private enum CurrentChatRetry {
+        case keepOffline
+        case recovered(ChatSession)
+        case startReplacement
+        case superseded
+    }
+
+    private func retryCurrentOfflineChat(for client: MaxClient, trigger: ReconnectTrigger) async -> CurrentChatRetry {
+        guard case .offline(let session, _) = connection, session === chatSession else {
+            return .startReplacement
+        }
+        let result = await session.retryOfflineChat(for: client, trigger: trigger)
+        guard !Task.isCancelled, session === chatSession, case .offline = connection else {
+            return .superseded
+        }
+        switch result {
+        case .keepOffline: return .keepOffline
+        case .recovered: return .recovered(session)
+        case .startReplacement: return .startReplacement
+        }
     }
 
     private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {

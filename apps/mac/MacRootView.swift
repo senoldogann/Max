@@ -331,6 +331,14 @@ struct MacRootView: View {
             schedulesSession = SchedulesSession(client: client)
             approvalsSession = ApprovalsSession(client: client)
             sideChatList = SideChatList(client: client)
+        case .offline(let kept) where kept === previous:
+            guard connection.session === kept else { return }
+            finishConnect(next)
+            if kept.isConnected {
+                // A watch return arrived during the manual attempt.
+                Task { await connect(recoveringChat: kept) }
+            }
+            return
         case .offline:
             // maxd is only away: the list sessions are kept, so an open
             // editor sheet keeps the draft the owner typed while it
@@ -363,7 +371,11 @@ struct MacRootView: View {
         guard !isRetrying else { return }
         isRetrying = true
         Task {
-            await connect()
+            if case .offline(let session) = connection {
+                await connect(recoveringChat: session)
+            } else {
+                await connect()
+            }
             isRetrying = false
         }
     }

@@ -90,6 +90,8 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   authenticated recovery on the same address and token, the root keeps the recovered chat, its open
   conversation, its draft and its pending sends. Only the other sessions are restarted. A changed
   address or token, API mismatch, or failed chat recovery still takes the existing replacement path.
+  **Try again** on the same Mac while it is still unreachable keeps the existing offline chat and its draft.
+  The next successful watch reloads that chat, even if it is older or has not had a message yet.
 - **Writing while Max is unreachable:** in a chat that exists, a lost connection leaves the composer on. A message
   sent then is written to the pending-message journal (`PendingChatStore`, phase `waiting`, nothing posted) and
   shows "Waiting to send" under its bubble; the cache never holds it. A new chat, a rejected token and an API

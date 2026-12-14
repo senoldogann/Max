@@ -44,10 +44,15 @@ enum MacConnection {
         do {
             let token = try LocalDeviceToken.read(dataDirectory: LocalDeviceToken.defaultDataDirectory())
             let client = MaxClient(baseURL: engineURL, deviceToken: token, session: .shared, diagnostics: .shared)
-            if let recoveringChat,
-                let version = recoveringChat.recoveredVersion(for: client, trigger: .engineBack)
-            {
-                return ready(recoveringChat, client: client, token: token, liveBaseURL: liveBaseURL, server: version)
+            if let recoveringChat {
+                switch await recoveringChat.retryOfflineChat(for: client, trigger: .engineBack) {
+                case .keepOffline:
+                    return .offline(recoveringChat)
+                case .recovered(let version):
+                    return ready(recoveringChat, client: client, token: token, liveBaseURL: liveBaseURL, server: version)
+                case .startReplacement:
+                    if Task.isCancelled { return .offline(recoveringChat) }
+                }
             }
             return await connect(client: client, token: token, liveBaseURL: liveBaseURL, handover: handover)
         } catch {
