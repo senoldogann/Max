@@ -16,6 +16,7 @@ from maxd.api.conversations import register_conversations
 from maxd.api.devices import register_proof_key, register_push_token
 from maxd.api.feed import register_feed
 from maxd.api.goals import register_goals, register_local_claude_schedule, register_schedules
+from maxd.api.hooks import delete_hook_secret_quietly, register_hooks
 from maxd.api.ideas import register_ideas
 from maxd.api.live import register_live_route
 from maxd.api.memory import register_memory
@@ -353,7 +354,18 @@ def register_routes(
         parts.clock,
         settings.provider,
         system_zone,
-        parts.launcher.resume_queue,
+        lambda schedule_id: delete_hook_secret_quietly(parts.hook_secrets, schedule_id),
+        parts.hook_secrets,
+        on_hold_release=parts.launcher.resume_queue,
+    )
+    register_hooks(
+        public,
+        protected,
+        parts.schedules,
+        parts.hook_secrets,
+        parts.launcher,
+        parts.clock,
+        settings.provider,
     )
     register_activity(protected, ActivityStore(settings.database_path))
     register_feed(protected, settings.database_path)
@@ -374,7 +386,7 @@ def register_routes(
     register_local_pairing(app.router, parts.pairing, settings.public_url)
     register_settings(app.router, settings, parts.run_store, restart)
     register_local_claude_schedule(
-        app.router, parts.schedules, parts.schedules_changed, settings.provider
+        app.router, parts.schedules, parts.schedules_changed, settings.provider, parts.hook_secrets
     )
     register_exchange(app.router, parts.pairing, False)
     register_exchange(tailnet.router, parts.pairing, True)

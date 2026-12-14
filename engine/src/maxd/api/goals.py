@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -12,6 +12,7 @@ from pydantic import BaseModel, ValidationError
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.api.auth import require_api_version, require_device_token, require_local_device
 from maxd.schedules.hold import SchedulerHoldIn, SchedulerHoldOut
+from maxd.schedules.hook_secrets import HookSecretError, HookSecretStore
 from maxd.schedules.models import (
     GoalOut,
     GoalPatch,
@@ -166,9 +167,31 @@ def _check_patch(body: SchedulePatch, configured: EngineProviderName) -> None:
         raise _provider_error(body.provider, configured)
 
 
-def _out(schedule: ScheduleOut, configured: EngineProviderName) -> ScheduleOut:
-    """The schedule as read, with why it is blocked computed now."""
-    return schedule.model_copy(update={"blocked": schedule_blocked(schedule, configured)})
+async def _out(
+    schedule: ScheduleOut,
+    configured: EngineProviderName,
+    hook_secrets: HookSecretStore,
+) -> ScheduleOut:
+    """The schedule as read, with blocked and hook state computed now.
+
+    ``hook_enabled`` asks the secret store whether an item exists,
+    never for its value. A store failure reads as off and logs,
+    rather than failing every schedule read over the Keychain.
+    """
+    try:
+        hook_enabled = await hook_secrets.exists(schedule.id)
+    except HookSecretError as error:
+        _LOG.warning(
+            "hook_secret_unavailable",
+            extra={"schedule_id": schedule.id, "reason": error.reason},
+        )
+        hook_enabled = False
+    return schedule.model_copy(
+        update={
+            "blocked": schedule_blocked(schedule, configured),
+            "hook_enabled": hook_enabled,
+        }
+    )
 
 
 async def _apply_schedule_patch(
@@ -210,11 +233,20 @@ def register_schedules(
     clock: Clock,
     configured_provider: EngineProviderName,
     owner_zone: Callable[[], str],
+    schedule_deleted: Callable[[str], Awaitable[None]],
+    hook_secrets: HookSecretStore,
     on_hold_release: Callable[[], None] | None = None,
 ) -> None:
     @router.get("/v1/schedules")
-    def list_schedules(filters: Annotated[ScheduleFilter, Query()]) -> list[ScheduleOut]:
-        return [_out(schedule, configured_provider) for schedule in store.list(filters.goal_id)]
+    async def list_schedules(
+        filters: Annotated[ScheduleFilter, Query()],
+    ) -> list[ScheduleOut]:
+        schedules = await asyncio.to_thread(store.list, filters.goal_id)
+        return list(
+            await asyncio.gather(
+                *(_out(schedule, configured_provider, hook_secrets) for schedule in schedules)
+            )
+        )
 
     # The hold routes come before /v1/schedules/{schedule_id}: "hold"
     # would otherwise read as a schedule id.
@@ -271,11 +303,12 @@ def register_schedules(
                     "error": "Creating a Full Auto schedule needs proof on this device.",
                 },
             ) from None
-        return _out(created, configured_provider)
+        return await _out(created, configured_provider, hook_secrets)
 
     @router.get("/v1/schedules/{schedule_id}")
-    def get_schedule(schedule_id: str) -> ScheduleOut:
-        return _out(_get(store.get(schedule_id), "Schedule"), configured_provider)
+    async def get_schedule(schedule_id: str) -> ScheduleOut:
+        record = await asyncio.to_thread(store.get, schedule_id)
+        return await _out(_get(record, "Schedule"), configured_provider, hook_secrets)
 
     @router.patch("/v1/schedules/{schedule_id}")
     async def update_schedule(
@@ -290,12 +323,14 @@ def register_schedules(
             else None
         )
         record = await _apply_schedule_patch(store, changed, schedule_id, body, proof, clock)
-        return _out(_get(record, "Schedule"), configured_provider)
+        return await _out(_get(record, "Schedule"), configured_provider, hook_secrets)
 
     @router.delete("/v1/schedules/{schedule_id}", status_code=204)
     async def delete_schedule(schedule_id: str) -> Response:
         if not await _change(changed, lambda: store.delete(schedule_id)):
             raise HTTPException(404, detail="Schedule not found")
+        # The hook secret must not outlive its schedule.
+        await schedule_deleted(schedule_id)
         return Response(status_code=204)
 
 
@@ -304,6 +339,7 @@ def register_local_claude_schedule(
     store: ScheduleStore,
     changed: asyncio.Event,
     configured: EngineProviderName,
+    hook_secrets: HookSecretStore,
 ) -> None:
     """Expose the optional model write on the local Mac listener only."""
 
@@ -320,4 +356,4 @@ def register_local_claude_schedule(
             record = await _change(changed, lambda: store.set_claude_choice(schedule_id, body))
         except UnsupportedScheduleModelError:
             raise HTTPException(409, detail="This schedule does not use Claude.") from None
-        return _out(_get(record, "Schedule"), configured)
+        return await _out(_get(record, "Schedule"), configured, hook_secrets)

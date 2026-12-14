@@ -11,6 +11,7 @@ from hashlib import sha256
 from typing import get_args
 
 from maxd.agent.prompt import (
+    HOOK_FIRING_FRAME,
     MONTH_NAMES,
     TOOL_FREE_BASE_PROMPT,
     WEEKDAY_NAMES,
@@ -20,6 +21,7 @@ from maxd.agent.prompt import (
     context_block,
     current_time_line,
     with_current_time,
+    with_firing_frame,
     with_scheduled_frame,
 )
 from maxd.memory.files import MemoryContents
@@ -50,6 +52,7 @@ def prompt_template_text() -> str:
     turn = [ChatMessage("user", "owner text", ())]
     line = current_time_line(moment, "Europe/Istanbul")
     prompts.append(with_current_time(with_scheduled_frame(turn), line)[0].text)
+    prompts.append(with_firing_frame(turn, HOOK_FIRING_FRAME)[0].text)
     prompts.extend(WEEKDAY_NAMES)
     prompts.extend(MONTH_NAMES)
     return "\0".join(prompts)

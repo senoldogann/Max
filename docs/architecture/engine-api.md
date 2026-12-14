@@ -136,6 +136,38 @@ Two languages, each where it is strongest: Swift for the apps and the launcher, 
   until approved; denial or two minutes without approval revokes it. `GET /v1/devices` lists active
   devices. `DELETE /v1/devices/{id}` removes a paired device from the Mac, or from the device itself,
   and closes its open run and live streams. The Mac credential cannot be removed through this route.
+- **Signed hooks:** an outside caller (CI failing, an iPhone Shortcut, a monitor) starts a schedule
+  now with `POST /hooks/{schedule_id}` on either listener, without a device token or the `X-Max-API`
+  header; the HMAC is the only auth. The caller sends `X-Max-Hook-Timestamp` (unix seconds) and
+  `X-Max-Hook-Signature: sha256=<hex HMAC-SHA256(secret, "<timestamp>." + raw body)>`, compared in
+  constant time. The timestamp must sit within 300 seconds of the Mac's clock, and an accepted
+  signature is remembered in memory until its timestamp leaves that window, so the same signed
+  request sent twice starts one run and the repeat answers 401; a restart forgets the set, and a
+  caller that sends the same payload twice signs each call with its own timestamp. The body is raw
+  UTF-8 text up to 64 KiB (413 over, 422 not UTF-8), empty allowed. Every authentication failure —
+  unknown schedule, no secret, bad or stale signature, replay — answers the same
+  `401 {"detail": {"code": "hook_unauthorized", …}}` and logs one `hook_rejected` line with the
+  schedule id and a reason code, never the payload, secret or signature. Accepted hooks are
+  rate-limited per schedule to 10 per rolling minute (429 with `Retry-After`); rejected attempts
+  have their own per-minute budget, after which the secret is not even read. A disabled or
+  provider-blocked schedule answers 409 and never starts. An admitted call answers
+  `202 {run_id, conversation_id, schedule_id, state}` with state `started`, or `queued` with null
+  ids while it waits behind due slots under the same scheduled concurrency cap (the scheduler
+  hold holds it in line the same way); a queued call's
+  payload lives in memory only, so a restart loses it. The run is an ordinary scheduled run — fresh
+  chat, the schedule's approval mode, provider and desktop need, the signed-hook firing frame — but
+  it claims no slot, so `last_slot` and the schedule's own timing are untouched. The payload goes
+  into the stored turn after the schedule's prompt, in a fenced block labelled as untrusted data
+  from the hook caller; the fence grows past any backtick run in the payload. The conversation is
+  tainted from its first step: `mark_hook_conversation_tainted` in `store/run_queue.py` is the seam
+  that sets the flag in the transaction that creates the chat, and until conversation taint lands
+  it is empty and the fence is the mitigation. The per-schedule secret (256 bits) lives only in the
+  `Max` Keychain service, account `hook:{schedule_id}`, written through `/usr/bin/security -i` with
+  the command on stdin so it never appears on argv, and never in the database, a log or the activity
+  record. A device-authenticated `POST /v1/schedules/{id}/hook-secret` rotates it and returns
+  `{schedule_id, hook_path, secret}` once with `Cache-Control: no-store`; `DELETE` on the same path
+  removes it, deleting the schedule removes it too, and `ScheduleOut.hook_enabled` says whether one
+  exists without ever returning it.
 - **Problem reports (API 2):** Local and paired devices may submit `PUT /v1/reports/{id}`.
   There is no HTTP read or delete endpoint. Authenticate and check new-report budget before reading the bounded
   request stream (6 MiB). Each report includes a UUID v4 `id` matching the path, UTC `created_at`, a 1–4000

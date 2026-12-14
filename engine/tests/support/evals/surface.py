@@ -24,11 +24,13 @@ from pathlib import Path
 from time import monotonic
 
 from maxd.agent.prompt import (
+    HOOK_FIRING_FRAME,
     TOOL_FREE_BASE_PROMPT,
     base_system_prompt,
     build_system_prompt,
     chat_working_prompt,
     context_block,
+    with_firing_frame,
     with_scheduled_frame,
 )
 from maxd.agent.prompt_version import PROMPT_VERSION
@@ -187,6 +189,7 @@ def prompt_parts() -> tuple[PromptPart, ...]:
     each is rendered the way its run sends it, over the fixed day."""
     context = context_block(FIXED_MOMENT, FIXED_ZONE, FIXED_LOCALE)
     scheduled = with_scheduled_frame([ChatMessage("user", "Check the inbox")])[0].text
+    hook = with_firing_frame([ChatMessage("user", "Check the inbox")], HOOK_FIRING_FRAME)[0].text
     return (
         PromptPart(
             "claude-subscription",
@@ -205,6 +208,7 @@ def prompt_parts() -> tuple[PromptPart, ...]:
         PromptPart("opencode-go-public-read", GO_PUBLIC_PROMPT, True, frozenset({"web_fetch"})),
         PromptPart("tool-free", fixed_system_prompt(TOOL_FREE_BASE_PROMPT), False),
         PromptPart("scheduled-frame", scheduled, False),
+        PromptPart("hook-frame", hook, False),
         PromptPart(
             "memory-consolidation",
             f"{CONSOLIDATION_SYSTEM_PROMPT}\n\n{CONSOLIDATION_PROMPT}",
