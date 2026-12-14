@@ -63,6 +63,9 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     public var conversationTitle: String? = nil
     public var isMainChat: Bool = false
     public var refusal: StepRefusal? = nil
+    /// The run was cut off and may be resumed (task 333); false from an
+    /// older engine, which sends no such key.
+    public var canResume: Bool = false
 
     public init(
         id: String,
@@ -109,6 +112,7 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case conversationTitle = "conversation_title"
         case isMainChat = "is_main_chat"
         case refusal
+        case canResume = "can_resume"
     }
 }
 
@@ -153,6 +157,7 @@ extension ActivityItem: Decodable {
         conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle)
         isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
         refusal = try container.decodeIfPresent(StepRefusal.self, forKey: .refusal)
+        canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
     }
 }
 

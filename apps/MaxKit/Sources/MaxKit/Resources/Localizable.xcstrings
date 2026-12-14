@@ -5041,6 +5041,22 @@
         }
       }
     },
+    "Resume" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devam et"
+          }
+        }
+      }
+    },
     "Waiting in line" : {
       "localizations" : {
         "en" : {
@@ -9970,8 +9986,7 @@
           }
         }
       }
-    }
-,
+    },
     "Opening the site %@" : {
       "localizations" : {
         "en" : {

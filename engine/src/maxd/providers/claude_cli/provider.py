@@ -25,7 +25,6 @@ from maxd.providers.claude_cli.parse import (
     MCP_TOKEN_ENV,
     MCP_WAIT_MS,
     MINIMUM_CLAUDE_VERSION,
-    WEB_SEARCH_TOOL,
     ReplyStream,
     build_command,
     format_cli_version,
@@ -76,12 +75,6 @@ def _redact_local_token(text: str, mcp: McpConnection | None) -> str:
 
 def _diagnostic(text: str, mcp: McpConnection | None) -> str:
     return _BEARER.sub(r"\1[redacted]", _redact_local_token(text, mcp))
-
-
-def _built_in_tools(mcp: McpConnection | None) -> tuple[str, ...]:
-    """The CLI's own tools a run may use: web search, only for a run whose tool access
-    allows it. A tool-free text job has no access at all, so it gets none."""
-    return (WEB_SEARCH_TOOL,) if mcp is not None and mcp.web_search else ()
 
 
 def _write_system_prompt_file(directory: Path, system_prompt: str) -> Path:
@@ -195,7 +188,6 @@ class ClaudeSubscriptionProvider:
                 self._executable,
                 prompt_file,
                 mcp.url if mcp else None,
-                _built_in_tools(mcp),
                 choice,
                 prompt.stream_json,
             )

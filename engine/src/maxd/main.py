@@ -22,6 +22,7 @@ from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.browser_actions import ReplayRunner
 from maxd.agent.tools.calendar import CalendarTools
 from maxd.agent.tools.gate import Gate
+from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.goals import GoalTools
 from maxd.agent.tools.mcp_server import LocalMcp
 from maxd.agent.tools.memory import MemoryTools, consolidation_registry
@@ -35,7 +36,9 @@ from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.agent.tools.shell import ShellTools
 from maxd.agent.tools.vault_wiring import guarded_vault_registry
+from maxd.agent.tools.watch_video import WatchVideoTools
 from maxd.agent.tools.web_fetch import WebFetchTools
+from maxd.agent.tools.web_search import WebSearchTools
 from maxd.api.app import (
     MemoryMaintenance,
     create_app,
@@ -210,8 +213,11 @@ def tool_registry(
         .combined(memory_tools.registry())
         .combined(RecallTools(settings.database_path, gate).registry())
         .combined(CalendarTools.on_this_mac(gate).registry())
+        .combined(WebSearchTools.on_this_mac(gate).registry())
         .combined((shell_tools or _shell_tools(settings, gate)).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
+        .combined(WatchVideoTools.on_this_mac(gate).registry())
+        .combined(GenerateImage.on_this_mac(settings).registry())
         .combined(PresentItems().registry())
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
