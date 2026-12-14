@@ -259,7 +259,7 @@ extension ChatSession {
         guard replyTask == nil, !isReadOnly, !isDiscarded, let id = conversationID,
             let owner = transcript.messages.first(where: {
                 $0.role == .owner && $0.runID != nil
-                    && ($0.runState == .running || $0.runState == .queued)
+                    && ($0.runState?.isUnfinished ?? false)
             }),
             let runID = owner.runID
         else { return }
