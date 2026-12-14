@@ -7,8 +7,9 @@ writes the raw JSON answers with a manifest. Values the seed does
 not produce are synthesised and marked (``decode_fixture_synth``).
 The schedule routes run after a restart under the real provider
 name, which a scripted engine refuses to store schedules without;
-the upgrade smoke seeds the same way. Nothing imports maxd, so the
-same script captures the baseline tag's engine. Run it from the
+the upgrade smoke seeds the same way. The regular capture never imports
+maxd; only the head's explicit Skills harness capture does. The regular
+path still works against the baseline tag's engine. Run it from the
 checkout being captured, whose scripts sit beside this file.
 """
 
@@ -32,7 +33,9 @@ from upgrade_client import ApiError, connect
 from upgrade_json import as_object, parse
 
 
-def capture(engine_dir: Path, out: Path, expect_api: int, port: int, tailnet: int) -> None:
+def capture(
+    engine_dir: Path, out: Path, expect_api: int, port: int, tailnet: int, *, skills: bool = False
+) -> None:
     work = out.with_name(out.name + "-work")
     (work / "data").mkdir(parents=True)
     (work / "logs").mkdir(parents=True)
@@ -60,11 +63,19 @@ def capture(engine_dir: Path, out: Path, expect_api: int, port: int, tailnet: in
     finally:
         process.terminate()
         process.wait(timeout=30)
-    _finish(capture_state, engine_dir, expect_api)
+    if skills:
+        from decode_fixture_skills import capture_skills
+
+        capture_skills(work / "skills-fixture", capture_state)
+    _finish(capture_state, engine_dir, expect_api, skills=skills)
 
 
-def _finish(capture_state: Capture, engine_dir: Path, expect_api: int) -> None:
-    missing = [route.name for route in ROUTES if route.name not in capture_state.bodies]
+def _finish(capture_state: Capture, engine_dir: Path, expect_api: int, *, skills: bool) -> None:
+    missing = [
+        route.name
+        for route in ROUTES
+        if route.name not in capture_state.bodies and (skills or not route.pilot_only)
+    ]
     if missing:
         raise ApiError(f"routes with no fixture: {', '.join(missing)}")
     openapi = as_object(parse((engine_dir / "openapi.json").read_text()))
@@ -91,6 +102,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--expect-api", required=True, type=int)
     parser.add_argument("--port", type=int, default=18770)
     parser.add_argument("--tailnet-port", type=int, default=18771)
+    parser.add_argument("--capture-skills-test-harness", action="store_true")
     args = parser.parse_args(argv)
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

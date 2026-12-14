@@ -221,7 +221,12 @@ def test_every_command_is_tainted_until_taint_lands(
     settings = Settings(data_dir=tmp_path)
     gate = RecordingGate()
     browser = BrowserService(BrowserConfig.from_settings(settings), None, HANDOFF_KEEP_SECONDS)
-    memory = MemoryTools(MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR), gate, tmp_path)
+    memory = MemoryTools(
+        MemoryFiles(settings.data_dir, DEFAULT_TEMPLATES_DIR),
+        gate,
+        tmp_path,
+        settings.database_path,
+    )
     desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
     registry = tool_registry(settings, browser, desktop, gate, memory)
     result = asyncio.run(registry.call(_RUN, "shell_run", {"command": "echo hello"}))
