@@ -21,7 +21,7 @@ from maxd.approvals.types import (
     ApprovalStatus,
     categories_of,
 )
-from maxd.providers.base import event_to_dict
+from maxd.providers.events import event_to_dict
 from maxd.store.approval_credential import decision_credential
 from maxd.store.approval_rows import (
     COLUMNS,

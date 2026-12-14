@@ -42,8 +42,8 @@ from maxd.providers.base import (
     TextDelta,
     ToolCall,
     ToolResult,
-    event_to_dict,
 )
+from maxd.providers.events import event_to_dict
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import MessageItem
 from maxd.schedules.due import DueSlot

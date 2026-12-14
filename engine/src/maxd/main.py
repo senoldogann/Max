@@ -32,6 +32,7 @@ from maxd.agent.tools.recall import RecallTools
 from maxd.agent.tools.registry import ToolRegistry
 from maxd.agent.tools.request_secret import RequestSecret
 from maxd.agent.tools.schedule_actions import ScheduledActions
+from maxd.agent.tools.vault_wiring import guarded_vault_registry
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api.app import (
     MemoryMaintenance,
@@ -70,6 +71,7 @@ from maxd.store.local_token import computer_name, ensure_local_token
 from maxd.store.migrations import MIGRATIONS
 from maxd.store.policy import PolicyStore
 from maxd.store.secret_requests import SecretRequestStore
+from maxd.vault.debug_guard import debug_enables_password_logging
 
 logger = logging.getLogger(__name__)
 
@@ -193,6 +195,7 @@ def tool_registry(
         .combined(CalendarTools.on_this_mac(gate).registry())
         .combined(WebFetchTools.on_this_mac(gate).registry())
         .combined(PresentItems().registry())
+        .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
         .combined(RequestSecret(secrets).registry())
@@ -335,6 +338,11 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
+    if debug_enables_password_logging():
+        # Fail closed before anything starts: Playwright's password
+        # logging must never run next to the vault.
+        logger.error("debug_pw_refused")
+        raise SystemExit(1)
     set_sink(DiagnosticsSink(settings.log_dir, utc_now))
     report_settings(settings)
     ensure_private_data_dir(settings.data_dir)
