@@ -65,6 +65,7 @@ public final class ApprovalsSession {
                     try await client.decideApproval(id: id, allow: allow, proof: proof)
                 }
             )
+            playHaptic(allow ? .approvalAllowed : .approvalDenied)
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
         } catch {

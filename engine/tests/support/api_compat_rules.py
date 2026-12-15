@@ -39,6 +39,7 @@ class Context:
     open_fields: frozenset[str]
     #: Response fields the new app reads as optional, from HEAD (task 530).
     new_app_optional: frozenset[str] = frozenset()
+    added_features: frozenset[str] = frozenset()
 
 
 def both(old: Verdict, new: Verdict, detail: str) -> list[Difference]:

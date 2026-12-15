@@ -37,6 +37,7 @@ extension ChatSession {
             removeApprovalDecisionFailureNotice(approvalID: id)
             removeQueuedApprovalDecision(approvalID: id)
             transcript = decidedApproval(decided, in: transcript)
+            haptic(allow ? .approvalAllowed : .approvalDenied)
         } catch {
             transcript = failingApprovalDecision(
                 id: id, message: approvalDecisionErrorText(for: error), in: transcript

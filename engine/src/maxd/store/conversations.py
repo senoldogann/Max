@@ -113,7 +113,7 @@ class ConversationStore:
             return conversation
 
     def list_conversations(self, query: str | None) -> list[ConversationSummary]:
-        """List or search conversations by last activity, newest first.
+        """List or search conversations, pinned first, then newest activity.
 
         Conversations with no messages are not listed: they are chats the
         owner opened but never sent in, including ones an older client
@@ -128,6 +128,20 @@ class ConversationStore:
             # list never 404s on an empty chat.
             rows = summary_rows(connection, query, None)
             return [summary_from_row(row) for row in rows if has_messages(row)]
+
+    def set_pinned(self, conversation_id: str, pinned: bool) -> ConversationSummary | None:
+        """Pin a listed chat without changing its last activity or approval mode."""
+        self.initialize()
+        with closing(connect(self.database_path)) as connection, connection:
+            changed = connection.execute(
+                "UPDATE conversations SET pinned = ? WHERE id = ? AND kind != 'engine'",
+                (int(pinned), conversation_id),
+            ).rowcount
+            return (
+                summary_from_row(summary_rows(connection, None, conversation_id)[0])
+                if changed
+                else None
+            )
 
     def get_conversation_summary(self, conversation_id: str) -> ConversationSummary | None:
         """Return one conversation as the list shows it, even with no messages yet."""

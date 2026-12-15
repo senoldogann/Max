@@ -30,6 +30,12 @@ One file per area; a feature changes only its own file.
   dedicated desktop worker thread; store reads and writes and the desktop live capture's start and stop run on
   asyncio's default thread pool (`asyncio.to_thread`).
 
+## Conversation pins
+
+When version features include `conversation_pinning`, send a pin-only PATCH
+(`"pinned": true` or `"pinned": false`) to `/v1/conversations/{conversation_id}`.
+Pins sort first without changing the last activity. Absent `pinned` means unpinned.
+
 ## Operations
 
 - **Local health report:** run `maxd --health-report` with the same `MAX_DATA_DIR` as the engine for

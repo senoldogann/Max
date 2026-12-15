@@ -34,6 +34,7 @@ struct DrawerView: View {
     let onSearch: (String) -> Void
     let onOpenSideChat: (String) -> Void
     let onRenameSideChat: (String, String) -> Void
+    let onPinSideChat: ((DrawerSideChat) -> Void)?
     let onDeleteSideChat: (String) -> Void
     let onSettings: () -> Void
     let onNewChat: () -> Void
@@ -59,6 +60,7 @@ struct DrawerView: View {
         onSearch: @escaping (String) -> Void,
         onOpenSideChat: @escaping (String) -> Void,
         onRenameSideChat: @escaping (String, String) -> Void,
+        onPinSideChat: ((DrawerSideChat) -> Void)?,
         onDeleteSideChat: @escaping (String) -> Void,
         onSettings: @escaping () -> Void,
         onNewChat: @escaping () -> Void
@@ -73,6 +75,7 @@ struct DrawerView: View {
         self.onSearch = onSearch
         self.onOpenSideChat = onOpenSideChat
         self.onRenameSideChat = onRenameSideChat
+        self.onPinSideChat = onPinSideChat
         self.onDeleteSideChat = onDeleteSideChat
         self.onSettings = onSettings
         self.onNewChat = onNewChat
@@ -210,6 +213,7 @@ struct DrawerView: View {
                             chat: chat,
                             onOpen: { onOpenSideChat(chat.id) },
                             onRename: { beginRename(chat) },
+                            onPin: onPinSideChat,
                             onDelete: { deletingChat = chat }
                         )
                     }

@@ -218,7 +218,7 @@ public actor MaxClient {
         )
     }
 
-    /// The conversations, newest activity first.
+    /// The conversations, pinned first, then newest activity.
     ///
     /// A non-empty `query` filters by the title and the message text, without regard
     /// to case; nil or a blank query is the whole list.
@@ -233,6 +233,12 @@ public actor MaxClient {
         try await perform(
             .patch, path: "v1/conversations/\(id)", body: RenameConversationRequest(title: title)
         )
+    }
+
+    /// Sends the pin field only to an engine that advertises it.
+    func setPinned(id: String, pinned: Bool, engine: VersionOut) async throws -> ConversationOut {
+        try engine.require(.conversationPinning)
+        return try await perform(.patch, path: "v1/conversations/\(id)", body: ["pinned": pinned])
     }
 
     /// Deletes one conversation and everything that belongs to it. maxd

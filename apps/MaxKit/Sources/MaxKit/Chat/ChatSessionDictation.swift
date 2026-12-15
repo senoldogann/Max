@@ -29,6 +29,7 @@ extension ChatSession {
                 from: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
             )
             try await dictation.start(locale: locale)
+            if dictation.state == .recording { haptic(.pushToTalkStarted) }
         } catch let error as DictationError {
             dictationError = error
         } catch {
@@ -47,6 +48,7 @@ extension ChatSession {
             spoken = dictation.finalizedTranscript
         }
         setDictatedDraft(composerDraft(afterDictation: spoken, existingDraft: draftBeforeDictation))
+        haptic(.pushToTalkEnded)
     }
 
     /// Records dictated text as the draft. Dictated only while the text differs from what

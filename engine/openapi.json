@@ -4372,6 +4372,17 @@
             "title": "Tainted",
             "default": false
           },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
+          },
           "preview_kind": {
             "anyOf": [
               {
@@ -4439,6 +4450,17 @@
                 "type": "null"
               }
             ]
+          },
+          "pinned": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pinned"
           }
         },
         "additionalProperties": false,
