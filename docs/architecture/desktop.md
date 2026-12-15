@@ -52,9 +52,16 @@
   outside the outermost container, such as a true window toolbar button, can still act on the
   window or its selection; the marker says the selection is not shown.
   The presentation rules are pure functions in
-  `desktop/view/look.py`, the diff context rule in `desktop/view/context.py`. A search of the view exists in `desktop/view/render.py`, but no tool uses it yet.
+  `desktop/view/look.py`, the diff context rule in `desktop/view/context.py`. `desktop_search(app, query)`
+  (task 354) takes the same capture path as a look and searches the full captured view, never the
+  skeleton-pruned one, so an element a skeleton left out is found in one call instead of expanding
+  regions: matching lines (role, label and value contain every query word, case- and accent-folded)
+  with their refs and nearest named ancestor, at most 20 shown, the marker outside the fence naming
+  the total when more matched. Only the shown refs are issued, for the searching run; a search leaves
+  no diff base and nothing expandable, so the next look presents the window whole. A blank query is
+  refused at the tool boundary, and a secure field's value is never matched on or printed.
 
-  The accessibility adapter exposes `desktop_look` and `desktop_act` through the local tools endpoint. It reads a
+  The accessibility adapter exposes `desktop_look`, `desktop_search` and `desktop_act` through the local tools endpoint. It reads a
   running app's focused window. It only acts on refs from the latest view. Accessibility actions come first; a step
   that needs events then takes one of three paths, chosen per step and named in the batch result's `Path:` note
   (task 609): through cua-driver in the background when the pinned, Cua AI-signed driver is installed

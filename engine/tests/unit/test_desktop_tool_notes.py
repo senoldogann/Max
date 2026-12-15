@@ -9,7 +9,8 @@ import pytest
 
 from maxd.action_identity import ActionIdentity
 from maxd.agent.run_context import RunContext
-from maxd.agent.tools.desktop import DesktopTools, safe_path_note
+from maxd.agent.tools.desktop import DesktopTools
+from maxd.agent.tools.desktop_notes import safe_path_note
 from maxd.agent.tools.registry import JsonObject, JsonValue
 from maxd.desktop.input import Step
 from maxd.desktop.service import (

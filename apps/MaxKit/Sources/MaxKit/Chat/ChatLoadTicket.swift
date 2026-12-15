@@ -39,9 +39,13 @@ extension ChatSession {
     /// Starts a new selection: every load already in flight becomes stale,
     /// and the returned ticket is the one whose result may apply. The record
     /// of an open chat deleted meanwhile stays: the deleted chat is still
-    /// the open one, whichever selection fails.
+    /// the open one, whichever selection fails. A conversation creation in
+    /// flight belongs to the selection that started it: a send in the newer
+    /// one starts its own instead of joining a creation whose result is
+    /// deleted as an orphan.
     func beginSelection() -> ChatLoadTicket {
         selectionGeneration += 1
+        conversationCreation = nil
         invalidateSkillScope()
         selectingConversationID = nil
         return ChatLoadTicket(generation: selectionGeneration, scope: .selecting)
@@ -49,7 +53,16 @@ extension ChatSession {
 
     /// A ticket for a load that refreshes the conversation open now.
     func continuingTicket() -> ChatLoadTicket {
-        ChatLoadTicket(generation: selectionGeneration, scope: .continuing(conversationID))
+        continuingTicket(for: conversationID)
+    }
+
+    /// A ticket for work that belongs to one conversation, open now or
+    /// not: a queued send posting into its chat, a reply followed in it,
+    /// an approval switch for it. Its result applies only while no newer
+    /// selection was made and that conversation is the open one, the same
+    /// rule a refresh load follows (task 356).
+    func continuingTicket(for id: String?) -> ChatLoadTicket {
+        ChatLoadTicket(generation: selectionGeneration, scope: .continuing(id))
     }
 
     /// Whether this load's result may still be applied: never on a

@@ -6,7 +6,8 @@ name: apps
 # macOS jobs are the scarce runners. On a pull request they run only with the `mac-ci` label;
 # MaxKit tests and both app builds run on Xcode Cloud for every pull request that touches apps/,
 # the lead runs them locally before landing. A main push runs every job with no change filter: the
-# concurrency group cancels older main runs, so the newest one must cover every commit since the last.
+# running main run is never cancelled: a newer push waits behind it, replacing any older waiting run, so
+# the newest one must cover every commit since the last.
 on:
   pull_request:
     types: [opened, synchronize, reopened, labeled]
@@ -19,7 +20,7 @@ permissions:
 
 concurrency:
   group: apps-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   changes:

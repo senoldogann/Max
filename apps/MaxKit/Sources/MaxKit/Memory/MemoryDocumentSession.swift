@@ -54,21 +54,26 @@ public final class MemoryDocumentSession: Identifiable {
     /// Loads the document, replacing any draft. A failure keeps what is
     /// already shown and says why in the owner's words (the Mac not
     /// answering, this device offline); a draft caught in a conflict is
-    /// named as kept.
+    /// named as kept. Editing that begins or changes while the load is
+    /// in flight is newer than the load: its answer is dropped and the
+    /// draft is kept (task 434).
     public func load() async {
         guard !working else { return }
         working = true
         defer { working = false }
+        let editingAtStart = editing
+        let draftAtStart = draft
         do {
             let loaded = try await client.readMemory(file: file)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, editing == editingAtStart, draft == draftAtStart
+            else { return }
             document = loaded
             draft = ""
             editing = false
             conflict = false
             issue = nil
         } catch {
-            if !Task.isCancelled {
+            if !Task.isCancelled, editing == editingAtStart, draft == draftAtStart {
                 issue = conflict && editing
                     ? String(localized: "Couldn’t load the new version. Your draft is still here.", bundle: .module)
                     : ownerFacingErrorText(for: error)
@@ -76,17 +81,23 @@ public final class MemoryDocumentSession: Identifiable {
         }
     }
 
-    /// Saves the draft against the loaded document's hash.
+    /// Saves the draft against the loaded document's hash. Typing
+    /// while the save is in flight is newer than the save: the saved
+    /// document lands, and the newer draft stays open on top of it
+    /// instead of being wiped (task 434).
     public func save() async {
         guard !working, !conflict, let document else { return }
         working = true
         defer { working = false }
+        let savedDraft = draft
         do {
             self.document = try await client.writeMemory(
-                file: file, content: draft, baseSHA256: document.sha256
+                file: file, content: savedDraft, baseSHA256: document.sha256
             )
-            draft = ""
-            editing = false
+            if draft == savedDraft {
+                draft = ""
+                editing = false
+            }
             issue = nil
         } catch MaxClientError.http(let status, _) {
             switch status {
