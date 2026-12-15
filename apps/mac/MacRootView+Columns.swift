@@ -99,7 +99,7 @@ extension MacRootView {
                     isInspectorShown: showInspector,
                     canStartNewChat: sideChatListAvailable,
                     onSelect: { selection = $0 },
-                    onSearch: openChatsPanel,
+                    onSearch: toggleCommandPalette,
                     onNewChat: startNewChat,
                     onAvatar: toggleInspector,
                     onStopEverything: stopEverythingAction,

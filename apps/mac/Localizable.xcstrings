@@ -673,6 +673,16 @@
         }
       }
     },
+    "Chats only for now · ↑↓ move · Return opens · Esc closes" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdilik yalnızca sohbetler · ↑↓ gezin · Return açar · Esc kapatır"
+          }
+        }
+      }
+    },
     "Chats you start show up here." : {
       "localizations" : {
         "tr" : {
@@ -3081,6 +3091,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Düşünme çabası"
+          }
+        }
+      }
+    },
+    "Recents" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son sohbetler"
           }
         }
       }
