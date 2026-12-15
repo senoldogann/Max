@@ -16,9 +16,10 @@ from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from maxd.agent import prompt_rules as rules
+from maxd.agent.prompt_caps import cap_identity_text, cap_memory_text
 from maxd.agent.prompt_claude import SUB_AGENT_RULE
 from maxd.memory.entries import prompt_copy
-from maxd.memory.files import MEMORY_BUDGET_BYTES, MemoryContents, MemoryFile
+from maxd.memory.files import MemoryContents, MemoryFile
 from maxd.providers.base import ChatMessage
 from maxd.schedules.models import ApprovalMode
 from maxd.settings import ProviderName
@@ -338,48 +339,15 @@ def section(file: MemoryFile, body: str, revision: str) -> str:
     return f'<{file} revision="{revision}">\n{body}\n</{file} revision="{revision}">'
 
 
-def _cut_bytes(text: str, limit: int) -> str:
-    """``text`` cut to at most ``limit`` UTF-8 bytes, on a line boundary
-    when the kept part holds one."""
-    kept = text.encode("utf-8")[:limit].decode("utf-8", errors="ignore")
-    head, separator, _ = kept.rpartition("\n")
-    return head if separator else kept
-
-
-def _tail_bytes(text: str, limit: int) -> str:
-    """The last ``limit`` UTF-8 bytes of ``text``, starting on a line
-    boundary when the kept part holds one."""
-    kept = text.encode("utf-8")[-limit:].decode("utf-8", errors="ignore")
-    _, separator, tail = kept.partition("\n")
-    return tail if separator else kept
-
-
-def cap_memory_text(text: str) -> str:
-    """MEMORY.md's prompt copy, capped at the 16 KiB budget.
-
-    Under budget the text is returned as it is. Over it, the first
-    75% and the last 25% of the budget stay, cut on line boundaries,
-    with a marker naming the omitted byte count; the whole copy,
-    marker included, fits the budget. Only the prompt copy is cut:
-    the file keeps every byte, and a whole-file write is handed the
-    full text first (see the memory tools).
-    """
-    stripped = text.strip()
-    data = stripped.encode("utf-8")
-    if len(data) <= MEMORY_BUDGET_BYTES:
-        return stripped
-    marker = "[... {omitted} bytes of MEMORY.md omitted: over the 16 KiB prompt budget ...]"
-    room = MEMORY_BUDGET_BYTES - len(marker.format(omitted=len(data)).encode("utf-8")) - 2
-    head = _cut_bytes(stripped, room * 3 // 4)
-    tail = _tail_bytes(stripped, room - room * 3 // 4)
-    omitted = len(data) - len(head.encode("utf-8")) - len(tail.encode("utf-8"))
-    return f"{head}\n{marker.format(omitted=omitted)}\n{tail}"
-
-
 def memory_section(file: MemoryFile, text: str, revision: str) -> str:
     """One file's section for the system prompt, tag-like text escaped.
-    MEMORY.md's copy is capped at the budget; IDENTITY.md and SOUL.md go in whole."""
-    body = cap_memory_text(prompt_copy(text)) if file == "memory" else text.strip()
+    MEMORY.md's and IDENTITY.md's copies are capped at their budgets; SOUL.md goes in whole."""
+    if file == "memory":
+        body = cap_memory_text(prompt_copy(text))
+    elif file == "identity":
+        body = cap_identity_text(text)
+    else:
+        body = text.strip()
     return section(file, neutralize_section_tags(body), revision)
 
 

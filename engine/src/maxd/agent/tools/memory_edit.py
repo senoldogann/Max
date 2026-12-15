@@ -17,7 +17,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from maxd.agent.prompt import cap_memory_text, section
+from maxd.agent.prompt import section
+from maxd.agent.prompt_caps import cap_memory_text
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.memory import IDENTITY_MAX_BYTES, MEMORY_BUDGET_BYTES
 from maxd.memory.diff import LineChange, LineCounts, line_change

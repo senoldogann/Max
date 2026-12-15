@@ -206,20 +206,11 @@ class MemoryFiles:
                 target.chmod(PRIVATE_FILE_MODE)
 
     def read(self) -> MemoryContents:
-        """Read the three files from disk, warning when MEMORY.md is over budget."""
-        identity_bytes = (self._data_dir / "IDENTITY.md").read_bytes()
+        """Read the three files from disk, warning when MEMORY.md or IDENTITY.md
+        is over its budget (only the prompt copy is cut)."""
+        identity_bytes = self._read_warning_over("IDENTITY.md", IDENTITY_MAX_BYTES)
         soul_bytes = (self._data_dir / "SOUL.md").read_bytes()
-        memory_path = self._data_dir / "MEMORY.md"
-        memory_bytes = memory_path.read_bytes()
-        if len(memory_bytes) > MEMORY_BUDGET_BYTES:
-            logger.warning(
-                "memory_file_over_budget",
-                extra={
-                    "path": str(memory_path),
-                    "memory_bytes": len(memory_bytes),
-                    "budget_bytes": MEMORY_BUDGET_BYTES,
-                },
-            )
+        memory_bytes = self._read_warning_over("MEMORY.md", MEMORY_BUDGET_BYTES)
         return MemoryContents(
             soul=soul_bytes.decode("utf-8"),
             memory=memory_bytes.decode("utf-8"),
@@ -228,6 +219,17 @@ class MemoryFiles:
             identity=identity_bytes.decode("utf-8"),
             identity_revision=revision_of(identity_bytes),
         )
+
+    def _read_warning_over(self, name: str, budget: int) -> bytes:
+        """One file's bytes, with ``memory_file_over_budget`` logged past ``budget``."""
+        path = self._data_dir / name
+        data = path.read_bytes()
+        if len(data) > budget:
+            logger.warning(
+                "memory_file_over_budget",
+                extra={"path": str(path), "memory_bytes": len(data), "budget_bytes": budget},
+            )
+        return data
 
     def snapshot(self, file: MemoryFile) -> MemorySnapshot:
         """Read content and modification time from one open file."""

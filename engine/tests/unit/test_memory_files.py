@@ -8,6 +8,7 @@ import pytest
 
 from maxd.memory import (
     DEFAULT_TEMPLATES_DIR,
+    IDENTITY_MAX_BYTES,
     MEMORY_BUDGET_BYTES,
     MemoryFiles,
     append_bullet_line,
@@ -69,6 +70,25 @@ def test_read_returns_current_text_and_warns_over_budget(
     record = next(r for r in caplog.records if r.msg == "memory_file_over_budget")
     assert record.__dict__["memory_bytes"] == MEMORY_BUDGET_BYTES + 1
     assert record.__dict__["budget_bytes"] == MEMORY_BUDGET_BYTES
+
+
+def test_read_warns_when_identity_is_over_its_limit(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review of PR #423 (finding 6): an IDENTITY.md hand-edited past 8 KB was
+    read with no warning, while MEMORY.md over its budget logs one."""
+    data_dir = tmp_path / "data"
+    files = MemoryFiles(data_dir, _templates(tmp_path))
+    files.ensure_seeded()
+    (data_dir / "IDENTITY.md").write_text("i" * (IDENTITY_MAX_BYTES + 1), encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger="maxd.memory.files"):
+        contents = files.read()
+
+    assert len(contents.identity) == IDENTITY_MAX_BYTES + 1
+    record = next(r for r in caplog.records if r.msg == "memory_file_over_budget")
+    assert record.__dict__["path"].endswith("IDENTITY.md")
+    assert record.__dict__["budget_bytes"] == IDENTITY_MAX_BYTES
 
 
 def test_normalize_trailing_newline_keeps_exactly_one() -> None:

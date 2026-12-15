@@ -20,8 +20,7 @@ def test_a_soul_write_asks_under_both_memory_and_system_settings(tmp_path: Path)
         fixture.policy.patch("memory", "ask", fixture.policy.read().revision)
         call = fixture.tools.call(fixture.run(), "memory_write", fixture.soul_write())
         task = asyncio.create_task(call)
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await fixture.pending_card()
         assert pending.categories == ("memory", "system_settings")
         assert pending.category == "system_settings"
         # The card shows what the write changes, not only the file name.
@@ -55,8 +54,7 @@ def test_full_auto_still_asks_for_a_soul_write(tmp_path: Path, allow: bool) -> N
         before = (tmp_path / "SOUL.md").read_bytes()
         call = fixture.tools.call(fixture.run(), "memory_write", fixture.soul_write())
         task = asyncio.create_task(call)
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await fixture.pending_card()
         assert {detail.label: detail.value for detail in pending.details}["Adds"] == "- Be terse."
         assert (tmp_path / "SOUL.md").read_bytes() == before
         assert fixture.broker.decide(pending.id, True, fixture.device_id, None) is not None
@@ -119,8 +117,7 @@ def test_full_auto_still_asks_for_an_identity_write(tmp_path: Path) -> None:
             {"file": "identity", "revision": current.revision, "content": content},
         )
         task = asyncio.create_task(call)
-        await asyncio.sleep(0.05)
-        [pending] = fixture.store.list(["pending"], 10)
+        pending = await fixture.pending_card()
         assert pending.categories == ("memory", "system_settings")
         rows = {detail.label: detail.value for detail in pending.details}
         assert rows["File"] == "IDENTITY.md"
