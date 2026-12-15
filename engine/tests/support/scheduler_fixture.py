@@ -5,7 +5,7 @@ stands in for the model, so nothing here waits on real time or a network.
 """
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from contextlib import closing
 from datetime import UTC, datetime
 from typing import cast
@@ -85,6 +85,23 @@ async def wait_done(settings: Settings, run_id: str) -> None:
             if run is not None and run.status in ("done", "error"):
                 return
             await asyncio.sleep(0.01)
+
+
+async def wait_runs_ended(tasks: Collection[asyncio.Task[None]]) -> None:
+    """Wait until every run in flight has ended, its done callback included.
+
+    A run's ``done`` row is written inside its task, but the launcher frees
+    the run's scheduled place in the task's done callback, which runs later.
+    A slot due before that waits in the queue behind its own schedule's run
+    (one run per schedule), so a test that fires the same schedule again
+    waits here first: on the end of the task, never on real time.
+    Pass ``app.state.run_tasks``.
+    """
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        # gather resolves after the launcher's done callback has run: a
+        # task calls its callbacks in the order they were added, and the
+        # launcher added its own when it created the task.
+        await asyncio.gather(*tasks)
 
 
 def run_ids(settings: Settings) -> list[str]:
