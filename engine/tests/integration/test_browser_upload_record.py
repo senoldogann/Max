@@ -61,7 +61,7 @@ async def _widget_upload(tmp_path: Path, chooser_path: bool) -> None:
     try:
         ask_risky = fixture.run("ask_risky")
         await service.session()
-        await service.view(ask_risky.run_id).navigate(outer_url + "/")
+        await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
         view = await wait_attachment(service, ask_risky)
         page = (await service.session()).page_of(ask_risky.run_id)
         assert page is not None
@@ -70,7 +70,7 @@ async def _widget_upload(tmp_path: Path, chooser_path: bool) -> None:
         if chooser_path:
             await inner.evaluate("document.querySelector('input[type=file]').click()")
             async with asyncio.timeout(10):
-                while service.view(ask_risky.run_id).chooser() is None:
+                while service.view(ask_risky.run_id, str).chooser() is None:
                     await asyncio.sleep(0.05)
             arguments: JsonObject = {"files": [str(notes)]}
         else:

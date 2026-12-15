@@ -8,6 +8,8 @@ from typing import Literal, cast
 
 from playwright.async_api import Frame
 
+from maxd.vault.redaction import keep_head
+
 CheckResult = Literal["passed", "challenge", "unreadable", "none", "unfinished"]
 
 # A frame whose address says it is a widget of someone else's.
@@ -257,6 +259,22 @@ def make_outcome(
         unreadable=unreadable,
         attempts=attempts,
     )
+
+
+#: Most characters of the name of what covers a check.
+NAME_CHARS = 60
+
+
+def covering_name(raw: object) -> str:
+    """The name of what covers a check, as the model reads it in the check's note.
+
+    Cut with :func:`keep_head`, never by slicing, and marked cut when the page
+    script already cut its text (a NUL ends it): a filled value across either
+    cut is then dropped by the run's redaction instead of shown in part (task
+    639, fourth review of PR #565).
+    """
+    text = str(raw)
+    return keep_head(text.replace("\0", ""), NAME_CHARS, "\0" in text) or "an unknown element"
 
 
 def _box_text(box: CheckBox | None) -> str:
