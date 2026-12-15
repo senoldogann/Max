@@ -53,6 +53,10 @@
   "Hand back" returns the run. Input at any other time is dropped in the app, never sent. A refused batch
   (the page cannot take input right now) is worded under the picture and the stream stays live. The
   profile preview names no run, so it shows no controls.
+  In the full-screen browser viewer the same controls stay available on both apps.
+  While the owner holds the run, the input layer zooms with the picture and the local zoom
+  button replaces tap-to-zoom so that a click goes only to the page. Hand-back dismisses
+  the iPhone keyboard without sending a deletion to the page.
   The browser stream does not use acknowledgements. One viewer selects one stream at a time. Desktop uses the same 32-byte big-endian Max frame header as
   browser: kind 2, frame type 2 for a key or 3 for a delta, with a sequence and Unix-millisecond timestamp.
   A key payload is a big-endian uint16 avcC length, the avcC configuration (SPS/PPS), then one AVCC access unit.
