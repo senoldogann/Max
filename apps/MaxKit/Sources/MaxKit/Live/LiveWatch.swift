@@ -62,13 +62,79 @@ public func defaultLiveMiniOrigin(size: CGSize, in bounds: CGRect, margin: CGFlo
     )
 }
 
+/// What the live picture under the inspector's status line really is right
+/// now, so the line never says "Live" over a stream that is down.
+public enum LivePictureState: Equatable, Sendable {
+    /// Frames are arriving.
+    case live
+    /// Asked for, no frame yet.
+    case connecting
+    /// The engine reports no page (the browser only).
+    case idle
+    /// The stream closed without an error; the last frame is stale.
+    case ended
+    /// The stream failed with an error.
+    case failed
+}
+
+/// The browser picture's state, from the model's stream state and error.
+public func browserPictureState(display: LiveBrowserDisplayState, failed: Bool) -> LivePictureState {
+    if failed { return .failed }
+    switch display {
+    case .live: return .live
+    case .waiting: return .connecting
+    case .idle: return .idle
+    case .ended: return .ended
+    }
+}
+
+/// The desktop picture's state. A stream that is not connected while a
+/// view still owns it has ended; with no owner yet it is about to start.
+public func desktopPictureState(
+    failed: Bool, isStreaming: Bool, hasFrame: Bool, viewerCount: Int
+) -> LivePictureState {
+    if failed { return .failed }
+    if !isStreaming { return viewerCount > 0 ? .ended : .connecting }
+    return hasFrame ? .live : .connecting
+}
+
+/// A non-live state in words, from the strings the live views already use.
+public func livePictureStateText(_ state: LivePictureState, choice: LiveStreamChoice) -> String {
+    switch state {
+    case .live:
+        return String(localized: "Live", bundle: .module)
+    case .connecting:
+        return choice == .browser
+            ? String(localized: "Waiting for the browser…", bundle: .module)
+            : String(localized: "Waiting for the Mac desktop…", bundle: .module)
+    case .idle:
+        return String(localized: "Max is not using the browser right now", bundle: .module)
+    case .ended:
+        return String(localized: "The live view ended.", bundle: .module)
+    case .failed:
+        return String(localized: "The live view stopped.", bundle: .module)
+    }
+}
+
+/// How many taps open the viewer from a live picture. One on its own,
+/// but two where the caller owns the expand path (the Mac inspector's
+/// viewer window), matching `docs/mac-design.md`: a double click on the
+/// picture or "Expand" opens the viewer, and one click selects nothing.
+public func liveExpandTapCount(callerExpands: Bool) -> Int {
+    callerExpands ? 2 : 1
+}
+
 /// The inspector's status line under the live picture, from its parts:
 /// "Live · HD · example.com" while Max drives, or the owner's-control words
 /// alone while they hold the run. HD is named only when the frame really is
 /// at least 1280 pt wide; a part that is missing leaves no stray separator.
+/// While the picture is not live the line is that state's words alone
+/// (`stateText`), never "Live" over a stale or missing frame.
 public func liveStatusLine(
-    live: String, frameWidth: Int?, site: String?, youHaveControl: String?
+    state: LivePictureState, live: String, stateText: String,
+    frameWidth: Int?, site: String?, youHaveControl: String?
 ) -> String {
+    guard state == .live else { return stateText }
     if let youHaveControl { return youHaveControl }
     var parts = [live]
     if let frameWidth, frameWidth >= 1280 { parts.append("HD") }

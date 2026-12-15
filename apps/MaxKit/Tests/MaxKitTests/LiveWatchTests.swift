@@ -54,6 +54,22 @@ final class LiveWatchTests: XCTestCase {
         XCTAssertNil(done.lastLiveKind)
     }
 
+    /// Found in review of PR #479: `desktop_search`, which main added beside
+    /// `desktop_look` and `desktop_act`, was not a desktop tool here, so a
+    /// run searching the Mac showed no desktop card and no watch button.
+    func testEveryDesktopToolOffersTheDesktop() {
+        XCTAssertEqual(desktopToolNames, ["desktop_look", "desktop_search", "desktop_act"])
+        for tool in desktopToolNames {
+            let transcript = run(tools: [tool])
+            XCTAssertEqual(liveWatchKind(for: transcript), .desktop, tool)
+            XCTAssertTrue(showsLiveDesktopCard(transcript), tool)
+            XCTAssertEqual(actionKind(forTool: tool), .usedMac, tool)
+        }
+        for tool in browserToolNames {
+            XCTAssertEqual(actionKind(forTool: tool), .browsedWeb, tool)
+        }
+    }
+
     func testAPrefixedDesktopToolStillCounts() {
         let transcript = run(tools: ["mcp__max__desktop_act"])
         XCTAssertTrue(transcript.desktopUsedInRun)
@@ -108,18 +124,23 @@ final class LiveWatchTests: XCTestCase {
     func testStatusLineNamesLiveHDAndSite() {
         XCTAssertEqual(
             liveStatusLine(
-                live: "Live", frameWidth: 1280, site: "example.com", youHaveControl: nil),
+                state: .live, live: "Live", stateText: "Live",
+                frameWidth: 1280, site: "example.com", youHaveControl: nil),
             "Live · HD · example.com"
         )
     }
 
     func testStatusLineDropsMissingParts() {
         XCTAssertEqual(
-            liveStatusLine(live: "Live", frameWidth: 800, site: nil, youHaveControl: nil),
+            liveStatusLine(
+                state: .live, live: "Live", stateText: "Live",
+                frameWidth: 800, site: nil, youHaveControl: nil),
             "Live"
         )
         XCTAssertEqual(
-            liveStatusLine(live: "Live", frameWidth: nil, site: "example.com", youHaveControl: nil),
+            liveStatusLine(
+                state: .live, live: "Live", stateText: "Live",
+                frameWidth: nil, site: "example.com", youHaveControl: nil),
             "Live · example.com"
         )
     }
@@ -127,10 +148,74 @@ final class LiveWatchTests: XCTestCase {
     func testStatusLineIsTheOwnersControlAlone() {
         XCTAssertEqual(
             liveStatusLine(
-                live: "Live", frameWidth: 1280, site: "example.com",
-                youHaveControl: "You have control"),
+                state: .live, live: "Live", stateText: "Live",
+                frameWidth: 1280, site: "example.com", youHaveControl: "You have control"),
             "You have control"
         )
+    }
+
+    /// Found in review of PR #479: the inspector's status line said
+    /// "Live · HD · example.com" while the stream was down, because it was
+    /// built from the last frame alone. A picture that is not live shows
+    /// its state's words and nothing of the stale frame.
+    func testStatusLineNeverSaysLiveWhileTheStreamIsDown() {
+        for state: LivePictureState in [.connecting, .idle, .ended, .failed] {
+            XCTAssertEqual(
+                liveStatusLine(
+                    state: state, live: "Live", stateText: "down",
+                    frameWidth: 1280, site: "example.com", youHaveControl: nil),
+                "down",
+                "\(state) read as live"
+            )
+        }
+    }
+
+    func testBrowserPictureStateFollowsTheStream() {
+        XCTAssertEqual(browserPictureState(display: .live, failed: false), .live)
+        XCTAssertEqual(browserPictureState(display: .waiting, failed: false), .connecting)
+        XCTAssertEqual(browserPictureState(display: .idle, failed: false), .idle)
+        XCTAssertEqual(browserPictureState(display: .ended, failed: false), .ended)
+        XCTAssertEqual(browserPictureState(display: .live, failed: true), .failed)
+    }
+
+    func testBrowserStreamEndingTurnsTheStateFromLive() {
+        var stream = LiveBrowserStreamState()
+        stream.apply(.browserIdle(false))
+        stream.hasFrame = true
+        XCTAssertEqual(browserPictureState(display: stream.display, failed: false), .live)
+        stream.applyStreamEnded()
+        XCTAssertEqual(browserPictureState(display: stream.display, failed: false), .ended)
+    }
+
+    func testDesktopPictureStateFollowsTheStream() {
+        XCTAssertEqual(
+            desktopPictureState(failed: false, isStreaming: true, hasFrame: true, viewerCount: 1),
+            .live)
+        XCTAssertEqual(
+            desktopPictureState(failed: false, isStreaming: true, hasFrame: false, viewerCount: 1),
+            .connecting)
+        // The stream closed while a view still owns it: down, even with a
+        // frame date left over.
+        XCTAssertEqual(
+            desktopPictureState(failed: false, isStreaming: false, hasFrame: true, viewerCount: 1),
+            .ended)
+        XCTAssertEqual(
+            desktopPictureState(failed: false, isStreaming: false, hasFrame: false, viewerCount: 0),
+            .connecting)
+        XCTAssertEqual(
+            desktopPictureState(failed: true, isStreaming: true, hasFrame: true, viewerCount: 1),
+            .failed)
+    }
+
+    // MARK: - One expand path
+
+    /// Found in review of PR #479: the Mac inspector's picture opened a
+    /// sheet on one click while a double click opened the viewer window.
+    /// Where the caller owns the expand path, the picture's own gesture is
+    /// the double click that calls it (`docs/mac-design.md`).
+    func testCallerExpandPathIsTheDoubleClick() {
+        XCTAssertEqual(liveExpandTapCount(callerExpands: true), 2)
+        XCTAssertEqual(liveExpandTapCount(callerExpands: false), 1)
     }
 
     // MARK: - Helpers

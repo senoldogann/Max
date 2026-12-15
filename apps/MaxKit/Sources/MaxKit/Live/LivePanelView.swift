@@ -36,8 +36,10 @@ public struct LivePanelView: View {
     /// False where the caller draws its own status line and control
     /// buttons under the panel (the Mac inspector).
     private let showsCaptionAndControls: Bool
-    /// A double click on the picture, where the caller offers a separate
-    /// viewer window (the Mac inspector's "Expand").
+    /// The one expand path, where the caller offers a separate viewer
+    /// window (the Mac inspector's "Expand"): the picture's double click
+    /// and its expand control call it instead of opening a sheet, so the
+    /// Mac never has two viewers for one picture (`docs/mac-design.md`).
     private let onExpand: (() -> Void)?
 
     public init(
@@ -74,41 +76,30 @@ public struct LivePanelView: View {
             case .preview:
                 openButton
             case .browser:
-                expandable(
-                    LiveBrowserView(model: browser, showsCaptionAndControls: showsCaptionAndControls)
-                        .frame(maxWidth: .infinity)
+                LiveBrowserView(
+                    model: browser, showsCaptionAndControls: showsCaptionAndControls,
+                    onExpand: onExpand
                 )
+                .frame(maxWidth: .infinity)
             case .chatBrowser:
                 if let chatBrowser {
-                    expandable(
-                        LiveBrowserView(
-                            model: chatBrowser, managesStream: false,
-                            showsCaptionAndControls: showsCaptionAndControls
-                        )
-                        .frame(maxWidth: .infinity)
+                    LiveBrowserView(
+                        model: chatBrowser, managesStream: false,
+                        showsCaptionAndControls: showsCaptionAndControls, onExpand: onExpand
                     )
+                    .frame(maxWidth: .infinity)
                 }
                 openButton
             case .desktop:
-                expandable(LiveDesktopView(model: desktop, showsCaption: showsCaptionAndControls))
+                LiveDesktopView(
+                    model: desktop, showsCaption: showsCaptionAndControls, onExpand: onExpand
+                )
             }
         }
         // No height of its own: the caller decides what sits under the
         // picture (the inspector's status line and buttons, the viewer's
         // empty space) instead of the panel floating in the middle.
         .frame(maxWidth: .infinity, alignment: .top)
-    }
-
-    /// A picture with the double-click-to-expand gesture, only where the
-    /// caller offers a viewer window, so it never sits over the owner's
-    /// own taps into a held page elsewhere.
-    @ViewBuilder
-    private func expandable(_ picture: some View) -> some View {
-        if let onExpand {
-            picture.onTapGesture(count: 2) { onExpand() }
-        } else {
-            picture
-        }
     }
 
     private var openButton: some View {
@@ -121,7 +112,6 @@ public struct LivePanelView: View {
         .accessibilityIdentifier(browserSelected ? "inspector-open-browser" : "inspector-show-desktop")
     }
 }
-
 
 /// Hosts the model's `AVSampleBufferDisplayLayer` on either platform.
 struct DesktopDisplayLayerView {

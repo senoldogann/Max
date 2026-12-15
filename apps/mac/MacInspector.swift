@@ -209,21 +209,35 @@ struct MacInspector: View {
         livePresentation == .chatBrowser ? chatBrowser ?? live : live
     }
 
-    /// The status line's words for the picked stream. The desktop has no
-    /// site and no owner control; its line is the live picture's alone.
+    /// The status line's words for the picked stream, from its real
+    /// state: "Live" only while frames arrive, otherwise what the stream
+    /// is doing (waiting, idle, ended, failed). The desktop has no site
+    /// and no owner control; its line is the live picture's alone.
     private var liveStatusText: String {
         switch liveSelection.choice {
         case .browser:
+            let browser = shownBrowser
+            let state = browserPictureState(
+                display: browser.browserState.display, failed: browser.errorMessage != nil
+            )
             return liveStatusLine(
+                state: state,
                 live: String(localized: "Live"),
-                frameWidth: shownBrowser.latestFrame?.width,
+                stateText: livePictureStateText(state, choice: .browser),
+                frameWidth: browser.latestFrame?.width,
                 site: chatSession.transcript.browserHost,
-                youHaveControl: shownBrowser.canSendInput
+                youHaveControl: browser.canSendInput
                     ? String(localized: "You have control") : nil
             )
         case .desktop:
+            let state = desktopPictureState(
+                failed: desktop.errorMessage != nil, isStreaming: desktop.isStreaming,
+                hasFrame: desktop.latestFrameDate != nil, viewerCount: desktop.viewerCount
+            )
             return liveStatusLine(
+                state: state,
                 live: String(localized: "Live"),
+                stateText: livePictureStateText(state, choice: .desktop),
                 frameWidth: desktop.streamSize.map { Int($0.width) },
                 site: nil,
                 youHaveControl: nil
