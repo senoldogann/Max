@@ -19,7 +19,7 @@ from support.scheduler_fixture import (
     parse_time,
     run_ids,
     seed_schedule,
-    wait_done,
+    wait_runs_ended,
 )
 
 
@@ -107,10 +107,20 @@ def test_patch_run_at_stores_utc_and_wakes_scheduler(
     asyncio.run(scenario())
 
 
-def test_rescheduled_one_off_fires_once_more_at_its_newparse_time(
+def test_rescheduled_one_off_fires_once_more_at_its_new_time(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A rescheduled one-off runs once more at its new time, and only then.
+
+    Flaked once in the runner full suite of #516 (load 28 on 12 CPUs, task
+    622): the test advanced to the new time without waiting for the first
+    run to end. Still in flight, that run held its schedule's place, so the
+    new slot waited in the queue (one run per schedule) and no second run
+    row existed yet. The test now waits for each run's task to end before
+    it moves the fake clock on.
+    """
+
     async def scenario() -> None:
         settings = Settings(data_dir=tmp_path)
         provider = RecordingProvider()
@@ -143,6 +153,8 @@ def test_rescheduled_one_off_fires_once_more_at_its_newparse_time(
             await clock.advance("2026-12-10T09:00:00Z")
             assert await clock.slept() == 60.0
             assert len(run_ids(settings)) == 1
+            # The new slot must not find this run still holding its place.
+            await wait_runs_ended(app.state.run_tasks)
             # Pausing the spent one-off still works and keeps its slot.
             paused = await client.patch(url, json={"enabled": False})
             assert paused.status_code == 200, paused.text
@@ -163,8 +175,7 @@ def test_rescheduled_one_off_fires_once_more_at_its_newparse_time(
             await clock.advance("2026-12-10T10:01:00Z")
             assert await clock.slept() == 60.0
             assert len(run_ids(settings)) == 2
-            for run_id in run_ids(settings):
-                await wait_done(settings, run_id)
+            await wait_runs_ended(app.state.run_tasks)
             assert provider.messages == [
                 [ChatMessage(role="user", text="Tell me")],
                 [

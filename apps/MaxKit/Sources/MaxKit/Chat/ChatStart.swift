@@ -70,3 +70,24 @@ public func resolveChatStart(
         }
     }
 }
+
+/// What one cold start left, with its version check for the root that
+/// connects with it. `applied` is the start that set the chat; a root
+/// routes its failure to the offline or unavailable state as before.
+/// `superseded` is a start a newer selection replaced while it was in
+/// flight: its result was dropped, the newer selection owns the
+/// connection, and a root routes only a success's update gate from it,
+/// never its failure (task 356).
+public enum ChatStartOutcome: Sendable {
+    case applied(Result<VersionOut, any Error>)
+    case superseded(Result<VersionOut, any Error>)
+
+    /// The version check either way.
+    public var server: Result<VersionOut, any Error> {
+        switch self {
+        case .applied(let server), .superseded(let server):
+            return server
+        }
+    }
+}
+
