@@ -3,7 +3,7 @@ import SwiftUI
 /// One chat bubble.
 ///
 /// Assistant messages sit on the left in `assistantBubble` without an avatar; the owner's
-/// messages sit on the right in the chat theme's bubble color. See `docs/design.md`,
+/// messages sit on the right in the chat theme's bubble color. See `docs/design/chat.md`,
 /// "Screens and components → Chat".
 ///
 /// A reply longer than one screen shows as two or three bubbles, one
@@ -29,6 +29,11 @@ public struct MessageBubble: View {
     @State private var actionsHovered = false
 
     private let message: ChatMessage
+    /// Where card pictures load from, or nil in previews.
+    private let cardImages: CardImageLoader?
+    /// Where attachment pictures and files load from, or nil in
+    /// previews: attachments then draw their placeholder.
+    private let attachmentLoader: AttachmentLoader?
     private let popsIn: Bool
     /// Characters of reply text that fit one screen of the chat area;
     /// only a reply longer than this splits.
@@ -45,16 +50,25 @@ public struct MessageBubble: View {
     /// A further part just showed during a live arrival, by index, so the
     /// screen can scroll its top into view.
     private let onPartRevealed: (Int) -> Void
-    /// The Mac hover actions; nil on iOS and for a message with no text.
+    /// The Mac hover actions; nil on iOS and for a message with none.
     private let hoverActions: MessageHoverActions?
     /// Which hover buttons show, kept as plain values for `==`: the
     /// closures in `hoverActions` are not Sendable, so the nonisolated
     /// equality may not read them.
     private let hasHoverActions: Bool
+    private let hasHoverReply: Bool
+    /// Swipe right to reply (task 275), on the bubble itself; nil
+    /// where Reply is not offered. Presence only, for `==`.
+    private let onSwipeReply: (() -> Void)?
+    /// Scrolls to the message this one replies to, on a quote tap.
+    private let onGoToOriginal: ((UUID) -> Void)?
+    private let hasHoverCopy: Bool
     private let hasHoverMenu: Bool
 
     public init(
         _ message: ChatMessage,
+        cardImages: CardImageLoader? = nil,
+        attachments: AttachmentLoader? = nil,
         popsIn: Bool = false,
         partBudget: Int = 600,
         numberedQuestionID: String? = nil,
@@ -62,9 +76,13 @@ public struct MessageBubble: View {
         onChooseQuestion: @escaping (AskQuestion, QuestionOption) -> Void = { _, _ in },
         onPopped: @escaping () -> Void = {},
         onPartRevealed: @escaping (Int) -> Void = { _ in },
-        hoverActions: MessageHoverActions? = nil
+        hoverActions: MessageHoverActions? = nil,
+        onSwipeReply: (() -> Void)? = nil,
+        onGoToOriginal: ((UUID) -> Void)? = nil
     ) {
         self.message = message
+        self.cardImages = cardImages
+        self.attachmentLoader = attachments
         self.popsIn = popsIn
         self.partBudget = partBudget
         self.numberedQuestionID = numberedQuestionID
@@ -74,22 +92,25 @@ public struct MessageBubble: View {
         self.onPartRevealed = onPartRevealed
         self.hoverActions = hoverActions
         self.hasHoverActions = hoverActions != nil
+        self.hasHoverReply = hoverActions?.reply != nil
+        self.hasHoverCopy = hoverActions?.copy != nil
         self.hasHoverMenu = hoverActions?.menu != nil
+        self.onSwipeReply = onSwipeReply
+        self.onGoToOriginal = onGoToOriginal
     }
 
     /// Whether the reply draws anything beside its text, and so keeps
-    /// separate children for VoiceOver: a card, an option and a
-    /// picture are each their own button.
+    /// separate children for VoiceOver: each item is its own button.
     private var hasItems: Bool {
         !message.cardLists.isEmpty || !message.questions.isEmpty
-            || !message.pictures.isEmpty
+            || !message.pictures.isEmpty || !message.attachments.isEmpty
+            || !message.mailCards.isEmpty
     }
 
-    /// Whether the bubble takes the whole lane width. Cards and
-    /// questions need it; a picture keeps its own width, so a reply
-    /// that is only a picture hugs it instead of stretching.
+    /// Whether the bubble takes the whole lane width. Cards, mail cards
+    /// and questions need it; a picture or an attachment hugs its own.
     private var takesLaneWidth: Bool {
-        !message.cardLists.isEmpty || !message.questions.isEmpty
+        !message.cardLists.isEmpty || !message.questions.isEmpty || !message.mailCards.isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -112,9 +133,10 @@ public struct MessageBubble: View {
                 if shownParts < parts.count {
                     TypingDots(showsLane: false)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(Text(localized("Max is typing")))
+                        .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
                 }
             }
+            .modifier(ReplySwipeGate(enabled: onSwipeReply != nil) { onSwipeReply?() })
             // Beside the bubble, over the column's empty side: an overlay,
             // so showing them never shifts the layout.
             .overlay(
@@ -166,9 +188,15 @@ public struct MessageBubble: View {
     private func partBubble(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
-            // An owner reply draws its quote above its text (task 642).
+            // An owner reply draws its quote above its text (task 642);
+            // tapping it scrolls to the original (task 275).
             if index == 0, let quote = message.replyQuote {
-                ReplyQuoteView(quote: quote, foreground: foregroundColor)
+                ReplyQuoteView(
+                    quote: quote, foreground: foregroundColor,
+                    onTap: quote.deleted ? nil : quote.targetID.flatMap { id in
+                        onGoToOriginal.map { go in { go(id) } }
+                    }
+                )
             }
             if !part.isEmpty {
                 content(part)
@@ -182,9 +210,18 @@ public struct MessageBubble: View {
                         loader: pictureLoader
                     )
                 }
-                ForEach(message.cardLists) { list in
-                    CardsBlock(list)
+                // The other attachments ride in the last part with the
+                // cards, the owner's and Max's alike; an attachment-only
+                // message is this part with no text above it.
+                if !attachmentsBesidePictures(message).isEmpty {
+                    MessageAttachments(
+                        attachments: attachmentsBesidePictures(message), loader: attachmentLoader
+                    )
                 }
+                ForEach(message.cardLists) { list in
+                    CardsBlock(list, images: cardImages)
+                }
+                ForEach(message.mailCards) { MailCardBlock($0) }
                 ForEach(message.questions) { question in
                     QuestionBlock(
                         question,
@@ -207,11 +244,17 @@ public struct MessageBubble: View {
             in: RoundedRectangle(cornerRadius: bubbleRadius, style: .continuous)
         )
         // VoiceOver reads the parts as one message: the first part carries
-        // the whole spoken text and the rest say nothing. The identifier
-        // lets a UI test count the parts without reading words.
-        .accessibilityElement(children: hasItems && isLast ? .contain : .ignore)
+        // the whole spoken text and the rest say nothing. A quote keeps
+        // its own element inside the first part, so it reads as a group
+        // before the text and a UI test can find its identifier.
+        .accessibilityElement(
+            children: (hasItems && isLast) || (index == 0 && message.replyQuote != nil)
+                ? .contain : .ignore
+        )
         .accessibilityLabel(index == 0 ? spokenText : "")
-        .accessibilityIdentifier(message.role.isOwner ? "" : "chat-message-part")
+        .accessibilityIdentifier(
+            message.role.isOwner ? "chat-owner-message-\(message.id.uuidString)" : "chat-message-part"
+        )
         .id(ChatReplyPartID(messageID: message.id, index: index))
     }
 
@@ -274,27 +317,35 @@ public struct MessageBubble: View {
         if let hoverActions {
             let shown = bubbleHovered || actionsHovered
             HStack(spacing: 4) {
-                hoverButton(
-                    icon: .copy, label: localized("Copy text"),
-                    identifier: "chat-message-hover-copy", action: hoverActions.copy
-                )
+                if let reply = hoverActions.reply {
+                    MessageHoverButton(
+                        icon: .reply, label: localized("Reply", table: "Push"),
+                        identifier: "chat-message-hover-reply", action: reply
+                    )
+                }
+                if let copy = hoverActions.copy {
+                    MessageHoverButton(
+                        icon: .copy, label: localized("Copy text", table: "Chat"),
+                        identifier: "chat-message-hover-copy", action: copy
+                    )
+                }
                 if let menu = hoverActions.menu {
                     Menu {
                         menu()
                     } label: {
-                        hoverButtonLabel(icon: .more)
+                        MessageHoverButtonLabel(icon: .more)
                     }
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .fixedSize()
-                    .accessibilityLabel(Text(localized("Message actions")))
+                    .accessibilityLabel(Text(localized("Message actions", table: "Chat")))
                     .accessibilityIdentifier("chat-message-hover-menu")
                 }
             }
             // The padding on the bubble's side bridges the gap, so the
             // pointer stays inside this frame on its way to a button.
             .padding(message.role.isOwner ? .trailing : .leading, 4)
-            .offset(x: hoverActionsOffset(hasMenu: hoverActions.menu != nil))
+            .offset(x: hoverActionsOffset(hoverActions))
             .opacity(shown ? 1 : 0)
             .allowsHitTesting(shown)
             .animation(
@@ -308,37 +359,11 @@ public struct MessageBubble: View {
     /// How far the actions sit from the bubble's edge: their own width
     /// (28 pt buttons, 4 pt apart, 4 pt of bridging padding), outward —
     /// right of an assistant bubble, left of the owner's.
-    private func hoverActionsOffset(hasMenu: Bool) -> CGFloat {
-        let width: CGFloat = (hasMenu ? 60 : 28) + 4
+    private func hoverActionsOffset(_ actions: MessageHoverActions) -> CGFloat {
+        let buttons = (actions.reply == nil ? 0 : 1) + (actions.copy == nil ? 0 : 1)
+            + (actions.menu == nil ? 0 : 1)
+        let width = CGFloat(buttons) * 28 + CGFloat(max(buttons - 1, 0)) * 4 + 4
         return message.role.isOwner ? -width : width
-    }
-
-    private func hoverButton(
-        icon: MaxIcon, label: LocalizedStringResource, identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            hoverButtonLabel(icon: icon)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
-        .accessibilityIdentifier(identifier)
-    }
-
-    /// One hover button's drawing: a small `surface` circle with the
-    /// hairline and the floating pills' shadow, so it reads over the
-    /// transcript and over a bubble it overlaps on a narrow window.
-    private func hoverButtonLabel(icon: MaxIcon) -> some View {
-        icon.view(size: 16)
-            .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-            .frame(width: 28, height: 28)
-            .maxRaisedSurface(
-                Circle(), fill: .surface, border: .separator,
-                shadowOpacity: MaxTheme.Shadow.pillOpacity,
-                shadowRadius: MaxTheme.Shadow.pillRadius,
-                shadowY: MaxTheme.Shadow.pillY
-            )
-            .contentShape(Circle())
     }
 
     private var backgroundColor: Color {
@@ -370,11 +395,11 @@ public struct MessageBubble: View {
         }
         if message.role.isOwner, let quote = message.replyQuote {
             return String(
-                localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", bundle: .module
+                localized: "You, replying to \(replyQuoteSpokenTitle(quote)): \(message.text)", table: "Chat", bundle: .module
             )
         }
         return message.role.isOwner
-            ? String(localized: "You: \(message.text)", bundle: .module)
+            ? String(localized: "You: \(message.text)", table: "Chat", bundle: .module)
             : MarkdownRenderCache.spokenText(for: message.text)
     }
 
@@ -391,12 +416,17 @@ extension MessageBubble: Equatable {
     /// `ellipsis` comes and goes with the session (an owner message can
     /// be revised only once its run ends), not with the message.
     public nonisolated static func == (lhs: MessageBubble, rhs: MessageBubble) -> Bool {
-        lhs.message == rhs.message && lhs.popsIn == rhs.popsIn
+        lhs.message == rhs.message && lhs.cardImages === rhs.cardImages
+            && lhs.attachmentLoader === rhs.attachmentLoader
+            && lhs.popsIn == rhs.popsIn
             && lhs.partBudget == rhs.partBudget
             && lhs.numberedQuestionID == rhs.numberedQuestionID
             && (lhs.pictureLoader == nil) == (rhs.pictureLoader == nil)
             && lhs.hasHoverActions == rhs.hasHoverActions
+            && lhs.hasHoverReply == rhs.hasHoverReply
+            && lhs.hasHoverCopy == rhs.hasHoverCopy
             && lhs.hasHoverMenu == rhs.hasHoverMenu
+            && (lhs.onSwipeReply == nil) == (rhs.onSwipeReply == nil)
     }
 }
 

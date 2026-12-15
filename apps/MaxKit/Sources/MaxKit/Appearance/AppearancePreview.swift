@@ -20,7 +20,7 @@ struct AppearancePreview: View {
         phone
             .environment(\.colorScheme, previewScheme)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(localized("Preview")))
+            .accessibilityLabel(Text(localized("Preview", table: "Appearance")))
     }
 
     /// The scheme the preview resolves on: the pinned mode, else the device's.
@@ -82,7 +82,7 @@ struct AppearancePreview: View {
         ChatMessage(
             id: UUID(),
             role: role,
-            text: String(localized: localized(key)),
+            text: String(localized: localized(key, table: "Appearance")),
             date: .now,
             failure: nil
         )
@@ -97,7 +97,7 @@ struct AppearancePreview: View {
                 .scaledToFit()
                 .frame(width: MaxIcon.renderedSize, height: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
-            MaxTheme.text(localized("Message"), style: .body, color: .textTertiary)
+            MaxTheme.text(localized("Message", table: "Shared"), style: .body, color: .textTertiary)
             Spacer(minLength: 8)
             MaxIcon.send.image
                 .renderingMode(.template)

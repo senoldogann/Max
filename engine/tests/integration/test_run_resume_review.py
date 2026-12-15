@@ -63,7 +63,7 @@ def _cut_off_slot(settings: Settings, provider: str | None = None, at: datetime 
 def _conversation_of(settings: Settings, run_id: str) -> str:
     run = RunStore(settings.database_path).get_run(run_id)
     assert run is not None
-    return run.conversation_id
+    return run.require_conversation_id()
 
 
 def test_scheduled_retry_skips_when_the_chat_moved_on(tmp_path: Path) -> None:

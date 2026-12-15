@@ -343,7 +343,7 @@ class BrowserFileTools:
             parsed = _Upload.model_validate(arguments)
         except ValidationError:
             return ToolResult("Give browser_upload between one and ten files.", True)
-        view = self._browser.view(run.run_id)
+        view = self._browser.view(run.run_id, run.activity.redact)
         if parsed.drop and parsed.ref is None:
             return ToolResult(NO_DROP_TARGET, True)
         start = await capture(self._browser, view, run.run_id, parsed.ref, drop=parsed.drop)

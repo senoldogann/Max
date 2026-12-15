@@ -18,12 +18,20 @@ from importlib import import_module
 from typing import Any
 
 from maxd.desktop.pointer import Fades, PointerCommand, hidden_line, read_command
-from maxd.desktop.pointer_layers import make_arrow, make_dot, make_halo, make_label, make_ring
+from maxd.desktop.pointer_layers import (
+    make_arrow,
+    make_dot,
+    make_guide,
+    make_halo,
+    make_label,
+    make_ring,
+)
 from maxd.desktop.pointer_look import (
     BREATHE_MOVING_SECONDS,
     BREATHE_SECONDS,
     FADE_SECONDS,
     GLIDE_SECONDS,
+    GUIDE_SECONDS,
     HIDE_CHECK_SECONDS,
     HIDE_CHECKS,
     IDLE_SECONDS,
@@ -86,6 +94,7 @@ class _Stage:  # pragma: no cover - draws on the screen; commands are unit-teste
         self._root = view.layer()
         self._font = AppKit.NSFont.systemFontOfSize_weight_(LABEL_FONT, AppKit.NSFontWeightMedium)
         self._trail = [make_dot(self._root, index) for index in range(TRAIL_DOTS)]
+        self._guide = make_guide(self._root)
         self._group = Quartz.CALayer.layer()
         self._root.addSublayer_(self._group)
         self._halo = make_halo(self._group)
@@ -113,9 +122,13 @@ class _Stage:  # pragma: no cover - draws on the screen; commands are unit-teste
 
     def handle(self, command: PointerCommand) -> None:
 
+        if command.op in ("move", "thinking", "rest"):
+            self._guide.setHidden_(True)  # acting or resting clears a guide
         match command.op:
             case "move":
                 self._move(command)
+            case "guide":
+                self._guide_to(command)
             case "thinking":
                 self._thinking(command.label)
             case "hide":
@@ -203,14 +216,41 @@ class _Stage:  # pragma: no cover - draws on the screen; commands are unit-teste
         Quartz.CATransaction.commit()
         self._label_width = width
 
-    def _show(self) -> int:
+    def _guide_to(self, command: PointerCommand) -> None:
+        """Circle or box the element's frame and glide the arrow to its
+        centre, labelled, for GUIDE_SECONDS; posts no input (task 692).
+        The next act, a rest or the fade clears it."""
+        pad = 6.0 if command.style == "point" else 4.0
+        width, height = command.width + 2 * pad, command.height + 2 * pad
+        left, bottom = self._layer_point(command.x - pad, command.y + command.height + pad)
+        rect = Quartz.CGRectMake(0, 0, width, height)
+        path = (
+            Quartz.CGPathCreateWithEllipseInRect(rect, None)
+            if command.style == "point"
+            else Quartz.CGPathCreateWithRoundedRect(rect, 8.0, 8.0, None)
+        )
+        Quartz.CATransaction.begin()
+        Quartz.CATransaction.setDisableActions_(True)
+        self._guide.setFrame_(Quartz.CGRectMake(left, bottom, width, height))
+        self._guide.setPath_(path)
+        self._guide.setHidden_(False)
+        Quartz.CATransaction.commit()
+        centre = PointerCommand(
+            op="move",
+            x=command.x + command.width / 2,
+            y=command.y + command.height / 2,
+            label=command.label,
+        )
+        self._move(centre, GUIDE_SECONDS)
+
+    def _show(self, seconds: float = IDLE_SECONDS) -> int:
         step = self._fades.stepped()
         if not self._hidden:
             self._panel.orderFrontRegardless()
         self._panel.setAlphaValue_(1.0)
         self._panel.animator().setAlphaValue_(1.0)
 
-        AppHelper.callLater(IDLE_SECONDS, self._fade, step)
+        AppHelper.callLater(seconds, self._fade, step)
         return step
 
     def _breathe(self, moving: bool) -> None:
@@ -251,14 +291,14 @@ class _Stage:  # pragma: no cover - draws on the screen; commands are unit-teste
             )
             layer.addAnimation_forKey_(rock, "rock")
 
-    def _move(self, command: PointerCommand) -> None:
+    def _move(self, command: PointerCommand, seconds: float = IDLE_SECONDS) -> None:
 
         self._lay_out_label(command.label, command.x, command.y)
         end = self._layer_point(command.x, command.y)
         start = self._layer_point(*self._at) if self._at is not None else end
         gliding = self._at is not None and self._fades.shown and not self._reduce_motion()
         self._at = (command.x, command.y)
-        self._show()
+        self._show(seconds)
         self._rock(False)
         self._breathe(gliding)
         if not gliding:
@@ -335,6 +375,7 @@ class _Stage:  # pragma: no cover - draws on the screen; commands are unit-teste
 
         if not self._fades.due(step):
             return
+        self._guide.setHidden_(True)
         self._rock(False)
         panel = self._panel
 
