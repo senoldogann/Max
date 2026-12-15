@@ -54,7 +54,7 @@ public struct ActionCard: View {
 
     private var actionButton: some View {
         ChatCardButton(
-            title: isDone ? localized("Done") : actionTitle,
+            title: isDone ? localized("Done", table: "Shared") : actionTitle,
             fill: .surfaceMuted, ink: isDone ? .textTertiary : .textPrimary,
             action: action
         )

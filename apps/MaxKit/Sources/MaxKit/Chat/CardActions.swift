@@ -45,7 +45,7 @@ extension View {
     /// "Reply to this card" in the context menu and as a VoiceOver action,
     /// so a card's reply is never only a gesture.
     func cardReplyAction(_ card: RichCard, in list: CardList, actions: CardActions?) -> some View {
-        let label = String(localized: "Reply to this card", bundle: .module)
+        let label = String(localized: "Reply to this card", table: "Chat", bundle: .module)
         return contextMenu {
             if let actions {
                 Button {
