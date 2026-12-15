@@ -8,20 +8,15 @@ import XCTest
 final class ChatScrollTargetTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 100)
 
-    func testCardStaysTheTargetWhenAMessagePopsInAboveIt() {
+    func testDiscardingNarrationDoesNotMoveTheScrollTarget() {
         let collecting = applying(.textDelta("Found the page."), at: now, to: browsingRun())
-        let popped = applying(
+        let reading = applying(
             .toolCall(id: "look", name: "browser_look", argumentsJSON: nil), at: now, to: collecting
         )
-        let reply = ChatTimelineRow.ID.message(collecting.messages[1].id)
 
-        XCTAssertEqual(chatTimelineRows(popped).last?.id, reply)
-        XCTAssertEqual(chatScrollTarget(popped), .liveBrowserCard)
-        let old = chatScrollTail(collecting)
-        let new = chatScrollTail(popped)
-        XCTAssertNotEqual(old, new)
-        XCTAssertTrue(chatScrollFollowsTail(from: old, to: new, atBottom: true, ownerScrolling: false))
-        XCTAssertFalse(chatScrollAnimatesTail(from: old, to: new))
+        XCTAssertEqual(chatTimelineRows(reading).map(\.id), chatTimelineRows(collecting).map(\.id))
+        XCTAssertEqual(chatScrollTarget(reading), .liveBrowserCard)
+        XCTAssertEqual(chatScrollTail(collecting), chatScrollTail(reading))
     }
 
     func testDotsAreTheTargetWhileMaxWorks() {

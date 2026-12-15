@@ -8,7 +8,8 @@ fills it in one evaluate in the element's own frame (see
 ``browser.driver.fill_secret``). The model never sees the value, its
 length or the account.
 
-Passwords only (task 310); a card entry is refused with a typed reason,
+Passwords (task 310) plus address/personal_info (task 376, by autocomplete
+role; first fill per host asks). A card entry is refused with a typed reason,
 and card fill with its approval is vault 5.
 """
 
@@ -40,6 +41,7 @@ from maxd.vault.errors import (
     VaultErasedError,
     VaultError,
 )
+from maxd.vault.fill_fields import field_role_for, value_for_role
 from maxd.vault.store import VaultEntry, VaultStore, refuse_if_erased
 
 _LOG = logging.getLogger(__name__)
@@ -83,13 +85,12 @@ FILL_REFUSALS: dict[str, str] = {
         "so it was not filled on this page."
     ),
     "wrong_field": (
-        "error [vault_wrong_field]: That field is not a password field, so nothing was filled."
+        "error [vault_wrong_field]: That field does not match the saved entry, "
+        "so nothing was filled."
     ),
-    "not_visible": (
-        "error [vault_not_visible]: That password field is not visible, so nothing was filled."
-    ),
+    "not_visible": ("error [vault_not_visible]: That field is not visible, so nothing was filled."),
     "fill_mismatch": (
-        "error [vault_fill_mismatch]: The field did not keep the password, so it was not filled."
+        "error [vault_fill_mismatch]: The field did not keep the value, so it was not filled."
     ),
     "fill_failed": ("error [vault_fill_failed]: The browser could not fill the field. Look again."),
     "bad_port": (
@@ -98,7 +99,8 @@ FILL_REFUSALS: dict[str, str] = {
     ),
     "owner_control": (
         "error [owner_has_control]: The owner has taken control of this run's live view, "
-        "so the saved login was not filled."
+        "so the saved login was not filled. Repeat the call; do not answer, ask or "
+        "finish while the owner holds control."
     ),
     "run_ended": ("error [vault_run_ended]: This run has ended. The action was not taken."),
     # The same words browser_act refuses with when the page moved on
@@ -130,9 +132,9 @@ class VaultTools:
                 (
                     _spec(
                         "vault_list",
-                        "List the saved logins for the site in the run's tab: "
-                        "ref, kind, label, host and username hint only, never a value. "
-                        "Use the ref with fill_secret to fill one.",
+                        "List the saved entries for the site in the run's tab (logins, "
+                        "address, personal info): ref, kind, label, host, username "
+                        "hint only, never a value. Use the ref with fill_secret.",
                         _NoArguments,
                     ),
                     self.list_entries,
@@ -140,10 +142,10 @@ class VaultTools:
                 (
                     _spec(
                         "fill_secret",
-                        "Fill a saved password into a password field by reference: "
-                        "the entry ref from vault_list and the field ref from the latest "
-                        "browser view. The password must belong to this page's site, "
-                        "and the page must be served over HTTPS.",
+                        "Fill a saved entry into a field by reference (entry ref from "
+                        "vault_list, field ref from the latest view). A password must "
+                        "belong to this site; address/personal info fills by "
+                        "autocomplete role, first fill per site asks. HTTPS only.",
                         _FillSecret,
                     ),
                     self.fill_secret,
@@ -180,13 +182,17 @@ class VaultTools:
             return ToolResult(FILL_REFUSALS["erased"], True)
         rows: list[JsonObject] = []
         for entry in entries:
-            if entry.host is None:
-                continue
-            try:
-                entry_host = browser_host(entry.host)
-            except (UnicodeError, ValueError):
-                continue
-            if entry_host != host:
+            # Hostless address/personal_info list anywhere; cards wait (376).
+            if entry.kind == "password":
+                if entry.host is None:
+                    continue
+                try:
+                    entry_host = browser_host(entry.host)
+                except (UnicodeError, ValueError):
+                    continue
+                if entry_host != host:
+                    continue
+            elif entry.kind not in ("address", "personal_info"):
                 continue
             row: JsonObject = {
                 "ref": entry.id,
@@ -195,9 +201,6 @@ class VaultTools:
                 "host": entry.host,
                 "username_hint": entry.username_hint,
             }
-            if entry.kind == "card":
-                row["card_brand"] = entry.card_brand
-                row["card_last4"] = entry.card_last4
             rows.append(row)
         if not rows:
             return ToolResult("No saved logins for this site.", False)
@@ -252,15 +255,45 @@ class VaultTools:
         entry = await self._entry_metadata(args.ref)
         if isinstance(entry, ToolResult):
             return entry
-        assert entry.host is not None  # checked in _entry_metadata
-        if refusal := origin_refusal(url, entry.host):
+        # Hostless kinds fill on the page host; https/default port still apply.
+        host = entry.host or urlsplit(url).hostname
+        if not host:
+            return ToolResult(FILL_REFUSALS["bad_frame"], True)
+        if refusal := origin_refusal(url, host):
             return ToolResult(FILL_REFUSALS[refusal], True)
+        role: str | None = None
+        if entry.kind != "password":
+            try:
+                autocomplete = await self._browser.field_autocomplete(
+                    run.run_id, args.field, issued
+                )
+            except BrowserErasing:
+                return ToolResult(FILL_REFUSALS["erased"], True)
+            except StaleRefError:
+                return ToolResult(
+                    "Look again and use an element from the latest browser view.", True
+                )
+            except BrowserDriverError:
+                return ToolResult(FILL_REFUSALS["fill_failed"], True)
+            role = field_role_for(entry.kind, autocomplete or "")
+            if role is None:
+                return ToolResult(FILL_REFUSALS["wrong_field"], True)
         # A fill can sign in, so it goes through the gate like any
         # browser act: category web_browsing, target the top-level
         # host. Ask mode and per-host Block rules apply, and the
         # gate is checked before the secret is read from the helper.
+        first_for_host = entry.kind != "password" and not await asyncio.to_thread(
+            self._runs.has_vault_fill, host, ("address", "personal_info")
+        )
         target = ToolTarget.fill_secret(
-            url, issued.role, issued.name, entry.label, entry.username_hint, args.field
+            url,
+            issued.role,
+            issued.name,
+            entry.label,
+            entry.username_hint,
+            args.field,
+            kind=entry.kind,
+            first_for_host=first_for_host,
         )
         decision = await self._gate.check(run, "fill_secret", target)
         if denied := decision.refused_result("Max did not allow this fill."):
@@ -270,10 +303,10 @@ class VaultTools:
             # a Block before the secret is sent, so it fails closed
             # instead of filling unchecked.
             return ToolResult(FILL_REFUSALS["run_ended"], True)
-        loaded = await self._load_password(args.ref, read_at)
+        loaded = await self._load_value(args.ref, read_at, entry.kind, role)
         if isinstance(loaded, ToolResult):
             return loaded
-        _, secret, host = loaded
+        secret = loaded
         # Remember the value for run-long redaction BEFORE the fill,
         # so a refused fill — or a cancellation after the setter
         # ran — still redacts a page echo of it. The host is recorded
@@ -282,7 +315,9 @@ class VaultTools:
         # setter ran.
         run.activity.add_secret(secret)
         run.activity.add_filled_host(host)
-        return await self._run_fill(run, args, issued, decision, host, secret, url, read_at)
+        return await self._run_fill(
+            run, args, issued, decision, entry.kind, role, host, secret, url, read_at
+        )
 
     @staticmethod
     def _erased_refusal(ref: str, read_at: int) -> ToolResult | None:
@@ -303,6 +338,8 @@ class VaultTools:
         args: _FillSecret,
         issued: ElementRef,
         decision: GateDecision,
+        kind: str,
+        role: str | None,
         host: str,
         secret: str,
         url: str,
@@ -332,7 +369,14 @@ class VaultTools:
 
         try:
             outcome = await self._browser.fill_secret(
-                run.run_id, args.field, issued, host, secret, url, live_check
+                run.run_id,
+                args.field,
+                issued,
+                host,
+                secret,
+                url,
+                live_check,
+                field_tokens=frozenset({role}) if role else None,
             )
         except BrowserErasing:
             return ToolResult(FILL_REFUSALS["erased"], True)
@@ -363,8 +407,8 @@ class VaultTools:
             )
         if outcome.length is None:
             return ToolResult(FILL_REFUSALS["fill_failed"], True)
-        await self._record_fill(run, args.ref, host, issued.role, outcome.length)
-        return ToolResult(json.dumps({"filled": True, "kind": "password", "host": host}), False)
+        await self._record_fill(run, args.ref, kind, host, role or issued.role, outcome.length)
+        return ToolResult(json.dumps({"filled": True, "kind": kind, "host": host}), False)
 
     async def _entry_metadata(self, ref: str) -> VaultEntry | ToolResult:
         """The entry's metadata row for ``ref``, or the refusal.
@@ -381,23 +425,23 @@ class VaultTools:
                 "List the saved logins for this site first.",
                 True,
             )
-        if entry.kind != "password":
+        if entry.kind == "card":
             return ToolResult(
-                "error [vault_wrong_kind]: That saved entry is not a password. "
-                "Only passwords can be filled here.",
+                "error [vault_wrong_kind]: That saved entry is a card. "
+                "Cards cannot be filled here.",
                 True,
             )
-        if entry.host is None:
+        if entry.kind == "password" and entry.host is None:
             return ToolResult(
                 "error [vault_invalid_blob]: The saved login is damaged and cannot be filled.",
                 True,
             )
         return entry
 
-    async def _load_password(
-        self, ref: str, read_at: int
-    ) -> tuple[VaultEntry, str, str] | ToolResult:
-        """The password entry, its secret and its host for ``ref``, or the refusal.
+    async def _load_value(
+        self, ref: str, read_at: int, kind: str, role: str | None
+    ) -> str | ToolResult:
+        """The one value of ``ref`` that may fill this field, or the refusal.
 
         The secret is read from the helper first, before the browser is
         touched, so a refusal never reaches the page. ``read_at`` is
@@ -422,22 +466,27 @@ class VaultTools:
         except VaultError as error:
             # The vault error messages name no secret (see vault/errors).
             return ToolResult(f"error [vault_unavailable]: The vault is unavailable: {error}", True)
-        if entry.kind != "password":
+        if entry.kind != kind:
             return ToolResult(
-                "error [vault_wrong_kind]: That saved entry is not a password. "
-                "Only passwords can be filled here.",
+                "error [vault_wrong_kind]: That saved entry changed kind. "
+                "List the saved entries for this site again first.",
                 True,
             )
-        secret = _password_from_blob(blob)
-        if secret is None or entry.host is None:
+        secret = (
+            _password_from_blob(blob)
+            if kind == "password"
+            else value_for_role(kind, blob, role or "")
+        )
+        if secret is None:
             return ToolResult(
-                "error [vault_invalid_blob]: The saved login is damaged and cannot be filled.",
+                "error [vault_invalid_blob]: The saved entry has no value for "
+                "that field, so it cannot be filled.",
                 True,
             )
-        return entry, secret, entry.host
+        return secret
 
     async def _record_fill(
-        self, run: RunContext, ref: str, host: str, field_role: str, length: int
+        self, run: RunContext, ref: str, kind: str, host: str, field_role: str, length: int
     ) -> None:
         """The one trail event for a fill: length only, never the value.
 
@@ -448,9 +497,7 @@ class VaultTools:
             await asyncio.to_thread(
                 self._runs.append_event,
                 run.run_id,
-                VaultFill(
-                    ref=ref, kind="password", host=host, field_role=field_role, length=length
-                ),
+                VaultFill(ref=ref, kind=kind, host=host, field_role=field_role, length=length),
             )
         except sqlite3.Error as error:  # the fill already happened
             _LOG.warning(

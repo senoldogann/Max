@@ -1,8 +1,4 @@
-"""The run_commands category under each approval mode and taint (task 320).
-
-No tool resolves to run_commands yet (the shell comes in task 321), so the
-gate's rule is checked on the pure function it applies to every category.
-"""
+"""Run commands under each approval mode and taint (tasks 320 and 687)."""
 
 import pytest
 
