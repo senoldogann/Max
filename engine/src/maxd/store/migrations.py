@@ -610,4 +610,16 @@ MIGRATIONS: tuple[str, ...] = (
         REFERENCES conversations(id) ON DELETE SET NULL;
     CREATE INDEX schedules_created_by ON schedules(created_by);
     """,
+    # Task 659: the owner's feed prompt (one singleton row, like
+    # scheduler_state; no row = no prompt yet) and ``feed`` on Generate
+    # runs, listed beside scheduled runs without a schedule id.
+    """
+    CREATE TABLE feed_state (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        prompt TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    ALTER TABLE runs ADD COLUMN feed INTEGER NOT NULL DEFAULT 0
+        CHECK (feed IN (0, 1));
+    """,
 )

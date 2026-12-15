@@ -63,6 +63,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "conversations",
     "schedules",
     "goals",
+    "feed_state",
 )
 #: Every table the erase keeps, with the reason. A migration that adds a
 #: table fails the classification test until the table is named here or in

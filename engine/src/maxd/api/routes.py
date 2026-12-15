@@ -84,6 +84,7 @@ CHAT_BUSY = "This chat has a reply in flight. Stop it first, then change a messa
 #: ``run_resume``: ``POST /v1/runs/{run_id}/resume`` resumes a cut-off
 #: run; the chat's Resume button shows only when this name is listed
 #: and the failure says ``can_resume`` (task 346).
+#: ``feed_generate``: feed prompt card and Generate button (task 659).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -96,6 +97,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "feed_generate",
 )
 
 
@@ -445,7 +447,7 @@ def register_routes(
         ActivityStore(settings.database_path, resume_supported),
         RunStore(settings.database_path),
     )
-    register_feed(protected, settings.database_path)
+    register_feed(protected, parts.launcher)
     register_ideas(protected, parts.ideas, parts.schedules, parts.schedules_changed)
     register_memory(protected, parts.files, parts.memory_writer)
     register_permissions(protected)
