@@ -15,7 +15,7 @@ from time import monotonic
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject
@@ -38,8 +38,10 @@ from maxd.shell.runner import ShellRunner, ssh_private_keys
 from maxd.shell.sandbox import sandbox_profile, sealed_paths
 from support.gates import FullAutoGate
 
-_RUN = RunContext("review424-run", "full_auto", None, "fixture-chat")
-_OTHER_RUN = RunContext("review424-other-run", "full_auto", None, "other-chat")
+_RUN = RunContext("review424-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
+_OTHER_RUN = RunContext(
+    "review424-other-run", "full_auto", None, "other-chat", ConversationTaint(False)
+)
 
 _FAKE_HELPER = """#!/usr/bin/env python3
 import os
@@ -229,7 +231,15 @@ def test_every_command_is_tainted_until_taint_lands(
     )
     desktop = DesktopService(MacDriver(settings.data_dir), monotonic)
     registry = tool_registry(settings, browser, desktop, gate, memory)
-    result = asyncio.run(registry.call(_RUN, "shell_run", {"command": "echo hello"}))
+    # A stored run: shell output taints its chat (task 319), and the
+    # registry's taint wrapper withholds a call whose mark cannot land.
+    from maxd.store.conversations import ConversationStore
+    from maxd.store.runs import RunStore
+
+    chat = ConversationStore(settings.database_path).create_conversation("review424")
+    stored = RunStore(settings.database_path).create_run(chat.id)
+    run = RunContext(stored.id, "full_auto", None, chat.id, ConversationTaint(False))
+    result = asyncio.run(registry.call(run, "shell_run", {"command": "echo hello"}))
     assert result.is_error
     assert asked and asked[0].shell_kind == "safe"
     assert asked[0].tainted is True
