@@ -198,6 +198,12 @@ async def wait_finished(settings: Settings, run_id: str) -> Run:
             await asyncio.sleep(0.01)
 
 
+def alerts(sent: list[Sent]) -> list[Sent]:
+    """The visible pushes among ``sent``; background wake-ups (task 407)
+    ride beside them and are asserted on their own."""
+    return [item for item in sent if item[3].get("kind") != "background"]
+
+
 def alert(payload: JsonObject) -> JsonObject:
     aps = cast(JsonObject, payload["aps"])
     return cast(JsonObject, aps["alert"])

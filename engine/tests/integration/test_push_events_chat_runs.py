@@ -32,7 +32,7 @@ from maxd.run_watchers import RunWatchers
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore, RunStore
 from maxd.store.goals import ScheduleStore
-from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender, alert
+from support.push_fixture import APPROVAL_SECONDS, DEVICE_A, RecordingSender, alert, alerts
 from support.waits import HANG_GUARD_SECONDS
 
 REPLY = "Checked the inbox: 3 new messages."
@@ -189,8 +189,8 @@ def _settle(chat: ChatApp) -> None:
 
 
 def _last_payload(chat: ChatApp) -> JsonObject:
-    assert len(chat.sender.sent) == 1
-    [_, environment, _, payload] = chat.sender.sent[0]
+    assert len(alerts(chat.sender.sent)) == 1
+    [_, environment, _, payload] = alerts(chat.sender.sent)[0]
     assert environment == "sandbox"
     return payload
 

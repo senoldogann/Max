@@ -40,12 +40,23 @@ def base_url(environment: PushEnvironment) -> str:
     return PRODUCTION_URL if environment == "production" else SANDBOX_URL
 
 
+#: The two APNs push types Max sends (task 407): a visible alert and a
+#: silent background wake-up.
+PushType = Literal["alert", "background"]
+
+
 @dataclass(frozen=True, slots=True)
 class PushOptions:
     """The per-notification headers Apple reads: when it expires and how it collapses."""
 
     expiration: int | None
     collapse_id: str | None
+    push_type: PushType = "alert"
+
+    @property
+    def priority(self) -> str:
+        """Apple's priority for the type: alerts at once, wake-ups throttled."""
+        return "5" if self.push_type == "background" else "10"
 
 
 class PushSender(Protocol):
@@ -170,8 +181,8 @@ class ApnsSender:
         headers = {
             "authorization": f"bearer {self._token.token()}",
             "apns-topic": self._config.topic,
-            "apns-push-type": "alert",
-            "apns-priority": "10",
+            "apns-push-type": options.push_type,
+            "apns-priority": options.priority,
         }
         if options.expiration is not None:
             headers["apns-expiration"] = str(options.expiration)

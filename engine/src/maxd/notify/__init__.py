@@ -5,9 +5,11 @@ from maxd.notify.payloads import (
     APPROVAL_CATEGORY,
     APPROVAL_DENY_ONLY_CATEGORY,
     APPROVAL_OPEN_CATEGORY,
+    KIND_BACKGROUND,
     MAX_PAYLOAD_BYTES,
     approval_payload,
     approval_push_category,
+    background_payload,
     blocked_payload,
     cut_on_word,
     disabled_payload,
@@ -18,7 +20,7 @@ from maxd.notify.payloads import (
     secret_payload,
     soul_changed_payload,
 )
-from maxd.notify.sender import ApnsConfig, ApnsSender, Delivery, PushOptions, PushSender
+from maxd.notify.sender import ApnsConfig, ApnsSender, Delivery, PushOptions, PushSender, PushType
 from maxd.notify.token import (
     MIN_REFRESH_SECONDS,
     TOKEN_LIFETIME_SECONDS,
@@ -32,6 +34,7 @@ __all__ = [
     "APPROVAL_DENY_ONLY_CATEGORY",
     "APPROVAL_OPEN_CATEGORY",
     "BLOCKED_CODES",
+    "KIND_BACKGROUND",
     "MAX_PAYLOAD_BYTES",
     "MIN_REFRESH_SECONDS",
     "TOKEN_LIFETIME_SECONDS",
@@ -42,9 +45,11 @@ __all__ = [
     "PushNotifier",
     "PushOptions",
     "PushSender",
+    "PushType",
     "TokenKeyError",
     "approval_payload",
     "approval_push_category",
+    "background_payload",
     "blocked_payload",
     "cut_on_word",
     "disabled_payload",

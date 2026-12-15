@@ -25,6 +25,7 @@ _DEVICE = "ab" * 32
 _PAYLOAD: JsonObject = {"aps": {"alert": {"title": "hi", "body": "there"}}}
 _PLAIN = PushOptions(None, None)
 _APPROVAL = PushOptions(1765350000, "approval-1")
+_BACKGROUND = PushOptions(1765350000, "conv-1", push_type="background")
 
 _Handler = Callable[[httpx.Request], httpx.Response]
 
@@ -71,6 +72,7 @@ def test_a_200_is_sent_with_the_apns_headers(key_pem: str) -> None:
     )
     assert request.headers["apns-topic"] == "com.max.app"
     assert request.headers["apns-push-type"] == "alert"
+    assert request.headers["apns-priority"] == "10"
     assert request.headers["authorization"].startswith("bearer ")
     assert "apns-expiration" not in request.headers
     assert "apns-collapse-id" not in request.headers
@@ -225,3 +227,18 @@ def test_a_rejection_logs_the_status_and_reason_without_secrets(
     assert fields["reason"] == "BadDeviceToken"
     assert _DEVICE not in caplog.text
     assert key_pem.splitlines()[1][:20] not in caplog.text
+
+
+def test_a_background_push_uses_the_background_type_at_priority_5(key_pem: str) -> None:
+    """Task 407: Apple throttles silent pushes; priority 5 is their kind."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200)
+
+    assert _send(_sender(handler, key_pem, [], [1000.0]), "sandbox", _BACKGROUND) == "sent"
+    [request] = seen
+    assert request.headers["apns-push-type"] == "background"
+    assert request.headers["apns-priority"] == "5"
+    assert request.headers["apns-collapse-id"] == "conv-1"

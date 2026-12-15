@@ -32,6 +32,7 @@ from support.push_fixture import (
     AskingProvider,
     RecordingSender,
     alert,
+    alerts,
     desktop_ready,
     last_run_id,
     wait_finished,
@@ -76,13 +77,13 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
         launcher.scheduled(DueSlot(schedule, DUE))
         run_id = last_run_id(settings)
 
-        await wait_sends(sender, 2)
+        await wait_sends(sender, 4)  # alert + wake-up, two devices
         await notifier.wait_idle()
-        assert [(token, environment) for token, environment, _, _ in sender.sent] == [
+        assert [(token, environment) for token, environment, _, _ in alerts(sender.sent)] == [
             (DEVICE_A, "sandbox"),
             (DEVICE_B, "production"),
         ]
-        [_, _, options, payload] = sender.sent[0]
+        [_, _, options, payload] = alerts(sender.sent)[0]
         aps = cast(JsonObject, payload["aps"])
         assert aps["category"] == "APPROVAL"
         assert "Send reply" in str(alert(payload)["body"])
@@ -95,11 +96,11 @@ def test_a_scheduled_run_waiting_for_approval_pushes_once(tmp_path: Path) -> Non
 
         assert broker.decide(pending.id, True, phone, None) is not None
         await wait_finished(settings, run_id)
-        await wait_sends(sender, 4)
+        await wait_sends(sender, 8)
         await notifier.wait_idle()
-        assert [token for token, _, _, _ in sender.sent[2:]] == [DEVICE_A, DEVICE_B]
-        assert alert(sender.sent[2][3])["title"] == PROMPT
-        assert sender.sent[2][3]["kind"] == "run_finished"
-        assert sender.sent[2][2] == PushOptions(None, None)
+        assert [token for token, _, _, _ in alerts(sender.sent)[2:]] == [DEVICE_A, DEVICE_B]
+        assert alert(alerts(sender.sent)[2][3])["title"] == PROMPT
+        assert alerts(sender.sent)[2][3]["kind"] == "run_finished"
+        assert alerts(sender.sent)[2][2] == PushOptions(None, None)
 
     asyncio.run(scenario())

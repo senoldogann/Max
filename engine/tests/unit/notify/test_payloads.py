@@ -16,6 +16,7 @@ from maxd.notify.payloads import (
     MAX_PAYLOAD_BYTES,
     approval_payload,
     approval_push_category,
+    background_payload,
     blocked_payload,
     cut_on_word,
     disabled_payload,
@@ -205,3 +206,30 @@ def test_every_category_is_placed_in_or_out_of_the_known_set() -> None:
     not_yet = CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
     assert not known & not_yet
     assert known | not_yet == set(APPROVAL_CATEGORIES)
+
+
+def test_a_background_push_carries_only_ids_and_the_badge() -> None:
+    """Task 407: a wake-up names its event and ids, never any content."""
+    payload = background_payload(
+        "approval", badge=2, conversation_id="conv-1", approval_id="approval-1", run_id="run-1"
+    )
+    assert payload == {
+        "aps": {"content-available": 1, "badge": 2},
+        "kind": "background",
+        "event": "approval",
+        "conversation_id": "conv-1",
+        "approval_id": "approval-1",
+        "run_id": "run-1",
+    }
+    assert payload_size(payload) <= MAX_PAYLOAD_BYTES
+
+
+def test_a_background_push_omits_the_ids_and_badge_it_has_not_got() -> None:
+    payload = background_payload("run_ended", conversation_id="conv-1", run_id="run-1")
+    assert payload == {
+        "aps": {"content-available": 1},
+        "kind": "background",
+        "event": "run_ended",
+        "conversation_id": "conv-1",
+        "run_id": "run-1",
+    }
