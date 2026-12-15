@@ -69,6 +69,9 @@ public enum LivePictureState: Equatable, Sendable {
     case live
     /// Asked for, no frame yet.
     case connecting
+    /// The socket dropped and the client is retrying; the last frame
+    /// is stale and must not read as live.
+    case reconnecting
     /// The engine reports no page (the browser only).
     case idle
     /// The stream closed without an error; the last frame is stale.
@@ -83,6 +86,7 @@ public func browserPictureState(display: LiveBrowserDisplayState, failed: Bool) 
     switch display {
     case .live: return .live
     case .waiting: return .connecting
+    case .reconnecting: return .reconnecting
     case .idle: return .idle
     case .ended: return .ended
     }
@@ -90,11 +94,18 @@ public func browserPictureState(display: LiveBrowserDisplayState, failed: Bool) 
 
 /// The desktop picture's state. A stream that is not connected while a
 /// view still owns it has ended; with no owner yet it is about to start.
+/// A reconnecting stream still holds its last frame, but that frame is
+/// stale, so it never reads as live.
 public func desktopPictureState(
-    failed: Bool, isStreaming: Bool, hasFrame: Bool, viewerCount: Int
+    failed: Bool, isReconnecting: Bool, isStreaming: Bool, hasFrame: Bool, viewerCount: Int
 ) -> LivePictureState {
     if failed { return .failed }
+    // Not streaming wins over reconnecting: the model does not clear
+    // its reconnecting flag on a clean close, and a dead stream must
+    // not read as reconnecting forever. A real reconnect keeps the
+    // stream task alive, so it still lands below.
     if !isStreaming { return viewerCount > 0 ? .ended : .connecting }
+    if isReconnecting { return .reconnecting }
     return hasFrame ? .live : .connecting
 }
 
@@ -107,6 +118,8 @@ public func livePictureStateText(_ state: LivePictureState, choice: LiveStreamCh
         return choice == .browser
             ? String(localized: "Waiting for the browser…", bundle: .module)
             : String(localized: "Waiting for the Mac desktop…", bundle: .module)
+    case .reconnecting:
+        return String(localized: "Reconnecting…", bundle: .module)
     case .idle:
         return String(localized: "Max is not using the browser right now", bundle: .module)
     case .ended:

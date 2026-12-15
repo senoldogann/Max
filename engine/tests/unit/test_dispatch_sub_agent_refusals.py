@@ -56,6 +56,24 @@ def test_the_main_agent_still_creates_schedules_and_goals() -> None:
         assert called == [tool]
 
 
+def test_only_the_main_agent_may_generate_images_for_the_reply() -> None:
+    """Found in review 529 r5 (task 638): only Max may attach generated images."""
+    called: list[str] = []
+    refused: list[StepRefused] = []
+    run = _run([], refused)
+    run.activity.note_call_agent("worker-call", 1, 1, "max-worker")
+    run.activity.note_call_agent("main-call", 0, 0)
+    registry = _registry("generate_image", called)
+    denied = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "worker-call"))
+    assert denied.is_error and "report" in denied.text
+    assert called == []
+    assert refused == [StepRefused("generate_image", StepRefusal("hard_denied"))]
+
+    result = asyncio.run(dispatch_tool(run, registry, "generate_image", {}, "main-call"))
+    assert result == ToolResult("ok", False)
+    assert called == ["generate_image"]
+
+
 def test_a_sub_agent_refusal_is_recorded_as_a_refused_step() -> None:
     """Found in the review of the round-3 merge (task 387): dispatch's sub-agent refusals
     recorded ``failed/tool_error`` steps and no ``step_refused`` event, so the owner's

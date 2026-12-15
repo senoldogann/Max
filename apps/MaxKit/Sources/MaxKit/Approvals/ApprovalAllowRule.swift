@@ -1,0 +1,70 @@
+import Foundation
+
+/// Whether an approval covering these categories may be allowed from this
+/// build: false when the primary category or any covered category is one
+/// this build does not know. Such an approval offers Deny only, on every
+/// surface that can start an allow: the chat card, the approvals lists, the
+/// Mac notification and the Allow action of a Mac or iPhone notification.
+/// The owner cannot allow an action the app cannot describe; updating the
+/// app makes the category known and brings Allow back.
+///
+/// The one implementation of the rule. `approvalOffersAllow` reads it for
+/// the approval routes' `Approval` and the chat's `ChatApproval`.
+public func approvalCategoriesOfferAllow(
+    category: ApprovalCategory, categories: [ApprovalCategory]
+) -> Bool {
+    !category.isUnknown && !categories.contains(where: \.isUnknown)
+}
+
+/// Whether one approval from the approval routes may be allowed from this
+/// build. Its `categories` is never empty (an empty or missing array reads
+/// as `[category]`), so the primary category always counts.
+public func approvalOffersAllow(_ approval: Approval) -> Bool {
+    approvalCategoriesOfferAllow(category: approval.category, categories: approval.categories)
+}
+
+/// Whether one chat approval card may be allowed from this build.
+public func approvalOffersAllow(_ approval: ChatApproval) -> Bool {
+    approvalCategoriesOfferAllow(category: approval.category, categories: approval.categories)
+}
+
+/// What to do with an Allow tapped on a notification, decided against the
+/// pending approvals just read from maxd.
+public enum NotificationAllowDecision: Equatable, Sendable {
+    /// Send the allow. Also the answer for an approval that is no longer in
+    /// the pending list: maxd then answers that it is no longer pending.
+    case send
+    /// Send nothing and open the approvals screen: the approval is pending
+    /// and covers categories this build does not know, carried as their raw
+    /// wire values for the log line.
+    case refuse(unknownCategories: [String])
+}
+
+/// Decides an Allow that arrived from a notification action. The adapter
+/// reads the pending approvals first; a failed read is the adapter's to
+/// report and never reaches here as "offers Allow". A Deny never comes
+/// here: it is always sent.
+public func notificationAllowDecision(
+    approvalID: String, pending: [Approval]
+) -> NotificationAllowDecision {
+    guard let approval = pending.first(where: { $0.id == approvalID }),
+        !approvalOffersAllow(approval)
+    else { return .send }
+    return .refuse(unknownCategories: unknownCategoryValues(approval))
+}
+
+/// The raw values of the unknown categories an approval covers, primary
+/// first, each once.
+private func unknownCategoryValues(_ approval: Approval) -> [String] {
+    let raws = ([approval.category] + approval.categories)
+        .filter(\.isUnknown)
+        .map(\.rawValue)
+    return raws.enumerated().compactMap { index, raw in
+        raws.firstIndex(of: raw) == index ? raw : nil
+    }
+}
+
+/// How many pending approvals a notification's Allow reads to find its
+/// approval: maxd's largest page, so the approval is found even when many
+/// wait.
+public let notificationAllowLookupLimit = 100
