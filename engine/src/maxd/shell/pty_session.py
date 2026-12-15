@@ -49,7 +49,7 @@ class PtySession:
         return self._channel.write(data)
 
     async def close(self) -> None:
-        """Reject further I/O and close the transport before stopping the helper.
+        """Reject further I/O as the helper stops, then close the transport.
 
         One cancelled caller does not cancel cleanup. The same task and
         its outcome are shared by every subsequent waiter.
@@ -60,10 +60,12 @@ class PtySession:
         await asyncio.shield(self._closing)
 
     async def _close_once(self) -> None:
+        # Keep the master until the stopper finishes: a hangup can
+        # otherwise make the helper lose its child before reaping it.
         try:
-            self._channel.close()
-        finally:
             await self._stop()
+        finally:
+            self._channel.close()
 
 
 def _report_cleanup_failure(task: asyncio.Task[None]) -> None:
