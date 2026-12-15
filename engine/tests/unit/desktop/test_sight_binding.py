@@ -42,7 +42,7 @@ def test_picture_reuses_only_the_current_runs_approved_look() -> None:
         driver = _Driver()
         service = DesktopService(cast(Driver, driver), monotonic)
         try:
-            _ = await service.look("fixture.app", "a")
+            _ = await service.look("fixture.app", "a", str)
             request = PictureRequest("a", "fixture.app", service.epoch, True)
             with pytest.raises(DesktopError, match="no longer approved"):
                 await service.model_picture(request, lambda: False)
@@ -101,7 +101,7 @@ def test_result_is_discarded_if_the_approval_changes_during_capture() -> None:
         driver = _Driver()
         service = DesktopService(cast(Driver, driver), monotonic)
         try:
-            _ = await service.look("fixture.app", "a")
+            _ = await service.look("fixture.app", "a", str)
             request = PictureRequest("a", "fixture.app", service.epoch, True)
             # The fixture flips permission after the fake worker runs. No
             # pixels should be published merely because it started approved.
