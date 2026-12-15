@@ -9,6 +9,7 @@ import logging
 import shutil
 from pathlib import Path
 
+from maxd.nightly_health import HEALTH_REPORT_DIR
 from maxd.private_data import remove_stale_system_prompt_files
 
 logger = logging.getLogger(__name__)
@@ -19,6 +20,7 @@ ERASE_PATHS: tuple[str, ...] = (
     "ideas.json",
     "memory-backups",
     "reports",
+    HEALTH_REPORT_DIR,
     "backups",
     "chrome-profile",
     "attachments",

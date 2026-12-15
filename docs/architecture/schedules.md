@@ -103,3 +103,11 @@
   dismissed, so it is never offered again, even after the owner deletes its schedule.
   The apps do not accept: tapping an idea, the built-in one included, puts its title and why in the chat
   composer for the owner to edit and send, and dismisses the idea so it is not offered again.
+
+- **Nightly health (task 619):** on the first scheduler check at or after 03:00 in the
+  Mac's local time, Max saves the same aggregate counts as `maxd --health-report` to
+  `health/latest.json` in its data directory. It keeps only the latest snapshot
+  (private directory and file), at most once per local date even after restart.
+  Hold pauses it; after a wake or resume later that day, it catches up once.
+  Erase removes the file and any interrupted write. No chat, upload, notification,
+  model call, or repair is started by this check.
