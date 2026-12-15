@@ -200,9 +200,10 @@ final class ChatLiveUpdateTests: XCTestCase {
         await session.start()
         XCTAssertEqual(session.openConversationID, "c1")
         if servesChange {
-            // The watch's first tick records the baseline; wait for it
-            // instead of racing it.
-            for _ in 0..<200 where session.changeBaseline == nil {
+            // The watch's first tick records the baseline, then reloads the
+            // messages with the poll still in flight; wait for it to finish,
+            // or a catch-up started now is refused as a poll in flight.
+            for _ in 0..<200 where session.changeBaseline == nil || session.changePollInFlight {
                 try? await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertEqual(session.changeBaseline, ChangeBaseline(conversationID: "c1", token: "t1"))
