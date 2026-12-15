@@ -37,10 +37,10 @@ public enum PermissionState: OpenEnum {
 
     public var label: String {
         switch self {
-        case .granted: return String(localized: "Granted", bundle: .module)
-        case .denied: return String(localized: "Not granted", bundle: .module)
-        case .notAsked: return String(localized: "Not asked", bundle: .module)
-        case .unknown: return String(localized: "Unknown", bundle: .module)
+        case .granted: return String(localized: "Granted", table: "Permissions", bundle: .module)
+        case .denied: return String(localized: "Not granted", table: "Permissions", bundle: .module)
+        case .notAsked: return String(localized: "Not asked", table: "Permissions", bundle: .module)
+        case .unknown: return String(localized: "Unknown", table: "Shared", bundle: .module)
         }
     }
 }
@@ -90,11 +90,11 @@ public enum PermissionPane: String, Hashable, Sendable {
     /// The raw value stays English: it is the pane's identity.
     public var label: String {
         switch self {
-        case .accessibility: return String(localized: "Accessibility", bundle: .module)
+        case .accessibility: return String(localized: "Accessibility", table: "Permissions", bundle: .module)
         case .screenRecording:
-            return String(localized: "Screen & System Audio Recording", bundle: .module)
-        case .automation: return String(localized: "Automation", bundle: .module)
-        case .fullDiskAccess: return String(localized: "Full Disk Access", bundle: .module)
+            return String(localized: "Screen & System Audio Recording", table: "Permissions", bundle: .module)
+        case .automation: return String(localized: "Automation", table: "Permissions", bundle: .module)
+        case .fullDiskAccess: return String(localized: "Full Disk Access", table: "Permissions", bundle: .module)
         }
     }
 
@@ -131,18 +131,18 @@ public func permissionRows(
 ) -> [PermissionRow] {
     [
         PermissionRow(
-            id: "accessibility", title: String(localized: "Accessibility", bundle: .module),
+            id: "accessibility", title: String(localized: "Accessibility", table: "Permissions", bundle: .module),
             status: permissions.accessibility, pane: .accessibility
         ),
         PermissionRow(
-            id: "screen-recording", title: String(localized: "Screen Recording", bundle: .module),
+            id: "screen-recording", title: String(localized: "Screen Recording", table: "Permissions", bundle: .module),
             status: permissions.screenRecording, pane: .screenRecording
         ),
     ] + fullDiskAccessRows(permissions) + permissions.automation.map { item in
         let name = appNames[item.bundleID] ?? item.bundleID
         return PermissionRow(
             id: "automation:\(item.bundleID)",
-            title: String(localized: "Automation: \(name)", bundle: .module),
+            title: String(localized: "Automation: \(name)", table: "Permissions", bundle: .module),
             status: item.status, pane: .automation
         )
     }
@@ -153,7 +153,7 @@ private func fullDiskAccessRows(_ permissions: Permissions) -> [PermissionRow] {
     guard let status = permissions.fullDiskAccess else { return [] }
     return [
         PermissionRow(
-            id: "full-disk-access", title: String(localized: "Full Disk Access", bundle: .module),
+            id: "full-disk-access", title: String(localized: "Full Disk Access", table: "Permissions", bundle: .module),
             status: status, pane: .fullDiskAccess
         ),
     ]
@@ -164,13 +164,13 @@ private func fullDiskAccessRows(_ permissions: Permissions) -> [PermissionRow] {
 public func permissionDetail(for pane: PermissionPane) -> String {
     switch pane {
     case .accessibility:
-        return String(localized: "Lets Max read and control other apps.", bundle: .module)
+        return String(localized: "Lets Max read and control other apps.", table: "Permissions", bundle: .module)
     case .screenRecording:
-        return String(localized: "Lets Max see the screen for desktop work.", bundle: .module)
+        return String(localized: "Lets Max see the screen for desktop work.", table: "Permissions", bundle: .module)
     case .automation:
-        return String(localized: "Lets Max script this app.", bundle: .module)
+        return String(localized: "Lets Max script this app.", table: "Permissions", bundle: .module)
     case .fullDiskAccess:
-        return String(localized: "Lets Max read your Messages.", bundle: .module)
+        return String(localized: "Lets Max read your Messages.", table: "Permissions", bundle: .module)
     }
 }
 
@@ -198,19 +198,19 @@ public func permissionStatusPresentation(
     switch state {
     case .granted:
         return PermissionStatusPresentation(
-            text: String(localized: "Granted", bundle: .module), dot: .statusGreen
+            text: String(localized: "Granted", table: "Permissions", bundle: .module), dot: .statusGreen
         )
     case .denied:
         return PermissionStatusPresentation(
-            text: String(localized: "Not granted", bundle: .module), dot: .destructive
+            text: String(localized: "Not granted", table: "Permissions", bundle: .module), dot: .destructive
         )
     case .notAsked:
         return PermissionStatusPresentation(
-            text: String(localized: "Not asked", bundle: .module), dot: nil
+            text: String(localized: "Not asked", table: "Permissions", bundle: .module), dot: nil
         )
     case .unknown:
         return PermissionStatusPresentation(
-            text: String(localized: "Unknown", bundle: .module), dot: nil
+            text: String(localized: "Unknown", table: "Shared", bundle: .module), dot: nil
         )
     }
 }

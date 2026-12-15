@@ -7,8 +7,9 @@ import pytest
 
 from maxd.store import db, migrations
 
-# Last shipped schema before task 645, including the task 641 reply columns.
-_BEFORE_REPLY_CHECK = 37
+# The closed numbered list: the last shipped schema before task 645's keyed migration,
+# including the task 641 reply columns.
+_BEFORE_REPLY_CHECK = migrations.NUMBERED_COUNT
 _BAD_INSERT = """
 INSERT INTO messages (id, conversation_id, role, text, created_at, reply_to_item_id)
 VALUES ('orphan', 'chat', 'user', 'Follow up', '2026-12-15', 'card')
