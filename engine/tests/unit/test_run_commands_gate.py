@@ -34,11 +34,15 @@ def test_taint_leaves_the_other_categories_to_the_policy(choice: StoredChoice) -
     """Memory writes ask by tool name (maxd.agent.taint), not by category.
 
     ``system_settings`` is raised too (fix-312-r4 review: a desktop step
-    that runs code in Terminal), and is pinned in
-    ``tests/integration/test_taint_desktop_code.py``.
+    that runs code in Terminal), but only from Allow, so it is skipped
+    only for the choices that resolve to Allow. The recheck-312-r4
+    verifier found that skipping it for every choice let two mutations
+    pass: taint turning a Block into Ask, and an explicit Ask into Allow.
     """
     for category in CATEGORIES:
-        if category in {"run_commands", "system_settings"}:
+        if category == "run_commands":
+            continue
+        if category == "system_settings" and choice in {"inherit", "allow"}:
             continue
         for mode in ("ask_risky", "full_auto"):
             assert gate_result(category, choice, mode, True) == gate_result(

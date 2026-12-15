@@ -74,6 +74,27 @@ class _WritingProvider:
         yield Done()
 
 
+async def _first_card(settings: Settings, run_id: str, provider: _WritingProvider) -> Approval:
+    """The hook run's first pending card; fails if the run ends first."""
+    store = ApprovalStore(settings.database_path)
+    async with asyncio.timeout(HANG_GUARD_SECONDS):
+        while not (pending := store.list(["pending"], 10)):
+            record = RunStore(settings.database_path).get_run(run_id)
+            assert record is not None and record.status == "running", (
+                f"the hook run finished without asking: {provider.result}"
+            )
+            await asyncio.sleep(0.01)
+    [card] = pending
+    return card
+
+
+def _deny(settings: Settings, broker: ApprovalBroker, card: Approval) -> None:
+    tokens_store = DeviceTokenStore(settings.database_path)
+    device_id = tokens_store.device_id(tokens_store.create_device_token("fixture"))
+    assert device_id is not None
+    assert broker.decide(card.id, False, device_id, None) is not None
+
+
 async def _hook_write(settings: Settings, tool: str, args: JsonObject) -> tuple[Approval, str]:
     """Fire a hook whose run makes ``tool``'s write; deny the card it
     must open; return the card and the tool's result text."""
@@ -116,23 +137,8 @@ async def _hook_write(settings: Settings, tool: str, args: JsonObject) -> tuple[
     assert run is not None and run.conversation_id is not None
     assert run.approval_mode == "ask_risky"
     assert ConversationTaintStore(settings.database_path).is_tainted(run.conversation_id)
-    store = ApprovalStore(settings.database_path)
-    card: Approval | None = None
-    async with asyncio.timeout(HANG_GUARD_SECONDS):
-        while card is None:
-            pending = store.list(["pending"], 10)
-            if pending:
-                [card] = pending
-                break
-            record = RunStore(settings.database_path).get_run(call.run_id)
-            assert record is not None and record.status == "running", (
-                f"the hook run finished without asking: {provider.result}"
-            )
-            await asyncio.sleep(0.01)
-    tokens_store = DeviceTokenStore(settings.database_path)
-    device_id = tokens_store.device_id(tokens_store.create_device_token("fixture"))
-    assert device_id is not None
-    assert broker.decide(card.id, False, device_id, None) is not None
+    card = await _first_card(settings, call.run_id, provider)
+    _deny(settings, broker, card)
     async with asyncio.timeout(HANG_GUARD_SECONDS):
         while provider.result is None:
             await asyncio.sleep(0.01)

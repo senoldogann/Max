@@ -21,6 +21,10 @@ from support.waits import HANG_GUARD_SECONDS
 def test_valid_signature_starts_the_schedule_now(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Also a regression test, found in fix-312-main3's follow-up (from
+    #511 / task 345): ``mark_hook_conversation_tainted`` was an empty
+    seam, so the hook run's conversation started untainted and its goal
+    and schedule writes skipped the Memory card; it asserts the flag."""
     with hook_fixture(tmp_path) as fixture, caplog.at_level(logging.INFO):
         assert (
             fixture.client.get(f"/v1/schedules/{fixture.schedule_id}").json()["hook_enabled"]
