@@ -666,11 +666,9 @@ def capture_schedules(client: Client, capture: Capture) -> None:
     capture.synthesise_body(
         "scheduler-hold-set", {"paused": True, "updated_at": "2026-01-02T03:04:05Z"}
     )
-    # The location opt-in (task 460): read live where served, and the
-    # set synthesised so the capture leaves it as it found it.
-    _capture_live_or_synthesised(
-        client, capture, "turn-location", "/v1/turn-location", {"enabled": False}
-    )
+    # The location opt-in (task 460): the read is real where present; setting is
+    # synthesised so the capture leaves it as it found it.
+    _capture_json_get(client, capture, "turn-location", "/v1/turn-location")
     capture.synthesise_body("turn-location-set", {"enabled": True})
 
 
