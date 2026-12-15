@@ -166,6 +166,25 @@ class ApnsSender:
         logger.error("push_failed", extra={"attempts": MAX_ATTEMPTS})
         return "failed"
 
+    async def send_strict(
+        self,
+        device_token: str,
+        environment: PushEnvironment,
+        options: PushOptions,
+        payload: JsonObject,
+    ) -> tuple[Literal["accepted", "failed", "unknown"], int | None]:
+        """Daily ideas never retry after an uncertain delivery."""
+        url = f"{base_url(environment)}/3/device/{device_token}"
+        try:
+            response = await self._client(environment).post(
+                url, json=payload, headers=self._headers(options)
+            )
+        except TokenKeyError:
+            return "failed", None
+        except httpx.HTTPError:
+            return "unknown", None
+        return ("accepted" if response.status_code == 200 else "failed"), response.status_code
+
     def _headers(self, options: PushOptions) -> dict[str, str]:
         headers = {
             "authorization": f"bearer {self._token.token()}",

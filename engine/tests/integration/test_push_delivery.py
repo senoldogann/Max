@@ -225,3 +225,25 @@ def test_a_rejection_logs_the_status_and_reason_without_secrets(
     assert fields["reason"] == "BadDeviceToken"
     assert _DEVICE not in caplog.text
     assert key_pem.splitlines()[1][:20] not in caplog.text
+
+
+def test_strict_sender_does_not_retry_an_ambiguous_read(key_pem: str) -> None:
+    """Task 211: a timeout after posting must not duplicate a daily idea alert."""
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        raise httpx.ReadTimeout("fake APNs response lost", request=request)
+
+    async def run() -> None:
+        sender = _sender(handler, key_pem, [], [1000.0])
+        try:
+            assert await sender.send_strict(_DEVICE, "sandbox", _PLAIN, _PAYLOAD) == (
+                "unknown",
+                None,
+            )
+            assert len(seen) == 1
+        finally:
+            await sender.aclose()
+
+    asyncio.run(run())
