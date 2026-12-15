@@ -432,6 +432,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("run-steps", ".groups[].steps[].reason", _STEP_REASONS),
     _slot("permissions", ".accessibility", ("granted", "denied")),
     _slot("permissions", ".screen_recording", ("granted", "denied")),
+    _slot("permissions", ".contacts", ("granted", "denied", "not_asked", "limited")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
