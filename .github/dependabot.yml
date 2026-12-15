@@ -9,3 +9,8 @@ updates:
     directory: /engine
     schedule:
       interval: monthly
+    ignore:
+      # MCP 2.x changes the client, server callback API and HTTP stack;
+      # migrate in a dedicated task before accepting it again.
+      - dependency-name: "mcp"
+        versions: ["2.x"]
