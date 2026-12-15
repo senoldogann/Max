@@ -3,6 +3,7 @@
 import asyncio
 import errno
 import os
+import time
 from contextlib import closing
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -120,6 +121,25 @@ def test_a_published_file_must_still_match_when_served(
     assert (
         client.get(f"/v1/runs/{run_id}/artifacts/{identifier}", headers=headers).status_code == 404
     )
+
+
+def test_a_metadata_only_change_keeps_a_published_file_served(
+    artifacts: tuple[Settings, httpx.Client, str, dict[str, str]],
+) -> None:
+    """Found by review-508: ctime in the stored identity turned a harmless chmod into a 404."""
+    settings, client, run_id, headers = artifacts
+    path = _write(settings, run_id, "outputs", "fixture.txt")
+    identifier = ArtifactStore(settings).publish_output(run_id, path.name)
+    assert identifier is not None
+    before = path.stat()
+    deadline = time.monotonic() + HANG_GUARD_SECONDS
+    # The coarse ctime clock may not have ticked since the write; chmod until it does.
+    while path.stat().st_ctime_ns == before.st_ctime_ns:
+        assert time.monotonic() < deadline
+        path.chmod(0o640 if path.stat().st_mode & 0o004 else 0o644)
+    assert path.stat().st_mtime_ns == before.st_mtime_ns
+    answer = client.get(f"/v1/runs/{run_id}/artifacts/{identifier}", headers=headers)
+    assert answer.status_code == 200 and answer.content == path.read_bytes()
 
 
 def test_only_active_owner_devices_can_fetch_and_deleted_run_ids_expire(

@@ -38,7 +38,8 @@ def _safe_leaf(name: str) -> bool:
 
 
 def _identity(info: os.stat_result) -> str:
-    return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+    # No ctime: a metadata-only change (chmod, xattr, backup tools) must not orphan the ID.
+    return f"{info.st_dev}:{info.st_ino}:{info.st_size}:{info.st_mtime_ns}"
 
 
 def _eligible(info: os.stat_result) -> bool:
