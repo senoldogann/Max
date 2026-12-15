@@ -3,11 +3,14 @@
 import time
 from collections.abc import Callable
 from functools import partial
+from typing import cast
 
 from maxd.action_identity import DESKTOP_TARGET_CHANGED
 from maxd.desktop.ax import AX, attribute
+from maxd.desktop.background import AX_NOTE
 from maxd.desktop.input import Step, modifier_flags
 from maxd.desktop.input_guard import guard_control
+from maxd.desktop.native_input import Events
 from maxd.desktop.pointer_gestures import (
     Endpoint,
     PointerEvents,
@@ -20,6 +23,10 @@ from maxd.desktop.service import DesktopError
 from maxd.desktop.view import AxNode, label_of
 
 EXTRA_CONTROLS = frozenset({"double_click", "right_click", "hover", "drag", "set_value"})
+#: The path note of a ref-bound gesture (merge of main into task 609):
+#: pid-targeted events after the target is in front, as before the
+#: background paths; set_value is an accessibility write.
+GESTURE_NOTE = "Path: pid (ref-bound gesture)"
 
 
 def _children(ax: AX, source: object) -> tuple[object, ...]:
@@ -97,6 +104,33 @@ def bound_endpoint(
     if (actual.role, label_of(actual)) != (reference.role, label_of(reference)):
         raise DesktopError(DESKTOP_TARGET_CHANGED)
     return item, actual
+
+
+def send_extra(
+    ax: AX,
+    events: Events,
+    root: object,
+    pid: int,
+    step: Step,
+    check_window: Callable[[], None],
+    live: Callable[[], bool],
+    source: NativeTarget,
+    destination: NativeTarget | None,
+) -> str:
+    """Dispatch a ref-bound gesture, each endpoint re-bound and re-guarded
+    (window, protected document, control) right before it is used; its
+    path note."""
+    dispatch_extra(
+        ax,
+        cast(PointerEvents, events),
+        root,
+        pid,
+        step,
+        partial(bound_endpoint, ax, root, check_window, live),
+        source,
+        destination,
+    )
+    return AX_NOTE if step.action == "set_value" else GESTURE_NOTE
 
 
 def dispatch_extra(
