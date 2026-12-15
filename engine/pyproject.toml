@@ -11,6 +11,7 @@ dependencies = [
     "idna>=3.10",
     "mcp>=1.26,<2",
     "playwright>=1.49",
+    "pillow>=12",
     "publicsuffixlist>=1.0",
     "pyobjc-framework-ApplicationServices>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-Cocoa>=11.1; sys_platform == 'darwin'",
@@ -19,6 +20,7 @@ dependencies = [
     "pyobjc-framework-Quartz>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-ScreenCaptureKit>=11.1; sys_platform == 'darwin'",
     "pyobjc-framework-VideoToolbox>=11.1; sys_platform == 'darwin'",
+    "pyobjc-framework-Vision>=11.1; sys_platform == 'darwin'",
     "uvicorn>=0.32",
     "websockets>=13",
 ]
