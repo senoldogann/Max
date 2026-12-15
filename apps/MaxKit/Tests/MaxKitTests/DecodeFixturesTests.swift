@@ -285,6 +285,12 @@ final class DecodeFixturesTests: XCTestCase {
             try decode(entry.swiftType, data)
         case "void":
             XCTAssertTrue((200..<300).contains(entry.status), "\(entry.name) answered \(entry.status)")
+        case "bytes":
+            // An attachment read: the stored file itself, which the
+            // client takes as `Data` and the bubble decodes as a
+            // picture. Empty bytes would draw nothing.
+            XCTAssertEqual(entry.status, 200, "\(entry.name) answered \(entry.status)")
+            XCTAssertFalse(data.isEmpty, "\(entry.name) captured no bytes")
         case "sse":
             try checkEventStream(data)
         case "event":
