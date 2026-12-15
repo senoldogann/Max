@@ -1,14 +1,19 @@
 import MaxKit
 import SwiftUI
 
-/// The feed column: finished scheduled work, newest first, following
-/// `docs/design.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
-/// title and a subtitle, separated by dividers, in the readable column.
+/// The feed page's content inside the Mac page frame
+/// (`docs/mac-design.md` step 6): finished scheduled work, newest
+/// first, grouped by day under the activity timeline's headers, each
+/// post row in the activity-row pattern — the 40 pt status tile, the
+/// title, a one-line result and the finish time — in the page column.
+/// The frame supplies the title and the ellipsis Refresh.
 ///
-/// The session and the row words come from the shared MaxKit layer
-/// (`FeedSession`, `feedRowModel`). Selecting a row opens its home chat
-/// in Chat, scrolled to that run (task 567). The feed reloads each time
-/// it is shown, so it needs no refresh button.
+/// There is no feed prompt to lead with yet: the engine stores no
+/// prompt and offers no generate, so the page shows no prompt card
+/// rather than a dead one. The session and the row words come from
+/// the shared MaxKit layer (`FeedSession`, `feedRowModel`). Selecting
+/// a row opens its home chat in Chat, scrolled to that run (task 567).
+/// The feed reloads each time it is shown.
 struct MacFeedScreen: View {
     @Bindable private var session: FeedSession
     private var onOpenConversation: (String, String?) -> Void
@@ -29,16 +34,15 @@ struct MacFeedScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                MaxTheme.text("Feed", style: .screenTitle)
-                    .padding(.bottom, MaxTheme.Spacing.sectionGap)
                 if let failure = session.failure, !session.items.isEmpty {
                     MaxInlineError(message: failure, action: retry)
                         .padding(.bottom, MaxTheme.Spacing.listRowVertical)
                 }
                 content
             }
-            .padding(MaxTheme.Spacing.screenMargin)
-            .readableColumn()
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, MaxTheme.Spacing.screenMargin)
+            .readableColumn(width: MaxTheme.Spacing.pageColumnWidth)
         }
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -65,9 +69,29 @@ struct MacFeedScreen: View {
             )
             .accessibilityIdentifier("feed-empty")
         } else {
-            ForEach(session.items) { item in
+            days
+        }
+    }
+
+    /// The posts under one header per calendar day, as the activity
+    /// timeline groups its rows; the first header sits close under
+    /// the frame's title, later ones leave a section's air.
+    private var days: some View {
+        let groups = maxDayGroups(session.items, calendar: calendar) { $0.finishedAt }
+        return ForEach(groups) { day in
+            MaxTheme.verbatim(
+                activityDayTitle(day.start, now: .now, calendar: calendar, locale: locale),
+                style: .rowTitle
+            )
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, day.id == groups.first?.id ? 8 : 24)
+            .padding(.bottom, 8)
+            ForEach(day.items) { item in
                 let row = feedRowModel(item, now: .now, calendar: calendar, locale: locale)
-                MacFeedRow(row: row) {
+                MacFeedRow(
+                    row: row,
+                    time: activityRowTimeText(item.finishedAt, calendar: calendar, locale: locale)
+                ) {
                     onOpenConversation(row.conversationID, row.runID)
                 }
                 Divider().overlay(MaxTheme.ColorToken.separator.color)
@@ -104,29 +128,40 @@ struct MacRowTile: View {
     }
 }
 
-/// One feed row: the clock tile tinted by the run's status, the title, the
-/// summary, and the relative finish time.
+/// One post row in the activity-row pattern: the clock tile tinted
+/// by the run's status, the title with the finish time beside it,
+/// and the one-line result under it. The full summary stays in the
+/// row's accessibility label, so VoiceOver loses nothing to the
+/// single line.
 private struct MacFeedRow: View {
     let row: FeedRowModel
+    let time: String
     let onOpen: () -> Void
 
     var body: some View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
                 MacRowTile(icon: row.icon, tint: row.tint)
-                VStack(alignment: .leading, spacing: 4) {
-                    MaxTheme.verbatim(row.title, style: .rowTitle)
-                        .lineLimit(2)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        MaxTheme.verbatim(row.title, style: .rowTitle)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        MaxTheme.verbatim(time, style: .caption)
+                    }
                     MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
-                        .lineLimit(4)
-                    MaxTheme.verbatim(row.meta, style: .caption)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .contentShape(Rectangle())
+            .maxRowHover()
         }
         .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(row.title), \(row.subtitle), \(row.meta)"))
+        .accessibilityHint(Text("Opens the chat"))
+        .accessibilityIdentifier("feed-row")
     }
 }

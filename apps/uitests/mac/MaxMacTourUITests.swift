@@ -133,11 +133,14 @@
             capture(Page.memoryInspector)
             closeInspector(app)
 
-            captureDestination("activity", Page.activity, in: app)
-            captureDestination("feed", Page.feed, in: app)
-            captureDestination("ideas", Page.ideas, in: app)
-            captureDestination("goals", Page.goals, in: app)
-            captureDestination("schedules", Page.schedules, in: app)
+            // The framed pages prove themselves by their frame title
+            // before the screenshot, so a page that never loaded
+            // cannot pass as its own picture (steps 5 and 6).
+            captureDestination("activity", Page.activity, title: "activity-page-title", in: app)
+            captureDestination("feed", Page.feed, title: "feed-page-title", in: app)
+            captureDestination("ideas", Page.ideas, title: "ideas-page-title", in: app)
+            captureDestination("goals", Page.goals, title: "goals-page-title", in: app)
+            captureDestination("schedules", Page.schedules, title: "schedules-page-title", in: app)
             // The page's one add control, the plus in its title row (task 596).
             E2EHarness.assertExists("schedules-create", in: app)
 
@@ -150,7 +153,7 @@
         /// screenshot shows.
         @MainActor
         private func captureDestination(
-            _ destination: String, _ page: String, in app: XCUIApplication
+            _ destination: String, _ page: String, title: String, in app: XCUIApplication
         ) {
             E2EHarness.openRailDestination(destination, in: app)
             let row = app.buttons[E2EHarness.ID.rail(destination)].firstMatch
@@ -162,6 +165,7 @@
                 row.isSelected,
                 "the rail icon '\(destination)' is not the selected one"
             )
+            E2EHarness.assertExists(title, in: app)
             capture(page)
         }
 

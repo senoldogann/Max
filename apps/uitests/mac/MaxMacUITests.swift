@@ -276,16 +276,17 @@ final class MaxMacUITests: XCTestCase {
 
     // MARK: - Rail and activity helpers
 
-    /// Activity has loaded when its refresh button is up and the column
+    /// Activity has loaded when its page frame is up and the column
     /// shows the empty state or at least one row. A failed load shows an
     /// error line instead of either, so this fails rather than passing on
-    /// the toolbar alone. Every row carries an `activity-row` identifier,
+    /// the frame alone. Every row carries an `activity-row` identifier,
     /// so a row counts whatever its words say.
     @MainActor
     private func assertActivityLoaded(in app: XCUIApplication) {
         XCTAssertTrue(
-            app.buttons[E2EHarness.ID.activityRefresh].waitForExistence(timeout: 15),
-            "Activity toolbar refresh button did not appear"
+            E2EHarness.element("activity-page-title", in: app)
+                .waitForExistence(timeout: 15),
+            "Activity page frame did not appear"
         )
         let predicate = NSPredicate(
             format: "identifier IN %@",

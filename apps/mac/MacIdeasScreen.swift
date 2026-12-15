@@ -1,9 +1,13 @@
 import MaxKit
 import SwiftUI
 
-/// The ideas column: Max's suggestions from the owner's goals, following
-/// `docs/design.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
-/// title and a subtitle, separated by dividers, in the readable column.
+/// The ideas page's content inside the Mac page frame
+/// (`docs/mac-design.md` step 6): Max's suggestions from the owner's
+/// goals, grouped by the day they were made under the activity
+/// timeline's headers, each row in the activity-row pattern — the
+/// 40 pt tile, the title, a one-line why and the time — in the page
+/// column. The frame supplies the title, the "New ideas" pill beside
+/// it and the ellipsis Refresh.
 ///
 /// The session and the row words come from the shared MaxKit layer
 /// (`IdeasSession`, `ideaRowModel`, `ideaComposerText`). Each row is one
@@ -14,6 +18,8 @@ struct MacIdeasScreen: View {
     @Bindable private var session: IdeasSession
     /// Switches to Chat with this text in the composer.
     private var onCompose: (String) -> Void
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
 
     init(session: IdeasSession, onCompose: @escaping (String) -> Void) {
         self.session = session
@@ -23,9 +29,7 @@ struct MacIdeasScreen: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                MaxTheme.text("Ideas", style: .screenTitle)
                 MaxTheme.text("Things Max could do for you, based on your goals.", style: .rowSubtitle)
-                    .padding(.top, 4)
                     .padding(.bottom, MaxTheme.Spacing.sectionGap)
                 if let failure = session.inlineFailure {
                     MaxInlineError(message: failure, action: retry)
@@ -33,19 +37,12 @@ struct MacIdeasScreen: View {
                 }
                 content
             }
-            .padding(MaxTheme.Spacing.screenMargin)
-            .readableColumn()
+            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+            .padding(.bottom, MaxTheme.Spacing.screenMargin)
+            .readableColumn(width: MaxTheme.Spacing.pageColumnWidth)
         }
         .background(MaxTheme.ColorToken.background.color)
         .scrollEdgeEffectStyle(.soft, for: .top)
-        .toolbar {
-            Button("New ideas") {
-                Task { await session.refresh() }
-            }
-            .help("Ask Max for new ideas")
-            .accessibilityIdentifier("ideas-new")
-            .disabled(session.isRefreshing || session.isLoading)
-        }
         .task {
             if !session.hasLoaded {
                 await session.load()
@@ -71,9 +68,27 @@ struct MacIdeasScreen: View {
             )
             .accessibilityIdentifier("ideas-empty")
         } else {
-            ForEach(session.ideas) { idea in
+            days
+        }
+    }
+
+    /// The ideas under one header per calendar day, as the activity
+    /// timeline groups its rows; the engine's order stands within a
+    /// day, and a day whose ideas arrive apart still forms one group.
+    private var days: some View {
+        let groups = maxDayGroups(session.ideas, calendar: calendar) { $0.createdAt }
+        return ForEach(groups) { day in
+            MaxTheme.verbatim(
+                activityDayTitle(day.start, now: .now, calendar: calendar, locale: locale),
+                style: .rowTitle
+            )
+            .accessibilityAddTraits(.isHeader)
+            .padding(.top, day.id == groups.first?.id ? 8 : 24)
+            .padding(.bottom, 8)
+            ForEach(day.items) { idea in
                 MacIdeaRow(
                     row: ideaRowModel(idea),
+                    time: activityRowTimeText(idea.createdAt, calendar: calendar, locale: locale),
                     isBusy: session.actingIdeaID != nil,
                     onOpen: { compose(idea) },
                     onHide: { Task { _ = await session.dismiss(idea) } }
@@ -98,10 +113,14 @@ struct MacIdeasScreen: View {
     }
 }
 
-/// One idea row: the tile, the title and the why, as one plain button over
-/// the whole row. A right click, or a VoiceOver action, hides the idea.
+/// One idea row in the activity-row pattern: the tile, the title
+/// with the time beside it and the one-line why under it, as one
+/// plain button over the whole row. A right click, or a VoiceOver
+/// action, hides the idea; the accessibility label keeps the whole
+/// why the single line truncates.
 private struct MacIdeaRow: View {
     let row: IdeaRowModel
+    let time: String
     let isBusy: Bool
     let onOpen: () -> Void
     let onHide: () -> Void
@@ -110,17 +129,22 @@ private struct MacIdeaRow: View {
         Button(action: onOpen) {
             HStack(alignment: .top, spacing: 12) {
                 MacRowTile(icon: row.icon, tint: row.tint)
-                VStack(alignment: .leading, spacing: 4) {
-                    MaxTheme.verbatim(row.title, style: .rowTitle)
-                        .lineLimit(2)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        MaxTheme.verbatim(row.title, style: .rowTitle)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        MaxTheme.verbatim(time, style: .caption)
+                    }
                     MaxTheme.verbatim(row.subtitle, style: .rowSubtitle)
-                        .lineLimit(4)
+                        .lineLimit(1)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .padding(.vertical, MaxTheme.Spacing.listRowVertical)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .maxRowHover()
         }
         .buttonStyle(.plain)
         .contextMenu {
