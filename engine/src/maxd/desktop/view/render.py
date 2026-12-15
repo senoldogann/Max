@@ -99,6 +99,11 @@ def _geometry(node: ViewNode, scale: float) -> str:
 
 
 def _label_and_value(node: ViewNode) -> tuple[str, str]:
+    # A secure field's value is dropped when the view is built; blank it
+    # here too, so no rendering or search can match on or print it even
+    # from a view that somehow carries one (task 354).
+    if node.secure():
+        return _clip(node.label, _LABEL_CHARS), ""
     if node.role == _TEXT_ROLE:
         return _clip(node.value or node.label, _TEXT_CHARS), ""
     return _clip(node.label, _LABEL_CHARS), node.value
@@ -231,7 +236,8 @@ def search(view: DesktopView, query: str, limit: int) -> tuple[tuple[str, ...], 
             total += 1
             if len(hits) < limit:
                 context: ViewNode | None = next(
-                    (a for a in reversed(ancestors) if a.label or a.value), None
+                    (a for a in reversed(ancestors) if a.label or (a.value and not a.secure())),
+                    None,
                 )
                 where: str = (
                     f'   (in {role_name(context)} "{_clip(context.label or context.value, 60)}")'

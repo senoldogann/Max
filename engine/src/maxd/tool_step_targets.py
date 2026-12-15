@@ -73,6 +73,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # names the video's site, never the video.
     "watch_video": "web_fetch",
     "desktop_look": "app_read",
+    "desktop_search": "app_read",
     "desktop_act": "app_act",
     "calendar_events": "calendar_read",
     # Reminders have no read kind of their own; the list reads the same
@@ -199,7 +200,7 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(arguments.get("url"))
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(arguments.get("app"))
         case "browser_upload":
             files = arguments.get("files")
@@ -287,7 +288,7 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
             return host_target(target.url)
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return app_target(target.app_bundle_id)
         case "memory_write":
             return {"soul": "SOUL.md", "memory": "MEMORY.md"}.get(target.name or "")

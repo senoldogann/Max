@@ -1,5 +1,7 @@
 """Rendering, the skeleton of a dense window, diffs between views and search."""
 
+from dataclasses import replace
+
 from maxd.desktop.view import (
     AxNode,
     DesktopView,
@@ -195,3 +197,37 @@ def test_search_matches_every_word_and_names_the_ancestor() -> None:
     assert "(in toolbar" in hits[0] or "Compose" in hits[0]
     _hits, total = search(view, "no such words anywhere", 60)
     assert total == 0
+
+
+def test_search_never_matches_or_prints_a_secure_value() -> None:
+    # Task 354: even a view that somehow carries a secure value (the
+    # build drops it) cannot be searched for it word by word.
+    view: DesktopView = view_of(
+        AxNode(
+            role="AXWindow",
+            key=900,
+            title="Sign in",
+            children=(
+                AxNode(
+                    role="AXTextField",
+                    key=901,
+                    subrole="AXSecureTextField",
+                    title="Password",
+                    value="hunter2",
+                ),
+            ),
+        ),
+        LIMITS,
+    )
+    carried = replace(
+        view,
+        nodes=tuple(
+            replace(node, value="hunter2") if node.secure() else node for node in view.nodes
+        ),
+    )
+    _hits, total = search(carried, "hunter2", 60)
+    assert total == 0
+    hits, total = search(carried, "password", 60)
+    assert total == 1
+    assert 'securefield "Password"' in hits[0]
+    assert "hunter2" not in hits[0]

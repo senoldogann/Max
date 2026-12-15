@@ -1,0 +1,1 @@
++850 task 354: desktop_search joins the core tools with its app/query schema, and the prompt gains one line sending a dense-window search to it instead of expanding regions; deferring it behind ToolSearch would cost the extra model turn the tool exists to save.

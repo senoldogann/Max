@@ -26,7 +26,7 @@ from typing import Literal
 
 from maxd.desktop.view.diff import ViewDelta, delta, prefers_delta
 from maxd.desktop.view.nodes import INTERACTIVE_ROLES, DesktopView, ViewNode
-from maxd.desktop.view.render import Line, fit_lines, render_lines, role_name
+from maxd.desktop.view.render import Line, fit_lines, render_lines, role_name, search
 from maxd.desktop.view.scopes import can_carry, changed_scopes
 from maxd.desktop.view.skeleton import skeleton
 
@@ -40,7 +40,11 @@ _REGION_LABEL_CHARS: int = 40
 _REF_LINE: re.Pattern[str] = re.compile(r"^\s*\[(a[0-9]+)\]", re.MULTILINE)
 _FENCE_CLOSE: re.Pattern[str] = re.compile(r"</(?=untrusted-desktop)", re.IGNORECASE)
 
-Kind = Literal["full", "skeleton", "diff", "expanded"]
+Kind = Literal["full", "skeleton", "diff", "expanded", "search"]
+
+#: The most matching lines one search shows; the marker names the total
+#: when more matched, so the model narrows the query instead of paging.
+SEARCH_HIT_LIMIT: int = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -372,3 +376,29 @@ def expand_presentation(
         False,
         True,
     )
+
+
+def search_presentation(view: DesktopView, query: str) -> Presentation:
+    """The elements of the full ``view`` matching ``query``, as one search
+    result (task 354): at most :data:`SEARCH_HIT_LIMIT` lines, each with
+    its ref and nearest named ancestor, and a marker naming how many of
+    the total are shown. The search runs on the captured view, never the
+    skeleton-pruned one, so an element a skeleton left out is found; the
+    refs shown are the ones made actable. The marker is Max's own line,
+    kept apart for the fence like a look's; hit lines are escaped before
+    the budget is checked, and hits drop from the end until marker and
+    body fit ``view.limits.max_chars`` whole."""
+    hits, total = search(view, query, SEARCH_HIT_LIMIT)
+    shown: list[str] = [_FENCE_CLOSE.sub(r"<\\/", hit) for hit in hits]
+    while True:
+        marker = (
+            f"# search: showing {len(shown)} of {total}"
+            if total > len(shown)
+            else f"# search: {total} {'match' if total == 1 else 'matches'}"
+        )
+        body = "\n".join(shown)
+        if len(marker) + 1 + len(body) <= view.limits.max_chars or not shown:
+            break
+        shown.pop()
+    text = f"{marker}\n{body}" if body else marker
+    return Presentation("search", text, marker, _refs_in(body), frozenset(), frozenset(), False)
