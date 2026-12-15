@@ -25,9 +25,10 @@ extension ChatSession {
         AttachmentPreparationLimits(attachmentLimits)
     }
 
-    /// Records the engine's version answer for attachments.
+    /// Records the engine's version answer for attachments: the
+    /// limits and the loader. Whether the engine lists the feature
+    /// follows `engineInfo`, set right after this.
     func recordAttachmentCapability(engine info: VersionOut) {
-        engineHasAttachments = info.supports(.attachments)
         if let limits = info.attachmentLimits {
             attachmentLimits = limits
         }

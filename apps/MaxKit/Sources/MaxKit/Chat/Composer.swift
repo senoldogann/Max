@@ -1,31 +1,5 @@
 import SwiftUI
 
-/// When the composer offers send instead of the microphone. Pure, so the tests cover it.
-public enum ComposerSendRule {
-    /// Text sends when it holds at least one character that is not whitespace.
-    public static func canSend(_ text: String) -> Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    /// With attachments, send is offered when the text is not blank or at
-    /// least one attachment is ready, and never while a chip is still
-    /// preparing, uploading or failed: a message never goes without its
-    /// file, and a failed chip is retried or removed first.
-    public static func canSend(
-        text: String, readyAttachments: Int, blockingAttachments: Int
-    ) -> Bool {
-        blockingAttachments == 0 && (canSend(text) || readyAttachments > 0)
-    }
-}
-
-/// What the composer's plus menu asks the screen to present; the Mac
-/// menu offers only the file (docs/composer-attachments.md, decided 1).
-public enum AttachAction: Sendable {
-    case takePhoto
-    case choosePhotoOrVideo
-    case chooseFile
-}
-
 /// The message composer: one raised surface with the field, `mic` or send, and stop
 /// while Max replies. Where attachments are possible a plus menu stands at the
 /// field's left and pending attachments draw as chips above the field, inside
@@ -36,34 +10,20 @@ public enum AttachAction: Sendable {
 /// through the binding, and the closures say what the controls do. While recording, the
 /// field shows the partial transcript and stays uneditable, and the mic control stays put
 /// instead of switching to send, so tapping it again stops dictation. While dictation starts,
-/// downloads or finishes, the mic control takes no tap. While a reply runs
-/// and the field is empty, a filled stop circle follows the mic; typed text still sends,
-/// and the engine queues it behind the reply.
+/// downloads or finishes, the mic control takes no tap and shows why: progress while it works
+/// and one full still ring once the words settle, with the phase named to VoiceOver. While a
+/// reply runs and the field is empty, a filled stop circle follows the mic, or the spinner in
+/// its place; typed text still sends, and the engine queues it behind the reply.
 ///
 /// The round controls draw at 36 pt inside a 44 pt touch target, so one line is 48 pt
 /// tall with 2 pt around the targets. It carries the chrome circles' hairline and shadow,
-/// so its edge shows on the light background too.
+/// so its edge shows on the light background too. On the Mac it is the floating
+/// 64 pt pill of `docs/mac-design.md` instead: the same `surface` and hairline, the
+/// softer pill shadow, and the chat text at `macChatBody`.
 ///
 /// While the drawer covers the composer, the field leaves the accessibility tree
 /// and gives up the keyboard, so VoiceOver stays in the drawer (task 301).
 public struct Composer: View {
-    /// The diameter of the round controls on the right.
-    private static let controlSize: CGFloat = 36
-
-    /// The composer's height while the draft is one line: a touch target with 2 pt above
-    /// and below it.
-    private static let oneLineHeight: CGFloat = MaxTheme.Spacing.minTouchTarget + 4
-
-    /// The surface's corners: half the one-line height, so one line draws as a capsule.
-    /// They stay this size as the draft grows. A capsule's corners grow with its height,
-    /// and at four lines they cut the first and the last line off the surface.
-    private static let cornerRadius: CGFloat = oneLineHeight / 2
-
-    /// The room above and below the draft's text. With one line of body text the field
-    /// is as tall as a touch target, so the first line keeps its place as lines are added
-    /// and a long draft never touches the surface's top or bottom edge.
-    private static let fieldVerticalPadding: CGFloat = 11
-
     /// The appearance store, when an app root injected one; previews and
     /// components without it draw the default look.
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
@@ -174,13 +134,18 @@ public struct Composer: View {
                 trailingControls
             }
         }
-        .padding(.leading, showsAttach ? 2 : MaxTheme.Spacing.screenMargin)
-        .padding(.trailing, 2)
-        .padding(.vertical, 2)
-        .frame(minHeight: Self.oneLineHeight)
+        // The plus takes the left room the margin had, as the
+        // controls take the right.
+        .padding(.leading, showsAttach ? ComposerMetrics.trailingPadding : MaxTheme.Spacing.screenMargin)
+        .padding(.trailing, ComposerMetrics.trailingPadding)
+        .padding(.vertical, ComposerMetrics.verticalPadding)
+        .frame(minHeight: ComposerMetrics.oneLineHeight)
         .maxRaisedSurface(
-            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous),
-            fill: .surface, border: .separator
+            RoundedRectangle(cornerRadius: ComposerMetrics.cornerRadius, style: .continuous),
+            fill: .surface, border: .separator,
+            shadowOpacity: ComposerMetrics.shadowOpacity,
+            shadowRadius: ComposerMetrics.shadowRadius,
+            shadowY: ComposerMetrics.shadowY
         )
         .onAppear { takeFocusIfRequested() }
         .onChange(of: focusRequested) { takeFocusIfRequested() }
@@ -229,7 +194,7 @@ public struct Composer: View {
 
     private var field: some View {
         TextField(localized("Message"), text: $text,
-            prompt: MaxTheme.text(placeholder, style: .body, color: .textTertiary),
+            prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: .textTertiary),
             axis: .vertical
         )
             .textFieldStyle(.plain)
@@ -239,8 +204,8 @@ public struct Composer: View {
             // from cannot wrap into five lines and push the composer below
             // the window (task 570, PR #432). A draft still grows to five.
             .lineLimit(text.isEmpty ? 1...1 : 1...5)
-            .font(MaxTheme.TextStyle.body.font)
-            .foregroundStyle(MaxTheme.TextStyle.body.colorToken.color)
+            .font(ComposerMetrics.fieldTextStyle.font)
+            .foregroundStyle(ComposerMetrics.fieldTextStyle.colorToken.color)
             .onSubmit { send() }
             // A covered field is disabled as well as hidden: SwiftUI resigns
             // the keyboard of a disabled field, and a field that is only
@@ -252,7 +217,7 @@ public struct Composer: View {
             // a first-responder field kept its element under a hidden container.
             .accessibilityHidden(coveredByDrawer)
             .accessibilityIdentifier("chat-composer-field")
-            .padding(.vertical, Self.fieldVerticalPadding)
+            .padding(.vertical, ComposerMetrics.fieldVerticalPadding)
     }
 
     /// Dictation holds the field: recording, or finalizing the last words.
@@ -260,10 +225,8 @@ public struct Composer: View {
         dictation == .recording || dictation == .finishing
     }
 
-    /// The mic control takes a tap only when it starts or stops dictation now.
-    private var acceptsMicTap: Bool {
-        dictation == .idle || dictation == .recording
-    }
+    /// The mic control's look for the dictation state the screen passed.
+    private var micLook: ComposerMicLook { .of(dictation) }
 
     /// The plus menu shows only where attaching is possible and the
     /// screen can present a picker for it.
@@ -321,48 +284,69 @@ public struct Composer: View {
         onSend()
     }
 
-    @ViewBuilder
+    /// The controls on the right, in the order the pure rule gives them.
     private var trailingControls: some View {
-        if isRecording {
+        HStack(spacing: 0) {
+            ForEach(
+                ComposerTrailing.controls(
+                    dictation: dictation,
+                    canSend: showsSend,
+                    canStopReply: onStop != nil
+                ),
+                id: \.self
+            ) { control in
+                trailingControl(control)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func trailingControl(_ control: ComposerTrailing) -> some View {
+        switch control {
+        case .stopDictation:
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
-            .disabled(!acceptsMicTap)
             .accessibilityLabel(Text(localized("Stop dictation")))
-        } else if showsSend {
-            // Send takes the microphone's place, attachment-only drafts
-            // included; a running reply keeps its stop beside send, so
-            // queueing a message never hides the way to stop Max.
-            HStack(spacing: 0) {
-                Button { send() } label: {
-                    target(
-                        icon(.send, color: Color(pair: appearance.tokens.onAccent))
-                            .frame(width: Self.controlSize, height: Self.controlSize)
-                            .background(Color(pair: appearance.tokens.accent), in: Circle())
-                    )
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(localized("Send")))
-                .accessibilityIdentifier("chat-composer-send")
-                if let onStop {
-                    stopButton(onStop)
-                }
+            .accessibilityIdentifier("chat-composer-stop")
+        case let .waiting(wait):
+            waitingControl(wait)
+        case .send:
+            Button { send() } label: {
+                target(
+                    icon(.send, color: Color(pair: appearance.tokens.onAccent))
+                        .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
+                        .background(Color(pair: appearance.tokens.accent), in: Circle())
+                )
             }
-        } else {
-            HStack(spacing: 0) {
-                Button(action: onMic) {
-                    target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
-                }
-                .buttonStyle(.plain)
-                .disabled(!acceptsMicTap)
-                .accessibilityLabel(Text(localized("Record a voice message")))
-                .accessibilityIdentifier("chat-composer-record")
-                if let onStop {
-                    stopButton(onStop)
-                }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(localized("Send")))
+            .accessibilityIdentifier("chat-composer-send")
+        case .record:
+            Button(action: onMic) {
+                target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Text(localized("Record a voice message")))
+            .accessibilityIdentifier("chat-composer-record")
+        case .stopReply:
+            if let onStop {
+                stopButton(onStop)
             }
         }
+    }
+
+    /// The mic's place while a start, a download or a finish takes no tap. It keeps the 36 pt
+    /// control and the 44 pt target in the same slot, so the row does not move between phases.
+    private func waitingControl(_ wait: ComposerMicLook.Wait) -> some View {
+        Button(action: {}) {
+            target(ComposerWaitingGlyph(wait: wait))
+        }
+        .buttonStyle(.plain)
+        .disabled(!micLook.acceptsTap)
+        .accessibilityLabel(Text(wait.label))
+        .accessibilityIdentifier(wait.identifier)
     }
 
     /// A filled circle in the chat accent with a small rounded square: stop.
@@ -372,7 +356,7 @@ public struct Composer: View {
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(Color(pair: appearance.tokens.onAccent))
                     .frame(width: 12, height: 12)
-                    .frame(width: Self.controlSize, height: Self.controlSize)
+                    .frame(width: ComposerMetrics.controlSize, height: ComposerMetrics.controlSize)
                     .background(Color(pair: appearance.tokens.accent), in: Circle())
             )
         }

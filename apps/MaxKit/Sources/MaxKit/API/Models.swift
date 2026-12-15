@@ -257,8 +257,9 @@ public struct MessageOut: Codable, Equatable, Sendable {
     /// An open field: a kind this build does not know decodes as
     /// `.unknown` and the message reads as it does today.
     public var kind: MessageKind?
-    /// The files this message carries (task 574). Absent from an
-    /// older engine, which decodes as none; a malformed element is
+    /// The files this message carries: the owner's uploads (task 574)
+    /// and the pictures Max drew for a reply (task 623). Absent from
+    /// an older engine, which decodes as none; a malformed element is
     /// dropped rather than failing the message, so one bad file
     /// never hides the words beside it. Always encoded, so the chat
     /// cache round-trips them.
@@ -471,6 +472,13 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// Editing a sent message and asking for another answer: the
     /// `…/messages/{id}/edit` and `…/regenerate` routes.
     case messageEdit = "message_edit"
+    /// Stored message attachments: the `PUT`/`GET`/`DELETE
+    /// …/attachments/{id}` routes, `attachment_ids` on a posted message,
+    /// and the `attachments` rows a message carries, drawn pictures
+    /// included. The chat fetches a picture's bytes (task 623) and the
+    /// composer offers attaching (task 574) only when this name is
+    /// listed; the version answer then carries the limits.
+    case attachments = "attachments"
     /// Polling `GET /v1/conversations/{id}/change` for messages posted from
     /// another device; absent from older engines, which the live-update
     /// poll then leaves alone.
@@ -507,12 +515,6 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// from a newer engine draws its letter tile on an older one
     /// (task 626).
     case cardMedia = "card_media"
-    /// Composer attachments: the `PUT`/`GET`/`DELETE
-    /// /v1/attachments/{id}` routes and `attachment_ids` on a posted
-    /// message. The composer offers attaching only when the engine
-    /// lists it, and the version answer then carries the limits
-    /// (task 574).
-    case attachments = "attachments"
     /// The run sheet's steps: `GET /v1/runs/{id}/steps` (task 539).
     case activityRunSteps = "activity_run_steps"
 }

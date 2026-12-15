@@ -31,6 +31,7 @@ from decode_fixture_card_picture import (  # noqa: E402
 )
 from decode_fixture_routes import (  # noqa: E402
     Capture,
+    _capture_attachment,  # pyright: ignore[reportPrivateUsage]
     _capture_conversation_change,  # pyright: ignore[reportPrivateUsage]
     _capture_run_resume,  # pyright: ignore[reportPrivateUsage]
     _capture_secret_settings,  # pyright: ignore[reportPrivateUsage]
@@ -139,6 +140,35 @@ def test_a_server_error_still_fails_the_capture(
     assert capture.entries == []
 
 
+def test_the_attachment_read_is_captured_as_bytes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Task 623: MaxKit reads a picture's bytes, so the capture stores
+    one picture and records the read as a bytes fixture, not JSON."""
+    png = b"\x89PNG\r\n\x1a\nfixture"
+    seen: list[str] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float | None = None) -> _Response:
+        seen.append(f"{request.get_method()} {request.full_url}")
+        assert "/v1/attachments/" in request.full_url
+        if request.get_method() == "PUT":
+            return _Response(201, b"{}")
+        return _Response(200, png)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    client = Client("http://127.0.0.1:8770", "fixture-token", 3, {})
+    capture = Capture(tmp_path)
+
+    _capture_attachment(client, capture, "conversation-1")
+
+    assert [line.split(" ")[0] for line in seen] == ["PUT", "GET"]
+    entry = _entry(capture, "attachment-read")
+    assert entry["kind"] == "bytes"
+    assert entry["file"] == "attachment-read.bin"
+    assert entry["source"] == "live"
+    assert (tmp_path / "attachment-read.bin").read_bytes() == png
+
+
 def test_teach_fixtures_cover_every_response_without_opening_chrome(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -209,13 +239,14 @@ def test_skills_fixtures_are_live_responses_from_the_inert_pilot(tmp_path: Path)
     assert _entry(capture, "skill-invocation")["status"] == 201
 
 
-def test_attachment_fixtures_are_live_upload_read_and_delete(
+def test_attachment_fixtures_are_live_upload_and_delete(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """Task 574: MaxKit uploads, reads and deletes attachments, so
-    each route's fixture is the live status of one throwaway file."""
+    """Task 574: MaxKit uploads and deletes attachments, so each
+    route's fixture is the live status of one throwaway file. The
+    read is main's bytes fixture (task 623), found at the merge."""
     requests: list[urllib.request.Request] = []
-    answers = {"PUT": (201, b'{"id":"fixture"}'), "GET": (200, b"Fixture attachment.\n")}
+    answers = {"PUT": (201, b'{"id":"fixture"}')}
 
     def urlopen(request: urllib.request.Request, timeout: float | None = None) -> _Response:
         requests.append(request)
@@ -228,13 +259,13 @@ def test_attachment_fixtures_are_live_upload_read_and_delete(
 
     capture_attachments(client, capture, "conversation-1")
 
-    assert [request.get_method() for request in requests] == ["PUT", "GET", "DELETE"]
+    assert [request.get_method() for request in requests] == ["PUT", "DELETE"]
     assert len({request.full_url for request in requests}) == 1
     assert "/v1/attachments/" in requests[0].full_url
     assert requests[0].data == b"Fixture attachment.\n"
     assert requests[0].get_header("X-max-conversation-id") == "conversation-1"
     assert requests[0].get_header("X-max-filename") == "fixture.txt"
-    expected = {"attachment-upload": 201, "attachment-read": 200, "attachment-delete": 204}
+    expected = {"attachment-upload": 201, "attachment-delete": 204}
     for name, status in expected.items():
         entry = _entry(capture, name)
         assert entry["source"] == "live"

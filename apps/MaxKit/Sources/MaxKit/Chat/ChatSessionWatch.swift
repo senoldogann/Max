@@ -80,7 +80,7 @@ extension ChatSession {
     /// version — upgraded or rolled back mid-session, so protected calls
     /// answer 426 — is the update-needed state the version gate shows at
     /// connect, never a live chat polling into refusals.
-    private func pollOnce() async {
+    func pollOnce() async {
         do {
             let info = try await client.serverInfo()
             if let side = updateSide(compatibility(server: info, client: .current)) {
@@ -113,7 +113,9 @@ extension ChatSession {
             }
             consecutiveFailures = 0
             markReached(at: .now)
-            await applyConnectionSignal(.reachable, error: nil, saveCache: true)
+            await applyConnectionSignal(
+                .reachable, error: nil, saveCache: true, authenticatedVersion: info
+            )
             flushPendingPosts()
             await pollChangeOnce()
         } catch {
@@ -157,7 +159,8 @@ extension ChatSession {
     /// may be saved: a send whose message never reached maxd passes false,
     /// so the unsent message is never stored as history.
     func applyConnectionSignal(
-        _ signal: ConnectionSignal, error: Error?, saveCache: Bool
+        _ signal: ConnectionSignal, error: Error?, saveCache: Bool,
+        authenticatedVersion: VersionOut? = nil
     ) async {
         let previous = connectionState
         let next = resolveConnectionTransition(state: previous, signal: signal)
@@ -175,8 +178,10 @@ extension ChatSession {
         if next != .live { invalidateSkillScope() }
         switch next {
         case .live:
-            guard await returnLive() else { return }
+            let recovery = previous == .lost ? authenticatedVersion : nil
+            guard await returnLive(authenticatedVersion: recovery) else { return }
         case .lost:
+            authenticatedRecovery = nil
             reloadFailures = nil
             connection = .lost(readOnly: true)
             cacheSavedAt = .now
@@ -186,11 +191,13 @@ extension ChatSession {
                 writeCache()
             }
         case .staleToken:
+            authenticatedRecovery = nil
             connection = .staleToken
             cacheSavedAt = .now
             lastConnectionError = error.map(ownerFacingErrorText(for:))
             lastUnreachableReason = nil
         case .updateNeeded(let side):
+            authenticatedRecovery = nil
             connection = .updateNeeded(side)
             cacheSavedAt = .now
             // The sentence names the side to update, from the version
@@ -223,7 +230,7 @@ extension ChatSession {
     /// Only one return runs at a time: a second one while the first is
     /// still leaving a chat waits for the next poll. Returns false when the
     /// return is abandoned and nothing changed.
-    private func returnLive() async -> Bool {
+    private func returnLive(authenticatedVersion: VersionOut?) async -> Bool {
         guard !isReturningLive else { return false }
         isReturningLive = true
         defer { isReturningLive = false }
@@ -232,10 +239,10 @@ extension ChatSession {
         case .abandoned:
             return false
         case .gone(let id):
-            // Leave first: the roots replace the session once it turns
-            // connected, so it turns connected only with the chat left.
+            // Finish leaving the deleted chat before the roots see it live.
             await leaveDeletedChat(id: id)
-            becomeLive()
+            guard !isDiscarded else { return false }
+            becomeLive(after: authenticatedVersion)
         case .gaveUp:
             reloadFailures = nil
             becomeLive()
@@ -243,12 +250,12 @@ extension ChatSession {
             flushPendingPosts()
         case .reloaded:
             reloadFailures = nil
-            becomeLive()
+            becomeLive(after: authenticatedVersion)
             writeCache()
             followQueuedReplies()
             flushPendingPosts()
         case .kept:
-            becomeLive()
+            becomeLive(after: authenticatedVersion)
             followQueuedReplies()
             flushPendingPosts()
         }
@@ -256,7 +263,8 @@ extension ChatSession {
     }
 
     /// The flags of a chat that reaches maxd again.
-    private func becomeLive() {
+    private func becomeLive(after version: VersionOut? = nil) {
+        authenticatedRecovery = version
         connection = .live
         cacheSavedAt = nil
         lastConnectionError = nil

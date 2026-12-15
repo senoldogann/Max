@@ -1,10 +1,10 @@
 """The composer-attachment captures (task 574).
 
-The three routes carry a file, not JSON: the upload is raw bytes
-under the conversation and filename headers, the read answers the
-stored bytes, and the delete answers 204. ``Capture.call`` speaks
-JSON, so these go through urllib directly and record the status
-only, as every void route's fixture does. The routes and the
+The upload is raw bytes under the conversation and filename
+headers and the delete answers 204. ``Capture.call`` speaks JSON,
+so both go through urllib directly and record the status only, as
+every void route's fixture does. The read is captured as the stored
+file's bytes by ``decode_fixture_routes`` (task 623). The routes and the
 ``attachments`` feature are already in the baseline tag
 (docs/architecture/guarded-routes.md), so the capture is live on
 both engines and never synthesised.
@@ -21,8 +21,7 @@ from upgrade_client import ApiError, Client
 if TYPE_CHECKING:
     from decode_fixture_routes import Capture
 
-#: One small text file: a kind the engine stores unchanged, so the
-#: read must answer exactly these bytes.
+#: One small text file: a kind the engine stores unchanged.
 _FIXTURE_BYTES = b"Fixture attachment.\n"
 _FIXTURE_NAME = "fixture.txt"
 
@@ -50,7 +49,7 @@ def _record(capture: "Capture", name: str, status: int, expected: int) -> None:
 
 
 def capture_attachments(client: Client, capture: "Capture", conversation_id: str) -> None:
-    """Upload one throwaway file, read it back, then delete it."""
+    """Upload one throwaway file, then delete it."""
     path = f"/v1/attachments/{uuid.uuid4()}"
     status, _ = _raw(
         client,
@@ -66,9 +65,5 @@ def capture_attachments(client: Client, capture: "Capture", conversation_id: str
         },
     )
     _record(capture, "attachment-upload", status, 201)
-    status, body = _raw(client, "GET", path, None, {})
-    if body != _FIXTURE_BYTES:
-        raise ApiError(f"attachment-read answered {len(body)} bytes, not the uploaded file")
-    _record(capture, "attachment-read", status, 200)
     status, _ = _raw(client, "DELETE", path, None, {})
     _record(capture, "attachment-delete", status, 204)

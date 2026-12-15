@@ -57,6 +57,12 @@ enum E2EHarness {
         static let videoViewer = "chat-video-viewer"
         static let videoShare = "chat-video-share"
         static let videoClose = "chat-video-close"
+        /// A loaded picture in a bubble (MaxKit `ChatPictureView`),
+        /// and the large viewer a tap on it opens
+        /// (MaxKit `ChatPictureViewer`) with its close circle.
+        static let messagePicture = "chat-message-picture"
+        static let pictureViewer = "chat-picture-viewer"
+        static let pictureClose = "chat-picture-close"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"

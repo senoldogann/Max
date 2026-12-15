@@ -11,6 +11,8 @@ value cannot ship without a fixture that carries it.
 it is the type MaxClient's own call returns. ``void`` routes answer
 with no body to decode, so their fixture records the status only.
 The run-event stream is ``sse``: its fixture is the raw event stream.
+An attachment read is ``bytes``: its fixture is the stored file
+itself, a picture's PNG (task 623).
 
 Enum slots name a base fixture and the field inside it, in the same
 shape the open-response-fields list uses. Every value of every slot
@@ -66,6 +68,13 @@ ROUTES: tuple[Route, ...] = (
         "/v1/conversations/{conversation_id}/messages",
         "[MessageOut]",
         "json",
+    ),
+    _route(
+        "attachment-read",
+        "GET",
+        "/v1/attachments/{attachment_id}",
+        "Data",
+        "bytes",
     ),
     _route(
         "message-send",
@@ -173,10 +182,9 @@ ROUTES: tuple[Route, ...] = (
     # records the status only, as a void route's does (task 626).
     _route("card-picture", "GET", "/v1/media/{media_id}", "Data", "void"),
     # Composer attachments (task 574): the upload's receipt and the
-    # delete answer no body the client decodes, and the read is the
-    # file's bytes, so all three record the status only.
+    # delete answer no body the client decodes, so both record the
+    # status only. The read is the "attachment-read" bytes row above.
     _route("attachment-upload", "PUT", "/v1/attachments/{attachment_id}", "Void", "void"),
-    _route("attachment-read", "GET", "/v1/attachments/{attachment_id}", "Data", "void"),
     _route("attachment-delete", "DELETE", "/v1/attachments/{attachment_id}", "Void", "void"),
 )
 
@@ -191,6 +199,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
         "no MaxKit call site sets a schedule's model yet"
+    ),
+    ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
+        "no MaxKit call site downloads a run artifact yet"
     ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (

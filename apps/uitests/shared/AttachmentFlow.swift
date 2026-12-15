@@ -62,25 +62,22 @@ enum AttachmentFlow {
         // reopens it; the wait covers the first sync replacing any
         // cached chat an earlier phase left on this machine.
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
+        // A stored image draws once, as its picture (task 623's shared
+        // view and viewer, opened and closed in the pictures phase),
+        // never also as an attachment thumbnail: found at the merge of
+        // task 574 with 623, where the bubble drew it twice.
         assertAppears(
-            E2EHarness.ID.messageImage, in: app, timeout: 30,
-            "the seeded message's image never appeared"
+            E2EHarness.ID.messagePicture, in: app, timeout: 30,
+            "the seeded message's picture never appeared"
+        )
+        XCTAssertFalse(
+            E2EHarness.element(E2EHarness.ID.messageImage, in: app).exists,
+            "the seeded image was drawn twice. Accessibility tree:\n\(app.debugDescription)"
         )
         // The engine lists `attachments`, so the composer's plus shows.
         // Looked up as any element: on the Mac the plus is a Menu, not
         // a Button, in the accessibility tree.
         assertAppears(E2EHarness.ID.attach, in: app, "no attach button in the composer")
-
-        E2EHarness.activate(E2EHarness.element(E2EHarness.ID.messageImage, in: app))
-        assertAppears(
-            E2EHarness.ID.mediaViewer, in: app, "tapping the image did not open the viewer"
-        )
-        for identifier in [
-            E2EHarness.ID.mediaSave, E2EHarness.ID.mediaShare, E2EHarness.ID.mediaClose,
-        ] {
-            assertAppears(identifier, in: app, timeout: 5, "the viewer has no control")
-        }
-        closeViewer(E2EHarness.ID.mediaViewer, close: E2EHarness.ID.mediaClose, in: app)
     }
 
     /// The video flow (task 574 patch B): seed a video message,

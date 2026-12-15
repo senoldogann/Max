@@ -50,6 +50,8 @@ public enum MaxIcon: String, CaseIterable, Sendable {
     case paperclip = "paperclip"
     /// Saving a photo from the media viewer.
     case download = "download"
+    /// Copying a message from its Mac hover actions.
+    case copy = "copy"
 
     // Profile segments
     case list = "list"

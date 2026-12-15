@@ -58,6 +58,10 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     /// The files this message carries, in the order they were sent
     /// (task 574). Empty for a message without attachments.
     public internal(set) var attachments: [ChatAttachment] = []
+    /// The pictures this message carries, in display order: a reply's
+    /// drawn pictures, or images the owner sent. Empty for a plain
+    /// text message and for files that are not images (task 623).
+    public internal(set) var pictures: [ChatPicture] = []
 
     public init(id: UUID, role: Role, text: String, date: Date, failure: String?) {
         self.id = id

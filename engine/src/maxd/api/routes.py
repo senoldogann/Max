@@ -45,6 +45,7 @@ from maxd.api.responses import (
     StoppedRunsOut,
     VersionOut,
 )
+from maxd.api.run_artifacts import register_run_artifacts
 from maxd.api.run_events import register_run_events
 from maxd.api.run_launch import RunLauncher
 from maxd.api.run_resume import register_run_resume
@@ -99,6 +100,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "data_export",
     "run_resume",
     "activity_run_steps",
+    "run_artifacts",
 )
 
 
@@ -412,6 +414,7 @@ def register_routes(
         register_skills(protected, parts.launcher)
         _register_literal_message_route(protected, parts.launcher, attachments)
     register_run_events(protected, parts.run_store, settings, parts.run_watchers)
+    register_run_artifacts(protected, settings)
     _register_run_stop_routes(protected, parts.launcher, parts.run_store)
     register_run_resume(protected, parts.launcher)
     register_live_route(app, parts.sessions, parts.live_hub, parts.desktop, parts.owner_control)

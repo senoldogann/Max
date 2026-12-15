@@ -585,12 +585,24 @@ MIGRATIONS: tuple[str, ...] = (
     ALTER TABLE runs ADD COLUMN activity_outcome TEXT;
     ALTER TABLE runs ADD COLUMN activity_narrative TEXT;
     """,
-    # Migration 35 (task 626): a picture the engine fetched for a card.
+    # Task 452: IDs for completed browser downloads and Max-produced outputs.
+    # Placed after main's entries at the merge. Additive only.
+    """
+    CREATE TABLE run_artifacts (
+        id TEXT PRIMARY KEY NOT NULL,
+        run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK (kind IN ('downloads', 'outputs')),
+        name TEXT NOT NULL,
+        identity TEXT NOT NULL
+    );
+    CREATE INDEX run_artifacts_run_id ON run_artifacts(run_id);
+    """,
+    # Task 626: a picture the engine fetched for a card.
     # The id is random and the address is kept only as its hash, so the
     # app never sees the third-party address; the file name is random
     # and the row names it. Only successes are stored, so no status
     # column: a failed fetch leaves no row to remember. Additive only.
-    # Renumbered 35 at the merge after task 539 took 34 on main.
+    # Placed after main's entries at the merge, after task 452's run_artifacts.
     """
     CREATE TABLE media (
         id TEXT PRIMARY KEY,
@@ -603,8 +615,8 @@ MIGRATIONS: tuple[str, ...] = (
     );
     CREATE INDEX media_fetched ON media(fetched_at);
     """,
-    # Task 574: video attachments. The kind CHECK gains 'video' and the
-    # size bound rises from the old largest file (20 MiB) to a video's
+    # Task 574: video attachments, placed after task 626's media table at
+    # the merge. The kind CHECK gains 'video' and the size bound rises from the old largest file (20 MiB) to a video's
     # (200 MiB), so the table is rebuilt in SQLite's documented order
     # (foreign_keys off in migrate, copy, drop, rename, recreate the
     # indexes, foreign_key_check before commit). Every column the later

@@ -146,10 +146,13 @@ extension MaxClient {
 
     /// One attachment's bytes, as the engine stored them. No read
     /// timeout (a file can be tens of megabytes over Tailscale); the
-    /// id must be a UUID before any path is built from it, and the
     /// answer is capped after download, as `cardPicture` caps its.
+    /// An id that is not a plain attachment id (letters, digits and
+    /// hyphens) is refused before any request, so it can never reach
+    /// another route through the path (task 623, kept at the merge).
     public func attachmentData(id: String) async throws -> Data {
-        let path = "v1/attachments/\(try Self.attachmentPathID(id))"
+        guard isSafeAttachmentID(id) else { throw URLError(.badURL) }
+        let path = "v1/attachments/\(id)"
         var request = try authorizedRequest(method: .get, path: path, query: [])
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         let data = try await send(request, path: path)
