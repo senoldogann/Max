@@ -7,6 +7,10 @@ public protocol OnboardingGrantsReading: Sendable {
     func permissions() async throws -> Permissions
 }
 
+/// The app's local client is the concrete grant reader. An actor is Sendable,
+/// so its async `permissions()` satisfies the requirement.
+extension MaxClient: OnboardingGrantsReading {}
+
 /// The grant read behind the welcome window and Settings → Setup.
 ///
 /// One read runs at a time and a refresh asked for during a read runs after
