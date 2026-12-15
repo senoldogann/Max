@@ -206,18 +206,17 @@ extension IOSRootView {
             )
             return true
         }
+        let (landing, current) = await retryCurrentOfflineChat(for: client, trigger: trigger)
         let retained: ChatSession?
-        switch await retryCurrentOfflineChat(for: client, trigger: trigger) {
+        switch landing {
         case .keepOffline:
             return false
-        case .recovered(let chat):
-            retained = chat
-        case .startReplacement:
+        case .retain:
+            retained = current
+        case .replace:
             retained = nil
-        case .superseded:
-            if isLeavingPairing { return true }
-            if case .unavailable = connection { return true }
-            return false
+        case .endAttempt(let unavailable):
+            return unavailable
         }
         let handover = retained == nil ? chatSession?.handover() : nil
         if retained == nil { chatSession?.stopWatching() }
@@ -241,27 +240,25 @@ extension IOSRootView {
         return false
     }
 
-    private enum CurrentChatRetry {
-        case keepOffline
-        case recovered(ChatSession)
-        case startReplacement
-        case superseded
-    }
-
-    private func retryCurrentOfflineChat(for client: MaxClient, trigger: ReconnectTrigger) async -> CurrentChatRetry {
+    /// Gives an offline chat one retry on its own watch, then sorts the
+    /// result against what changed meanwhile (`offlineRetryLanding`):
+    /// leaving pairing during the retry must not reinstall sessions.
+    private func retryCurrentOfflineChat(
+        for client: MaxClient, trigger: ReconnectTrigger
+    ) async -> (OfflineRetryLanding, ChatSession?) {
         guard case .offline(let session, _) = connection, session === chatSession else {
-            return .startReplacement
+            return (.replace, nil)
         }
         let result = await session.retryOfflineChat(for: client, trigger: trigger)
-        // Leaving pairing during the retry must not reinstall sessions (main's pairing guard).
-        guard !Task.isCancelled, !isLeavingPairing, session === chatSession, case .offline = connection else {
-            return .superseded
-        }
-        switch result {
-        case .keepOffline: return .keepOffline
-        case .recovered: return .recovered(session)
-        case .startReplacement: return .startReplacement
-        }
+        var stillOffline = false
+        if case .offline = connection { stillOffline = true }
+        var isUnavailable = false
+        if case .unavailable = connection { isUnavailable = true }
+        let landing = offlineRetryLanding(
+            result, isCancelled: Task.isCancelled, isLeavingPairing: isLeavingPairing,
+            sameChat: session === chatSession, stillOffline: stillOffline, isUnavailable: isUnavailable
+        )
+        return (landing, session)
     }
 
     private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {

@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import MaxKit
 
-/// Task 465: the Mac's manual Try again used to publish the offline
+/// Task 474: the Mac's manual Try again used to publish the offline
 /// candidate even though its carried chat failed to open.
 @MainActor
 final class ChatManualReconnectDraftTests: DeletedChatTestCase {
@@ -105,5 +105,32 @@ final class ChatOfflineRetryPolicyTests: XCTestCase {
         XCTAssertFalse(keep(.tokenRejected("fixture"), current, .lost))
         XCTAssertFalse(keep(.engineBack, current, .staleToken))
         XCTAssertFalse(keep(.engineBack, current, .updateNeeded(.app)))
+    }
+
+    /// Regression for task 474 fix 0e0bd56d, found while merging main's #538
+    /// pairing guard into this branch (review-533): a `leavePairing()` landing
+    /// during `retryOfflineChat`'s poll reinstalled connected sessions.
+    func testLeavingPairingDuringOfflineRetryEndsTheAttemptAndInstallsNothing() {
+        let version = VersionOut(apiVersion: ClientVersion.current.apiVersion, engineVersion: "fixture")
+        func land(_ result: OfflineChatRetry, leaving: Bool) -> OfflineRetryLanding {
+            // What leavePairing() leaves behind while it awaits shutDown():
+            // still offline, on the same chat.
+            offlineRetryLanding(
+                result, isCancelled: false, isLeavingPairing: leaving,
+                sameChat: true, stillOffline: true, isUnavailable: false
+            )
+        }
+
+        for result in [OfflineChatRetry.recovered(version), .startReplacement, .keepOffline] {
+            XCTAssertEqual(land(result, leaving: true), .endAttempt(unavailable: true), "\(result)")
+        }
+        var gate = ReconnectGate()
+        XCTAssertTrue(gate.request(.engineBack))
+        XCTAssertFalse(gate.request(.engineBack))
+        XCTAssertNil(gate.finish(endedUnavailable: true), "a queued retry ran after leaving pairing")
+
+        XCTAssertEqual(land(.recovered(version), leaving: false), .retain)
+        XCTAssertEqual(land(.startReplacement, leaving: false), .replace)
+        XCTAssertEqual(land(.keepOffline, leaving: false), .keepOffline)
     }
 }
