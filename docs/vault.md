@@ -4,7 +4,8 @@ Status: the passwords-only fill shipped with task 310 (PR #321); cards, addresse
 personal info are design only. Feature queue item 1 (owner, 2026-12-10): import Chrome passwords,
 history, sessions and cookies; the agent may autofill and use those passwords; the owner may add
 passwords, payment cards, addresses and personal info. This note covers the vault and autofill;
-history import is a separate, non-secret design. v2 after patch 230 was rejected.
+history import is a separate, non-secret design (`docs/architecture/chrome-history.md`).
+v2 after patch 230 was rejected.
 
 ## Lead rules (non-negotiable)
 
@@ -30,7 +31,7 @@ history import is a separate, non-secret design. v2 after patch 230 was rejected
   (`agent/tools/browser_files.py:112-121`); `desktop_look` reads every field's value except
   `AXSecureTextField` (`desktop/view/nodes.py:34`); `hide_values`
   (`browser/snapshot/options.py:195`) has no caller in `src`. Section (b) specifies the guards.
-- "Max never types into password fields" is prose only (`docs/architecture/agent.md:23`): no check
+- "Max never types into password fields" is prose only (`docs/architecture/agent/approval-gate.md:24`): no check
   exists in `classifier.py` or `act.py`. Task 225 builds that refusal; it is this design's
   prerequisite, not an existing guarantee.
 - The approval gate classifies the resolved target; page text is untrusted data. Typing into a

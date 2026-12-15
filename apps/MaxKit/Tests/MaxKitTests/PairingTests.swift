@@ -159,29 +159,29 @@ final class PairingTests: XCTestCase {
             pairingCountdownText(
                 expiresAt: now.addingTimeInterval(300), now: now, locale: english
             ),
-            String(format: catalog("Expires in %@"), "5:00")
+            String(format: catalog("Expires in %@", table: "Pairing"), "5:00")
         )
         XCTAssertEqual(
             pairingCountdownText(
                 expiresAt: now.addingTimeInterval(271.2), now: now, locale: english
             ),
-            String(format: catalog("Expires in %@"), "4:32")
+            String(format: catalog("Expires in %@", table: "Pairing"), "4:32")
         )
         XCTAssertEqual(
             pairingCountdownText(
                 expiresAt: now.addingTimeInterval(0.4), now: now, locale: english
             ),
-            String(format: catalog("Expires in %@"), "0:01")
+            String(format: catalog("Expires in %@", table: "Pairing"), "0:01")
         )
         XCTAssertEqual(
             pairingCountdownText(expiresAt: now, now: now, locale: english),
-            catalog("Code expired")
+            catalog("Code expired", table: "Pairing")
         )
         XCTAssertEqual(
             pairingCountdownText(
                 expiresAt: now.addingTimeInterval(-5), now: now, locale: english
             ),
-            catalog("Code expired")
+            catalog("Code expired", table: "Pairing")
         )
     }
 
@@ -226,9 +226,9 @@ final class PairingTests: XCTestCase {
             row.subtitleText(thisDeviceText: "This device"),
             "This device · This Mac · Never seen"
         )
-        XCTAssertEqual(row.kindText, catalog("This Mac"))
+        XCTAssertEqual(row.kindText, catalog("This Mac", table: "Pairing"))
         XCTAssertEqual(row.kindText, "This Mac")
-        XCTAssertEqual(row.lastSeenText, catalog("Never seen"))
+        XCTAssertEqual(row.lastSeenText, catalog("Never seen", table: "Pairing"))
         XCTAssertEqual(row.icon, .laptop)
         XCTAssertFalse(row.canRevoke)
     }
@@ -249,7 +249,7 @@ final class PairingTests: XCTestCase {
             row.subtitleText(thisDeviceText: "This device"),
             "Paired device · 5 min ago"
         )
-        XCTAssertEqual(row.kindText, catalog("Paired device"))
+        XCTAssertEqual(row.kindText, catalog("Paired device", table: "Pairing"))
         XCTAssertEqual(row.kindText, "Paired device")
         XCTAssertEqual(row.lastSeenText, "5 min ago")
         XCTAssertEqual(row.icon, .smartphone)
@@ -292,9 +292,9 @@ final class PairingTests: XCTestCase {
 
     /// The catalog's en_US value for one key, so the tests above compare
     /// against the catalog in whatever language this machine runs.
-    private func catalog(_ key: String.LocalizationValue) -> String {
+    private func catalog(_ key: String.LocalizationValue, table: String) -> String {
         String(
-            localized: LocalizedStringResource(key, locale: english, bundle: .module)
+            localized: LocalizedStringResource(key, table: table, locale: english, bundle: .module)
         )
     }
 

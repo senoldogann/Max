@@ -4,7 +4,7 @@ A provider streams typed events for a run: text deltas, tool calls, token
 usage, a terminal ``done`` event, or a terminal ``error`` event. Error codes
 are protocol-level categories (``auth``, ``entitlement``, ``quota``,
 ``reset``, ``transient``, ``malformed``, ``unavailable``, ``interrupted``,
-``timed_out``);
+``timed_out``, ``no_progress``);
 provider response bodies are never logged or surfaced, only the code and a
 short message.
 """
@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from maxd.approvals.types import ApprovalRequested, ApprovalResolved
 from maxd.attachments.records import PromptAttachment
+from maxd.live.help import HelpRequested, HelpResolved
 from maxd.model_choice import ModelChoice
 from maxd.secret_requests.types import SecretRequested, SecretResolved
 from maxd.step_refused import StepRefused
@@ -32,6 +33,7 @@ ErrorCode = Literal[
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 ]
 
 ERROR_CODES: tuple[str, ...] = (
@@ -45,6 +47,7 @@ ERROR_CODES: tuple[str, ...] = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 )
 
 
@@ -190,6 +193,8 @@ RunEvent = (
     | StepRefused
     | SecretRequested
     | SecretResolved
+    | HelpRequested
+    | HelpResolved
 )
 
 
