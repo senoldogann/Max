@@ -90,9 +90,12 @@ final class OptionalResponseFieldsTests: XCTestCase {
         case "GET /v1/activity response 200[].can_resume",
             "GET /v1/activity response 200[].refusal",
             "GET /v1/activity response 200[].outcome",
-            "GET /v1/activity response 200[].narrative":
+            "GET /v1/activity response 200[].narrative",
+            "GET /v1/activity response 200[].subagents":
             // ActivityItem decodes can_resume as false and refusal, outcome
-            // and narrative as nil when the installed engine does not send them.
+            // and narrative as nil when the installed engine does not send them;
+            // it has no subagents property (task 547), so that key's absence
+            // cannot break the row.
             return {
                 let json =
                     #"[{"id":"activity-1","conversation_id":"conversation-1","kind":"chat","#
