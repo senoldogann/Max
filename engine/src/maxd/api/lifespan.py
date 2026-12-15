@@ -3,7 +3,7 @@
 import asyncio
 import logging
 import time
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager, AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import FastAPI
@@ -23,6 +23,9 @@ from maxd.store.attachments import AttachmentStore
 from maxd.store.goals import ScheduleStore
 
 logger = logging.getLogger(__name__)
+
+#: A named loop the engine runs beside the scheduler until it stops.
+type BackgroundLoop = tuple[str, Callable[[], Coroutine[object, object, None]]]
 
 
 def timed_step(step: str, close: Callable[[], Awaitable[None]]) -> Callable[[], Awaitable[None]]:
@@ -58,6 +61,7 @@ def engine_lifespan(
     desktop: DesktopLiveHub,
     teach: TeachService,
     attachments: AttachmentStore,
+    background: tuple[BackgroundLoop, ...] = (),
 ) -> Callable[[FastAPI], AbstractAsyncContextManager[None]]:
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
@@ -84,12 +88,13 @@ def engine_lifespan(
                 sweep_forever(attachments, SWEEP_INTERVAL_SECONDS), name="attachment-sweep"
             )
             worker = asyncio.create_task(scheduler.run(), name="schedule-loop")
+            loops = [asyncio.create_task(loop(), name=name) for name, loop in background]
             try:
                 yield
             finally:
-                worker.cancel()
-                sweeper.cancel()
-                for task in (worker, sweeper):
+                for task in (worker, sweeper, *loops):
+                    task.cancel()
+                for task in (worker, sweeper, *loops):
                     with suppress(asyncio.CancelledError):
                         await task
 

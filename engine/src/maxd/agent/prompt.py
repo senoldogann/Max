@@ -70,6 +70,7 @@ _BASE_PARTS: tuple[str, ...] = (
     work.OWNER_MESSAGE_RULE,
     work.RECALL_RULE,
     work.SCHEDULE_RULE,
+    work.MAIL_RULE,
     work.REMIND_RULE,
     work.WEB_FETCH_RULE,
     work.SHELL_RULE,
