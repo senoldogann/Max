@@ -205,4 +205,27 @@ private final class PrivacyEngine: URLProtocol {
         }
         return data
     }
+
+    func testTheChromeHistoryShapesDecodeTheEnginesFieldNames() throws {
+        let status = try JSONDecoder().decode(
+            ChromeHistoryStatus.self,
+            from: Data(
+                #"{"consent":true,"imported_count":2,"imported_at":"2026-01-02T03:04:05Z"}"#.utf8
+            )
+        )
+        XCTAssertTrue(status.consent)
+        XCTAssertEqual(status.importedCount, 2)
+        XCTAssertEqual(status.importedAt, "2026-01-02T03:04:05Z")
+        let report = try JSONDecoder().decode(
+            ChromeHistoryImport.self,
+            from: Data(
+                #"{"imported":2,"skipped_non_web":1,"skipped_too_old":0,"skipped_over_cap":0,"earliest_visited_at":null,"latest_visited_at":null,"imported_at":"2026-01-02T03:04:05Z"}"#
+                    .utf8
+            )
+        )
+        XCTAssertEqual(report.imported, 2)
+        XCTAssertEqual(report.skippedNonWeb, 1)
+        XCTAssertNil(report.earliestVisitedAt)
+    }
+
 }

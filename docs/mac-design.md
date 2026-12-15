@@ -112,7 +112,7 @@ The chat is the home screen and the one the reference leads with.
 - **Result cards.** A reply's result cards draw as the shared sideways row
   (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
   196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
-  the row while the pointer is over it. The arrows are buttons in the key loop and
+  the row while the pointer is over it, in the row's side margins and never over card text. The arrows are buttons in the key loop and
   the focused row answers the left and right arrow keys; the trackpad scrolls the
   row with no snapping, since a Mac window shows several cards at once. One card
   keeps the shared full-width row.
@@ -123,8 +123,9 @@ The chat is the home screen and the one the reference leads with.
   circle and a `…` menu (Copy link, Share), then the page dots. The left and right arrow keys page
   through the reply's cards; Escape closes. A sheet rather than the inspector: the inspector's
   segments stay about the run, and the detail belongs to one reply.
-- **Reply chip.** "Reply to this card" sits in each card's right-click menu and in the detail. The
-  chip sits above the composer pill in the column: thumbnail, "Replying to Max", the title and
+- **Reply chip.** "Reply" sits in a message's right-click menu and hover actions, ⌘R replies to the
+  most recent message, and "Reply to this card" sits in each card's menu and in the detail. The chip
+  sits above the composer pill in the column: who it answers, the snippet or the card's title and
   price, and an `x`; Escape clears it while it shows.
 - **In-app browser.** An `https` link in a reply or a card opens in a sheet over the window (at
   least 720 × 520 pt) instead of the default browser: a toolbar with back (`⌘[`), forward (`⌘]`),
@@ -134,10 +135,9 @@ The chat is the home screen and the one the reference leads with.
 - **Suggested replies** render as dashed-outline rounded boxes inside the assistant bubble
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons beside the bubble: copy,
-  reply (once replying exists), and `ellipsis` for the rest (speak, report a problem, delete
-  where supported). They appear on hover only, never shift the layout, and every action is
-  also in the right-click menu.
+- **Hover actions.** Hovering a message shows small icon buttons beside the bubble: reply, copy,
+  and `ellipsis` for the rest. They appear on hover only, never shift the layout, and every action
+  is also in the right-click menu.
 - **Composer.** A floating Liquid Glass pill at the bottom of the column, 64 pt tall: `plus` on the
   left (hidden until attachments work, per the unbuilt-parts rule), placeholder "Message", `mic` on
   the right; with text present, a prominent-glass round send button tinted with the theme accent
@@ -254,6 +254,28 @@ searches chats through the engine's `query`. There is no command palette yet. Th
 matching goals, schedules, settings sections and destinations locally. `↑`/`↓` move, `Return`
 opens, `Esc` closes. Until the local matches exist, the palette searches chats only and says so
 in its footer; it does not show dead rows.
+
+## Quick Ask and the live viewer
+
+Quick Ask is the global-shortcut panel (560×168 pt) that floats over the owner's current app on
+every Space without activating Max. It wears the palette's dress: a `surface` panel at radius 24
+(`Radius.panel`) with a `separator` hairline and the window's own shadow. The header is the chat
+icon, "Quick ask" and the shortcut that opened it; the field reads at `macChatBody`, the size of
+the composer it feeds, and `⌘Return` sends while `Esc` (or a click outside) closes it and returns
+focus to the app underneath. Cancel and Ask are the 28 pt Mac capsules, Ask in the theme accent.
+Sending brings the main window forward with the reply; the shortcut itself is set in
+Settings → Quick ask.
+
+The live viewer has two dresses, by surface. In its own window (the inspector's "Expand" or a
+double click on the picture) it is the near-white sheet dress on `background`: the "Live view"
+title, the Browser / Desktop choice, the picture and its caption and controls, sharing the
+inspector's streams so closing it stops nothing behind it. The window hides its title bar, so the
+in-content title is the only one and the traffic lights float over the background; before the
+inspector hands it a stream it shows the shared empty state (`MaxStateView`, `monitor` icon)
+instead of a plain line. The full-screen viewer, opened from a picture's expand control, is the
+black dress the iPhone shares: the picture on black between scrimmed title and footer bars (name
+and close above, age and zoom readout below), pinch, drag and double-click to zoom — and on the
+Mac also `⌘+` / `⌘-` to step the magnification about the center and `⌘0` to return to fit.
 
 ## Settings
 

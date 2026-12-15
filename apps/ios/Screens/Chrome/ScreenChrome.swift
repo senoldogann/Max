@@ -268,12 +268,17 @@ struct TopBarIdentity: View {
     @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
     /// The open drawer covers the identity; the avatar and the waiting
     /// caption leave the accessibility tree at their own leaves under the
-    /// top chrome's case, not only with the chrome around them (task 656).
-    /// Outside the chrome (the token-rejected screen) this stays false.
+    /// top chrome's case, and the name pill's text under its own case, not
+    /// only with the chrome around them (task 656). Outside the chrome (the
+    /// token-rejected screen) this stays false.
     @Environment(\.maxIsBehindDrawer) private var isBehindDrawer
 
     private var isCovered: Bool {
         DrawerCoveredControl.topChrome.isCovered(drawerOpen: isBehindDrawer)
+    }
+
+    private var isNamePillTextCovered: Bool {
+        DrawerCoveredControl.namePillText.isCovered(drawerOpen: isBehindDrawer)
     }
 
 
@@ -337,6 +342,7 @@ struct TopBarIdentity: View {
         VStack(spacing: 1) {
             MaxTheme.text("Max", style: .namePill)
                 .lineLimit(1)
+                .accessibilityHidden(isNamePillTextCovered)
             if let status {
                 caption(status)
             }
@@ -367,6 +373,7 @@ struct TopBarIdentity: View {
                 .accessibilityIdentifier("chrome-waiting-caption")
         } else {
             text
+                .accessibilityHidden(isNamePillTextCovered)
         }
     }
 }
