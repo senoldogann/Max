@@ -268,13 +268,19 @@ public enum MaxTheme {
     /// A `foregroundStyle` applied to the result of `text(_:style:)` does not win over the style's own
     /// color, so callers that need a different color pass it here.
     public static func text(_ resource: LocalizedStringResource, style: TextStyle, color: ColorToken) -> Text {
+        text(resource, style: style, colorPair: color.pair)
+    }
+
+    /// Text in an appearance pair, such as the on-accent label of a filled
+    /// pill, whose color follows the owner's chat theme, not a fixed token.
+    public static func text(_ resource: LocalizedStringResource, style: TextStyle, colorPair: ColorPair) -> Text {
         // Uppercase styles need the resolved string first, uppercased with the resource's
         // locale so Turkish keeps its dotted İ; other styles keep the resource so the text
         // follows the locale while the view is alive.
         let content = style.isUppercase
             ? Text(verbatim: String(localized: resource).uppercased(with: resource.locale))
             : Text(resource)
-        return styled(content, style: style, color: color)
+        return styled(content, style: style, color: Color(pair: colorPair))
     }
 
     /// Text shown exactly as it arrived, in one style: message bodies, goal titles,
@@ -288,7 +294,7 @@ public enum MaxTheme {
         styled(
             Text(verbatim: style.isUppercase ? string.uppercased(with: .current) : string),
             style: style,
-            color: color
+            color: color.color
         )
     }
 
@@ -297,10 +303,10 @@ public enum MaxTheme {
         string
     }
 
-    private static func styled(_ content: Text, style: TextStyle, color: ColorToken) -> Text {
+    private static func styled(_ content: Text, style: TextStyle, color: Color) -> Text {
         let styled = content
             .font(style.font)
-            .foregroundStyle(color.color)
+            .foregroundStyle(color)
         guard let tracking = style.tracking else { return styled }
         return styled.tracking(tracking)
     }

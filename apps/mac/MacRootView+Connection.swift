@@ -11,6 +11,13 @@ extension MacRootView {
     /// prepare the new chat's start, and again after it to finish, so
     /// text typed while maxd was coming back is kept too.
     func connect(recoveringChat: ChatSession? = nil) async {
+        // The screen tour pins a connection screen in test mode (task
+        // 665); a retry lands back on the same screen, as a failed retry
+        // against a down maxd does.
+        if let fixture = MacConnection.tourFixture {
+            connection = fixture
+            return
+        }
         guard !isConnecting else { return }
         isConnecting = true
         defer {

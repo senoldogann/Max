@@ -280,9 +280,12 @@ status, action), the dictation model row, and one filled pill to continue. The w
 and its launcher keep their behavior; only the dress changes.
 
 The not-running, offline and needs-update screens keep their states and copy, centered in the
-content column: avatar, one `rowTitle` line saying what happened, a `rowSubtitle` detail, and
-a filled Retry pill. The offline chat keeps the cached transcript and composer, with the
-status pill showing the disconnected state and its Reconnect action; no toolbar appears.
+content column: one `rowTitle` line saying what happened, a `rowSubtitle` detail, and a filled
+Retry pill. The sleeping-mascot avatar sits above the title on the not-running screen only
+(task 665); needs-update keeps the shared state's icon. The offline chat keeps the cached
+transcript and composer, with the status pill showing the disconnected state and its Reconnect
+action; no toolbar appears. The screen tour photographs starting, not-running, needs-update
+and the pairing sheet/prompt (the connection screens pinned by the test-mode fixture).
 
 ## Menu bar
 

@@ -37,5 +37,31 @@ public enum LocalEngine {
         }
         return port
     }
+
+    /// The connection screen the screen tour asked for, or nil to connect
+    /// for real. Starting is gone before a screenshot can be taken and a
+    /// needs-update maxd cannot be fixtured (the tour's maxd matches the
+    /// app by construction), so the tour pins the screen instead
+    /// (`MAX_TOUR_CONNECTION`, task 665). Same gate as `MAX_PORT`: outside
+    /// `MAX_TEST_MODE=1` the variable is not read at all, and in test mode
+    /// an unknown value stops the app, because only a test runner sets it.
+    public static func tourConnectionFixture(environment: [String: String]) -> TourConnectionFixture? {
+        let testMode = (environment["MAX_TEST_MODE"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard testMode == "1" else { return nil }
+        let raw = (environment["MAX_TOUR_CONNECTION"] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        guard let fixture = TourConnectionFixture(rawValue: raw) else {
+            preconditionFailure("MAX_TOUR_CONNECTION must name a tour screen, got '\(raw)'")
+        }
+        return fixture
+    }
+}
+
+/// A connection screen the Mac screen tour can pin (task 665); the raw
+/// values are the `MAX_TOUR_CONNECTION` spellings and the tour's page names.
+public enum TourConnectionFixture: String, CaseIterable, Sendable {
+    case starting
+    case notRunning = "not-running"
+    case needsUpdate = "needs-update"
 }
 #endif
