@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
+from time import perf_counter
 from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -18,6 +19,12 @@ from maxd.agent.tools.desktop_notes import (
 )
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
+from maxd.agent.tools.step_timing import (
+    StepTiming,
+    finish_step,
+    publish_call_timings,
+    start_step,
+)
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
 from maxd.desktop.app_id import NOT_AN_APP
 from maxd.desktop.input import OBSERVE_STEPS, Step
@@ -243,6 +250,7 @@ class DesktopTools:
         targets: list[Target],
         steps: list[Step],
         decisions: list[GateDecision],
+        gate_ms: list[int] | None = None,
     ) -> ToolResult:
         """Run the approved steps, restore focus once and read the app, in one lock hold."""
         applied = 0
@@ -250,15 +258,24 @@ class DesktopTools:
         focused: str | None = None
         path_notes: list[str] = []
         restored = False
+        timings: list[StepTiming] = []
+        gates = gate_ms or [0] * len(steps)
         async with self._desktop.actions:
             try:
                 try:
                     await self._check_expectations(targets, steps, decisions)
-                    for target, step, decision in zip(targets, steps, decisions, strict=True):
+                    for index, (target, step, decision) in enumerate(
+                        zip(targets, steps, decisions, strict=True)
+                    ):
                         applied += 1
-                        await self._show_pointer(target, step)
-                        outcome = await self._desktop.apply_checked(target, step, decision.live)
-                        completed += 1
+                        clock = start_step(index, gates[index])
+                        started = perf_counter()
+                        try:
+                            await self._show_pointer(target, step)
+                            outcome = await self._desktop.apply_checked(target, step, decision.live)
+                            completed += 1
+                        finally:
+                            timings.append(finish_step(clock, started))
                         if outcome.focused is not None:
                             focused = outcome.focused
                         # Distinct consecutive paths only: a batch on one path
@@ -295,6 +312,8 @@ class DesktopTools:
                 if not restored and applied:
                     await finish_shielded(self._restore_focus(applied, focused))
                 raise
+            finally:
+                publish_call_timings(timings)
         await self._thinking_pointer()
         notes = [*path_notes, *([focus] if focus else [])]
         return ToolResult("\n".join([*notes, view]) if notes else view, False)
@@ -363,8 +382,11 @@ class DesktopTools:
             if await asyncio.to_thread(risky_batch, self._gate, run, "desktop_act", approvals):
                 raise DesktopError(RISKY_BATCH)
             decisions: list[GateDecision] = []
+            gate_ms: list[int] = []
             for approval in approvals:
+                gate_started = perf_counter()
                 decision = await self._gate.check(run, "desktop_act", approval)
+                gate_ms.append(max(0, round((perf_counter() - gate_started) * 1000)))
                 if denied := await refused_result_off_loop(
                     decision, "Desktop action was not approved."
                 ):
@@ -384,7 +406,7 @@ class DesktopTools:
             # pointer fades at once rather than idling on screen.
             await self._rest_pointer()
             return _failed(error, 0, None)
-        return await self._apply(run, targets, steps, decisions)
+        return await self._apply(run, targets, steps, decisions, gate_ms)
 
 
 def gate_target(target: Target, step: Step) -> ToolTarget:

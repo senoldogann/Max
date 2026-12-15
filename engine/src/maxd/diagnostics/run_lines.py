@@ -83,14 +83,19 @@ def _duration_between(created_at: object, finished_at: object) -> float:
 
 
 def provider_call(
-    provider: str, run_id: str, duration_ms: float, code: ErrorCode | None
+    provider: str,
+    run_id: str,
+    duration_ms: float,
+    code: ErrorCode | None,
+    ttft_ms: int | None = None,
 ) -> ProviderCall:
     """The line for one provider stream.
 
     The stream reports neither an HTTP status nor token counts, so those fields
     stay empty, and the model is ``custom`` because the stream does not name it.
+    ``ttft_ms`` is the provider's measured first-token time, when it gave one.
     """
-    return ProviderCall(run_id, provider, "custom", duration_ms, None, code, None, None)
+    return ProviderCall(run_id, provider, "custom", duration_ms, None, code, None, None, ttft_ms)
 
 
 def run_finalized(run_id: str, event: Done | Error, duration_ms: float) -> RunFinalized:

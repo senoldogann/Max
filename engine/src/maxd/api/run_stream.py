@@ -253,6 +253,7 @@ async def _keep_event(
         # Before anything awaits: the MCP call this names may
         # already be running, and its step reads the agent here.
         run.activity.note_call_agent(event.id, event.agent, event.depth, event.agent_type)
+        run.activity.note_call_timing(event.id, event.model_gap_ms, event.ttft_ms)
     kept = plan.keep(event)
     if isinstance(kept, ToolCall):
         # The digest records the kept call, so a redacted
@@ -284,6 +285,7 @@ async def stream_run(
 ) -> RunOutcome:
     store = RunStore(settings.database_path)
     text: list[str] = []
+    ttft_ms: int | None = None
     ledger = ToolLedger(plan.keep_tool_digest)
     prompt = prompt if prompt is not None else plan.prompt()
     if plan.prompt_version is not None:
@@ -327,6 +329,7 @@ async def stream_run(
                     code = "no_progress"
                     return stopped
                 if isinstance(event, Done):
+                    ttft_ms = event.ttft_ms
                     # A private reply is committed later, in the shielded
                     # commit step (_commit_outcome), with the run's outcome.
                     return RunOutcome(event, "".join(text), run.activity.items(), ledger.digest())
@@ -368,4 +371,4 @@ async def stream_run(
     finally:
         # A call the stream has not named by now never will be: refuse it at once.
         run.activity.close_stream()
-        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code))
+        write_line(provider_call(settings.provider, run.run_id, elapsed_ms(started), code, ttft_ms))

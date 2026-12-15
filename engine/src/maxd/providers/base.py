@@ -97,6 +97,9 @@ class ToolCall:
     agent: int = 0
     depth: int = 0
     agent_type: str | None = None
+    #: Clocks from the CLI stream (task 690); never persisted on the call.
+    model_gap_ms: int | None = None
+    ttft_ms: int | None = None
 
 
 RecoveryChannel = Literal["web_read", "web_search", "browser", "desktop", "calendar"]
@@ -145,6 +148,8 @@ class Usage:
 @dataclass(frozen=True, slots=True)
 class Done:
     """The run finished successfully; no more events follow."""
+
+    ttft_ms: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

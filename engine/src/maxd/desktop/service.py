@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 from collections.abc import AsyncGenerator, Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import replace
 from typing import Protocol, runtime_checkable
 
@@ -124,7 +125,9 @@ class DesktopService:
                 yield
 
     async def _call[T](self, call: Callable[[], T]) -> T:
-        return await asyncio.get_running_loop().run_in_executor(self._worker, call)
+        # Copy the caller's context so step timing reaches the worker's settle wait.
+        context = copy_context()
+        return await asyncio.get_running_loop().run_in_executor(self._worker, context.run, call)
 
     def invalidate(self) -> None:
         self._epoch += 1
