@@ -63,6 +63,15 @@ enum E2EHarness {
         static let messagePicture = "chat-message-picture"
         static let pictureViewer = "chat-picture-viewer"
         static let pictureClose = "chat-picture-close"
+        /// Replying to a message (MaxKit `ReplyChip`, `ReplyQuoteView`,
+        /// `ChatScreen`): the chip and its clear button, the quote
+        /// inset in the sent bubble, the menu's Reply item, and the
+        /// Mac Command-R shortcut button.
+        static let replyChip = "reply-chip"
+        static let replyChipClear = "reply-chip-clear"
+        static let replyQuote = "chat-reply-quote"
+        static let messageReply = "chat-message-reply"
+        static let replyShortcut = "chat-reply-shortcut"
         /// Approval card in the chat (MaxKit `ApprovalCard`).
         static let approvalCardTitle = "approval-card-title"
         static let approvalCardAllow = "approval-card-allow"

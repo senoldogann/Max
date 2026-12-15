@@ -2047,6 +2047,22 @@
         }
       }
     },
+    "No live view yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No live view yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz canlı görünüm yok"
+          }
+        }
+      }
+    },
     "No scheduled tasks yet." : {
       "localizations" : {
         "en" : {

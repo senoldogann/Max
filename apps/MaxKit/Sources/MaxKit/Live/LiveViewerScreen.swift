@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The control on a live picture that opens the full-screen viewer: a
-/// translucent circle, so the glyph reads on a bright page and on a dark one,
+/// dark glass circle, so the glyph reads on a bright page and on a dark one,
 /// at the touch target size.
 struct LiveExpandButton: View {
     let action: () -> Void
@@ -14,7 +14,7 @@ struct LiveExpandButton: View {
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
+                .maxPictureGlassSurface(Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
@@ -49,7 +49,14 @@ struct LiveViewerCanvas<Content: View>: View {
     @GestureState private var touch = LiveViewerTouch()
 
     var body: some View {
-        content()
+        #if os(iOS)
+        let page = content().environment(
+            \.liveVisiblePage, shownZoom.visiblePage(viewSize: viewSize, frameSize: frameSize)
+        )
+        #else
+        let page = content()
+        #endif
+        page
             .frame(width: frameSize.width * fitScale, height: frameSize.height * fitScale)
             .scaleEffect(shownZoom.magnification)
             .offset(shownZoom.offset)
@@ -61,6 +68,13 @@ struct LiveViewerCanvas<Content: View>: View {
             .onChange(of: viewSize) { _, size in
                 zoom = zoom.clamped(viewSize: size, frameSize: frameSize)
             }
+            #if os(macOS)
+                // ⌘+ / ⌘- step the magnification about the center and ⌘0
+                // returns to fit, the Mac zoom keys beside pinch and the
+                // double click. Hidden buttons carry the shortcuts; the
+                // canvas itself stays the one accessibility element.
+                .background { zoomShortcutButtons }
+            #endif
             .accessibilityElement(children: capturesPageInput ? .contain : .ignore)
             .accessibilityLabel(Text(label))
             .accessibilityValue(Text(verbatim: zoomValueText))
@@ -78,6 +92,39 @@ struct LiveViewerCanvas<Content: View>: View {
                 )
             }
     }
+
+    #if os(macOS)
+        private var zoomShortcutButtons: some View {
+            let center = CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
+            return Group {
+                Button(localized("Zoom in", table: "Live")) {
+                    commit(stepped(by: 1.25, about: center))
+                }
+                .keyboardShortcut("+", modifiers: .command)
+                .accessibilityIdentifier("live-viewer-zoom-in")
+                Button(localized("Zoom in", table: "Live")) {
+                    commit(stepped(by: 1.25, about: center))
+                }
+                .keyboardShortcut("=", modifiers: .command)
+                Button(localized("Zoom out", table: "Live")) {
+                    commit(stepped(by: 0.8, about: center))
+                }
+                .keyboardShortcut("-", modifiers: .command)
+                .accessibilityIdentifier("live-viewer-zoom-out")
+                Button(localized("Fit to screen", table: "Live")) {
+                    commit(LiveViewerZoom.fit)
+                }
+                .keyboardShortcut("0", modifiers: .command)
+                .accessibilityIdentifier("live-viewer-zoom-fit")
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+
+        private func stepped(by factor: CGFloat, about center: CGPoint) -> LiveViewerZoom {
+            zoom.zoomed(by: factor, anchor: center, viewSize: viewSize, frameSize: frameSize)
+        }
+    #endif
 
     private var zoomTap: some Gesture {
         SpatialTapGesture(count: 2).onEnded { tap in
@@ -252,7 +299,7 @@ struct LiveViewerScreen<Content: View>: View {
                     width: MaxTheme.Spacing.chromeButtonSize,
                     height: MaxTheme.Spacing.chromeButtonSize
                 )
-                .background(Color.black.opacity(MaxTheme.Shadow.pictureControlOpacity), in: Circle())
+                .maxPictureGlassSurface(Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())

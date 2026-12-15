@@ -24,7 +24,7 @@ Part of [Max design language](../design.md).
   The caption "Chats you start will show up here." stays when there are none; while the Mac cannot be reached
   the caption says the chats come back with the connection, and search and compose are dimmed and disabled.
   The upper part scrolls when the list grows, so the footer stays. Footer: settings circle, search capsule,
-  compose circle, one family: the capsule has the circles' `surface` fill, hairline and shadow. The capsule is a real field: it filters the list through
+  compose circle, one family in one glass container: the capsule wears the circles' glass. The capsule is a real field: it filters the list through
   the engine's `query` 250 ms after a keystroke, and an empty field restores the whole list. The compose circle starts
   a new conversation, shows it in Chat and closes the drawer. Sections are 24 pt apart, and every row icon sits in the
   same 32 pt column, so labels line up at 56 pt. The panel's shadow is on its background only, never on its content.

@@ -12,6 +12,7 @@ struct MarkdownTableView: View {
     let table: StyledMarkdownTable
     let foreground: Color
     var textStyle = MaxTheme.TextStyle.body
+    var blockSurface: Color = MaxTheme.ColorToken.background.color
 
     @Environment(\.displayScale) private var displayScale
     @ScaledMetric(relativeTo: .body) private var cellHorizontalPadding: CGFloat = 12
@@ -30,7 +31,7 @@ struct MarkdownTableView: View {
             }
             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         }
-        .background(MaxTheme.ColorToken.background.color, in: shape)
+        .background(blockSurface, in: shape)
         .clipShape(shape)
         .overlay {
             shape.strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: hairline)
