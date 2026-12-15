@@ -228,7 +228,7 @@ public struct Composer: View {
     }
 
     private var field: some View {
-        TextField(localized("Message"), text: $text,
+        TextField(localized("Message", table: "Shared"), text: $text,
             prompt: MaxTheme.text(placeholder, style: Self.fieldTextStyle, color: .textTertiary),
             axis: .vertical
         )
@@ -246,7 +246,7 @@ public struct Composer: View {
             // the keyboard of a disabled field, and a field that is only
             // hidden in the same update kept the keyboard up.
             .disabled(isRecording || coveredByDrawer)
-            .accessibilityLabel(Text(localized("Message")))
+            .accessibilityLabel(Text(localized("Message", table: "Shared")))
             // The field is hidden on its own, not only with the capsule around it:
             // a first-responder field kept its element under a hidden container.
             .accessibilityHidden(isCovered)
@@ -300,7 +300,7 @@ public struct Composer: View {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Stop dictation")))
+            .accessibilityLabel(Text(localized("Stop dictation", table: "Chat")))
             .accessibilityIdentifier("chat-composer-stop")
         case let .waiting(wait):
             waitingControl(wait)
@@ -313,14 +313,14 @@ public struct Composer: View {
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Send")))
+            .accessibilityLabel(Text(localized("Send", table: "Shared")))
             .accessibilityIdentifier("chat-composer-send")
         case .record:
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Record a voice message")))
+            .accessibilityLabel(Text(localized("Record a voice message", table: "Chat")))
             .accessibilityIdentifier("chat-composer-record")
         case .stopReply:
             if let onStop {
@@ -378,7 +378,7 @@ public struct Composer: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(localized("Stop the reply")))
+        .accessibilityLabel(Text(localized("Stop the reply", table: "Chat")))
     }
 
     /// A control's 44 pt touch target around its smaller drawing.

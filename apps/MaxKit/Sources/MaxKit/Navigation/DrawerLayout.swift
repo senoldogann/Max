@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The drawer's geometry: its share of the screen, the live screen's slide and its corner radius.
 ///
-/// Pure, so both apps and the tests agree on the numbers. See `docs/design.md`, "Drawer (menu)".
+/// Pure, so both apps and the tests agree on the numbers. See `docs/design/drawer.md`, "Drawer (menu)".
 public enum DrawerLayout {
 
     /// The drawer covers this share of the screen width; the live screen shows at the right edge.
