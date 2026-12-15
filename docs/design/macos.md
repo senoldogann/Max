@@ -51,7 +51,7 @@ Live view, Soul and Memory) at the right.
   running" or "Max needs an update" as a `MaxStateView` with "Try again", centered in the detail column.
 
 Settings is a `Settings` scene with a
-sidebar of sections — Devices, Permissions, Appearance and Dictation first, matching the iOS Settings list,
+sidebar of sections — Devices, Permissions, Approvals, Appearance and Dictation first, matching the iOS Settings list,
 then the Mac-only Claude, Reports and Setup — opening on Devices. Every section is a `Form(.grouped)`, Permissions
 included; Appearance keeps its live preview beside the form and moves it into the form when the window is narrow.
 The sidebar has no toggle, its glyphs are 16 pt, and the selected section's name is the window title. No 44 pt
