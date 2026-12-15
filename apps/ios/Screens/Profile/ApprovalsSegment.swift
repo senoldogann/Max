@@ -46,7 +46,17 @@ struct ApprovalsSegment: View {
             if !session.pending.isEmpty {
                 waitingSection
             }
-            historySection
+            if !session.history.isEmpty {
+                historySection
+            } else if session.pending.isEmpty {
+                MaxStateView(
+                    icon: .shieldCheck, title: "No approvals yet",
+                    message: "When Max asks before a risky step, your answer is kept here.",
+                    action: nil
+                )
+                .padding(.top, MaxTheme.Spacing.sectionGap)
+                .accessibilityIdentifier("approvals-empty")
+            }
         }
     }
 
@@ -81,13 +91,8 @@ struct ApprovalsSegment: View {
             // approvals from every chat and scheduled job.
             MaxTheme.text("Approvals from every chat and scheduled job.", style: .caption)
                 .padding(.top, 4)
-            if session.history.isEmpty {
-                MaxTheme.text("No approvals yet.", style: .rowSubtitle)
-                    .padding(.top, 12)
-            } else {
-                ForEach(session.history) { approval in
-                    ApprovalHistoryRow(approval: approval)
-                }
+            ForEach(session.history) { approval in
+                ApprovalHistoryRow(approval: approval)
             }
         }
     }
@@ -121,7 +126,6 @@ private struct AskFirstCard: View {
                     MaxTheme.verbatim(error, style: .caption)
                 }
             }
-            .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         }
     }
 

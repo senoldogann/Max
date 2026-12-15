@@ -308,22 +308,20 @@ final class PushRegistrar: NSObject {
         navigationCount += 1
     }
 
-    private var isDebugBuild: Bool {
-        #if DEBUG
-            true
-        #else
-            false
-        #endif
-    }
-
-    /// Sends the pending token when a paired connection can take it. A
-    /// failure keeps it pending for the next start instead of dropping it.
+    /// Sends the pending token when a paired connection can take it. The
+    /// environment is read from this build's embedded provisioning
+    /// profile; a build whose profile cannot be read registers nothing,
+    /// and a failure keeps the token pending for the next start instead
+    /// of dropping it.
     private func sendPendingToken() async {
         guard let client, isPaired, let hex = pendingHexToken else { return }
         do {
+            let environment = try pushEnvironment(
+                provisioningProfile: provisioningProfileData()
+            )
             try await client.registerPushToken(
                 hexToken: hex,
-                environment: pushEnvironment(isDebugBuild: isDebugBuild)
+                environment: environment
             )
             if pendingHexToken == hex {
                 pendingHexToken = nil
@@ -332,6 +330,21 @@ final class PushRegistrar: NSObject {
             logger.warning(
                 "storing the push token failed: \(error.localizedDescription)"
             )
+        }
+    }
+
+    /// The bytes of this build's `embedded.mobileprovision`, or nil when
+    /// the build has none (App Store and TestFlight builds, whose tokens
+    /// belong to production). A profile that exists but cannot be read
+    /// throws instead of reading as none.
+    private func provisioningProfileData() throws -> Data? {
+        guard let url = Bundle.main.url(
+            forResource: "embedded", withExtension: "mobileprovision"
+        ) else { return nil }
+        do {
+            return try Data(contentsOf: url)
+        } catch {
+            throw PushProvisioningError.unreadableProfile
         }
     }
 }
