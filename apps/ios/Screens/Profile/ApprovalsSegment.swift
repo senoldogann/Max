@@ -141,56 +141,6 @@ private struct AskFirstCard: View {
     }
 }
 
-/// One approval waiting for the owner: what Max asks, the engine's summary,
-/// which chat or scheduled job asked and when, and Deny and Allow as two
-/// equal capsules. An approval in a category this build does not know can
-/// only be denied, the same rule as the chat card. When the summary alone
-/// does not name the whole action, the card's detail rows stand in full
-/// before Allow (task 319 round 3): a notification's Open lands here.
-private struct PendingApprovalCard: View {
-    let approval: Approval
-    let isDeciding: Bool
-    let onDecide: (Bool) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                ChatCardIcon(icon: approvalRowPresentation(for: approval).icon)
-                ApprovalRowText(approval: approval, meta: askedText, dot: nil)
-            }
-            // The full detail rows beside Allow, scrollable and never
-            // truncated (review-424): a shell command is approved as
-            // written, here as on the chat card.
-            if let details = approval.details, !details.isEmpty {
-                ApprovalDetailsView(categories: approval.categories, details: details)
-            }
-            HStack(spacing: 8) {
-                ChatCardButton(title: "Deny", fill: .surfaceMuted, ink: .textPrimary) { onDecide(false) }
-                ChatCardButton(title: "Allow", fill: .userBubble, ink: .background) { onDecide(true) }
-                    .disabled(!offersAllow)
-                    .opacity(offersAllow ? 1 : 0.4)
-            }
-            .disabled(isDeciding)
-        }
-        .padding(MaxTheme.Spacing.screenMargin)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            MaxTheme.ColorToken.surface.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
-    }
-
-    private var offersAllow: Bool {
-        approvalOffersAllow(approval)
-    }
-
-    /// When Max asked, or nothing when maxd sent a time that does not parse.
-    private var askedText: String {
-        guard let date = approvalDisplayDate(approval) else { return "" }
-        return relativeTimeText(date, now: .now, calendar: .current, locale: .current)
-    }
-}
-
 /// One decided approval, straight on the background like the other lists:
 /// the category tile, then the row text with its status.
 private struct ApprovalHistoryRow: View {

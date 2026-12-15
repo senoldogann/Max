@@ -60,6 +60,20 @@ rows in full before their Allow.
 Full Auto's Default therefore does
 not allow everything in a chat that has read outside content; the permissions footnote in the apps says so.
 
+Generic Mac input and browser extension removal also ask after taint, even when the normal
+policy allows them. Observation remains available subject to the existing policy; a clean input
+decision becomes unusable if the conversation reads outside content before dispatch. The Mac card
+shows the resolved control and typed text, with known secrets removed and invisible characters
+made visible in text; it cannot be allowed from a notification summary. If the text does not fit,
+or a dialog's destination cannot be verified, the owner completes that step directly. Native Mac
+input will not mutate protected startup documents in a tainted conversation. A recognizable
+category Block still wins over this approval floor; for an arbitrary Mac control with unknown
+effects, use Mac control Block to prohibit all agent input.
+A tainted action assigned to System settings still asks, including opening a local-network page.
+A browser site's custom action or shortcut may not expose its effect to the browser classifier.
+Web browsing Block, or handling the action yourself, is the reliable boundary when the site
+cannot be treated as read-only.
+
 Memory Block means no memory writes at all: in-chat edits are refused and the
 background reflection and review passes are skipped before dispatch; it does not
 delete memory or the backups. Under Memory Ask, in-chat edits ask on a card and
@@ -186,7 +200,11 @@ lookup runs, so later memory, goal, and schedule writes still need approval.
 On iPhone show each grant’s status only (the footer says grants change on the Mac); do
 not show the always-empty Automation row from `desktop/permissions.py`. The Mac names
 each Automation app (“Automation: Safari”) and offers System Settings only for a grant
-that is not given. When Mac control is Allow but
+that is not given. Calendar and Reminders show on both apps (task 440); while macOS has
+not asked yet, Mac setup offers “Allow…” instead of System Settings, because their
+panes list only apps already prompted. That button calls the Mac-listener-only
+`POST /v1/permissions/request` (feature `permission_request`), so the prompt is
+MaxAgent’s and a paired phone cannot raise it; once refused, the row offers the pane. When Mac control is Allow but
 Accessibility is missing, show “Accessibility is off on your Mac” /
 “Mac’inde Erişilebilirlik kapalı” on that row. Permissions, scope actions, and
 device-proof failure must be readable in English and Turkish on both surfaces.

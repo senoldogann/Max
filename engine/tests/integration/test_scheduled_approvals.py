@@ -132,7 +132,7 @@ def _seed_scheduled_run(settings: Settings, prompt: str = "Check the inbox") -> 
     assert record is not None
     # Stored queued in its home chat (task 566); claim it so the run
     # is running, as a claimed scheduled run is.
-    claimed = claim_next_chat_message(settings.database_path, record.conversation_id)
+    claimed = claim_next_chat_message(settings.database_path, record.require_conversation_id())
     assert claimed is not None and claimed.id == record.id
     return record.id
 

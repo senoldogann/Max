@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import logging
 import os
-import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -35,6 +34,9 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.claude_updates import ClaudeNotFoundError as ClaudeNotFoundError
+from maxd.claude_updates import check_claude_updates
+from maxd.claude_updates import claude_executable as _claude_executable
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.pointer import PointerOverlay
@@ -73,24 +75,6 @@ from maxd.vault.debug_guard import debug_enables_password_logging
 logger = logging.getLogger(__name__)
 
 
-class ClaudeNotFoundError(RuntimeError):
-    """The Claude Code CLI that the default provider runs is not installed."""
-
-
-def _claude_executable() -> Path:
-    """``MAX_CLAUDE_PATH`` when set (launchd gives maxd a minimal PATH), else ``claude`` on
-    PATH."""
-    configured = os.environ.get("MAX_CLAUDE_PATH")
-    found = configured or shutil.which("claude")
-    if found is None or not Path(found).is_file():
-        raise ClaudeNotFoundError(
-            "Claude Code is not installed or not on PATH; install it, sign in with "
-            "`claude`, or set MAX_CLAUDE_PATH to the executable"
-            + (f" (MAX_CLAUDE_PATH={configured})" if configured else "")
-        )
-    return Path(found)
-
-
 @dataclass(frozen=True, slots=True)
 class ClaudeConfig:
     cwd: Path
@@ -119,6 +103,8 @@ def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig | Scr
 
 
 async def _serve(settings: Settings, app: FastAPI) -> None:
+    if not settings.test_mode:
+        app.state.health_update_probe = check_claude_updates
     await serve_listeners(settings, app, cast(FastAPI, app.state.tailnet_app))
 
 
@@ -294,12 +280,6 @@ def main(argv: Sequence[str] | None = None) -> None:
     arguments = sys.argv[1:] if argv is None else list(argv)
     if arguments == [SCHEMA_VERSION_FLAG]:
         print(known_count())
-        return
-    if arguments[:1] == ["--health-report"]:
-        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
-        status = print_health_report(Settings.from_env(os.environ).database_path)
-        if status:
-            raise SystemExit(status)
         return
     if arguments[:1] == ["--health-report"]:
         argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
