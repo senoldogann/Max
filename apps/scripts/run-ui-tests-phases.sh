@@ -360,6 +360,24 @@ ios_permissions() {
   unset TEST_RUNNER_MAX_E2E_PERMISSIONS
 }
 
+# One isolated scripted XCUITest; only its bounded numeric attachment is retained
+# on success, never the successful run's raw logs or result bundle.
+run_cadence() {
+  TEST_RUNNER_MAX_E2E_CADENCE=1
+  export TEST_RUNNER_MAX_E2E_CADENCE
+  ui_test "$1" "$2" "-only-testing:${1}UITests/ChatCadenceUITests"
+
+  cadence_exports=$(mktemp -d "$phase_artifacts/cadence.XXXXXX")
+  for bundle in "$phase_artifacts"/run.*/result.xcresult; do
+    [ -d "$bundle" ] || continue
+    export_dir=$(mktemp -d "$cadence_exports/run.XXXXXX")
+    xcrun xcresulttool export attachments --path "$bundle" --output-path "$export_dir" ||
+      echo "could not export this test attempt's attachments" >&2
+  done
+  python3 "$apps_dir/scripts/export-chat-cadence.py" "$cadence_exports" \
+    "$(artifacts_root_dir)/cadence-results" "$3"
+}
+
 # The Mac phases, in order. Each one is recorded; none stops the others.
 # Every phase needs the Mac build, so a failed build leaves them not run.
 MAC_PHASE_COUNT=15
@@ -367,6 +385,13 @@ run_mac_phases() {
   chat="$apps_dir/uitests/fixtures/chat-reply.json"
   run_recorded_phase "$phase_results" "" mac-build build_mac
   blocker=$(failed_step "$phase_results" mac-build)
+  if [ "${MAX_UI_CADENCE_ONLY:-0}" = "1" ]; then
+    MAC_PHASE_COUNT=2
+    rm -f "$(artifacts_root_dir)/cadence-results/chat-cadence-mac.json"
+    run_recorded_phase "$phase_results" "$blocker" mac-cadence \
+      run_phase "$apps_dir/uitests/fixtures/chat-cadence.json" run_cadence MaxMac 'platform=macOS' mac
+    return
+  fi
   run_recorded_phase "$phase_results" "$blocker" mac-chat run_phase "$chat" mac_chat
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-act run_approvals 120 mac_approvals_act
   run_recorded_phase "$phase_results" "$blocker" mac-approvals-expire run_approvals 30 mac_approvals_expire
@@ -403,6 +428,13 @@ run_ios_phases() {
   boot_pid=""
   blocker=$(failed_step "$phase_results" ios-build)
   [ -n "$blocker" ] || blocker=$(failed_step "$phase_results" ios-simulator-boot)
+  if [ "${MAX_UI_CADENCE_ONLY:-0}" = "1" ]; then
+    IOS_PHASE_COUNT=3
+    rm -f "$(artifacts_root_dir)/cadence-results/chat-cadence-ios.json"
+    run_recorded_phase "$phase_results" "$blocker" ios-cadence \
+      run_phase "$apps_dir/uitests/fixtures/chat-cadence.json" run_cadence MaxIOS "$ios_destination" ios
+    return
+  fi
   run_recorded_phase "$phase_results" "$blocker" ios-chat run_phase "$chat" ios_chat
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-act run_approvals 120 ios_approvals_act
   run_recorded_phase "$phase_results" "$blocker" ios-approvals-expire run_approvals 30 ios_approvals_expire

@@ -67,6 +67,9 @@ final class MaxMacReportUITests: XCTestCase {
         )
         let note = "E2E report \(UUID().uuidString)"
         E2EHarness.activate(noteField)
+        app.typeKey("n", modifierFlags: .command)
+        XCTAssertEqual(app.windows.count, 2, "Command-N added a window while the report was key")
+        XCTAssertTrue(noteField.exists, "Command-N dismissed the report")
         NoteTyping.typeNote(note, into: noteField)
 
         let send = app.descendants(matching: .any)["report-send-button"]
