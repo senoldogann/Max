@@ -12,11 +12,11 @@ come back, sorted by price.
 import asyncio
 import logging
 import unicodedata
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
-import httpx
+import httpx2
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
 from mcp.types import CallToolResult, TextContent
@@ -169,11 +169,11 @@ def _matches(offer: Offer, query: FlightQuery) -> bool:
 
 def parse_search(answer: CallToolResult, query: FlightQuery) -> SearchResult:
     """Keep only the asked airports, dates and bags. Treat schema drift as an error."""
-    if answer.isError:
+    if answer.is_error:
         raise FlightSearchError("Kiwi.com reported a flight search error.")
     try:
-        if answer.structuredContent is not None:
-            result = _SEARCH_RESULT.validate_python(answer.structuredContent)
+        if answer.structured_content is not None:
+            result = _SEARCH_RESULT.validate_python(answer.structured_content)
         else:
             text = next(
                 (item.text for item in answer.content if isinstance(item, TextContent)), None
@@ -222,7 +222,7 @@ class _UnparsedFrames:
             raise UnusableAnswer(self.seen)
 
 
-def _client() -> httpx.AsyncClient:
+def _client() -> httpx2.AsyncClient:
     return kiwi_http_client(_HTTP_TIMEOUT_SECONDS)
 
 
@@ -231,11 +231,11 @@ async def _request(arguments: dict[str, object]) -> CallToolResult:
     try:
         async with (
             _client() as http,
-            streamable_http_client(KIWI_ENDPOINT, http_client=http) as (read, write, _),
+            streamable_http_client(KIWI_ENDPOINT, http_client=http) as (read, write),
             ClientSession(
                 read,
                 write,
-                read_timeout_seconds=timedelta(seconds=_READ_TIMEOUT_SECONDS),
+                read_timeout_seconds=_READ_TIMEOUT_SECONDS,
                 message_handler=unparsed,
             ) as session,
         ):
