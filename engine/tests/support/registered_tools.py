@@ -66,6 +66,7 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "present_items",
     "present_page",
     "reminders_list",
+    "request_owner_help",
     "request_secret",
     "safari_act",
     "safari_open",

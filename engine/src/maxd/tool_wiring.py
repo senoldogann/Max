@@ -24,6 +24,7 @@ from maxd.agent.tools.mail import MailTools
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.messages import MessagesTools
 from maxd.agent.tools.owner_control import controlled_tools
+from maxd.agent.tools.owner_help import RequestOwnerHelp
 from maxd.agent.tools.page_files import PresentPage
 from maxd.agent.tools.page_host import BrowserPageHost
 from maxd.agent.tools.present import PresentItems
@@ -42,6 +43,7 @@ from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
 from maxd.desktop.service import DesktopService
 from maxd.files.refused import ProtectedPaths
+from maxd.live.help import HelpBroker
 from maxd.media.pictures import CardPictures
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
@@ -66,6 +68,7 @@ class ToolServices:
     replay_trail: ReplayTrail | None
     secrets: SecretBroker
     shell_tools: ShellTools | None
+    help_requests: HelpBroker
     taint: ConversationTaintStore
     protected: ProtectedPaths
 
@@ -134,6 +137,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: PresentPage(s.settings.workspace_dir).registry(),
     lambda s: AskOwner().registry(),
     lambda s: RequestSecret(s.secrets).registry(),
+    lambda s: RequestOwnerHelp(s.help_requests).registry(),
 )
 
 
@@ -153,6 +157,7 @@ def tool_registry(
     secret_broker: SecretBroker | None = None,
     shell_tools: ShellTools | None = None,
     protected: ProtectedPaths | None = None,
+    help_broker: HelpBroker | None = None,
 ) -> ToolRegistry:
     """Every tool a claude-subscription run is served, as the model sees them.
 
@@ -174,6 +179,9 @@ def tool_registry(
         UnavailableSecretVault(),
     )
     runs = RunStore(settings.database_path)
+    # The daemon passes its shared help broker, so the push notifier
+    # attaches to the same one the tool waits on (task 249).
+    help_requests = help_broker or HelpBroker(browser.owner_control, runs.append_event)
 
     def record_refusal(run_id: str, event: StepRefused) -> None:
         runs.append_event(run_id, event)
@@ -188,6 +196,7 @@ def tool_registry(
         replay_trail,
         secrets,
         shell_tools,
+        help_requests,
         taint,
         # Without the daemon's startup paths (the eval harness, tests) the
         # engine's own code is still refused; main passes the full set.

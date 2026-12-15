@@ -19,6 +19,7 @@ from maxd.api.run_crash import CrashEnding, FinalWriteFailed, crashed_run_event,
 from maxd.api.run_execute import FinalizeRun, RunPlan, StartFailure, execute_run
 from maxd.api.run_execute import RunToolAccess as RunToolAccess
 from maxd.api.run_execute import finish_existing_run as finish_existing_run
+from maxd.api.run_feed import FeedOutcome, FeedRuns
 from maxd.api.run_limits import RUN_LIMITS as RUN_LIMITS
 from maxd.api.run_limits import RunKind, RunLimits
 from maxd.api.run_plans import RunPlans
@@ -110,6 +111,7 @@ class RunLauncher:
         self._chats = self._chat_queue()
         self.stops = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
+        self._feed = FeedRuns(settings, self._plans, self._start, lambda: self.stops.stopping)
         #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
         self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
         self.erase_gate.on_lowered(self._resume_after_erase)
@@ -383,6 +385,11 @@ class RunLauncher:
         """Fire one due slot (see ``ScheduledRuns.offer``); none fires during an erase."""
         if not self.erase_gate.up:
             self._schedules.offer(due)
+
+    def generate_feed(self) -> tuple[FeedOutcome, str | None]:
+        """Start a feed Generate run (see ``FeedRuns.generate``); refused while closing."""
+        self.refuse_when_closing()
+        return self._feed.generate()
 
     def hook(self, schedule_id: str, payload: str) -> HookCall:
         """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
