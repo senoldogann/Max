@@ -5387,6 +5387,125 @@
         "title": "LibraryItemOut",
         "description": "One library item: what it is, where it came from, when it landed."
       },
+      "MailDraftItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_draft",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "to": {
+            "items": {
+              "type": "string",
+              "maxLength": 320
+            },
+            "type": "array",
+            "maxItems": 20,
+            "title": "To"
+          },
+          "preview": {
+            "type": "string",
+            "maxLength": 280,
+            "title": "Preview",
+            "default": ""
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 998,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "subject",
+          "to",
+          "preview",
+          "message_id"
+        ],
+        "title": "MailDraftItem",
+        "description": "One entry of the stored array: a draft Max saved in Apple Mail (task 612).\n\nThe draft sits in the owner's own Drafts; Max never sends it. The app\nopens it in Mail by ``message_id`` (``message://<id>``), or opens Mail\nwhen the id is unknown. ``preview`` is the start of Max's own text."
+      },
+      "MailReplyItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "type": {
+            "type": "string",
+            "const": "mail_reply",
+            "title": "Type"
+          },
+          "fallback": {
+            "type": "string",
+            "maxLength": 8192,
+            "title": "Fallback",
+            "default": ""
+          },
+          "sender": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Sender",
+            "default": ""
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Subject",
+            "default": ""
+          },
+          "message_id": {
+            "type": "string",
+            "maxLength": 998,
+            "minLength": 1,
+            "title": "Message Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "type",
+          "fallback",
+          "sender",
+          "subject",
+          "message_id"
+        ],
+        "title": "MailReplyItem",
+        "description": "One entry of the stored array: a reply to a draft Max saved (task 612).\n\nPosted into the chat that drafted it; the app opens the reply in Mail.\n``sender`` and ``subject`` are the reply's own header words, bounded."
+      },
       "MemoryDocumentOut": {
         "properties": {
           "file": {
@@ -5658,12 +5777,20 @@
                     },
                     {
                       "$ref": "#/components/schemas/PageItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailDraftItem"
+                    },
+                    {
+                      "$ref": "#/components/schemas/MailReplyItem"
                     }
                   ],
                   "discriminator": {
                     "propertyName": "type",
                     "mapping": {
                       "cards": "#/components/schemas/CardsItem",
+                      "mail_draft": "#/components/schemas/MailDraftItem",
+                      "mail_reply": "#/components/schemas/MailReplyItem",
                       "page": "#/components/schemas/PageItem",
                       "question": "#/components/schemas/QuestionItem"
                     }

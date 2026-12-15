@@ -146,6 +146,19 @@ class ApprovalGate:
         self._write_line(run, tool, target, outcome)
         return outcome.decision
 
+    async def precheck(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
+        """Refuse a Block, an ended run or a hard deny without opening a card.
+
+        A tool that must read one target detail to build its card (a reply
+        draft looks up the original's recipients) calls this first, so a
+        Block still refuses before Mail runs. The normal ``check`` follows.
+        """
+        outcome = await self._decide(run, tool, target, ask=False)
+        if not outcome.decision.allowed and outcome.reason is not None:
+            note_step_refusal(_STEP_REASONS[outcome.reason])
+            self._write_line(run, tool, target, outcome)
+        return outcome.decision
+
     def _write_line(
         self, run: RunContext, tool: str, target: ToolTarget, outcome: GateOutcome
     ) -> None:
@@ -163,7 +176,9 @@ class ApprovalGate:
             )
         )
 
-    async def _decide(self, run: RunContext, tool: str, target: ToolTarget) -> GateOutcome:
+    async def _decide(
+        self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
+    ) -> GateOutcome:
         categories, primary = applicable_categories(tool, target)
         mode = run.approval_mode
         live, live_refusal = live_check(
@@ -210,6 +225,8 @@ class ApprovalGate:
         if ("ask" not in results.values() or never_asks(tool)) and not always_asks(tool, target):
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
+            return allowed
+        if not ask:
             return allowed
         return await self._ask(run, tool, target, categories, primary, live, live_refusal)
 

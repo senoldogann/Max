@@ -94,7 +94,8 @@ the engine, in this order:
 4. deletes the rows in `secret_requests`, `run_resumes`, `skill_proposals`, `skill_invocations`,
    `skill_revisions`, `saved_skills`, `memory_changes`, `memory_tombstones`, `approvals`,
    `policy_challenges`, `problem_report_admissions`, `problem_reports`, `run_events`, `run_artifacts`, `attachments`,
-   `media` (fetched card pictures), `messages`, `runs`, `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
+   `mail_draft_replies`, `mail_drafts`, `mail_reply_mark`, `media` (fetched card pictures), `messages`, `runs`,
+   `conversations`, `schedules` and `goals` — a sub-goal before its parent — in that
    order, in the same transaction, under `secure_delete`, and resets the permission policy to Inherit in
    every category and bumps its revision, so an older app's stale `If-Match` is refused rather than
    replayed,

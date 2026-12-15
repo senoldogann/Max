@@ -91,12 +91,13 @@ public struct MessageBubble: View {
     private var hasItems: Bool {
         !message.cardLists.isEmpty || !message.questions.isEmpty
             || !message.pictures.isEmpty || !message.attachments.isEmpty
+            || !message.mailCards.isEmpty
     }
 
-    /// Whether the bubble takes the whole lane width. Cards and
-    /// questions need it; a picture or an attachment hugs its own.
+    /// Whether the bubble takes the whole lane width. Cards, mail cards
+    /// and questions need it; a picture or an attachment hugs its own.
     private var takesLaneWidth: Bool {
-        !message.cardLists.isEmpty || !message.questions.isEmpty
+        !message.cardLists.isEmpty || !message.questions.isEmpty || !message.mailCards.isEmpty
     }
 
     /// The reply's display parts; the owner's messages never split.
@@ -200,6 +201,7 @@ public struct MessageBubble: View {
                 ForEach(message.cardLists) { list in
                     CardsBlock(list, images: cardImages)
                 }
+                ForEach(message.mailCards) { MailCardBlock($0) }
                 ForEach(message.questions) { question in
                     QuestionBlock(
                         question,

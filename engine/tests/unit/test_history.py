@@ -156,3 +156,22 @@ def test_folded_summary_carries_attachment_stubs() -> None:
     assert "clip.mov" in window.summary
     assert "cannot watch videos" in window.summary
     assert "photo-id" in window.summary
+
+
+def test_mail_tools_leave_a_fixed_line_and_no_mail_text() -> None:
+    """review-522-r1, finding 11: a reply's digest kept 240 characters of a
+    read mail and 100 of a draft's addresses and subject in history."""
+    digest = digest_tool_uses(
+        [
+            ToolUse("mail_search", '{"query": "invoice"}', '<mail nonce="n">\nfrom ayse@x</mail>'),
+            ToolUse("mail_read", '{"ref": "m1.abc"}', "From: ayse@x\nSubject: Secret plan"),
+            ToolUse("mail_draft", '{"to": ["bob@y"], "subject": "Raise"}', "Draft saved."),
+            ToolUse("mail_read", '{"ref": "m1.def"}', "Mail took too long.", is_error=True),
+        ]
+    )
+    assert digest == (
+        "- mail_search -> searched Mail\n"
+        "- mail_read -> read one mail\n"
+        "- mail_draft -> saved a draft in Mail\n"
+        "- mail_read -> error"
+    )

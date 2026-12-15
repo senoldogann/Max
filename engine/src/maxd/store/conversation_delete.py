@@ -35,6 +35,10 @@ _DELETES: tuple[str, ...] = (
     "DELETE FROM approvals WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM run_events WHERE run_id IN (SELECT id FROM runs WHERE conversation_id = ?)",
     "DELETE FROM attachments WHERE conversation_id = ?",
+    # Mail drafts the chat saved, and the replies routed to it (task 612).
+    "DELETE FROM mail_draft_replies WHERE draft_id IN"
+    " (SELECT id FROM mail_drafts WHERE conversation_id = ?)",
+    "DELETE FROM mail_drafts WHERE conversation_id = ?",
     "DELETE FROM messages WHERE conversation_id = ?",
     "DELETE FROM runs WHERE conversation_id = ?",
     "DELETE FROM conversations WHERE id = ?",
