@@ -601,7 +601,9 @@ MIGRATIONS: tuple[str, ...] = (
     # to the chat that drafted it. Placed after main's entries at the merge.
     # A row holds the draft's Message-ID and where it was made, never an
     # address, a subject or a body. A routed reply keeps its own Message-ID
-    # so it is posted once. Additive only.
+    # so it is posted once. The sweep's high-water mark is a singleton row
+    # (task 632), so a restart does not re-scan every draft back to the
+    # oldest one. Additive only.
     """
     CREATE TABLE mail_drafts (
         id TEXT PRIMARY KEY NOT NULL,
@@ -617,5 +619,9 @@ MIGRATIONS: tuple[str, ...] = (
         created_at TEXT NOT NULL
     );
     CREATE INDEX mail_draft_replies_draft ON mail_draft_replies(draft_id);
+    CREATE TABLE mail_reply_mark (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        last_sweep_at TEXT NOT NULL
+    );
     """,
 )

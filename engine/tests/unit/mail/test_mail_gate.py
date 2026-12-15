@@ -1,6 +1,7 @@
 """The Mail tools ask in every mode until conversation taint lands (task 612)."""
 
 import asyncio
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -34,6 +35,18 @@ class _Runner:
         raise AssertionError("Mail ran without a card")
 
 
+class _LookupRunner:
+    """Answers the reply-recipient lookup before the card opens."""
+
+    def __init__(self, answer: str) -> None:
+        self.answer = answer
+        self.scripts: list[str] = []
+
+    def run(self, script: str, timeout: float) -> str:
+        self.scripts.append(script)
+        return self.answer
+
+
 class _DenyingBroker(ApprovalBroker):
     """Records each card the gate opens and answers it with a denial."""
 
@@ -44,6 +57,18 @@ class _DenyingBroker(ApprovalBroker):
     async def request(self, request: ApprovalRequest) -> ApprovalAnswer:
         self.asked.append(request.tool)
         return ApprovalAnswer("denied")
+
+
+class _RecordingBroker(ApprovalBroker):
+    """Records the full request for each card, then denies it."""
+
+    def __init__(self, store: ApprovalStore) -> None:
+        super().__init__(store, 30)
+        self.requests: list[ApprovalRequest] = []
+
+    async def request(self, request: ApprovalRequest) -> ApprovalResolution | ApprovalOpenRefusal:
+        self.requests.append(request)
+        return "denied"
 
 
 def _chat(tmp_path: Path) -> tuple[Path, str]:
@@ -88,4 +113,171 @@ def test_the_always_asks_rule_names_the_mail_tools() -> None:
     """review-522-r1, finding 1: the rule lives in the always-asks list."""
     target = ToolTarget("", "read", app_bundle_id=MAIL_BUNDLE_ID)
     assert all(always_asks(tool, target) for tool, _ in _CALLS)
-    assert not always_asks("desktop_look", target)
+    # review-522-r2, finding 2: reading the Mail or Messages app through the
+    # screen shows the same strangers' words, so those also ask in every mode.
+    assert always_asks("desktop_look", target)
+    assert always_asks("desktop_act", target)
+    messages = ToolTarget("", "look", app_bundle_id="com.apple.mobilesms")
+    assert always_asks("desktop_look", messages)
+    # Other apps' screens still follow the mode.
+    assert not always_asks("desktop_look", ToolTarget("", "look", app_bundle_id="com.apple.finder"))
+
+
+@pytest.mark.parametrize(
+    ("tool", "bundle"),
+    [
+        ("desktop_look", "com.apple.mail"),
+        ("desktop_act", "com.apple.mail"),
+        ("desktop_look", "com.apple.mobilesms"),
+        ("desktop_act", "com.apple.mobilesms"),
+    ],
+)
+def test_desktop_tools_on_mail_and_messages_ask_in_full_auto(
+    tmp_path: Path, tool: str, bundle: str
+) -> None:
+    """review-522-r2, finding 2: ``desktop_look`` on Mail read the inbox with no
+    card in Full Auto, so a page could exfiltrate mail through the screen."""
+    database, chat = _chat(tmp_path)
+    run = RunContext("mail-run", "full_auto", None, chat)
+    tokens = RunTokens()
+    tokens.mint(run)
+    broker = _RecordingBroker(ApprovalStore(database))
+    gate = ApprovalGate(broker, tokens, PolicyStore(database))
+    target = ToolTarget("", "look" if tool == "desktop_look" else "act", app_bundle_id=bundle)
+    decision = asyncio.run(gate.check(run, tool, target))
+    assert [request.tool for request in broker.requests] == [tool]
+    assert not decision.allowed
+
+
+def _mail_rows(
+    tmp_path: Path,
+    tool: str,
+    arguments: JsonObject,
+    lookup: _LookupRunner | None = None,
+) -> dict[str, str]:
+    database, chat = _chat(tmp_path)
+    run = RunContext("mail-run", "full_auto", None, chat)
+    tokens = RunTokens()
+    tokens.mint(run)
+    broker = _RecordingBroker(ApprovalStore(database))
+    gate = ApprovalGate(broker, tokens, PolicyStore(database))
+    runner = lookup if lookup is not None else _Runner()
+    tools = MailTools(gate, AppleMail(runner), MailDraftStore(database))
+    asyncio.run(tools.registry().call(run, tool, arguments))
+    (request,) = broker.requests
+    return {detail.label: detail.value for detail in request.details}
+
+
+def test_a_draft_card_shows_recipients_subject_and_body(tmp_path: Path) -> None:
+    """review-522-r2, finding 1: the card named only App/Action/Category, so a
+    draft to an attacker's address was approved blind."""
+    rows = _mail_rows(
+        tmp_path,
+        "mail_draft",
+        {"to": ["evil@attacker.example"], "subject": "SUBJ\u202eTXET", "body": "SECRETBODY\u200b"},
+    )
+    assert rows["To"] == "evil@attacker.example"
+    assert rows["Subject"] == "SUBJ\\u202eTXET"
+    assert "SECRETBODY" in rows["Body"] and "\\u200b" in rows["Body"]
+
+
+def test_a_search_card_shows_mailbox_query_and_days(tmp_path: Path) -> None:
+    """review-522-r2, finding 1: a search for "password reset" looked identical
+    to the owner's own request, with no query on the card."""
+    rows = _mail_rows(tmp_path, "mail_search", {"query": "password reset"})
+    assert rows["Query"] == "password reset"
+    assert rows["Mailbox"] == "inbox"
+    assert rows["Days"] == "30"
+
+
+def test_a_read_card_names_the_message(tmp_path: Path) -> None:
+    """review-522-r2, finding 1: a read card did not say which message."""
+    rows = _mail_rows(tmp_path, "mail_read", {"ref": encode_ref(MailRef("inbox", "m@x"))})
+    assert rows["Mailbox"] == "inbox"
+    assert rows["Message-ID"] == "m@x"
+
+
+def test_a_read_card_shows_the_sender_and_subject_from_the_ref(tmp_path: Path) -> None:
+    """review-522-r3, finding 2: a read card showed only the mailbox and the
+    Message-ID; the ref now carries the sender and subject, escaped."""
+    ref = encode_ref(MailRef("inbox", "m@x", "Eve <eve@x.co>", "Re: pay\u200b"))
+    rows = _mail_rows(tmp_path, "mail_read", {"ref": ref})
+    assert rows["Mailbox"] == "inbox"
+    assert rows["Message-ID"] == "m@x"
+    assert rows["From"] == "Eve <eve@x.co>"
+    assert rows["Subject"] == "Re: pay\\u200b"
+
+
+def test_a_reply_draft_card_names_the_original_and_reply_all(tmp_path: Path) -> None:
+    """review-522-r2, finding 1 and review-522-r3, finding 1: the reply-all
+    flag decides who receives the reply, and Mail fills To from the original's
+    Reply-To/From and Cc from its Cc, so the card shows both."""
+    ref = encode_ref(MailRef("inbox", "orig@x"))
+    lookup = _LookupRunner(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "sender@x.example",
+                "reply_to": "boss@corp.example",
+                "cc": ["cc@x.example"],
+            }
+        )
+    )
+    rows = _mail_rows(
+        tmp_path,
+        "mail_draft",
+        {"reply_to": ref, "body": "Yes", "reply_all": True},
+        lookup,
+    )
+    assert rows["Reply to"] == "orig@x"
+    assert rows["Reply all"] == "yes"
+    assert rows["To"] == "boss@corp.example"
+    assert rows["Cc"] == "cc@x.example"
+    assert "Subject" not in rows
+    assert len(lookup.scripts) == 1
+
+
+def test_a_reply_draft_card_falls_back_to_from_and_hides_cc_without_reply_all(
+    tmp_path: Path,
+) -> None:
+    """review-522-r3, finding 1: with no Reply-To the card names the sender,
+    and Mail adds the original's Cc only when reply-all is on."""
+    ref = encode_ref(MailRef("inbox", "orig@x"))
+    lookup = _LookupRunner(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "Eve\n<eve@x.co>",
+                "reply_to": "",
+                "cc": ["cc@x.example"],
+            }
+        )
+    )
+    rows = _mail_rows(
+        tmp_path,
+        "mail_draft",
+        {"reply_to": ref, "body": "No"},
+        lookup,
+    )
+    assert rows["To"] == "Eve⏎<eve@x.co>"
+    assert "Cc" not in rows
+    assert rows["Reply all"] == "no"
+
+
+def test_a_reply_draft_card_uses_reply_to_alone_without_reply_all(tmp_path: Path) -> None:
+    """review-522-r3, finding 1: a present Reply-To wins over From even when
+    the reply is to the sender only, and the Cc stays hidden."""
+    ref = encode_ref(MailRef("inbox", "orig@x"))
+    lookup = _LookupRunner(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "sender@x.example",
+                "reply_to": "boss@corp.example",
+                "cc": ["cc@x.example"],
+            }
+        )
+    )
+    rows = _mail_rows(tmp_path, "mail_draft", {"reply_to": ref, "body": "No"}, lookup)
+    assert rows["To"] == "boss@corp.example"
+    assert "Cc" not in rows

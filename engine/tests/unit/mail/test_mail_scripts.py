@@ -8,7 +8,7 @@ import re
 
 from maxd.mail.scripts import SCRIPT_BODIES
 
-_PRELUDE, _SEARCH, _READ, _DRAFT, _REPLIES = SCRIPT_BODIES
+_PRELUDE, _SEARCH, _READ, _DRAFT, _REPLY_RECIPIENTS, _REPLIES = SCRIPT_BODIES
 
 
 def test_a_draft_id_is_kept_only_when_exactly_one_new_draft_appears() -> None:
@@ -50,4 +50,34 @@ def test_the_reply_sweep_reads_headers_in_one_batch_newest_first() -> None:
     assert "message.allHeaders()" not in _REPLIES
     order = _REPLIES.split("const order =", 1)[1].split(";", 1)[0]
     assert "columns.dateReceived[b]" in order and ".localeCompare(" in order
-    assert "order.slice(0, input.limit)" in _REPLIES
+
+
+def test_the_reply_sweep_filters_draft_references_before_its_limit() -> None:
+    """review-522-r3, finding 3: the 200-message limit ran before draft
+    filtering, so a burst of other mail pushed a real reply out of the scan."""
+    assert "order.slice(0, input.limit)" not in _REPLIES
+    loop = _REPLIES.split("for (const i of order)", 1)[1].split("return JSON.stringify", 1)[0]
+    assert loop.index("input.drafts.some(") < loop.index("matched += 1")
+    assert loop.index("matched += 1") < loop.index("if (matched > input.limit)")
+    assert loop.index("if (matched > input.limit)") < loop.index("rows.push(")
+    assert "matched > input.limit" in loop
+    assert "truncated: matched > input.limit" in _REPLIES
+    assert "truncated: order.length > input.limit" not in _REPLIES
+
+
+def test_the_reply_window_includes_a_message_at_a_split_point() -> None:
+    """review-522-r3, sweep gap: strict bounds on both sides left a message
+    received exactly at a split point out of both halves; the lower bound is
+    inclusive and the upper one exclusive. On a Mac check that Mail's
+    ``whose`` honours the upper date bound."""
+    assert "_greaterThanEquals: new Date(input.since_ms)" in _REPLIES
+    assert "_lessThan: new Date(input.until_ms)" in _REPLIES
+
+
+def test_the_reply_recipient_lookup_reads_reply_to_from_and_cc_by_message_id() -> None:
+    """review-522-r3, finding 1: the reply draft card looks up the original's
+    Reply-To/From and Cc before it opens, by the ref's Message-ID."""
+    assert "whose({messageId: input.message_id})" in _REPLY_RECIPIENTS
+    assert "header(headers, 'reply-to')" in _REPLY_RECIPIENTS
+    assert "message.sender()" in _REPLY_RECIPIENTS
+    assert "ccRecipients.address()" in _REPLY_RECIPIENTS

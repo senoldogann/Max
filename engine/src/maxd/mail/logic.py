@@ -11,7 +11,16 @@ from datetime import datetime, tzinfo
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from maxd.mail.refs import MailRef, MailScope, clean_message_id, encode_ref, header_message_ids
+from maxd.mail.refs import (
+    MAX_REF_SENDER,
+    MAX_REF_SUBJECT,
+    MailRef,
+    MailScope,
+    clean_message_id,
+    encode_ref,
+    header_message_ids,
+)
+from maxd.rich_items import MAX_MAIL_ADDRESS, MAX_MAIL_RECIPIENTS, MAX_MAIL_SENDER
 
 #: osascript error numbers the tools name for the owner.
 NOT_AUTHORIZED = -1743
@@ -90,6 +99,14 @@ class _ReplyRow(_Strict):
 class _RepliesOut(_Strict):
     running: bool
     messages: list[_ReplyRow] = []
+    truncated: bool = False
+
+
+class _ReplyRecipientsOut(_Strict):
+    found: bool
+    sender: str = ""
+    reply_to: str = ""
+    cc: list[str] = []
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,6 +147,28 @@ class IncomingReply:
 
 
 @dataclass(frozen=True, slots=True)
+class ReplyRecipients:
+    """The original message's sender, Reply-To and Cc for a reply card."""
+
+    sender: str
+    reply_to: str
+    cc: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ReplyScan:
+    """One scan of a sweep window.
+
+    ``truncated`` is set when the window held more messages than one call
+    returns; the sweep then pages through it in halves, so no message in
+    the window goes unscanned (review-522-r2, finding 4).
+    """
+
+    messages: tuple[IncomingReply, ...]
+    truncated: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class SearchResult:
     messages: tuple[MailSummary, ...]
     total: int
@@ -160,7 +199,12 @@ def parse_search(stdout: str, scope: MailScope) -> SearchResult:
             continue
         found.append(
             MailSummary(
-                MailRef(scope, message_id),
+                MailRef(
+                    scope,
+                    message_id,
+                    row.sender[:MAX_REF_SENDER],
+                    row.subject[:MAX_REF_SUBJECT],
+                ),
                 row.sender,
                 row.subject,
                 _moment(row.received),
@@ -191,7 +235,22 @@ def parse_draft(stdout: str) -> SavedDraft | None:
     return SavedDraft(message_id, out.subject, tuple(out.to))
 
 
-def parse_replies(stdout: str) -> tuple[IncomingReply, ...] | None:
+def parse_reply_recipients(stdout: str) -> ReplyRecipients | None:
+    """The original's sender, Reply-To and Cc, or ``None`` when it is gone.
+
+    Bounded like the mail card fields before it reaches the card (review-522-r3).
+    """
+    out = _parsed(_ReplyRecipientsOut, stdout)
+    if not out.found:
+        return None
+    return ReplyRecipients(
+        out.sender[:MAX_MAIL_SENDER],
+        out.reply_to[:MAX_MAIL_ADDRESS],
+        tuple(address[:MAX_MAIL_ADDRESS] for address in out.cc[:MAX_MAIL_RECIPIENTS]),
+    )
+
+
+def parse_replies(stdout: str) -> ReplyScan | None:
     """Candidate replies, or ``None`` when Mail is not running."""
     out = _parsed(_RepliesOut, stdout)
     if not out.running:
@@ -205,7 +264,7 @@ def parse_replies(stdout: str) -> tuple[IncomingReply, ...] | None:
         replies.append(
             IncomingReply(message_id, refers, row.sender, row.subject, _moment(row.received))
         )
-    return tuple(replies)
+    return ReplyScan(tuple(replies), out.truncated)
 
 
 def _when(moment: datetime | None, zone: tzinfo) -> str:

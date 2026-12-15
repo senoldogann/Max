@@ -31,6 +31,16 @@ function box(scope) {
 }
 function iso(date) { return date ? date.toISOString() : null; }
 function text(value) { return value === null || value === undefined ? '' : String(value); }
+function header(all, name) {
+  const out = [];
+  let inside = false;
+  for (const line of all.split(/\\r?\\n/)) {
+    if (/^[ \\t]/.test(line)) { if (inside) out.push(line.trim()); continue; }
+    inside = line.toLowerCase().startsWith(name + ':');
+    if (inside) out.push(line.slice(name.length + 1).trim());
+  }
+  return out.join(' ');
+}
 """
 
 _SEARCH = """
@@ -122,20 +132,27 @@ function run() {
 }
 """
 
-_REPLIES = """
-function header(all, name) {
-  const out = [];
-  let inside = false;
-  for (const line of all.split(/\\r?\\n/)) {
-    if (/^[ \\t]/.test(line)) { if (inside) out.push(line.trim()); continue; }
-    inside = line.toLowerCase().startsWith(name + ':');
-    if (inside) out.push(line.slice(name.length + 1).trim());
-  }
-  return out.join(' ');
+_REPLY_RECIPIENTS = """
+function run() {
+  const original = box(input.scope).messages.whose({messageId: input.message_id});
+  if (original.messageId().length === 0) return JSON.stringify({found: false});
+  const message = original[0];
+  const headers = text(message.allHeaders());
+  return JSON.stringify({
+    found: true,
+    sender: text(message.sender()),
+    reply_to: header(headers, 'reply-to'),
+    cc: message.ccRecipients.address().map(text)
+  });
 }
+"""
+
+_REPLIES = """
 function run() {
   if (!Mail.running()) return JSON.stringify({running: false});
-  const found = Mail.inbox.messages.whose({dateReceived: {_greaterThan: new Date(input.since_ms)}});
+  const found = Mail.inbox.messages.whose({dateReceived: {
+    _greaterThanEquals: new Date(input.since_ms), _lessThan: new Date(input.until_ms)
+  }});
   // One Apple Event per field for every message, never one per message;
   // Mail is checked before each, so a Mail the owner quits stays quit.
   const fields = ['messageId', 'dateReceived', 'allHeaders', 'sender', 'subject'];
@@ -147,9 +164,12 @@ function run() {
   const order = columns.messageId.map((_, i) => i).sort((a, b) =>
     text(iso(columns.dateReceived[b])).localeCompare(text(iso(columns.dateReceived[a]))));
   const rows = [];
-  for (const i of order.slice(0, input.limit)) {
+  let matched = 0;
+  for (const i of order) {
     const headers = text(columns.allHeaders[i]);
     if (!input.drafts.some(id => headers.includes(id))) continue;
+    matched += 1;
+    if (matched > input.limit) continue;
     rows.push({
       message_id: text(columns.messageId[i]),
       in_reply_to: header(headers, 'in-reply-to'),
@@ -159,7 +179,9 @@ function run() {
       received: iso(columns.dateReceived[i])
     });
   }
-  return JSON.stringify({running: true, messages: rows});
+  // The limit counts only messages that name a draft: other mail in a burst
+  // cannot push a reply out of the window (review-522-r3, finding 3).
+  return JSON.stringify({running: true, messages: rows, truncated: matched > input.limit});
 }
 """
 
@@ -217,9 +239,21 @@ def draft_script(
     )
 
 
-def replies_script(drafts: tuple[str, ...], since: datetime, limit: int) -> str:
-    return _script(_REPLIES, {"drafts": list(drafts), "since_ms": _ms(since), "limit": limit})
+def reply_recipients_script(ref: MailRef) -> str:
+    return _script(_REPLY_RECIPIENTS, {"scope": ref.scope, "message_id": ref.message_id})
+
+
+def replies_script(drafts: tuple[str, ...], since: datetime, until: datetime, limit: int) -> str:
+    return _script(
+        _REPLIES,
+        {
+            "drafts": list(drafts),
+            "since_ms": _ms(since),
+            "until_ms": _ms(until),
+            "limit": limit,
+        },
+    )
 
 
 #: Every script body, for the test that proves none of them can send.
-SCRIPT_BODIES: tuple[str, ...] = (_PRELUDE, _SEARCH, _READ, _DRAFT, _REPLIES)
+SCRIPT_BODIES: tuple[str, ...] = (_PRELUDE, _SEARCH, _READ, _DRAFT, _REPLY_RECIPIENTS, _REPLIES)

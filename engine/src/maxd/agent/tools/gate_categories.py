@@ -72,6 +72,11 @@ def tool_category(tool: str) -> CategoryId | None:
 
 _MESSAGES_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
 _MAIL_TOOLS = frozenset({"mail_search", "mail_read", "mail_draft"})
+#: Reading the Mail or Messages app through the screen shows the same
+#: strangers' words a ``mail_*`` or ``messages_read`` call gates, so a
+#: desktop look, search or act on either also asks in every mode (task 632,
+#: review-522-r2 finding 2). A Block on Mac control still refuses them.
+_SCREEN_MAIL_BUNDLES = frozenset({"com.apple.mail", "com.apple.mobilesms"})
 
 
 def _kind_category(kind: str, tainted: bool) -> CategoryId | None:
@@ -209,10 +214,17 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     unknown, is the same case (task 398): the page asking for it may be
     another site harvesting a file from a signed-in one. Both reach the
     gate as ``upload``; only a download going back to its own origin
-    reaches it as ``upload_run_file``."""
+    reaches it as ``upload_run_file``. The Mail and Messages tools ask
+    until taint lands (``asks_until_taint``), and so does a desktop look,
+    search or act aimed at the Mail or Messages app
+    (``_SCREEN_MAIL_BUNDLES``), which shows the same strangers' words."""
     if tool == "memory_write" and target.name == "soul":
         return True
     if asks_until_taint(tool):
+        return True
+    if tool in ("desktop_look", "desktop_search", "desktop_act") and (
+        (target.app_bundle_id or "").casefold() in _SCREEN_MAIL_BUNDLES
+    ):
         return True
     if tool == "shell_run":
         # osascript always asks, and so does every command in a tainted

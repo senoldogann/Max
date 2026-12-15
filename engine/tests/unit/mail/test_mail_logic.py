@@ -1,5 +1,6 @@
 """Pure Mail pieces (task 612): refs, parsing, error words, scripts, the runner."""
 
+import base64
 import json
 import subprocess
 import sys
@@ -15,15 +16,25 @@ from maxd.mail.logic import (
     TIMED_OUT,
     UNREADABLE,
     MailError,
+    ReplyRecipients,
+    ReplyScan,
     format_message,
     format_search,
     parse_draft,
     parse_read,
     parse_replies,
+    parse_reply_recipients,
     parse_search,
     script_error,
 )
-from maxd.mail.refs import MailRef, clean_message_id, decode_ref, encode_ref, header_message_ids
+from maxd.mail.refs import (
+    MAX_REF_CHARS,
+    MailRef,
+    clean_message_id,
+    decode_ref,
+    encode_ref,
+    header_message_ids,
+)
 from maxd.mail.runner import Osascript, ScriptFailed, error_number
 from maxd.mail.scripts import (
     SCRIPT_BODIES,
@@ -32,17 +43,30 @@ from maxd.mail.scripts import (
     replies_script,
     search_script,
 )
+from maxd.rich_items import MAX_MAIL_ADDRESS, MAX_MAIL_RECIPIENTS, MAX_MAIL_SENDER
 
 
 def test_a_ref_round_trips_and_anything_else_is_refused() -> None:
-    ref = MailRef("sent", "abc.123@mail.example")
+    ref = MailRef("sent", "abc.123@mail.example", "Ayşe <ayse@x.example>", "Re: Lunch")
     assert decode_ref(encode_ref(ref)) == ref
+    old = "m1." + base64.urlsafe_b64encode(b'["inbox","old@x"]').decode().rstrip("=")
+    assert decode_ref(old) == MailRef("inbox", "old@x")
+    assert decode_ref(encode_ref(MailRef("inbox", "m@x", "s" * 201, ""))) is None
     for bad in ("", "m1.", "m1.!!!", "x1." + encode_ref(ref)[3:], "m1.WyJmb28iLCJhQGIiXQ"):
         assert decode_ref(bad) is None
     assert clean_message_id("<a@b>") == "a@b"
     assert clean_message_id("a b@c") is None
     assert clean_message_id("<a<b@c>") is None
     assert header_message_ids("<a@b>\n <c@d> <a@b> junk") == ("a@b", "c@d")
+
+
+def test_a_ref_that_would_overflow_the_schema_falls_back_to_scope_and_id() -> None:
+    """review-522-r3: escaping a full id, sender and subject can outgrow the
+    ref bound; the encoded ref stays within it and still names the message."""
+    ref = MailRef("inbox", "\\" * 998, "\x01" * 200, "\x01" * 200)
+    token = encode_ref(ref)
+    assert len(token) <= MAX_REF_CHARS
+    assert decode_ref(token) == MailRef("inbox", "\\" * 998)
 
 
 def test_search_output_is_parsed_strictly_and_listed_with_refs() -> None:
@@ -68,10 +92,12 @@ def test_search_output_is_parsed_strictly_and_listed_with_refs() -> None:
         }
     )
     result = parse_search(stdout, "inbox")
-    assert [item.ref for item in result.messages] == [MailRef("inbox", "one@x")]
+    assert [item.ref for item in result.messages] == [
+        MailRef("inbox", "one@x", "Ayşe <ayse@x.example>", "Invoice")
+    ]
     text = format_search(result, ZoneInfo("Europe/Istanbul"))
     assert "2026-12-12 10:00" in text and "unread" in text and "1 of 7" in text
-    assert encode_ref(MailRef("inbox", "one@x")) in text
+    assert encode_ref(MailRef("inbox", "one@x", "Ayşe <ayse@x.example>", "Invoice")) in text
     with pytest.raises(MailError, match="could not be read"):
         parse_search('{"messages": "nope", "total": 1}', "inbox")
     with pytest.raises(MailError):
@@ -117,7 +143,48 @@ def test_read_draft_and_reply_outputs_parse() -> None:
             }
         )
     )
-    assert replies is not None and replies[0].refers_to == ("d@x", "z@q")
+    assert replies is not None and replies.messages[0].refers_to == ("d@x", "z@q")
+    assert not replies.truncated
+
+
+def test_reply_recipient_output_parses_reply_to_sender_and_cc() -> None:
+    """review-522-r3, finding 1: a reply draft's card needs the recipients
+    Mail will fill from the original's Reply-To/From and Cc."""
+    assert parse_reply_recipients('{"found": false}') is None
+    parsed = parse_reply_recipients(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "sender@x.example",
+                "reply_to": "boss@corp.example",
+                "cc": ["cc@x.example"],
+            }
+        )
+    )
+    assert parsed == ReplyRecipients("sender@x.example", "boss@corp.example", ("cc@x.example",))
+    long = parse_reply_recipients(
+        json.dumps(
+            {
+                "found": True,
+                "sender": "s" * 500,
+                "reply_to": "r" * 500,
+                "cc": ["c" * 500] * 30,
+            }
+        )
+    )
+    assert long == ReplyRecipients(
+        "s" * MAX_MAIL_SENDER,
+        "r" * MAX_MAIL_ADDRESS,
+        tuple(["c" * MAX_MAIL_ADDRESS] * MAX_MAIL_RECIPIENTS),
+    )
+
+
+def test_a_full_reply_window_says_it_truncated() -> None:
+    """review-522-r2, finding 4: the scan keeps the newest messages of a
+    window, so it must say when older ones were left unscanned."""
+    assert parse_replies('{"running": true, "messages": [], "truncated": true}') == ReplyScan(
+        (), truncated=True
+    )
 
 
 def test_osascript_failures_become_fixed_words_by_number_alone() -> None:
@@ -150,7 +217,12 @@ def test_inputs_travel_as_one_json_literal_never_as_code() -> None:
     for built in (
         search_script("inbox", hostile, None, 5),
         read_script(MailRef("inbox", "a@b"), 10),
-        replies_script(("a@b",), datetime(2026, 12, 1, tzinfo=UTC), 5),
+        replies_script(
+            ("a@b",),
+            datetime(2026, 12, 1, tzinfo=UTC),
+            datetime(2026, 12, 2, tzinfo=UTC),
+            5,
+        ),
     ):
         assert hostile not in built
 

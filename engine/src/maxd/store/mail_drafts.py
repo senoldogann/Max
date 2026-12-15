@@ -70,6 +70,25 @@ class MailDraftStore:
             PendingDraft(row[0], row[1], row[2], datetime.fromisoformat(row[3])) for row in rows
         )
 
+    def last_sweep(self) -> datetime | None:
+        """The reply sweep's persisted high-water mark, or None before the first."""
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection:
+            row = connection.execute(
+                "SELECT last_sweep_at FROM mail_reply_mark WHERE id = 1"
+            ).fetchone()
+        return datetime.fromisoformat(row[0]) if row is not None else None
+
+    def set_last_sweep(self, moment: datetime) -> None:
+        """Persist the sweep's high-water mark after a pass that completed."""
+        initialize_database(self.database_path)
+        with closing(connect(self.database_path)) as connection, connection:
+            connection.execute(
+                "INSERT INTO mail_reply_mark (id, last_sweep_at) VALUES (1, ?)"
+                " ON CONFLICT(id) DO UPDATE SET last_sweep_at = excluded.last_sweep_at",
+                (moment.astimezone(UTC).isoformat(),),
+            )
+
     def deliver(self, draft: PendingDraft, reply_message_id: str, notice: ReplyNotice) -> bool:
         """Post ``notice`` into the draft's chat unless this reply was posted already."""
         initialize_database(self.database_path)

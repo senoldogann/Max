@@ -19,6 +19,12 @@ SCOPES: tuple[MailScope, ...] = ("inbox", "sent", "drafts")
 _PREFIX = "m1."
 #: RFC 5322 caps a line at 998 characters; a Message-ID is one header.
 MAX_MESSAGE_ID = 998
+#: Sender and subject copied into a ref from the search result, bounded like
+#: the mail cards (review-522-r3, finding 2).
+MAX_REF_SENDER = 200
+MAX_REF_SUBJECT = 200
+#: A ref token stays under the tools' schema bound and a bounded payload.
+MAX_REF_CHARS = 4096
 _MESSAGE_ID = re.compile(r"[\x21-\x7e]+\Z")
 _BRACKETED = re.compile(r"<([^<>\s]+)>")
 
@@ -27,6 +33,8 @@ _BRACKETED = re.compile(r"<([^<>\s]+)>")
 class MailRef:
     scope: MailScope
     message_id: str
+    sender: str = ""
+    subject: str = ""
 
 
 def clean_message_id(raw: str) -> str | None:
@@ -53,28 +61,45 @@ def header_message_ids(value: str) -> tuple[str, ...]:
     return tuple(found)
 
 
-def encode_ref(ref: MailRef) -> str:
-    payload = json.dumps([ref.scope, ref.message_id], separators=(",", ":"))
-    token = base64.urlsafe_b64encode(payload.encode("ascii")).decode("ascii").rstrip("=")
+def _encode(fields: list[str]) -> str:
+    payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":"))
+    token = base64.urlsafe_b64encode(payload.encode("utf-8")).decode("ascii").rstrip("=")
     return _PREFIX + token
+
+
+def encode_ref(ref: MailRef) -> str:
+    token = _encode([ref.scope, ref.message_id, ref.sender, ref.subject])
+    if len(token) <= MAX_REF_CHARS:
+        return token
+    # Escaping a full-length id, sender and subject can outgrow the schema
+    # bound; the two-field ref still names the message (review-522-r3).
+    return _encode([ref.scope, ref.message_id])
 
 
 def decode_ref(text: str) -> MailRef | None:
     """The ref ``encode_ref`` made, or ``None`` for anything else."""
-    if not text.startswith(_PREFIX) or len(text) > 2 * MAX_MESSAGE_ID:
+    if not text.startswith(_PREFIX) or len(text) > MAX_REF_CHARS:
         return None
     token = text[len(_PREFIX) :]
     try:
         raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
-        payload: object = json.loads(raw.decode("ascii"))
+        payload: object = json.loads(raw.decode("utf-8"))
     except (binascii.Error, UnicodeDecodeError, ValueError):
         return None
-    if not isinstance(payload, list) or len(cast("list[object]", payload)) != 2:
+    if not isinstance(payload, list) or len(cast("list[object]", payload)) not in (2, 4):
         return None
-    scope, message_id = cast("list[object]", payload)
+    fields = cast("list[object]", payload)
+    scope, message_id = fields[0], fields[1]
     if scope not in SCOPES or not isinstance(message_id, str):
         return None
     cleaned = clean_message_id(message_id)
     if cleaned is None or cleaned != message_id:
         return None
-    return MailRef(scope, cleaned)
+    if len(fields) == 2:
+        return MailRef(scope, cleaned)
+    sender, subject = fields[2], fields[3]
+    if not isinstance(sender, str) or not isinstance(subject, str):
+        return None
+    if len(sender) > MAX_REF_SENDER or len(subject) > MAX_REF_SUBJECT:
+        return None
+    return MailRef(scope, cleaned, sender, subject)
