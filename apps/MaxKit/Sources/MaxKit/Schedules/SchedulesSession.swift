@@ -45,6 +45,10 @@ public final class SchedulesSession {
     /// When the last fetch succeeded; a failed one leaves it, so the next
     /// appearance tries again. Not observed: no view reads it.
     @ObservationIgnored private var loadedAt: Date?
+    /// Counts this session's list and hold changes. A load carries
+    /// the count from when it began; an answer older than a change
+    /// made in flight is dropped, not applied (task 434).
+    @ObservationIgnored private var changeGeneration = 0
 
     private let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -56,25 +60,44 @@ public final class SchedulesSession {
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
     }
 
-    /// Loads the schedules. A second load while one is running is ignored.
+    /// Loads the schedules. A second load while one is running is
+    /// ignored. An answer older than a change made in flight (a
+    /// schedule created, paused, edited or deleted, or the hold
+    /// switched) is dropped; a cancelled load shows no failure.
     public func load() async {
         guard !isLoading else { return }
         isLoading = true
         failure = nil
+        let generation = changeGeneration
         do {
             async let listed = client.listSchedules()
             async let info: VersionOut? = versionChecked ? nil : try? await client.serverInfo()
-            schedules = try await listed
-            if let info = await info {
-                engineHasScheduleHomeChat = info.supports(.scheduleHomeChat)
-                engineHasSchedulerHold = info.supports(.schedulerHold)
-                engineInfo = info
+            let fetched = try await listed
+            let version = await info
+            guard generation == changeGeneration else {
+                isLoading = false
+                return
+            }
+            schedules = fetched
+            if let version {
+                engineHasScheduleHomeChat = version.supports(.scheduleHomeChat)
+                engineHasSchedulerHold = version.supports(.schedulerHold)
+                engineInfo = version
                 versionChecked = true
             }
             loadedAt = .now
+        } catch is CancellationError {
+            isLoading = false
+            return
+        } catch let error as URLError where error.code == .cancelled {
+            isLoading = false
+            return
         } catch {
-            failure = scheduleErrorMessage(for: error)
+            if generation == changeGeneration {
+                failure = scheduleErrorMessage(for: error)
+            }
         }
+        guard generation == changeGeneration else { isLoading = false; return }
         // The hold rides along behind its version feature: an engine that
         // lists no `scheduler_hold` has no route to call, so the app sends
         // nothing and the switch stays hidden. A read that fails leaves
@@ -83,10 +106,17 @@ public final class SchedulesSession {
         holdFailure = nil
         if let engineInfo, engineHasSchedulerHold {
             do {
-                holdPaused = try await client.schedulerHold(engine: engineInfo).paused
+                let paused = try await client.schedulerHold(engine: engineInfo).paused
+                if generation == changeGeneration {
+                    holdPaused = paused
+                }
+            } catch is CancellationError {
+            } catch let error as URLError where error.code == .cancelled {
             } catch {
-                holdPaused = nil
-                holdFailure = scheduleErrorMessage(for: error)
+                if generation == changeGeneration {
+                    holdPaused = nil
+                    holdFailure = scheduleErrorMessage(for: error)
+                }
             }
         } else {
             holdPaused = nil
@@ -103,7 +133,9 @@ public final class SchedulesSession {
         isHoldChanging = true
         holdFailure = nil
         do {
-            holdPaused = try await client.setSchedulerHold(paused: paused, engine: engineInfo).paused
+            let stored = try await client.setSchedulerHold(paused: paused, engine: engineInfo).paused
+            changeGeneration += 1
+            holdPaused = stored
         } catch {
             holdFailure = scheduleErrorMessage(for: error)
         }
@@ -151,6 +183,7 @@ public final class SchedulesSession {
             } else {
                 created = try await client.createSchedule(spec, proof: nil)
             }
+            changeGeneration += 1
             schedules.insert(created, at: 0)
             return true
         } catch {
@@ -297,6 +330,7 @@ public final class SchedulesSession {
         failure = nil
         do {
             try await client.deleteSchedule(id: schedule.id)
+            changeGeneration += 1
             schedules.removeAll { $0.id == schedule.id }
             return true
         } catch {
@@ -306,61 +340,8 @@ public final class SchedulesSession {
     }
 
     private func replace(_ updated: Schedule) {
+        changeGeneration += 1
         guard let index = schedules.firstIndex(where: { $0.id == updated.id }) else { return }
         schedules[index] = updated
-    }
-}
-
-/// The content one patch would store, merged over the schedule, and
-/// whether it changes what runs or when: the fields maxd binds a
-/// Full Auto edit proof to (task 278). Prompt and cron compare as
-/// maxd stores them (trimmed, whitespace-collapsed) and `runAt` as
-/// an instant, so re-saving the same content asks for no proof.
-struct MergedScheduleContent {
-    var prompt: String
-    var kind: ScheduleKind
-    var cron: String?
-    var runAt: String?
-    var timezone: String
-    var approvalMode: ApprovalMode
-    var contentChanged: Bool
-}
-
-func mergedScheduleContent(_ schedule: Schedule, _ patch: SchedulePatch)
-    -> MergedScheduleContent
-{
-    let prompt = patch.prompt ?? schedule.prompt
-    let kind = patch.kind ?? schedule.kind
-    // A kind switch clears the other kind's field, as the patch sends it.
-    let cron = kind == .once ? nil : patch.cron ?? schedule.cron
-    let runAt = kind == .cron ? nil : patch.runAt ?? schedule.runAt
-    let timezone = patch.timezone ?? schedule.timezone
-    let sameRunAt: Bool
-    if let runAt, let stored = schedule.runAt,
-        let new = parseISO8601Date(runAt), let old = parseISO8601Date(stored)
-    {
-        sameRunAt = new == old
-    } else {
-        sameRunAt = runAt == schedule.runAt
-    }
-    let contentChanged =
-        prompt.trimmingCharacters(in: scheduleSpecWhitespace) != schedule.prompt
-        || kind != schedule.kind
-        || collapsedCron(cron) != collapsedCron(schedule.cron)
-        || !sameRunAt
-        || timezone != schedule.timezone
-    return MergedScheduleContent(
-        prompt: prompt, kind: kind, cron: cron, runAt: runAt, timezone: timezone,
-        approvalMode: patch.approvalMode ?? schedule.approvalMode,
-        contentChanged: contentChanged
-    )
-}
-
-private func collapsedCron(_ cron: String?) -> String? {
-    cron.map { value in
-        value.unicodeScalars
-            .split(whereSeparator: { scheduleCronWhitespace.contains($0) })
-            .map { String($0) }
-            .joined(separator: " ")
     }
 }

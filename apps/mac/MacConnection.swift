@@ -59,25 +59,34 @@ enum MacConnection {
         if let handover {
             session.prepare(replacing: handover)
         }
-        let server: VersionOut
+        // A start a newer selection superseded routes only its update
+        // gate: its failure belongs to a check the owner already moved
+        // past, and the newer selection owns the connection. A chat it
+        // left lost still opens offline; anything else is ready, with no
+        // version answer to read the live-input flag from until the
+        // session's poll syncs it (task 356).
+        let server: VersionOut?
         switch await session.start() {
-        case .success(let info):
+        case .applied(.success(let info)), .superseded(.success(let info)):
             server = info
-        case .failure(let error):
+        case .applied(.failure(let error)):
             if isConnectionError(error) {
                 return .offline(session)
             }
             session.stopWatching()
             return .unavailable(localEngineProblem(for: error))
+        case .superseded(.failure(_)):
+            if session.connectionState == .lost {
+                return .offline(session)
+            }
+            server = nil
         }
-        if let side = updateSide(compatibility(server: server, client: .current)) {
+        if let server, let side = updateSide(compatibility(server: server, client: .current)) {
             session.stopWatching()
             return .needsUpdate(side)
         }
-        // Enroll this Mac's device-proof key once, in the
-        // background: silent when a key already exists, when this
-        // Mac has no Touch ID, and when the engine is too old to
-        // have the route, in which case the next launch retries.
+        // Reconfirm the current local row's key without blocking chat
+        // startup. Foreground proof also checks the row before signing.
         Task {
             _ = await enrollMacProofKey(client: client, keyStore: DeviceProofKeyStore())
         }
@@ -85,7 +94,7 @@ enum MacConnection {
             client: LiveClient(session: .shared), baseURL: liveBaseURL, token: token,
             maxWidth: 1280, maxHeight: 800
         )
-        live.remoteInputAvailable = server.supports(.liveRemoteInput)
+        live.remoteInputAvailable = server?.supports(.liveRemoteInput) ?? false
         // Its own connection, started only when the inspector's
         // Desktop segment is shown: showing another Space's desktop
         // is useful even though the Mac does not re-render the browser.

@@ -206,6 +206,9 @@ final class ChatStaleLoadTests: StaleLoadTestCase {
         try await open(session, "B")
 
         create.answer(HeldEngine.conversationJSON("N"))
+        // The created chat belongs to nobody now, so it is deleted on
+        // maxd instead of staying as an empty row (task 356).
+        try await held("DELETE /v1/conversations/N").answer(status: 204, body: "")
         await sending.value
 
         XCTAssertEqual(session.openConversationID, "B")

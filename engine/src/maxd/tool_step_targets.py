@@ -49,6 +49,13 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_console": "page_read",
     "browser_network": "page_read",
     "browser_extract": "page_read",
+    # Going back or forward opens the page there; a tab's kind follows its
+    # action in ``step_kind`` (list reads, open opens, switch and close act).
+    "browser_history": "page_open",
+    "browser_links": "page_read",
+    "browser_viewport": "page_act",
+    "browser_tabs": "page_read",
+    "browser_wait_text": "page_read",
     # An extension list reads the browser's loaded code; loading and
     # removing change it. The folder path and the extension id are
     # never a step's target.
@@ -141,6 +148,14 @@ def step_kind(tool: str, arguments: Mapping[str, object]) -> ToolStepKind | None
     kind = TOOL_STEP_TOOLS[tool]
     if tool == "memory_write" and arguments.get("file") == "soul":
         return "soul_write"
+    if tool == "browser_tabs":
+        match arguments.get("action"):
+            case "open":
+                return "page_open"
+            case "switch" | "close":
+                return "page_act"
+            case _:
+                return kind
     return kind
 
 
@@ -226,6 +241,8 @@ def step_target(tool: str, arguments: Mapping[str, object]) -> str | None:
     """
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
+            return host_target(arguments.get("url"))
+        case "browser_tabs" if arguments.get("action") == "open":
             return host_target(arguments.get("url"))
         case "desktop_look":
             return app_target(arguments.get("app"))
@@ -314,6 +331,8 @@ def _ask_target(tool: str, target: ToolTarget) -> str | None:
     """
     match tool:
         case "browser_navigate" | "web_fetch" | "watch_video":
+            return host_target(target.url)
+        case "browser_history" | "browser_tabs" if target.action == "navigate":
             return host_target(target.url)
         case "desktop_look":
             return app_target(target.app_bundle_id)

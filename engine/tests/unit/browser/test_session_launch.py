@@ -120,3 +120,13 @@ def test_branded_chrome_drops_the_mock_keychain_flags() -> None:
 
 def test_bundled_chromium_keeps_the_mock_keychain() -> None:
     assert launch_module.ignored_default_args(None) == ["--enable-automation"]
+
+
+def test_back_forward_cache_stays_off() -> None:
+    """review-523-r1 NIT, found in review 523 r2: the pin checked ``--disable-features``,
+    but Playwright turns the back/forward cache off with ``--disable-back-forward-cache``.
+    A restored document brings no response, so going back would show a page with no
+    known server; that default must stay, on every channel."""
+    for channel in (None, "chrome"):
+        ignored = launch_module.ignored_default_args(channel)
+        assert not any("back-forward-cache" in arg or "disable-features" in arg for arg in ignored)
