@@ -22,6 +22,7 @@ from maxd.providers.base import ChatMessage
 from maxd.store import ConversationStore, Message
 from maxd.store.attachments import AttachmentStore
 from maxd.store.history import read_history_summary, store_history_summary
+from maxd.store.reply_quotes import new_nonce, prompt_text
 from maxd.store.run_resume import resume_origins, resume_root
 
 log = logging.getLogger(__name__)
@@ -95,25 +96,32 @@ def chat_history(
     folding the same turns again. A folded turn's files go with it: their
     stubs named them while the turn travelled verbatim.
     """
-    turns = chat_turns(ConversationStore(database_path).list_messages(conversation_id), run_id)
+    messages = ConversationStore(database_path).list_messages(conversation_id)
+    by_id = {message.id: message for message in messages}
     # A resume run (task 333) answers the original run's owner message,
     # so that message's files go as content, not stubs.
     answered = resume_root(resume_origins(database_path, conversation_id), run_id)
     by_message = AttachmentStore(database_path, attachments_root).by_message(conversation_id)
+    nonce = new_nonce()
     history_turns = [
+        # The message this run answers carries its files and, when it is
+        # a reply, the quote of what it replies to (task 641).
         HistoryTurn(
             turn.id,
             turn.role,
-            turn.text,
+            prompt_text(turn, by_id, nonce) if current else turn.text,
             turn.tool_digest,
             (
                 load_attachments(attachments_root, by_message.get(turn.id, ()))
-                if (turn.run_id == answered and turn.role == "user")
-                or turn.steered_into in (run_id, answered)
+                if current
                 else stub_attachments(by_message.get(turn.id, ()))
             ),
         )
-        for turn in turns
+        for turn in chat_turns(messages, run_id)
+        for current in [
+            (turn.run_id == answered and turn.role == "user")
+            or turn.steered_into in (run_id, answered)
+        ]
     ]
     summary, through = read_history_summary(database_path, conversation_id)
     window = build_history(history_turns, summary, through)
