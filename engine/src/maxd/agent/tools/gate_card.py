@@ -1,0 +1,58 @@
+"""The approval card one gate check shows the owner.
+
+Split from :mod:`maxd.agent.tools.approval_gate` (the 400-line and
+60-line limits, task 604). Building the card is pure apart from the
+run's redactor: the summary, the details and the presentation are
+owner-facing, and the target can carry a filled secret (a page echo,
+a field name), so all three are redacted before they reach a card or
+the trail.
+"""
+
+from dataclasses import dataclass
+
+from maxd.agent.run_context import RunContext
+from maxd.agent.tools.gate import ToolTarget
+from maxd.agent.tools.gate_refusals import redacted_details
+from maxd.approvals.fill_card import redacted_presentation
+from maxd.approvals.presentation import approval_presentation, presentation_json
+from maxd.approvals.summary import approval_summary, target_details
+from maxd.approvals.types import ApprovalPresentation, ApprovalRequest
+from maxd.store.policy import CategoryId
+
+
+@dataclass(frozen=True, slots=True)
+class ApprovalCard:
+    """One card to open, and the words the refusal paths quote back."""
+
+    request: ApprovalRequest
+    summary: str
+    presentation: ApprovalPresentation
+
+
+def build_card(
+    run: RunContext,
+    tool: str,
+    target: ToolTarget,
+    categories: tuple[CategoryId, ...],
+    primary: CategoryId,
+) -> ApprovalCard:
+    """The redacted card for one gated step."""
+    details = redacted_details(run, target_details(target))
+    summary = run.activity.redact(approval_summary(primary, details))
+    presentation = redacted_presentation(
+        approval_presentation(tool, primary, target), run.activity.redact
+    )
+    details["presentation"] = presentation_json(presentation)
+    request = ApprovalRequest(
+        run.run_id,
+        tool,
+        primary,
+        summary,
+        details,
+        categories=categories,
+        title_key=presentation.title_key,
+        title_args=presentation.title_args,
+        icon=presentation.icon,
+        details=presentation.details,
+    )
+    return ApprovalCard(request, summary, presentation)
