@@ -151,19 +151,25 @@ final class ApprovalNotifier: NSObject {
     /// One poll's pending list: notify about approvals never seen before, take
     /// down banners whose approval is no longer pending, and send the decisions
     /// that were queued while maxd could not be reached, with the token maxd
-    /// accepts now.
-    func applyPolled(_ pending: [Approval]) async {
+    /// accepts now. `pendingLimit` is the page size the poll asked for: a
+    /// full page may leave pending approvals out, so it decides nothing.
+    func applyPolled(_ pending: [Approval], pendingLimit: Int) async {
         pendingCount = pending.count
         // Saved on every exit below, so a relaunch never re-posts an
         // approval this poll already remembered.
         defer { saveRememberedIDs() }
         await flushQueuedDecisions()
-        takeDownDecidedNotifications(pending: pending)
+        let pendingIDs = pending.map(\.id)
+        takeDownDecidedNotifications(pendingIDs: pendingIDs, pendingLimit: pendingLimit)
         let fresh = newPendingApprovals(seenIDs: seenIDs, pending: pending)
         seenIDs.formUnion(fresh.map(\.id))
         // The remembered ids only cover what is still pending: a decided
         // approval never comes back, so its id leaves the stored set.
-        seenIDs = seenIDs.intersection(pending.map(\.id))
+        seenIDs.subtract(
+            decidedApprovalIDs(
+                remembered: seenIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
+            )
+        )
         guard !fresh.isEmpty, !AppWindows.mainIsKey else { return }
         guard await NotificationPermission.granted() else { return }
         for approval in fresh {
@@ -181,9 +187,10 @@ final class ApprovalNotifier: NSObject {
         defaults.set(Array(failedNoticeIDs), forKey: Self.failedNoticeIDsKey)
     }
 
-    private func takeDownDecidedNotifications(pending: [Approval]) {
-        let stillPending = Set(pending.map(\.id))
-        let decided = notifiedIDs.subtracting(stillPending)
+    private func takeDownDecidedNotifications(pendingIDs: [String], pendingLimit: Int) {
+        let decided = decidedApprovalIDs(
+            remembered: notifiedIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
+        )
         if !decided.isEmpty {
             notifiedIDs.subtract(decided)
             UNUserNotificationCenter.current().removeDeliveredNotifications(
@@ -192,7 +199,9 @@ final class ApprovalNotifier: NSObject {
         }
         // A failure notice comes down with its approval: once the
         // request is no longer pending there is nothing left to answer.
-        let failedDecided = failedNoticeIDs.subtracting(stillPending)
+        let failedDecided = decidedApprovalIDs(
+            remembered: failedNoticeIDs, pendingApprovalIDs: pendingIDs, pendingLimit: pendingLimit
+        )
         if !failedDecided.isEmpty {
             failedNoticeIDs.subtract(failedDecided)
             UNUserNotificationCenter.current().removeDeliveredNotifications(

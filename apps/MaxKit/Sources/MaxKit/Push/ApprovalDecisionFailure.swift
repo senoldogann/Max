@@ -131,6 +131,18 @@ public func staleApprovalDecisionNoticeIdentifiers(
     }
 }
 
+/// Of the approval ids the Mac notifier remembers (its banners, its
+/// failure notices, the ids it has seen), the ones no longer pending,
+/// which a poll takes down or forgets. The same rule as
+/// `staleApprovalDecisionNoticeIdentifiers`: a pending page as long as its
+/// limit may have left pending approvals out, so it names nothing.
+public func decidedApprovalIDs(
+    remembered: Set<String>, pendingApprovalIDs: [String], pendingLimit: Int
+) -> Set<String> {
+    guard pendingApprovalIDs.count < pendingLimit else { return [] }
+    return remembered.subtracting(pendingApprovalIDs)
+}
+
 /// Takes one approval's failed-answer notice down: the approval was
 /// decided successfully, from any path, so the notice saying the
 /// answer could not be sent is no longer true.
