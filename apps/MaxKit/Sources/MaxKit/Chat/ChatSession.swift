@@ -234,6 +234,8 @@ public final class ChatSession {
     /// the chat they belong to; nil after a successful load, and whenever
     /// the chat goes lost.
     var reloadFailures: ChatReloadFailures?
+    /// The compatible version from a watch poll that completed this recovery.
+    var authenticatedRecovery: VersionOut?
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
