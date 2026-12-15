@@ -18,8 +18,8 @@ Part of [Max design language](../design.md).
   refused before any card carries the same refused line as the chat row, in `caption` `textSecondary` under those
   lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
-  (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
-  engine's summary in two lines, the source, and a status dot with "status · time". On the iPhone everything on the background (the switch's caption, the headers, the history rows) starts on the screen margin, flush with the switch card's edge; with nothing waiting and no history the segment shows the shared empty state with `shield-check`. Live view: a Browser
+  (`userBubble`) capsules, then "Approval history" rows on the background: the connector or app icon
+  tile, the localized question, the site or app it touched, the source, and a status dot with "status · time". On the iPhone everything on the background (the switch's caption, the headers, the history rows) starts on the screen margin, flush with the switch card's edge; with nothing waiting and no history the segment shows the shared empty state with `shield-check`. Live view: a Browser
   and a Desktop card, each a compact `surface` row with its glyph and an "Open browser" / "Show desktop"
   capsule and an idle status; no empty picture is reserved. Show desktop streams in place, with Stop in the
   card's title row. A tap on either live
