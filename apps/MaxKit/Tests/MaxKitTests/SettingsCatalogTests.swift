@@ -5,8 +5,8 @@ import XCTest
 final class SettingsCatalogTests: XCTestCase {
 
     /// Only the built rows are listed, in one group: Devices, Permissions,
-    /// Appearance, Dictation, About. A row for an unbuilt screen returns
-    /// when it is built.
+    /// Appearance, Dictation, About, Privacy. A row for an unbuilt screen
+    /// returns when it is built.
     func testGroupsListOnlyTheBuiltRows() {
         let titles = SettingsCatalog.groups.map { $0.map(\.title) }
 
@@ -17,6 +17,7 @@ final class SettingsCatalogTests: XCTestCase {
                 String(localized: "Appearance", bundle: .module),
                 String(localized: "Dictation", bundle: .module),
                 String(localized: "About", bundle: .module),
+                String(localized: "Privacy", bundle: .module),
             ],
         ])
     }
@@ -31,6 +32,7 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(icons[String(localized: "Permissions", bundle: .module)], .hand)
         XCTAssertEqual(icons[String(localized: "Appearance", bundle: .module)], .brush)
         XCTAssertEqual(icons[String(localized: "Dictation", bundle: .module)], .microphone)
+        XCTAssertEqual(icons[String(localized: "Privacy", bundle: .module)], .shieldCheck)
         XCTAssertEqual(icons[String(localized: "About", bundle: .module)], .info)
     }
 
@@ -42,6 +44,39 @@ final class SettingsCatalogTests: XCTestCase {
         XCTAssertEqual(englishString("Permissions"), "Permissions")
         XCTAssertEqual(englishString("Appearance"), "Appearance")
         XCTAssertEqual(englishString("Dictation"), "Dictation")
+        XCTAssertEqual(englishString("Privacy"), "Privacy")
+    }
+
+    /// Only the Privacy row waits on the engine, because it is the only row
+    /// whose screen calls a route the engine lists as a feature.
+    func testOnlyThePrivacyRowWaitsOnAFeature() {
+        let gated = SettingsCatalog.rows.filter { $0.feature != nil }
+
+        XCTAssertEqual(gated.map(\.id), ["Privacy"])
+        XCTAssertEqual(gated.compactMap(\.feature), [.dataExport])
+    }
+
+    /// An engine that lists no `data_export` has no privacy routes, so the
+    /// sheet leaves the row out instead of opening a screen that cannot load.
+    func testThePrivacyRowIsListedOnlyForAnEngineWithDataExport() {
+        let withoutExport = SettingsCatalog.rows(for: [.messageEdit])
+        XCTAssertFalse(withoutExport.contains { $0.id == "Privacy" })
+        XCTAssertEqual(
+            withoutExport.map(\.id),
+            ["Devices", "Permissions", "Appearance", "Dictation", "About"]
+        )
+
+        let withExport = SettingsCatalog.rows(for: Set(EngineFeature.allCases))
+        XCTAssertEqual(withExport.map(\.id), SettingsCatalog.rows.map(\.id))
+    }
+
+    /// An engine that predates the features list lists none of them, so the
+    /// gated row stays hidden there too.
+    func testTheGatedRowStaysHiddenWithoutAVersionAnswer() {
+        let unknown = SettingsCatalog.rows(for: nil)
+
+        XCTAssertFalse(unknown.contains { $0.id == "Privacy" })
+        XCTAssertEqual(SettingsCatalog.groups(for: nil).count, SettingsCatalog.groups.count)
         XCTAssertEqual(englishString("About"), "About")
     }
 
@@ -58,7 +93,9 @@ final class SettingsCatalogTests: XCTestCase {
         let identifiers = Set(SettingsCatalog.rows.map(\.id))
 
         XCTAssertEqual(
-            identifiers, ["Devices", "Permissions", "Appearance", "Dictation", "About"])
+            identifiers,
+            ["Devices", "Permissions", "Appearance", "Dictation", "About", "Privacy"]
+        )
     }
 }
 

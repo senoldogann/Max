@@ -42,6 +42,8 @@ struct MaxMacApp: App {
     /// the menu bar, Settings and the root (which keeps its connection
     /// context current and flushes the outbox when Max is usable).
     @State private var reportCenter = MacReportCenter()
+    /// Settings raises it after an owner erase; the main window drops its chat.
+    @State private var ownerErase = OwnerEraseSignal()
     /// The quick-ask shortcut, its panel and the question it keeps. Owned by
     /// the app so the shortcut works with no window open.
     @State private var quickAsk: QuickAskController
@@ -87,6 +89,7 @@ struct MaxMacApp: App {
                     quickAsk: quickAsk.pending,
                     engineConnectionGeneration: engineInstall.connectionGeneration,
                     reportCenter: reportCenter,
+                    ownerErase: ownerErase,
                     showInspector: $showInspector,
                     liveViewRequestCount: liveViewRequestCount
                 )
@@ -149,7 +152,8 @@ struct MaxMacApp: App {
         Settings {
             MacSettingsView(
                 onboarding: onboardingSession, agent: agentRegistration, loginItem: loginItem,
-                engineInstall: engineInstall, reportCenter: reportCenter, quickAsk: quickAsk
+                engineInstall: engineInstall, reportCenter: reportCenter, quickAsk: quickAsk,
+                ownerErase: ownerErase
             )
             .appearanceSettings(appearance)
             .macAppearance(appearance.settings.mode)
