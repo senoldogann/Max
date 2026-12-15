@@ -9,6 +9,8 @@ import logging
 import shutil
 from pathlib import Path
 
+from maxd.diagnostics.download_files import BUNDLE_DIRECTORY
+from maxd.nightly_health import HEALTH_REPORT_DIR
 from maxd.private_data import remove_stale_system_prompt_files
 
 logger = logging.getLogger(__name__)
@@ -19,9 +21,13 @@ ERASE_PATHS: tuple[str, ...] = (
     "ideas.json",
     "memory-backups",
     "reports",
+    HEALTH_REPORT_DIR,
+    BUNDLE_DIRECTORY,
     "backups",
     "chrome-profile",
     "attachments",
+    # Fetched card pictures, one file per ``media`` row (task 626).
+    "artifacts",
     "runs",
     "workspace",
     "browser-actions",

@@ -40,7 +40,7 @@ public struct IdentityNameNotice: View {
     }
 
     private var reload: MaxStateAction {
-        MaxStateAction(title: localized("Reload"), isRunning: session.working) {
+        MaxStateAction(title: localized("Reload", table: "Memory"), isRunning: session.working) {
             Task { await session.load() }
         }
     }

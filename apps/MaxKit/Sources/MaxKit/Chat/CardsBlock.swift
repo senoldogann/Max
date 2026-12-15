@@ -1,18 +1,22 @@
 import SwiftUI
 
-/// The result cards under a reply (`docs/design.md`, "Result cards").
+/// The result cards under a reply (`docs/design/result-cards.md`, "Result cards").
 ///
 /// One card keeps the full-width row v1 drew: a letter tile, the title, the
 /// site, the price and a chevron. Two or more cards draw side by side in one
 /// horizontal row, so a product list is scanned in place instead of stacking
 /// to the end of the screen; the next card peeks at the edge. The iPhone
 /// snaps to a card; the Mac shows arrows on hover and scrolls with the
-/// trackpad. A card is one button that opens its link in the system browser;
-/// Max never opens a WebView.
+/// trackpad. A card is one button that opens the product detail (task 642)
+/// when the chat provides `maxCardActions`, and its link otherwise.
 public struct CardsBlock: View {
     private let list: CardList
+    /// Where a card's fetched picture loads from, or nil in previews:
+    /// every card then draws its letter tile.
+    private let images: CardImageLoader?
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.maxCardActions) private var actions
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The card width follows the body type size, so a card grows with
     /// Dynamic Type instead of clipping its title.
@@ -32,8 +36,9 @@ public struct CardsBlock: View {
         @State private var maxOffset: CGFloat = .infinity
     #endif
 
-    public init(_ list: CardList) {
+    public init(_ list: CardList, images: CardImageLoader? = nil) {
         self.list = list
+        self.images = images
     }
 
     private var look: CardRowLook {
@@ -62,7 +67,7 @@ public struct CardsBlock: View {
         LazyVStack(spacing: 8) {
             ForEach(Array(list.cards.enumerated()), id: \.element.id) { index, card in
                 Button {
-                    openURL(card.url)
+                    activate(index)
                 } label: {
                     row(card)
                 }
@@ -71,6 +76,7 @@ public struct CardsBlock: View {
                 // row's texts, so VoiceOver stops once per card.
                 .accessibilityLabel(Text(spoken(card)))
                 .accessibilityIdentifier("chat-card-\(index)")
+                .cardReplyAction(card, in: list, actions: actions)
             }
         }
         .cardRowContainer(label: containerLabel)
@@ -98,35 +104,19 @@ public struct CardsBlock: View {
                     .monospacedDigit()
                     .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)
             }
-            Image(systemName: "chevron.right")
-                .font(.caption)
+            MaxIcon.disclosure.view(size: MaxTheme.Spacing.captionIconSize)
                 .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                .accessibilityHidden(true)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(cardFill, in: cardShape)
-        // The bubble behind the card uses the same fill, so a hairline outline
-        // is what shows where one card ends and the next begins.
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
+        .chatCardSurface()
     }
 
-    /// The v1 letter tile: the site's initial until the card carries an image
-    /// (the engine writes no media id yet, `docs/rich-replies.md`).
+    /// The card's picture slot: its fetched picture, or the site's initial
+    /// while it loads and when it cannot be had (task 626).
     private func tile(_ card: RichCard) -> some View {
-        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-            .fill(MaxTheme.ColorToken.assistantBubble.color)
-            .overlay(
-                Text(card.initial)
-                    .font(MaxTheme.TextStyle.rowTitle.font)
-                    .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
-            )
-            .frame(width: tileSize, height: tileSize)
-            .overlay(
-                RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                    .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
-            )
-            .accessibilityHidden(true)
+        CardTile(card: card, images: images, size: tileSize)
     }
 
     private var tileSize: CGFloat {
@@ -144,13 +134,14 @@ public struct CardsBlock: View {
             LazyHStack(alignment: .top, spacing: CardRowMetrics.spacing) {
                 ForEach(Array(list.cards.enumerated()), id: \.element.id) { index, card in
                     Button {
-                        openURL(card.url)
+                        activate(index)
                     } label: {
                         face(card)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(spoken(card)))
                     .accessibilityIdentifier("chat-card-\(index)")
+                    .cardReplyAction(card, in: list, actions: actions)
                 }
             }
             .scrollTargetLayout()
@@ -223,10 +214,8 @@ public struct CardsBlock: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(width: cardWidth, alignment: .leading)
-        .background(cardFill, in: cardShape)
+        .chatCardSurface()
         .clipShape(cardShape)
-        .overlay(cardShape.stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1))
-        .contentShape(cardShape)
     }
 
     /// The picture area. The engine keeps a card's image as a media id, and
@@ -242,10 +231,6 @@ public struct CardsBlock: View {
         }
         .frame(height: cardWidth * CardRowMetrics.pictureRatio)
         .accessibilityHidden(true)
-    }
-
-    private var cardFill: Color {
-        MaxTheme.ColorToken.assistantBubble.color
     }
 
     private var cardShape: RoundedRectangle {
@@ -308,16 +293,16 @@ public struct CardsBlock: View {
     // MARK: - Spoken text
 
     private var containerLabel: String {
-        String(localized: "Cards, \(list.cards.count)", bundle: .module)
+        String(localized: "Cards, \(list.cards.count)", table: "Chat", bundle: .module)
     }
 
     #if os(macOS)
         private var previousLabel: String {
-            String(localized: "Previous card", bundle: .module)
+            String(localized: "Previous card", table: "Chat", bundle: .module)
         }
 
         private var nextLabel: String {
-            String(localized: "Next card", bundle: .module)
+            String(localized: "Next card", table: "Chat", bundle: .module)
         }
     #endif
 
@@ -326,8 +311,71 @@ public struct CardsBlock: View {
         var parts = [card.title]
         if !card.subtitle.isEmpty { parts.append(card.subtitle) }
         if !card.price.isEmpty { parts.append(card.price) }
-        parts.append(String(localized: "Open browser", bundle: .module))
+        parts.append(
+            actions == nil
+                ? String(localized: "Open browser", table: "Shared", bundle: .module)
+                : String(localized: "Show details", table: "Chat", bundle: .module)
+        )
         return parts.joined(separator: ", ")
+    }
+
+    /// A tap opens the detail at this card; without the chat's actions, the
+    /// link, which the in-app browser rule then opens.
+    private func activate(_ index: Int) {
+        if let actions {
+            actions.showDetail(list, index)
+        } else {
+            openURL(list.cards[index].url)
+        }
+    }
+}
+
+/// One card's picture slot: the fetched picture when it loads, the
+/// site's initial while it loads and when it cannot be had, so the
+/// row never has a hole and never shifts (task 626). Decorative: the
+/// card's spoken label already names it.
+private struct CardTile: View {
+    let card: RichCard
+    let images: CardImageLoader?
+    let size: CGFloat
+
+    @State private var picture: CGImage?
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+            .fill(MaxTheme.ColorToken.surfaceMuted.color)
+            .overlay {
+                if let picture {
+                    Image(decorative: picture, scale: 1)
+                        .resizable()
+                        .scaledToFill()
+                } else {
+                    Text(card.initial)
+                        .font(MaxTheme.TextStyle.rowTitle.font)
+                        .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                }
+            }
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
+                    .stroke(MaxTheme.ColorToken.controlStroke.color, lineWidth: 1)
+            )
+            .accessibilityHidden(true)
+            .task(id: loadKey) { await load() }
+    }
+
+    /// Reloads when the card or the engine's capability changes: a
+    /// version answer arriving after first paint must not leave the
+    /// letter tile up for good.
+    private var loadKey: String {
+        "\(card.imageID ?? "")|\(images?.isAvailable == true)"
+    }
+
+    private func load() async {
+        picture = nil
+        guard let images, let imageID = card.imageID else { return }
+        picture = await images.picture(id: imageID)
     }
 }
 
@@ -340,52 +388,3 @@ private extension View {
             .accessibilityIdentifier("chat-cards-row")
     }
 }
-
-#if os(macOS)
-    /// The sideways row's scroll edges: an arrow is enabled only while the
-    /// content has more to show in that direction.
-    private struct CardRowScroll: Equatable {
-        let atStart: Bool
-        let atEnd: Bool
-        let maxOffset: CGFloat
-
-        init(_ geometry: ScrollGeometry) {
-            maxOffset = max(0, geometry.contentSize.width - geometry.containerSize.width)
-            atStart = geometry.contentOffset.x <= 1
-            atEnd = geometry.contentOffset.x >= maxOffset - 1
-        }
-    }
-
-    /// The Mac's sideways-row arrow: a chrome circle that shows while the row
-    /// is hovered or the arrow itself is focused, so the keyboard reveals it
-    /// too. Disabled at either end, dimmed rather than gone.
-    private struct CardArrowButton: View {
-        let icon: MaxIcon
-        let label: String
-        let enabled: Bool
-        let hovering: Bool
-        let action: () -> Void
-
-        @FocusState private var focused: Bool
-
-        var body: some View {
-            Button(action: action) {
-                icon.view(size: 20)
-                    .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
-                    .frame(
-                        width: MaxTheme.Spacing.chromeButtonSize,
-                        height: MaxTheme.Spacing.chromeButtonSize
-                    )
-                    .maxRaisedSurface(Circle(), fill: .surface, border: .separator)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(MaxPressedOpacityStyle())
-            .disabled(!enabled)
-            .focused($focused)
-            .opacity(hovering || focused ? (enabled ? 1 : 0.4) : 0)
-            .allowsHitTesting(hovering || focused)
-            .accessibilityLabel(Text(label))
-            .help(Text(label))
-        }
-    }
-#endif

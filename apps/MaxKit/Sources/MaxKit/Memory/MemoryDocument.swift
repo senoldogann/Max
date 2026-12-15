@@ -44,10 +44,10 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
     /// title for a file from a newer engine.
     public var title: String {
         switch self {
-        case .identity: return String(localized: "Identity", bundle: .module)
-        case .soul: return String(localized: "Soul", bundle: .module)
-        case .memory: return String(localized: "Memory", bundle: .module)
-        case .unknown: return String(localized: "Unknown", bundle: .module)
+        case .identity: return String(localized: "Identity", table: "Memory", bundle: .module)
+        case .soul: return String(localized: "Soul", table: "Memory", bundle: .module)
+        case .memory: return String(localized: "Memory", table: "Shared", bundle: .module)
+        case .unknown: return String(localized: "Unknown", table: "Shared", bundle: .module)
         }
     }
 
@@ -56,21 +56,22 @@ public enum MemoryDocumentFile: OpenEnum, CaseIterable, Identifiable {
         case .identity:
             return String(
                 localized: "Who Max is: name, character, vibe and signature. Max changes this file only together with you.",
+                table: "Memory",
                 bundle: .module
             )
         case .soul:
             return String(
-                localized: "Who Max is and how Max works with you. Max tells you when it changes this file.",
+                localized: "Who Max is and how Max works with you. Max tells you when it changes this file.", table: "Memory",
                 bundle: .module
             )
         case .memory:
             return String(
-                localized: "What Max remembers about you. Max keeps it under its size budget.",
+                localized: "What Max remembers about you. Max keeps it under its size budget.", table: "Memory",
                 bundle: .module
             )
         case .unknown:
             return String(
-                localized: "A memory file this version of Max does not know yet.",
+                localized: "A memory file this version of Max does not know yet.", table: "Memory",
                 bundle: .module
             )
         }
@@ -114,7 +115,7 @@ public func memoryFirstLine(content: String) -> String {
             return line
         }
     }
-    return String(localized: "This file is empty.", bundle: .module)
+    return String(localized: "This file is empty.", table: "Memory", bundle: .module)
 }
 
 /// "Updated …" for a document's `updated_at`, in the activity rows'
@@ -128,7 +129,7 @@ public func memoryUpdatedText(
     }
     return String(
         localized: LocalizedStringResource(
-            "Updated \(relativeTimeText(date, now: now, calendar: calendar, locale: locale))",
+            "Updated \(relativeTimeText(date, now: now, calendar: calendar, locale: locale))", table: "Memory",
             locale: locale, bundle: .module
         )
     )

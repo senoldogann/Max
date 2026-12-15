@@ -3,7 +3,7 @@ import MaxKit
 
 /// The profile sheet's Soul and Memory segment: the assistant's name
 /// from IDENTITY.md with its rename pencil, an Edit capsule that opens
-/// IDENTITY.md in the shared viewer, and the two 4:3 image cards. Each
+/// IDENTITY.md in the shared viewer, and the two compact cards. Each
 /// card is the shared MaxKit `MemoryCardView`, the same one the Mac
 /// inspector shows. Tapping a card opens the shared MaxKit viewer. All
 /// run on the segment's sessions, so a save updates what is behind them,
@@ -51,14 +51,14 @@ struct SoulAndMemorySegment: View {
                 }
                 IdentityNameNotice(session: identity)
                 editButton
-                HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 12) {
                     card(session: soul)
                     card(session: memory)
                 }
                 .opacity(loadFailed ? 0.5 : 1)
                 if loadFailed {
                     MaxStateView(
-                        icon: .alert, title: localized("Couldn’t load Soul and Memory"),
+                        icon: .alert, title: localized("Couldn’t load Soul and Memory", table: "Shared"),
                         failure: failureText, action: retry
                     )
                 }
@@ -160,7 +160,7 @@ struct SoulAndMemorySegment: View {
 
     private var retry: MaxStateAction {
         MaxStateAction(
-            title: localized("Try again"),
+            title: localized("Try again", table: "Shared"),
             isRunning: identity.working || soul.working || memory.working
         ) {
             Task { await loadAll() }

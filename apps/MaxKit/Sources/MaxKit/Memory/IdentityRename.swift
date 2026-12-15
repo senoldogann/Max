@@ -48,17 +48,17 @@ public func memorySaveIssue(_ outcome: MemorySaveOutcome, file: MemoryDocumentFi
     case .saved, .notSent:
         return nil
     case .conflict:
-        return String(localized: "Max changed this file while you were editing.", bundle: .module)
+        return String(localized: "Max changed this file while you were editing.", table: "Memory", bundle: .module)
     case .tooLarge where file == .identity:
-        return String(localized: "Identity is over 8 KB. Shorten it before saving.", bundle: .module)
+        return String(localized: "Identity is over 8 KB. Shorten it before saving.", table: "Memory", bundle: .module)
     case .tooLarge:
-        return String(localized: "This file is over 64 KB. Shorten it before saving.", bundle: .module)
+        return String(localized: "This file is over 64 KB. Shorten it before saving.", table: "Memory", bundle: .module)
     case .rejected where file == .identity:
-        return String(localized: "Identity can’t be empty.", bundle: .module)
+        return String(localized: "Identity can’t be empty.", table: "Memory", bundle: .module)
     case .rejected where file == .soul:
-        return String(localized: "Soul can’t be empty.", bundle: .module)
+        return String(localized: "Soul can’t be empty.", table: "Memory", bundle: .module)
     case .rejected, .unreachable, .failed:
-        return String(localized: "Couldn’t save. Your draft is still here.", bundle: .module)
+        return String(localized: "Couldn’t save. Your draft is still here.", table: "Memory", bundle: .module)
     }
 }
 
@@ -87,18 +87,20 @@ public func identityRenameNotice(_ outcome: MemorySaveOutcome) -> String? {
     case .conflict:
         return String(
             localized: "Max changed Identity at the same time. Reload, then rename again.",
+            table: "Memory",
             bundle: .module
         )
     case .tooLarge:
         return String(
             localized: "Identity is over 8 KB. Shorten it in Edit, then rename again.",
+            table: "Memory",
             bundle: .module
         )
     case .unreachable(let failure):
         let reason = ownerFacingText(for: failure)
-        return String(localized: "Couldn’t rename. \(reason)", bundle: .module)
+        return String(localized: "Couldn’t rename. \(reason)", table: "Memory", bundle: .module)
     case .rejected, .failed:
-        return String(localized: "Couldn’t rename. Try again.", bundle: .module)
+        return String(localized: "Couldn’t rename. Try again.", table: "Memory", bundle: .module)
     }
 }
 

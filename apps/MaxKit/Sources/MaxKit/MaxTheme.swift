@@ -22,7 +22,7 @@ public enum MaxTheme {
         }
     }
 
-    /// Every color token in `docs/design.md`.
+    /// Every color token in `docs/design/color.md`.
     public enum ColorToken: String, CaseIterable, Sendable {
         case background
         case surface
@@ -123,7 +123,7 @@ public enum MaxTheme {
         }
     }
 
-    /// Every text style in the type-scale table of `docs/design.md`.
+    /// Every text style in the type-scale table of `docs/design/type.md`.
     public enum TextStyle: String, CaseIterable, Sendable {
         case screenTitle
         case profileName
@@ -205,6 +205,15 @@ public enum MaxTheme {
         public static let namePillOverlap: CGFloat = 4
         public static let rowIconColumn: CGFloat = 40
         public static let rowIconSize: CGFloat = 24
+        /// A glyph beside caption text, as on a chat card (task 668).
+        public static let captionIconSize: CGFloat = 14
+        /// The Mac's inline glyph: pills, settings and setup rows, hover
+        /// actions (task 668).
+        public static let smallIconSize: CGFloat = 16
+        /// A glyph in a Mac tile or inspector segment (task 668).
+        public static let tileIconSize: CGFloat = 18
+        /// The Mac card row's hover arrows (task 668).
+        public static let cardArrowIconSize: CGFloat = 20
         /// The circle in the top corners of every main screen, at the touch target size.
         public static let chromeButtonSize: CGFloat = 44
         /// A destination row in the drawer.
@@ -254,8 +263,11 @@ public enum MaxTheme {
     }
 
     public enum Radius {
+        /// The fill behind a hovered Mac row (task 668).
+        public static let rowHover: CGFloat = 12
         public static let bubble: CGFloat = 22
         public static let card: CGFloat = 24
+        public static let compactCard: CGFloat = 20
         public static let sheet: CGFloat = 32
         public static let imageCard: CGFloat = 24
     }
@@ -312,7 +324,7 @@ public enum MaxTheme {
         return styled.tracking(tracking)
     }
 
-    /// One chat theme swatch from `docs/design.md`, "Chat themes": the owner's bubble,
+    /// One chat theme swatch from `docs/design/themes.md`, "Chat themes": the owner's bubble,
     /// the text on it, the accent (send button, links, selection) and the glyph on the
     /// accent. `.ink` is the original look, so it is the default.
     ///
@@ -373,13 +385,13 @@ public enum MaxTheme {
         /// The swatch name shown in Appearance settings.
         public var title: String {
             switch self {
-            case .ink: return String(localized: "Ink", bundle: .module)
-            case .blue: return String(localized: "Blue", bundle: .module)
-            case .violet: return String(localized: "Violet", bundle: .module)
-            case .teal: return String(localized: "Teal", bundle: .module)
-            case .green: return String(localized: "Green", bundle: .module)
-            case .rose: return String(localized: "Rose", bundle: .module)
-            case .amber: return String(localized: "Amber", bundle: .module)
+            case .ink: return String(localized: "Ink", table: "Shared", bundle: .module)
+            case .blue: return String(localized: "Blue", table: "Shared", bundle: .module)
+            case .violet: return String(localized: "Violet", table: "Shared", bundle: .module)
+            case .teal: return String(localized: "Teal", table: "Shared", bundle: .module)
+            case .green: return String(localized: "Green", table: "Shared", bundle: .module)
+            case .rose: return String(localized: "Rose", table: "Shared", bundle: .module)
+            case .amber: return String(localized: "Amber", table: "Shared", bundle: .module)
             }
         }
     }

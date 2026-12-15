@@ -139,7 +139,7 @@ def test_local_erase_wipes_the_data_dir_and_keeps_this_mac_connected(tmp_path: P
     _goal_and_schedule(settings)
     (tmp_path / "MEMORY.md").write_text("Private memory\n", encoding="utf-8")
     (tmp_path / "ideas.json").write_text('{"ideas": []}', encoding="utf-8")
-    for name in ("memory-backups", "reports", "backups"):
+    for name in ("memory-backups", "reports", "health", "backups"):
         (tmp_path / name).mkdir()
         (tmp_path / name / "kept.txt").write_text("old\n", encoding="utf-8")
     with client:
@@ -151,9 +151,9 @@ def test_local_erase_wipes_the_data_dir_and_keeps_this_mac_connected(tmp_path: P
         assert body["failed_paths"] == []
         assert body["removed_rows"] >= 3
         # Only paths that existed count (review-386 P8: every planned path was
-        # counted): ideas.json, memory-backups, reports, backups, IDENTITY.md,
-        # SOUL.md, MEMORY.md, and browser-tabs.json, which closing Chrome writes back.
-        assert body["removed_paths"] == 8
+        # counted): ideas.json, memory-backups, reports, health, backups, IDENTITY.md,
+        # SOUL.md, MEMORY.md, and browser-tabs.json (written on Chrome close).
+        assert body["removed_paths"] == 9
         # The Mac's own token still works: the erase keeps the local credential.
         counts = client.get("/v1/privacy", headers=headers).json()
         assert counts["conversations"] == 0
@@ -166,7 +166,7 @@ def test_local_erase_wipes_the_data_dir_and_keeps_this_mac_connected(tmp_path: P
     assert (tmp_path / "SOUL.md").read_text(encoding="utf-8") == (
         DEFAULT_TEMPLATES_DIR / "SOUL.md"
     ).read_text(encoding="utf-8")
-    for name in ("ideas.json", "memory-backups", "reports", "backups"):
+    for name in ("ideas.json", "memory-backups", "reports", "health", "backups"):
         assert not (tmp_path / name).exists(), name
 
 

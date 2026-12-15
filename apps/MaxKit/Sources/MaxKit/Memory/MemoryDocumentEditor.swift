@@ -1,10 +1,10 @@
 import Foundation
 import SwiftUI
 
-/// The Identity, Soul and Memory document viewer, per `docs/design.md`
-/// "Document viewer": a collapse control on the left, the file's title
-/// centered, an Edit capsule and a more menu on the right, the italic
-/// "About this file" note (above the content, never part of the file), and the
+/// The Identity, Soul and Memory document viewer, per `docs/design/documents.md`
+/// "Document viewer": a collapse control on the left, the file's title centered,
+/// an Edit capsule and a more menu on the right, the italic "About this file"
+/// note (above the content, never part of the file), and the
 /// rendered Markdown. Editing opens `MemoryDocumentEditPage` in its own
 /// sheet, so the viewer never flips into raw text.
 ///
@@ -54,7 +54,7 @@ public struct MemoryDocumentEditor: View {
             HStack {
                 MemoryCloseButton(action: onDone)
                 Spacer()
-                MemoryCapsuleButton(title: localized("Edit"), icon: .pencil, fill: .surfaceMuted, ink: .textPrimary) {
+                MemoryCapsuleButton(title: localized("Edit", table: "Shared"), icon: .pencil, fill: .surfaceMuted, ink: .textPrimary) {
                     session.beginEdit()
                     showingEditor = true
                 }
@@ -73,7 +73,7 @@ public struct MemoryDocumentEditor: View {
                 showingEditor = true
             } label: {
                 Label {
-                    Text(localized("Edit"))
+                    Text(localized("Edit", table: "Shared"))
                 } icon: {
                     MaxIcon.pencil.image
                 }
@@ -83,7 +83,7 @@ public struct MemoryDocumentEditor: View {
                 Task { await session.load() }
             } label: {
                 Label {
-                    Text(localized("Reload"))
+                    Text(localized("Reload", table: "Memory"))
                 } icon: {
                     MaxIcon.refresh.image
                 }
@@ -101,14 +101,14 @@ public struct MemoryDocumentEditor: View {
                 .overlay { Circle().strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1) }
                 .contentShape(Circle())
         }
-        .accessibilityLabel(Text(localized("More")))
+        .accessibilityLabel(Text(localized("More", table: "Memory")))
     }
 
     /// "About this file", then what the file holds, both quiet and italic
     /// so the note never outweighs the document under it.
     private var about: some View {
         VStack(alignment: .leading, spacing: 2) {
-            MaxTheme.text(localized("About this file"), style: .rowSubtitle).bold().italic()
+            MaxTheme.text(localized("About this file", table: "Memory"), style: .rowSubtitle).bold().italic()
             MaxTheme.verbatim(session.file.about, style: .rowSubtitle).italic()
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -137,13 +137,13 @@ public struct MemoryDocumentEditPage: View {
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
-                    MemoryCapsuleButton(title: localized("Cancel"), icon: nil, fill: .surfaceMuted, ink: .textPrimary) {
+                    MemoryCapsuleButton(title: localized("Cancel", table: "Shared"), icon: nil, fill: .surfaceMuted, ink: .textPrimary) {
                         session.cancel()
                     }
                     .keyboardShortcut(.cancelAction)
                     .disabled(session.working)
                     Spacer()
-                    MemoryCapsuleButton(title: localized("Save"), icon: nil, fill: .userBubble, ink: .background) {
+                    MemoryCapsuleButton(title: localized("Save", table: "Shared"), icon: nil, fill: .userBubble, ink: .background) {
                         Task { await session.save() }
                     }
                     .keyboardShortcut(.defaultAction)
@@ -201,7 +201,7 @@ private struct MemoryDocumentNotice: View {
     private var reload: MaxStateAction {
         MaxStateAction(
             title: session.conflict && session.editing
-                ? localized("Discard draft and reload") : localized("Reload"),
+                ? localized("Discard draft and reload", table: "Memory") : localized("Reload", table: "Memory"),
             isRunning: session.working
         ) {
             Task { await session.load() }
@@ -230,9 +230,9 @@ private struct MemoryCloseButton: View {
             }
             .buttonStyle(MaxPressedOpacityStyle())
             .keyboardShortcut(.cancelAction)
-            .accessibilityLabel(Text(localized("Close")))
+            .accessibilityLabel(Text(localized("Close", table: "Shared")))
         #else
-            MemoryCapsuleButton(title: localized("Done"), icon: nil, fill: .surfaceMuted, ink: .textPrimary, action: action)
+            MemoryCapsuleButton(title: localized("Done", table: "Shared"), icon: nil, fill: .surfaceMuted, ink: .textPrimary, action: action)
                 .keyboardShortcut(.cancelAction)
         #endif
     }
@@ -286,7 +286,7 @@ private struct MemoryMarkdown: View {
         ScrollView {
             Group {
                 if content.isEmpty {
-                    MaxTheme.text(localized("This file is empty."), style: .body, color: .textSecondary)
+                    MaxTheme.text(localized("This file is empty.", table: "Memory"), style: .body, color: .textSecondary)
                 } else {
                     MarkdownBlocksView(
                         content: content,

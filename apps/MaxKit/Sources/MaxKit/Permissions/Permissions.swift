@@ -37,10 +37,10 @@ public enum PermissionState: OpenEnum {
 
     public var label: String {
         switch self {
-        case .granted: return String(localized: "Granted", bundle: .module)
-        case .denied: return String(localized: "Not granted", bundle: .module)
-        case .notAsked: return String(localized: "Not asked", bundle: .module)
-        case .unknown: return String(localized: "Unknown", bundle: .module)
+        case .granted: return String(localized: "Granted", table: "Permissions", bundle: .module)
+        case .denied: return String(localized: "Not granted", table: "Permissions", bundle: .module)
+        case .notAsked: return String(localized: "Not asked", table: "Permissions", bundle: .module)
+        case .unknown: return String(localized: "Unknown", table: "Shared", bundle: .module)
         }
     }
 }
@@ -59,25 +59,55 @@ public struct Permissions: Decodable, Equatable, Sendable {
     public let accessibility: PermissionState
     public let screenRecording: PermissionState
     public let automation: [Automation]
+    /// Calendar and Reminders (task 440). `nil` from an engine that
+    /// predates reporting them, so no row shows for them then.
+    public let calendar: PermissionState?
+    public let reminders: PermissionState?
     /// Full Disk Access, which lets Max read Messages (task 611). `nil`
     /// from an engine that predates it, so no row shows for it then.
     public let fullDiskAccess: PermissionState?
 
     public init(
         accessibility: PermissionState, screenRecording: PermissionState,
-        automation: [Automation], fullDiskAccess: PermissionState? = nil
+        automation: [Automation], fullDiskAccess: PermissionState? = nil,
+        calendar: PermissionState? = nil, reminders: PermissionState? = nil
     ) {
         self.accessibility = accessibility
         self.screenRecording = screenRecording
         self.automation = automation
         self.fullDiskAccess = fullDiskAccess
+        self.calendar = calendar
+        self.reminders = reminders
     }
 
     enum CodingKeys: String, CodingKey {
-        case accessibility, automation
+        case accessibility, automation, calendar, reminders
         case screenRecording = "screen_recording"
         case fullDiskAccess = "full_disk_access"
     }
+}
+
+/// A grant Mac setup can ask for (task 440): the two EventKit grants.
+/// The raw value is the wire name `POST /v1/permissions/request` takes.
+public enum PermissionRequestKind: String, Sendable {
+    case calendar
+    case reminders
+
+    /// The kind a setup row asks for, or nil for a grant macOS cannot
+    /// prompt for from setup.
+    public init?(pane: PermissionPane) {
+        switch pane {
+        case .calendar: self = .calendar
+        case .reminders: self = .reminders
+        case .accessibility, .screenRecording, .automation, .fullDiskAccess:
+            return nil
+        }
+    }
+}
+
+/// The body of `POST /v1/permissions/request`.
+struct PermissionRequestBody: Encodable {
+    var kind: String
 }
 
 public enum PermissionPane: String, Hashable, Sendable {
@@ -85,16 +115,20 @@ public enum PermissionPane: String, Hashable, Sendable {
     case screenRecording = "Screen & System Audio Recording"
     case automation = "Automation"
     case fullDiskAccess = "Full Disk Access"
+    case calendar = "Calendars"
+    case reminders = "Reminders"
 
     /// The pane as the owner reads it, from the MaxKit catalog.
     /// The raw value stays English: it is the pane's identity.
     public var label: String {
         switch self {
-        case .accessibility: return String(localized: "Accessibility", bundle: .module)
+        case .accessibility: return String(localized: "Accessibility", table: "Permissions", bundle: .module)
         case .screenRecording:
-            return String(localized: "Screen & System Audio Recording", bundle: .module)
-        case .automation: return String(localized: "Automation", bundle: .module)
-        case .fullDiskAccess: return String(localized: "Full Disk Access", bundle: .module)
+            return String(localized: "Screen & System Audio Recording", table: "Permissions", bundle: .module)
+        case .automation: return String(localized: "Automation", table: "Permissions", bundle: .module)
+        case .fullDiskAccess: return String(localized: "Full Disk Access", table: "Permissions", bundle: .module)
+        case .calendar: return String(localized: "Calendars", table: "Permissions", bundle: .module)
+        case .reminders: return String(localized: "Reminders", table: "Permissions", bundle: .module)
         }
     }
 
@@ -106,6 +140,8 @@ public enum PermissionPane: String, Hashable, Sendable {
         case .screenRecording: target = "Privacy_ScreenCapture"
         case .automation: target = "Privacy_Automation"
         case .fullDiskAccess: target = "Privacy_AllFiles"
+        case .calendar: target = "Privacy_Calendars"
+        case .reminders: target = "Privacy_Reminders"
         }
         return URL(string: "x-apple.systempreferences:com.apple.preference.security?\(target)")
     }
@@ -119,8 +155,8 @@ public struct PermissionRow: Identifiable, Equatable, Sendable {
 }
 
 /// The grant rows in order: Accessibility, Screen Recording, Full Disk
-/// Access when the engine reports it, then one Automation row per app the
-/// engine reports.
+/// Access, Calendar and Reminders when the engine reports them, then one
+/// Automation row per app the engine reports.
 ///
 /// `appNames` maps a bundle ID to the app's name on this Mac (the Mac
 /// resolves it with `installedAppNames(bundleIDs:)`; the phone, which
@@ -131,21 +167,22 @@ public func permissionRows(
 ) -> [PermissionRow] {
     [
         PermissionRow(
-            id: "accessibility", title: String(localized: "Accessibility", bundle: .module),
+            id: "accessibility", title: String(localized: "Accessibility", table: "Permissions", bundle: .module),
             status: permissions.accessibility, pane: .accessibility
         ),
         PermissionRow(
-            id: "screen-recording", title: String(localized: "Screen Recording", bundle: .module),
+            id: "screen-recording", title: String(localized: "Screen Recording", table: "Permissions", bundle: .module),
             status: permissions.screenRecording, pane: .screenRecording
         ),
-    ] + fullDiskAccessRows(permissions) + permissions.automation.map { item in
-        let name = appNames[item.bundleID] ?? item.bundleID
-        return PermissionRow(
-            id: "automation:\(item.bundleID)",
-            title: String(localized: "Automation: \(name)", bundle: .module),
-            status: item.status, pane: .automation
-        )
-    }
+    ] + fullDiskAccessRows(permissions) + eventRows(permissions)
+        + permissions.automation.map { item in
+            let name = appNames[item.bundleID] ?? item.bundleID
+            return PermissionRow(
+                id: "automation:\(item.bundleID)",
+                title: String(localized: "Automation: \(name)", table: "Permissions", bundle: .module),
+                status: item.status, pane: .automation
+            )
+        }
 }
 
 /// The Full Disk Access row, or none from an engine that does not report it.
@@ -153,10 +190,29 @@ private func fullDiskAccessRows(_ permissions: Permissions) -> [PermissionRow] {
     guard let status = permissions.fullDiskAccess else { return [] }
     return [
         PermissionRow(
-            id: "full-disk-access", title: String(localized: "Full Disk Access", bundle: .module),
+            id: "full-disk-access", title: String(localized: "Full Disk Access", table: "Permissions", bundle: .module),
             status: status, pane: .fullDiskAccess
         ),
     ]
+}
+
+/// The Calendar and Reminders rows, or none from an engine that does
+/// not report them (task 440).
+private func eventRows(_ permissions: Permissions) -> [PermissionRow] {
+    [
+        permissions.calendar.map {
+            PermissionRow(
+                id: "calendar", title: String(localized: "Calendar", table: "Permissions", bundle: .module),
+                status: $0, pane: .calendar
+            )
+        },
+        permissions.reminders.map {
+            PermissionRow(
+                id: "reminders", title: String(localized: "Reminders", table: "Permissions", bundle: .module),
+                status: $0, pane: .reminders
+            )
+        },
+    ].compactMap { $0 }
 }
 
 /// What one grant lets Max do: the line under the grant's title in
@@ -164,13 +220,17 @@ private func fullDiskAccessRows(_ permissions: Permissions) -> [PermissionRow] {
 public func permissionDetail(for pane: PermissionPane) -> String {
     switch pane {
     case .accessibility:
-        return String(localized: "Lets Max read and control other apps.", bundle: .module)
+        return String(localized: "Lets Max read and control other apps.", table: "Permissions", bundle: .module)
     case .screenRecording:
-        return String(localized: "Lets Max see the screen for desktop work.", bundle: .module)
+        return String(localized: "Lets Max see the screen for desktop work.", table: "Permissions", bundle: .module)
     case .automation:
-        return String(localized: "Lets Max script this app.", bundle: .module)
+        return String(localized: "Lets Max script this app.", table: "Permissions", bundle: .module)
     case .fullDiskAccess:
-        return String(localized: "Lets Max read your Messages.", bundle: .module)
+        return String(localized: "Lets Max read your Messages.", table: "Permissions", bundle: .module)
+    case .calendar:
+        return String(localized: "Lets Max read your calendar.", table: "Permissions", bundle: .module)
+    case .reminders:
+        return String(localized: "Lets Max read your reminders.", table: "Permissions", bundle: .module)
     }
 }
 
@@ -189,8 +249,9 @@ public struct PermissionStatusPresentation: Equatable, Sendable {
 
 /// The status of one grant, the same in Settings on both devices and in
 /// the welcome window: a green dot when granted, a red dot when refused,
-/// no dot while macOS has not asked yet. Only Automation can be unasked:
-/// macOS asks the first time Max scripts that app. Full Disk Access is
+/// no dot while macOS has not asked yet. Automation, Calendar and
+/// Reminders can be unasked: macOS asks on first use, or from the Mac
+/// onboarding row for Calendar and Reminders. Full Disk Access is
 /// never asked for; the owner turns it on in System Settings.
 public func permissionStatusPresentation(
     for state: PermissionState
@@ -198,19 +259,19 @@ public func permissionStatusPresentation(
     switch state {
     case .granted:
         return PermissionStatusPresentation(
-            text: String(localized: "Granted", bundle: .module), dot: .statusGreen
+            text: String(localized: "Granted", table: "Permissions", bundle: .module), dot: .statusGreen
         )
     case .denied:
         return PermissionStatusPresentation(
-            text: String(localized: "Not granted", bundle: .module), dot: .destructive
+            text: String(localized: "Not granted", table: "Permissions", bundle: .module), dot: .destructive
         )
     case .notAsked:
         return PermissionStatusPresentation(
-            text: String(localized: "Not asked", bundle: .module), dot: nil
+            text: String(localized: "Not asked", table: "Permissions", bundle: .module), dot: nil
         )
     case .unknown:
         return PermissionStatusPresentation(
-            text: String(localized: "Unknown", bundle: .module), dot: nil
+            text: String(localized: "Unknown", table: "Shared", bundle: .module), dot: nil
         )
     }
 }

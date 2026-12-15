@@ -18,9 +18,12 @@ from maxd.run_error_detail import STOPPED_MESSAGE
 
 #: Error codes that mean the run was cut off, not refused: a restart or a
 #: failed start (``interrupted``), a provider failure or crash
-#: (``transient``), the watchdog (``timed_out``). Quota, auth, desktop
+#: (``transient``), the watchdog (``timed_out``), an owner hold past its
+#: ceiling (``owner_hold_expired``, task 597). Quota, auth, desktop
 #: readiness and the like would only repeat their refusal on a resume.
-CUT_OFF_CODES: frozenset[str] = frozenset({"interrupted", "transient", "timed_out"})
+CUT_OFF_CODES: frozenset[str] = frozenset(
+    {"interrupted", "transient", "timed_out", "owner_hold_expired"}
+)
 
 _ARGUMENT_LIMIT = 300
 _PARTIAL_LIMIT = 500

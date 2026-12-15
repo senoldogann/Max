@@ -1,7 +1,7 @@
 import MaxKit
 import SwiftUI
 
-/// The inspector's Identity, Soul and Memory panel: the three image cards, the shared MaxKit
+/// The inspector's Identity, Soul and Memory panel: the three compact cards, the shared MaxKit
 /// `MemoryCardView` the iPhone profile shows for Soul and Memory, stacked in the narrow column.
 /// A card opens the shared editor in a sheet on the same session, so a save updates the card
 /// behind it. A load that fails dims the cards and offers a retry under them, as the iPhone
@@ -35,7 +35,7 @@ struct MemoryInspector: View {
                 .opacity(loadFailed ? 0.5 : 1)
                 if loadFailed {
                     MaxStateView(
-                        icon: .alert, title: localized("Couldn’t load Soul and Memory"),
+                        icon: .alert, title: localized("Couldn’t load Soul and Memory", table: "Shared"),
                         failure: failureText, action: retry
                     )
                 }
@@ -63,6 +63,7 @@ struct MemoryInspector: View {
         }
         .sheet(item: $viewing) { session in
             MemoryDocumentSheet(session: session)
+                .accessibilityIdentifier("memory-viewer-\(session.file.rawValue)")
         }
     }
 
@@ -131,7 +132,7 @@ struct MemoryInspector: View {
 
     private var retry: MaxStateAction {
         MaxStateAction(
-            title: localized("Try again"),
+            title: localized("Try again", table: "Shared"),
             isRunning: identity.working || soul.working || memory.working
         ) {
             Task { await loadAll() }

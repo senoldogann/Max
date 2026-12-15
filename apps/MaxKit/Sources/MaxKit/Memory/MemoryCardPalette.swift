@@ -85,7 +85,7 @@ public func memoryCardSubtitle(for file: MemoryDocumentFile, locale: Locale) -> 
     case .memory: key = "What Max knows"
     case .unknown: key = "Memory file"
     }
-    return String(localized: LocalizedStringResource(key, locale: locale, bundle: .module))
+    return String(localized: LocalizedStringResource(key, table: "Memory", locale: locale, bundle: .module))
 }
 
 /// What VoiceOver reads for a card: the title, then the document's first line

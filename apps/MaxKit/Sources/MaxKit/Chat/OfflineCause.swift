@@ -88,33 +88,33 @@ func lastSeenAgoText(_ date: Date, now: Date, locale: Locale) -> String {
     let seconds = now.timeIntervalSince(date)
     if seconds < 60 {
         return String(
-            localized: LocalizedStringResource("just now", locale: locale, bundle: .module)
+            localized: LocalizedStringResource("just now", table: "Shared", locale: locale, bundle: .module)
         )
     }
     if seconds < 3600 {
         return String(
             localized: LocalizedStringResource(
-                "\(Int(seconds / 60)) min ago", locale: locale, bundle: .module
+                "\(Int(seconds / 60)) min ago", table: "Shared", locale: locale, bundle: .module
             )
         )
     }
     if seconds < 86_400 {
         return String(
             localized: LocalizedStringResource(
-                "\(Int(seconds / 3600)) hours ago", locale: locale, bundle: .module
+                "\(Int(seconds / 3600)) hours ago", table: "Chat", locale: locale, bundle: .module
             )
         )
     }
     if seconds < 7 * 86_400 {
         return String(
             localized: LocalizedStringResource(
-                "\(Int(seconds / 86_400)) days ago", locale: locale, bundle: .module
+                "\(Int(seconds / 86_400)) days ago", table: "Chat", locale: locale, bundle: .module
             )
         )
     }
     return String(
         localized: LocalizedStringResource(
-            "\(Int(seconds / (7 * 86_400))) weeks ago", locale: locale, bundle: .module
+            "\(Int(seconds / (7 * 86_400))) weeks ago", table: "Chat", locale: locale, bundle: .module
         )
     )
 }
@@ -127,35 +127,35 @@ func offlineCauseSentence(cause: OfflineCause, now: Date, locale: Locale) -> Str
     case .phoneOffline:
         return String(
             localized: LocalizedStringResource(
-                "This iPhone is offline. Connect it to the internet, then try again.",
+                "This iPhone is offline. Connect it to the internet, then try again.", table: "Chat",
                 locale: locale, bundle: .module
             )
         )
     case .tailscaleOff:
         return String(
             localized: LocalizedStringResource(
-                "Tailscale is off on this iPhone. Turn it on, then try again.",
+                "Tailscale is off on this iPhone. Turn it on, then try again.", table: "Chat",
                 locale: locale, bundle: .module
             )
         )
     case .macAsleep(let lastSeenAt):
         return String(
             localized: LocalizedStringResource(
-                "It was last seen \(lastSeenAgoText(lastSeenAt, now: now, locale: locale)) and has gone quiet, so your Mac is probably asleep. Wake it, then try again.",
+                "It was last seen \(lastSeenAgoText(lastSeenAt, now: now, locale: locale)) and has gone quiet, so your Mac is probably asleep. Wake it, then try again.", table: "Chat",
                 locale: locale, bundle: .module
             )
         )
     case .macOffTheNetwork(let lastSeenAt):
         return String(
             localized: LocalizedStringResource(
-                "It was last seen \(lastSeenAgoText(lastSeenAt, now: now, locale: locale)), so the Mac is off or off the network, or Max is not running. Check the Mac, then try again.",
+                "It was last seen \(lastSeenAgoText(lastSeenAt, now: now, locale: locale)), so the Mac is off or off the network, or Max is not running. Check the Mac, then try again.", table: "Chat",
                 locale: locale, bundle: .module
             )
         )
     case .neverReached:
         return String(
             localized: LocalizedStringResource(
-                "This iPhone hasn’t reached it yet. Check that the Mac is awake, running Max, and on Tailscale, then try again.",
+                "This iPhone hasn’t reached it yet. Check that the Mac is awake, running Max, and on Tailscale, then try again.", table: "Chat",
                 locale: locale, bundle: .module
             )
         )

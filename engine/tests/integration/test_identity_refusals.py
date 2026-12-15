@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.memory import IDENTITY_MAX_BYTES
 from maxd.store.policy import CategoryId
 from support.standing_memory_fixture import StandingMemoryFixture
@@ -27,7 +27,9 @@ def test_a_scheduled_run_cannot_write_identity(tmp_path: Path) -> None:
     async def scenario() -> None:
         fixture = StandingMemoryFixture(tmp_path)
         before = fixture.identity_text()
-        run = RunContext("scheduled-run", "full_auto", "schedule-1", "fixture-chat")
+        run = RunContext(
+            "scheduled-run", "full_auto", "schedule-1", "fixture-chat", ConversationTaint(False)
+        )
         result = await fixture.tools.call(
             run, "memory_write", fixture.identity_write(_renamed(fixture))
         )

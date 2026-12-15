@@ -76,7 +76,7 @@ public final class MemoryDocumentSession: Identifiable {
                 guard info.identityFile == true else {
                     unsupported = true
                     issue = String(
-                        localized: "Update Max on your Mac to edit Identity.", bundle: .module
+                        localized: "Update Max on your Mac to edit Identity.", table: "Memory", bundle: .module
                     )
                     return
                 }
@@ -92,7 +92,7 @@ public final class MemoryDocumentSession: Identifiable {
         } catch {
             if !Task.isCancelled, editing == editingAtStart, draft == draftAtStart {
                 issue = conflict && editing
-                    ? String(localized: "Couldn’t load the new version. Your draft is still here.", bundle: .module)
+                    ? String(localized: "Couldn’t load the new version. Your draft is still here.", table: "Memory", bundle: .module)
                     : ownerFacingErrorText(for: error)
             }
         }

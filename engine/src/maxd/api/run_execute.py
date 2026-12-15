@@ -2,14 +2,17 @@
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from maxd.agent.local_time import LocalTimeUnavailable
-from maxd.agent.run_context import RunContext
+from maxd.agent.progress import SILENCE_LIMIT_SECONDS as SILENCE_LIMIT_SECONDS
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
+from maxd.api.go_run import GoTools
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.run_go_plan import tool_lease, valid_go_plan
 from maxd.api.run_step_sink import step_sink
@@ -22,6 +25,7 @@ from maxd.api.run_stream import persist_event as persist_event
 from maxd.api.text_job import TextJobInvalid
 from maxd.approvals.broker import ApprovalBroker
 from maxd.ideas.store import IdeaStoreError
+from maxd.live.handoff import OwnerControl
 from maxd.providers.base import Done, Error, Provider, ProviderPrompt, ToolCall
 from maxd.providers.opencode_go import OpenCodeGo
 from maxd.rich_items import stored_reply
@@ -30,6 +34,7 @@ from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
 from maxd.store.goals import ScheduleStore
 
 if TYPE_CHECKING:
@@ -113,13 +118,81 @@ def record_schedule_outcome(
         return None
 
 
+async def _start_context(
+    settings: Settings,
+    record: Run,
+    failure: StartFailure | None,
+    schedule_goal: str | None,
+) -> tuple[RunContext, StartFailure | None]:
+    """The run's context, its taint read from the conversation (task 319).
+    An unreadable flag fails closed as a start failure, so the run still
+    finalizes and a scheduled run still feeds its failure streak and
+    pushes; the latch is set, though no provider runs on it."""
+    conversation_id = record.require_conversation_id()
+    try:
+        store = ConversationTaintStore(settings.database_path)
+        tainted = await asyncio.to_thread(store.is_tainted, conversation_id)
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            conversation_id,
+            ConversationTaint(tainted),
+            schedule_goal=schedule_goal,
+        )
+        return run, failure
+    except (sqlite3.Error, OSError, ConversationMissingError) as error:
+        logger.error(
+            "run_taint_unreadable",
+            extra={"run_id": record.id, "error": type(error).__name__},
+        )
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            conversation_id,
+            ConversationTaint(True),
+            schedule_goal=schedule_goal,
+        )
+        return run, StartFailure("maxd could not start this run", False)
+
+
 #: The whole Go run, tool rounds included, ends within this many seconds.
 GO_TOTAL_SECONDS = 15 * 60
+
+
+async def _pause_go_deadline(control: OwnerControl, run_id: str, deadline: asyncio.Timeout) -> None:
+    """Keep the Go deadline from firing while the owner holds the run.
+
+    The watchdog pauses during a hold and its ceiling ends a forgotten
+    one (task 597); the Go run's own 15-minute limit must pause the same
+    way, or a held Go run dies as ``timed_out`` mid-wait. On take-over
+    the deadline moves past the hold ceiling (the watchdog ends the run
+    first); on hand-back it resumes with the time it had left.
+    """
+    loop = asyncio.get_running_loop()
+    remaining: float | None = None
+    while True:
+        generation = control.generation
+        state = control.get(run_id)
+        if control.closed or state.ended:
+            return
+        if state.owners:
+            if remaining is None:
+                when = deadline.when()
+                remaining = max(0.0, when - loop.time()) if when is not None else 0.0
+                held_since = state.held_since if state.held_since is not None else loop.time()
+                deadline.reschedule(held_since + 3600 + 60)
+        elif remaining is not None:
+            deadline.reschedule(loop.time() + remaining)
+            remaining = None
+        await control.wait_change(generation, loop.time() + 3600, run_id)
 
 
 async def _stream_with_lease(
     settings: Settings,
     provider: Provider,
+    broker: ApprovalBroker,
     run: RunContext,
     plan: RunPlan,
     prompt: ProviderPrompt,
@@ -136,8 +209,13 @@ async def _stream_with_lease(
     go = isinstance(provider, OpenCodeGo)
     deadline = asyncio.timeout(GO_TOTAL_SECONDS if go else None)
     attempt: ScheduleAttempt | None = None
+    pauser: asyncio.Task[None] | None = None
     try:
         async with deadline:
+            if go and isinstance(plan.access, GoTools):
+                pauser = asyncio.create_task(
+                    _pause_go_deadline(plan.access.control, run.run_id, deadline)
+                )
             with tool_lease(plan.access, run) as connection:
                 if scheduled is not None and plan.due is not None:
                     attempt = await scheduled.before(run, plan.due)
@@ -148,7 +226,15 @@ async def _stream_with_lease(
                             ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
                         )
                 outcome = await stream_run(
-                    settings, provider, run, plan, connection, prompt, attempt
+                    settings,
+                    provider,
+                    run,
+                    plan,
+                    connection,
+                    prompt,
+                    attempt,
+                    approval_waiting=lambda: broker.waiting(run.run_id),
+                    silence_limit=SILENCE_LIMIT_SECONDS,
                 )
                 return outcome, attempt
     except TimeoutError:
@@ -156,6 +242,9 @@ async def _stream_with_lease(
             raise
         outcome = RunOutcome(Error("timed_out", "OpenCode Go reached Max's 15-minute run limit."))
         return outcome, attempt
+    finally:
+        if pauser is not None:
+            pauser.cancel()
 
 
 async def _run_outcome(
@@ -181,7 +270,7 @@ async def _run_outcome(
         return RunOutcome(Error("unavailable", "This run cannot use OpenCode Go.")), None
     try:
         prompt = plan.prompt()
-        return await _stream_with_lease(settings, provider, run, plan, prompt, scheduled)
+        return await _stream_with_lease(settings, provider, broker, run, plan, prompt, scheduled)
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
         return RunOutcome(Error("malformed", str(error)), ""), None
@@ -216,17 +305,19 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
+    stop_sink: Callable[[str], None] | None = None,
 ) -> None:
-    run = RunContext(
-        record.id,
-        record.approval_mode,
-        record.schedule_id,
-        conversation_id=record.conversation_id,
-        schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
+    run, failure = await _start_context(
+        settings,
+        record,
+        failure,
+        plan.due.schedule.prompt if plan.due is not None else None,
     )
     run.activity.step_sink = run.activity.refusal_sink = step_sink(
         settings.database_path, record.id
     )
+    # Before any tool can run, so the first stop ends the run at once (task 370).
+    run.activity.stop_sink = stop_sink
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
     outcome, attempt = await _run_outcome(
         settings, provider, broker, secret_broker, record, run, plan, failure
