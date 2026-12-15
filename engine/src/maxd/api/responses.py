@@ -19,6 +19,7 @@ from maxd.api.reply_out import ReplyToOut
 from maxd.attachments.records import AttachmentKind
 from maxd.engine_message_copy import EngineMessageKind
 from maxd.json_types import JsonObject
+from maxd.live.help import HelpKind, HelpStatus
 from maxd.providers.base import ErrorCode
 from maxd.response_model import ResponseModel
 from maxd.rich_items import MessageItem, SkillProposalCard
@@ -369,6 +370,21 @@ class SecretResolvedEvent(ResponseModel):
     entry_ref: str | None = None
 
 
+class HelpRequestedEvent(BaseModel):
+    """The run paused at a step only the owner may pass (task 249).
+    The kind only: no page text rides in this event."""
+
+    type: Literal["help_requested"]
+    request_id: str
+    kind: HelpKind
+
+
+class HelpResolvedEvent(BaseModel):
+    type: Literal["help_resolved"]
+    request_id: str
+    status: HelpStatus
+
+
 class StartedEvent(BaseModel):
     type: Literal["started"]
 
@@ -386,6 +402,8 @@ RunEventOut = Annotated[
     | StepRefusedEvent
     | SecretRequestedEvent
     | SecretResolvedEvent
+    | HelpRequestedEvent
+    | HelpResolvedEvent
     | StartedEvent,
     Field(discriminator="type"),
 ]
