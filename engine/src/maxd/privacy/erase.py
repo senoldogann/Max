@@ -80,8 +80,8 @@ KEPT_TABLES: dict[str, str] = {
     "permission_policy": "reset to Inherit in place, so its revision only grows",
     "scheduler_state": "the scheduler-wide hold, configuration and no owner text",
     "attachment_admissions": "upload rate-limit counters, no owner text",
-    "keyed_migrations": "the ledger of applied schema migrations: ids and times, no owner text, "
-    "and erasing it would rerun them on the next start",
+    "keyed_migrations": "the applied keyed migration ids, no owner text; erasing them "
+    "would run every keyed migration again",
     "vault_entries": "rows and Keychain items join the erase together, since deleting rows "
     "alone would orphan the passwords; reads begun before an erase are refused by generation",
 }

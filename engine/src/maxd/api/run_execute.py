@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,7 +10,7 @@ from typing import TYPE_CHECKING
 
 from maxd.agent.local_time import LocalTimeUnavailable
 from maxd.agent.progress import SILENCE_LIMIT_SECONDS as SILENCE_LIMIT_SECONDS
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.run_go_plan import tool_lease, valid_go_plan
@@ -31,6 +32,7 @@ from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
 from maxd.store.goals import ScheduleStore
 
 if TYPE_CHECKING:
@@ -112,6 +114,45 @@ def record_schedule_outcome(
             exc_info=True,
         )
         return None
+
+
+async def _start_context(
+    settings: Settings,
+    record: Run,
+    failure: StartFailure | None,
+    schedule_goal: str | None,
+) -> tuple[RunContext, StartFailure | None]:
+    """The run's context, its taint read from the conversation (task 319).
+    An unreadable flag fails closed as a start failure, so the run still
+    finalizes and a scheduled run still feeds its failure streak and
+    pushes; the latch is set, though no provider runs on it."""
+    conversation_id = record.require_conversation_id()
+    try:
+        store = ConversationTaintStore(settings.database_path)
+        tainted = await asyncio.to_thread(store.is_tainted, conversation_id)
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            conversation_id,
+            ConversationTaint(tainted),
+            schedule_goal=schedule_goal,
+        )
+        return run, failure
+    except (sqlite3.Error, OSError, ConversationMissingError) as error:
+        logger.error(
+            "run_taint_unreadable",
+            extra={"run_id": record.id, "error": type(error).__name__},
+        )
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            conversation_id,
+            ConversationTaint(True),
+            schedule_goal=schedule_goal,
+        )
+        return run, StartFailure("maxd could not start this run", False)
 
 
 #: The whole Go run, tool rounds included, ends within this many seconds.
@@ -227,16 +268,11 @@ async def execute_run(
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
 ) -> None:
-    if record.conversation_id is None:
-        # Only a reflection run has no conversation, and it never
-        # executes through the provider path.
-        raise ValueError("a provider run has no conversation")
-    run = RunContext(
-        record.id,
-        record.approval_mode,
-        record.schedule_id,
-        conversation_id=record.conversation_id,
-        schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
+    run, failure = await _start_context(
+        settings,
+        record,
+        failure,
+        plan.due.schedule.prompt if plan.due is not None else None,
     )
     run.activity.step_sink = run.activity.refusal_sink = step_sink(
         settings.database_path, record.id

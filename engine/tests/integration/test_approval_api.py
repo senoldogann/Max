@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import ToolTarget
@@ -420,7 +420,13 @@ def test_soul_approval_expires_as_a_permit_when_the_run_token_is_revoked(tmp_pat
             MessageRun(conversation.id, "fixture", "claude-subscription", "full_auto", None),
         )
         assert record is not None
-        run = RunContext(record.id, record.approval_mode, None, record.require_conversation_id())
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            None,
+            record.require_conversation_id(),
+            ConversationTaint(False),
+        )
         store = ApprovalStore(settings.database_path)
         tokens = RunTokens()
         token = tokens.mint(run)

@@ -319,6 +319,41 @@ class RunActivity:
             return self._turn_ended
 
 
+class ConversationTaint:
+    """Whether untrusted text has entered the run's conversation.
+
+    A latch: it starts from the stored flag when the run starts and only
+    ever sets (``maxd.agent.taint``). The gate and the tools read it on
+    every call; the store keeps the flag for later runs and restarts.
+    """
+
+    def __init__(self, tainted: bool) -> None:
+        self._tainted = tainted
+        # A run that starts tainted read the flag from the store, so the
+        # stored flag is already known set and marking writes nothing.
+        self._stored = tainted
+        self._lock = Lock()
+
+    def mark(self) -> None:
+        with self._lock:
+            self._tainted = True
+
+    def is_set(self) -> bool:
+        with self._lock:
+            return self._tainted
+
+    def is_stored(self) -> bool:
+        """Whether the latch knows the store already carries the flag."""
+        with self._lock:
+            return self._stored
+
+    def mark_stored(self) -> None:
+        """Record that the store now carries the flag (which also sets it)."""
+        with self._lock:
+            self._tainted = True
+            self._stored = True
+
+
 @dataclass(frozen=True, slots=True)
 class RunContext:
     run_id: str
@@ -327,6 +362,9 @@ class RunContext:
     #: The chat the run runs in, so schedule_create knows its calling
     #: chat and can home a one-off there (task 566).
     conversation_id: str
+    #: The conversation's taint, shared by every tool call of the run. It is
+    #: state, not identity, so two contexts for the same run compare equal.
+    taint: ConversationTaint = field(compare=False)
     #: The run's ledger (cards presented, calls in flight, watchdog history).
     #: It is state, not identity, so two contexts for the same run compare
     #: equal.

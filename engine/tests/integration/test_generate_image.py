@@ -16,7 +16,7 @@ from typing import ClassVar, cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.generate_image import GenerateImage
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.attachments.image import image_size
@@ -141,7 +141,9 @@ def _chat(tmp_path: Path) -> tuple[Path, Run]:
 
 
 def _draw(tool: GenerateImage, run: Run, arguments: JsonObject) -> ToolResult:
-    context = RunContext(run.id, "full_auto", None, run.require_conversation_id())
+    context = RunContext(
+        run.id, "full_auto", None, run.require_conversation_id(), ConversationTaint(False)
+    )
     return asyncio.run(tool.draw(context, arguments))
 
 
