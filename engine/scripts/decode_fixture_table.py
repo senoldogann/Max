@@ -291,6 +291,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
