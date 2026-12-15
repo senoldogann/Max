@@ -77,3 +77,60 @@ func linkAttachmentTempFile(source: URL, name: String, kind: AttachmentKind) thr
 func removeAttachmentTempFile(_ url: URL) {
     try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
 }
+
+/// The running total against one byte cap (task 646): the picker
+/// copy, the export output and the download each feed it as bytes
+/// arrive and stop the moment it reports the cap passed, instead of
+/// copying, exporting or downloading the whole source and checking
+/// its size after. Exactly at the cap is within it; one byte past
+/// is not, and once passed it stays passed.
+struct ByteCapState: Equatable, Sendable {
+    let limit: Int
+    private(set) var total = 0
+    private(set) var exceeded = false
+
+    /// Counts `count` more bytes; true when the cap is passed.
+    mutating func add(_ count: Int) -> Bool {
+        guard count > 0, !exceeded else { return exceeded }
+        let sum = total.addingReportingOverflow(count)
+        total = sum.overflow ? Int.max : sum.partialValue
+        exceeded = total > limit
+        return exceeded
+    }
+
+    /// Counts an observed running total (a file growing under an
+    /// export, a download's bytes written); true past the cap. A
+    /// smaller observation never lowers the total.
+    mutating func observe(total observed: Int) -> Bool {
+        if observed > total { total = observed }
+        if total > limit { exceeded = true }
+        return exceeded
+    }
+}
+
+/// A copy stopped by its cap, with the cap it passed.
+enum FileCopyCapError: Error, Equatable {
+    case exceeded(limitBytes: Int)
+}
+
+/// Copies `source` to `destination` in chunks under `limitBytes`,
+/// stopping before the chunk that passes the cap is written, so an
+/// oversized source costs the cap's worth of disk and reading, not
+/// its whole size. The partial destination is the caller's to
+/// remove, as with a failed `copyItem`.
+func copyFileWithCap(from source: URL, to destination: URL, limitBytes: Int) throws {
+    let reading = try FileHandle(forReadingFrom: source)
+    defer { try? reading.close() }
+    guard FileManager.default.createFile(atPath: destination.path, contents: nil) else {
+        throw CocoaError(.fileWriteUnknown)
+    }
+    let writing = try FileHandle(forWritingTo: destination)
+    defer { try? writing.close() }
+    var cap = ByteCapState(limit: limitBytes)
+    while let chunk = try reading.read(upToCount: 1024 * 1024), !chunk.isEmpty {
+        if cap.add(chunk.count) {
+            throw FileCopyCapError.exceeded(limitBytes: limitBytes)
+        }
+        try writing.write(contentsOf: chunk)
+    }
+}
