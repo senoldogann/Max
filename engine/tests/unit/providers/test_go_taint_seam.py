@@ -1,8 +1,8 @@
 """Task 374: a fetched page reaches a Go run only through the registry's handler seam.
 
-Conversation taint (tasks 319 and 358) is not on main yet. It will mark the
-conversation by wrapping the tool registry's handlers (``ToolRegistry.wrapped``),
-so the Go run must call the handlers of the registry it is given, wrapped
+Conversation taint (task 319) marks the Claude run's conversation by wrapping the
+tool registry's handlers (``ToolRegistry.wrapped``); wrapping the Go registry is
+task 358. So the Go run must call the handlers of the registry it is given, wrapped
 ones included, and must show the model nothing a wrapper withheld.
 """
 
@@ -12,10 +12,11 @@ from unittest import IsolatedAsyncioTestCase
 
 import httpx
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.registry import Handler, JsonObject, ToolResult
 from maxd.agent.tools.web_fetch import WebFetchTools
 from maxd.api import go_run
+from maxd.live.handoff import OwnerControl
 from maxd.net.fetch import Fetched
 from maxd.providers.base import ChatMessage, ProviderPrompt
 from maxd.providers.opencode_go import OpenCodeGo
@@ -75,8 +76,8 @@ class GoTaintSeamTests(IsolatedAsyncioTestCase):
 
         tools = WebFetchTools(FullAutoGate(), _Counting(), _no_pdf)  # pyright: ignore[reportArgumentType]
         access = go_run.GoToolAccess()
-        go = go_run.GoTools(access, tools.registry().wrapped(mark))
-        run = RunContext("seam-run", "full_auto", None, "seam-chat")
+        go = go_run.GoTools(access, tools.registry().wrapped(mark), OwnerControl())
+        run = RunContext("seam-run", "full_auto", None, "seam-chat", ConversationTaint(False))
         prompt = ProviderPrompt([ChatMessage("user", "Read it.")], "Read public pages.")
         async with httpx.AsyncClient(transport=httpx.MockTransport(intercept)) as client:
             provider = OpenCodeGo(

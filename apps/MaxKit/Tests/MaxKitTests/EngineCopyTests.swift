@@ -49,6 +49,7 @@ final class EngineCopyTests: XCTestCase {
             (.interrupted, "Max stopped before this reply finished.", "Max bu yanıtı bitiremeden durdu."),
             (.timedOut, "Timed out: this took too long.", "Zaman aşımı: bu iş çok uzun sürdü."),
             (.tooLate, "Skipped: this scheduled run was more than 7 days late.", "Atlandı: bu zamanlanmış çalışma 7 günden fazla gecikmişti."),
+            (.ownerHoldExpired, "You held control for an hour, so Max ended this run. Resume to continue.", "Kontrolü bir saat sende tuttun, Max bu çalışmayı bitirdi. Devam etmek için sürdür."),
             (
                 .noProgress, "Stopped: Max kept repeating the same step without getting further.",
                 "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."

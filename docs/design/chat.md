@@ -26,7 +26,9 @@ Part of [Max design language](../design.md).
   for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt on the background, no bubble, as
   tall as a one-line reply. The first row never touches the top chrome: on the Mac a clear top bar the
   floating pills' height reserves the inset and lets the soft edge fade draw under them; the iPhone's
-  chrome bar does the same. A
+  chrome bar does the same. A tool call clears provisional reply text, not the live view or a card asking
+  the owner. The reply shows the final answer; when the model ends without one, the app reloads the
+  engine's stored fallback. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where
@@ -78,3 +80,12 @@ Part of [Max design language](../design.md).
   dropped, and remembers the place per device. One tap shows a `maximize-2` button, a double tap opens the viewer,
   and the `chevron-down` button folds it to a 44 pt "Live" pill that drags the same way and expands on tap. It hides
   when the run ends, and Reduce Motion stills its animations.
+- **Attachments:** the composer's `plus` opens the attach menu and picked files wait as chips above the field
+  (`docs/composer-attachments.md`); a stored image draws once, as the picture above, and a photo just sent
+  shows at the image-card radius (160 pt on iOS, up to 240 pt wide on the Mac) until the chat syncs; a video
+  shows as a placeholder at that size — its cached poster when
+  it has one, else glyph, name and size — with a play circle and a `pictureControl` expand circle, and
+  a file as a glyph, name and size row; appearing downloads nothing, the tap downloads the video and
+  plays it inline; tapping the just-sent photo opens the full-screen viewer — black, pinch to zoom,
+  `pictureControl` close circle, `pictureBarScrim`
+  bar with Save and Share — and expanding the video opens the same black player with Share.

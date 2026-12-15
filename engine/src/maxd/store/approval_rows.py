@@ -17,8 +17,8 @@ from maxd.approvals.types import (
     categories_of,
 )
 from maxd.json_types import JsonObject
+from maxd.store.conversation_rows import LEGACY_SCHEDULED_TITLE
 from maxd.store.conversation_text import display_title
-from maxd.store.conversations import LEGACY_SCHEDULED_TITLE
 
 COLUMNS = (
     "id, run_id, tool, category, categories_json, summary, status,"
@@ -66,6 +66,15 @@ def presentation_for(tool: str, category: ApprovalCategory, target_json: str):
         target = {}
     stored = cast(JsonObject, target) if isinstance(target, dict) else {}
     return presentation_from_stored(tool, category, stored)
+
+
+def stored_scope_offered(target_json: str) -> bool:
+    """Whether the card offered a run grant (task 392), from its target."""
+    try:
+        target: object = json.loads(target_json)
+    except ValueError:
+        return False
+    return isinstance(target, dict) and cast(JsonObject, target).get("scope_offered") is True
 
 
 def stored_categories(
@@ -131,4 +140,5 @@ def listed_approval(row: ListRow) -> Approval:
         title_args=presentation.title_args,
         icon=presentation.icon,
         details=presentation.details,
+        scope_offered=stored_scope_offered(target_json),
     )

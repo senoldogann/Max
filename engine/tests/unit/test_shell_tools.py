@@ -12,22 +12,26 @@ import sqlite3
 import stat
 from pathlib import Path
 
-from maxd.agent.run_context import RunContext
+import pytest
+
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import GateDecision, ToolTarget
-from maxd.agent.tools.registry import JsonObject
+from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.agent.tools.shell import ShellTools
+from maxd.agent.tools.taint import tainting
 from maxd.approvals.broker import ApprovalBroker
 from maxd.approvals.presentation import approval_presentation
 from maxd.shell.output import OutputWindow
 from maxd.shell.runner import ShellRunner
 from maxd.store import ConversationStore, initialize_database
 from maxd.store.approvals import ApprovalStore
+from maxd.store.conversation_taint import ConversationTaintStore
 from maxd.store.policy import PolicyStore
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 _FAKE_HELPER = """#!/usr/bin/env python3
 import os
@@ -194,7 +198,7 @@ def _real_gate(tmp_path: Path, mode: str) -> tuple[ApprovalGate, ApprovalStore, 
     database = tmp_path / "maxd.sqlite3"
     initialize_database(database)
     tokens = RunTokens()
-    run = RunContext("shell-run", mode, None, "fixture-chat")  # type: ignore[arg-type]
+    run = RunContext("shell-run", mode, None, "fixture-chat", ConversationTaint(False))  # type: ignore[arg-type]
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("shell")
     with sqlite3.connect(database) as connection:
@@ -218,8 +222,8 @@ def _target(kind: str, tainted: bool) -> ToolTarget:
     )
 
 
-def test_a_safe_command_never_asks_in_a_clean_chat(tmp_path: Path) -> None:
-    gate, store, run = _real_gate(tmp_path, "ask_risky")
+def test_a_safe_command_allows_in_a_clean_full_auto_chat(tmp_path: Path) -> None:
+    gate, store, run = _real_gate(tmp_path, "full_auto")
     decision = asyncio.run(gate.check(run, "shell_run", _target("safe", tainted=False)))
     assert decision.allowed
     assert store.list(("pending", "allowed", "denied", "expired"), 10) == []
@@ -229,6 +233,7 @@ def test_a_safe_command_asks_in_a_tainted_chat(tmp_path: Path) -> None:
     # Lead decision on task 321: taint asks about every command, safe
     # ones included, in every mode.
     gate, store, run = _real_gate(tmp_path, "full_auto")
+    run.taint.mark()
     decision = asyncio.run(gate.check(run, "shell_run", _target("safe", tainted=True)))
     assert not decision.allowed
     assert len(store.list(("expired",), 10)) == 1
@@ -253,6 +258,7 @@ def test_osascript_asks_even_in_full_auto(tmp_path: Path) -> None:
 
 def test_a_tainted_delete_asks_even_in_full_auto(tmp_path: Path) -> None:
     gate, store, run = _real_gate(tmp_path, "full_auto")
+    run.taint.mark()
     decision = asyncio.run(gate.check(run, "shell_run", _target("delete", tainted=True)))
     assert not decision.allowed
     assert len(store.list(("expired",), 10)) == 1
@@ -264,3 +270,33 @@ def test_sudo_is_a_hard_deny_at_the_gate(tmp_path: Path) -> None:
     assert not decision.allowed
     assert "sudo is refused" in decision.reason
     assert store.list(("pending", "allowed", "denied", "expired"), 10) == []
+
+
+@pytest.mark.parametrize("tool", ["shell_run", "shell_poll", "shell_kill"])
+@pytest.mark.parametrize("blocked", [False, True])
+def test_served_shell_tools_use_run_commands_even_in_full_auto(
+    tmp_path: Path, tool: str, blocked: bool
+) -> None:
+    """Task 687: the old wiring used System settings or bypassed command policy."""
+    gate, store, run = _real_gate(tmp_path, "full_auto")
+    if blocked:
+        gate.policy.patch("run_commands", "block", gate.policy.read().revision)
+
+    async def probe(context: RunContext, arguments: JsonObject) -> ToolResult:
+        assert context.taint.is_stored()
+        target = _target("safe", tainted=True) if tool == "shell_run" else ToolTarget("", tool)
+        decision = await gate.check(context, tool, target)
+        assert not decision.allowed
+        return ToolResult(decision.reason, True)
+
+    async def dispatch() -> ToolResult:
+        return await tainting(ConversationTaintStore(store.database_path))(tool, probe)(run, {})
+
+    result = asyncio.run(dispatch())
+    if blocked:
+        assert "Blocked by permissions: run_commands." in result.text
+        assert store.list(("pending", "allowed", "denied", "expired"), 10) == []
+    else:
+        cards = store.list(("expired",), 10)
+        assert len(cards) == 1
+        assert cards[0].category == "run_commands"

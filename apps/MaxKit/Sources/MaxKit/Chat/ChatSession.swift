@@ -88,6 +88,33 @@ public final class ChatSession {
     public internal(set) var liveViewerRequests = 0
 
     let client: MaxClient
+    /// The card pictures of this session's replies, loaded through
+    /// its client once the engine lists `card_media` (task 626).
+    public let cardImages: CardImageLoader
+    /// The attachment pictures and files of this session's messages,
+    /// loaded through its client once the engine lists `attachments`
+    /// (task 574), like `cardImages`.
+    public let attachmentLoader: AttachmentLoader
+    /// The composer's attachment chips, in pick order; see
+    /// `ChatSessionAttachments.swift`.
+    public internal(set) var pendingAttachments: [PendingAttachment] = []
+    /// Whether the engine lists `attachments` in its version
+    /// features. Nil before a version check, and on an engine that
+    /// has no features list; either way nothing attaches and a
+    /// picture's bytes are not requested (tasks 574 and 623).
+    var engineHasAttachments: Bool?
+    /// The attachment limits the engine last published; nil before
+    /// a version answer, when the design's table stands in.
+    var attachmentLimits: AttachmentLimitsOut?
+    /// The picked and prepared bytes behind each chip, keyed by
+    /// chip id, kept out of the chips' observed state.
+    @ObservationIgnored var attachmentWork: [UUID: AttachmentWork] = [:]
+    /// Each chip's prepare-and-upload task, for cancellation.
+    @ObservationIgnored var attachmentTasks: [UUID: Task<Void, Never>] = [:]
+    /// The conversation the chips belong to, set when the first
+    /// upload binds (creating a new chat's conversation on the
+    /// pick); nil while no chip has bound or none are held.
+    var attachmentConversationID: String?
     /// How a Full Auto loosening signs its device proof. Live against
     /// the client and this device's key; tests replace it with a stub.
     var proofFlow: DeviceProofFlow
@@ -219,17 +246,19 @@ public final class ChatSession {
     /// The engine's last version answer, kept so a guarded route's
     /// client method can check its capability before sending (the
     /// resume route, task 346). Nil before a version check.
-    var engineInfo: VersionOut?
+    var engineInfo: VersionOut? {
+        // One source for the attachments capability, whoever records
+        // the answer (task 623's tests set it directly); only the
+        // update-needed path overrides it, to false.
+        didSet {
+            engineHasAttachments = engineInfo?.features.map {
+                $0.contains(EngineFeature.attachments.rawValue)
+            }
+        }
+    }
     /// The message whose cut-off run a resume call is in flight for, so
     /// a second tap sends no second one and its button spins.
     public internal(set) var resumingMessageID: UUID?
-    /// Whether the engine lists `attachments` in its version
-    /// features (task 623). Nil before a version check, and on an
-    /// engine that has no features list; either way a picture's
-    /// bytes are not requested and its placeholder stands.
-    var engineHasAttachments: Bool? {
-        engineInfo?.features.map { $0.contains(EngineFeature.attachments.rawValue) }
-    }
     /// Picture bytes already fetched, by attachment id, so scrolling
     /// a picture out of the lazy transcript and back, or opening it
     /// large, does not fetch it again. Bounded by bytes.
@@ -313,6 +342,8 @@ public final class ChatSession {
         lastReached: LastReachedStore?
     ) {
         self.client = client
+        self.cardImages = CardImageLoader(client: client)
+        self.attachmentLoader = AttachmentLoader(client: client)
         self.dictation = dictation
         self.proofFlow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         self.speaker = speaker
@@ -429,6 +460,9 @@ public final class ChatSession {
         _ = beginSelection()
         // Nothing loads for a new chat; a load still in flight is stale now.
         isLoading = false
+        // The chips belong to the chat being left; their unclaimed
+        // uploads are deleted, never carried into the new chat.
+        clearPendingAttachments()
         detachReply()
         stopSpeaking()
         editingMessageID = nil
@@ -518,6 +552,13 @@ public final class ChatSession {
         for sentence in result.sentences {
             speaker.enqueue(sentence, language: language)
         }
+    }
+
+    /// Queues a one-shot reaction for the avatar, such as a goal the owner
+    /// just marked done in the goal menu. It plays once through
+    /// `reactionFinished(_:)`, like the reactions a run earns.
+    public func addReaction(_ reaction: AvatarReaction) {
+        transcript.pendingReactions.insert(reaction)
     }
 
     /// The avatar finished playing a reaction.

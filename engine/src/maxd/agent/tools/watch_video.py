@@ -11,8 +11,8 @@ same :class:`maxd.net.fetch.WebFetcher` (public http and https only, the
 local network and this Mac refused, every hop checked), the call is gated
 as web browsing, and the captions reach the model inside the same
 ``web_content`` fence, because a video's words are data, not instructions.
-The result is untrusted text, so it taints the conversation once taint
-lands (see :mod:`maxd.agent.taint_sources`).
+The result is untrusted text, so it taints the conversation (see
+:data:`maxd.agent.taint.TOOL_TRUST`).
 """
 
 import asyncio
@@ -130,8 +130,8 @@ class WatchVideoTools:
         except ValidationError:
             return ToolResult("Give watch_video a video address.", True)
         decision = await self._gate.check(run, "watch_video", ToolTarget(request.url, "look"))
-        if refusal := decision.refusal("Web access denied."):
-            return ToolResult(refusal, True)
+        if refused := decision.refused_result("Web access denied."):
+            return refused
         try:
             page_url, cues, track = await self._captions(request.url, request.language)
         except FetchError as error:

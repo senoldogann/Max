@@ -165,6 +165,65 @@ final class ChatScrollFollowTests: XCTestCase {
         XCTAssertFalse(chatScrollSettlesNow(gliding, motion: .idle, metrics: short))
     }
 
+    /// Task 318: iOS 26.5 reports the keyboard's fall through
+    /// `contentInsets.bottom` on some builds, so the viewport is the same 553 pt
+    /// before and after and the old rule read every drag past the slack as a
+    /// scroll up: the keyboard closed, and 60 to 300 pt drags never settled at
+    /// the end. The drag now takes the larger of the viewport's growth and the
+    /// inset's fall as the room the keyboard made.
+    func testADismissDragSettlesWhenTheKeyboardIsReportedInTheInset() {
+        let start = ChatScrollMetrics(
+            contentOffsetY: 1_403, containerHeight: 553, contentHeight: 1_883, topInset: 172, bottomInset: 394
+        )
+        for drag in [60.0, 100, 200, 245] {
+            let rested = ChatScrollMetrics(
+                contentOffsetY: 1_158 - drag, containerHeight: 553, contentHeight: 1_883, topInset: 172, bottomInset: 149
+            )
+            let track = chatScrollDragFollowing(
+                chatScrollDrag(nil, motion: .owner, metrics: start, atBottom: true), to: rested
+            )
+            XCTAssertTrue(chatDragKeepsEnd(track!, to: rested), "\(drag) pt kept the end")
+            let rest = chatScrollPhaseStep(
+                state: chatScrollStateAtEnd, drag: track, motion: .idle, metrics: rested
+            )
+            XCTAssertTrue(rest.state.atBottom, "\(drag) pt reads at the end")
+            XCTAssertTrue(rest.scrollsToEnd, "\(drag) pt settles at the end")
+        }
+        // Past the keyboard's 245 pt and the slack it is a real scroll up.
+        let beyond = ChatScrollMetrics(
+            contentOffsetY: 1_158 - 278, containerHeight: 553, contentHeight: 1_883, topInset: 172, bottomInset: 149
+        )
+        let track = chatScrollDrag(nil, motion: .owner, metrics: start, atBottom: true)
+        XCTAssertFalse(chatDragKeepsEnd(track!, to: beyond))
+        XCTAssertFalse(chatScrollPhaseStep(state: chatScrollStateAtEnd, drag: track, motion: .idle, metrics: beyond).state.atBottom)
+        // A build that reports both must not count the keyboard twice.
+        XCTAssertEqual(
+            chatKeyboardRoom(smallestViewport: 308, largestBottomInset: 394, to: keyboardDown(offset: 1_158)),
+            245
+        )
+    }
+
+    /// Task 318, the other suspect: the phase change may arrive after the
+    /// keyboard began to fall, so a drag that starts from the frame it was
+    /// reported in has already lost the fall's room. The drag starts from the
+    /// last frame at rest instead.
+    func testADragStartsFromTheLastFrameAtRest() {
+        let rest = keyboardUp(offset: 1_403)
+        let reported = keyboardDown(offset: 1_403)
+        XCTAssertEqual(chatDragStart(resting: rest, last: reported, reported: reported), rest)
+        XCTAssertEqual(chatDragStart(resting: nil, last: rest, reported: reported), rest)
+        XCTAssertEqual(chatDragStart(resting: nil, last: nil, reported: reported), reported)
+
+        let rested = keyboardDown(offset: 1_158 - 200)
+        let fromRest = chatScrollDrag(
+            nil, motion: .owner, metrics: chatDragStart(resting: rest, last: nil, reported: reported), atBottom: true
+        )
+        XCTAssertTrue(chatDragKeepsEnd(fromRest!, to: rested))
+        // The same drag with the fallen frame as its start leaves the end.
+        let fromFall = chatScrollDrag(nil, motion: .owner, metrics: reported, atBottom: true)
+        XCTAssertFalse(chatDragKeepsEnd(fromFall!, to: rested))
+    }
+
     private func keyboardDown(offset: Double) -> ChatScrollMetrics {
         ChatScrollMetrics(contentOffsetY: offset, containerHeight: 553, contentHeight: 1_883, topInset: 172, bottomInset: 149)
     }
