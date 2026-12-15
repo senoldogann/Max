@@ -11,6 +11,8 @@ from maxd.approvals.types import (
     ApprovalOpenRefusal,
     ApprovalRequest,
     ApprovalResolution,
+    ApprovalScope,
+    ScopeNotOfferedError,
 )
 from maxd.store.approvals import ApprovalStore
 from maxd.store.device_proof import DeviceProof
@@ -42,6 +44,7 @@ class ApprovalAnswer:
     resolution: ApprovalResolution | None
     refusal: ApprovalOpenRefusal | None = None
     request_id: str | None = None
+    scope: ApprovalScope = "once"
 
 
 def _wake_expired(waiter: asyncio.Future[ApprovalResolution]) -> None:
@@ -63,6 +66,9 @@ class ApprovalBroker:
         #: The answer a cancelled wait left behind, by run id, for the
         #: gate check that was cancelled to write its line from.
         self._cancelled_answers: dict[str, ApprovalAnswer] = {}
+        #: Live run grants (task 392) by run id; memory only.
+        self._run_grants: dict[str, int] = {}
+        self._decision_scopes: dict[str, ApprovalScope] = {}
 
     @property
     def timeout_seconds(self) -> float:
@@ -107,7 +113,9 @@ class ApprovalBroker:
             except TimeoutError:
                 await asyncio.to_thread(self.store.expire, approval_id)
                 return ApprovalAnswer(
-                    "expired", request_id=self._decision_requests.pop(approval_id, None)
+                    "expired",
+                    scope=self._decision_scopes.pop(approval_id, "once"),
+                    request_id=self._decision_requests.pop(approval_id, None),
                 )
             except asyncio.CancelledError:
                 # The waiter may already hold the owner's answer: a
@@ -123,7 +131,9 @@ class ApprovalBroker:
                 await asyncio.to_thread(self.store.expire, approval_id)
                 raise
             return ApprovalAnswer(
-                resolution, request_id=self._decision_requests.pop(approval_id, None)
+                resolution,
+                scope=self._decision_scopes.pop(approval_id, "once"),
+                request_id=self._decision_requests.pop(approval_id, None),
             )
         finally:
             self._pending.pop(approval_id, None)
@@ -150,6 +160,7 @@ class ApprovalBroker:
         return ApprovalAnswer(
             settled if settled is not None else "expired",
             request_id=self._decision_requests.pop(approval_id, None),
+            scope=self._decision_scopes.pop(approval_id, "once"),
         )
 
     def _record_cancelled(self, run_id: str, approval_id: str, pending: _Pending) -> None:
@@ -162,6 +173,7 @@ class ApprovalBroker:
         self._cancelled_answers[run_id] = ApprovalAnswer(
             answered if answered is not None else "expired",
             request_id=self._decision_requests.pop(approval_id, None),
+            scope=self._decision_scopes.pop(approval_id, "once"),
         )
 
     def note_cancelled_answer(self, run_id: str, answer: ApprovalAnswer) -> None:
@@ -227,6 +239,12 @@ class ApprovalBroker:
         """The answer a cancelled wait on ``run_id`` left, once."""
         return self._cancelled_answers.pop(run_id, None)
 
+    def grant_run(self, run_id: str, revision: int) -> None:
+        self._run_grants[run_id] = revision
+
+    def has_run_grant(self, run_id: str, revision: int) -> bool:
+        return self._run_grants.get(run_id) == revision
+
     def decide(
         self,
         approval_id: str,
@@ -234,7 +252,10 @@ class ApprovalBroker:
         device_id: int,
         proof: DeviceProof | None,
         request_id: str | None = None,
+        scope: ApprovalScope = "once",
     ) -> Approval | None:
+        if scope == "run" and not allow:
+            raise ScopeNotOfferedError("a run grant is an allow, never a deny")
         pending = self._pending.get(approval_id)
         if pending is None or pending.waiter.done():
             return None
@@ -242,8 +263,9 @@ class ApprovalBroker:
             self.store.expire(approval_id)
             pending.waiter.set_result("expired")
             return None
-        decision = self.store.decide(approval_id, allow, device_id, proof)
+        decision = self.store.decide(approval_id, allow, device_id, proof, scope)
         if decision is not None:
+            self._decision_scopes[approval_id] = scope
             # Record the deciding request only now that a decision
             # exists, keyed by the approval it decided: a decide that
             # returns None above leaves nothing for a later line to pick up.
@@ -266,6 +288,7 @@ class ApprovalBroker:
                 pending.loop.call_soon_threadsafe(_wake_expired, pending.waiter)
 
     def end_run(self, run_id: str) -> None:
+        self._run_grants.pop(run_id, None)
         try:
             self.store.expire_run(run_id)
         finally:
@@ -274,4 +297,5 @@ class ApprovalBroker:
                     # The run is over: a recorded deciding request that
                     # no gate read must not outlive it.
                     self._decision_requests.pop(approval_id, None)
+                    self._decision_scopes.pop(approval_id, None)
                     pending.waiter.cancel()

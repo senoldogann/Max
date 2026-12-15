@@ -27,6 +27,7 @@ class ApprovalCard:
     request: ApprovalRequest
     summary: str
     presentation: ApprovalPresentation
+    revision: int = 0
 
 
 def build_card(
@@ -35,6 +36,8 @@ def build_card(
     target: ToolTarget,
     categories: tuple[CategoryId, ...],
     primary: CategoryId,
+    scope_offered: bool = False,
+    revision: int = 0,
 ) -> ApprovalCard:
     """The redacted card for one gated step."""
     details = redacted_details(run, target_details(target))
@@ -54,5 +57,6 @@ def build_card(
         title_args=presentation.title_args,
         icon=presentation.icon,
         details=presentation.details,
+        scope_offered=scope_offered,
     )
-    return ApprovalCard(request, summary, presentation)
+    return ApprovalCard(request, summary, presentation, revision)

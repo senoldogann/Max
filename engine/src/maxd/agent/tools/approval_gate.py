@@ -14,6 +14,7 @@ blocks the loop (task 397).
 
 import asyncio
 from collections.abc import Callable
+from functools import partial
 from time import perf_counter
 
 from maxd.agent.run_context import RunContext
@@ -26,17 +27,14 @@ from maxd.agent.tools.gate_categories import (
     blocked_reason,
     blocking_category,
     desktop_risks,
-    line_category,
     never_asks,
     risk_category,
     shell_categories,
 )
-from maxd.agent.tools.gate_outcome import GateOutcome, hard_deny_text
+from maxd.agent.tools.gate_outcome import GateOutcome, hard_deny_text, write_gate_line
 from maxd.agent.tools.gate_refusals import RunLiveness, live_check, step_refusal
 from maxd.approvals.broker import ApprovalAnswer, ApprovalBroker
 from maxd.approvals.types import ApprovalOpenRefusal
-from maxd.diagnostics.current import write_line
-from maxd.diagnostics.lines import GateDecision as GateDecisionLine
 from maxd.diagnostics.lines import GateReason
 from maxd.step_refused import RefusalReason, StepRefusal
 from maxd.store.gate_state import GateState, read_gate_state
@@ -69,6 +67,7 @@ class ApprovalGate:
         self.broker = broker
         self.tokens = tokens
         self.policy = policy
+        self._live_check = partial(live_check, tokens, self._snapshot)
 
     def _snapshot(self, run: RunContext) -> GateState:
         """The policy and the run state, fresh, in one read.
@@ -133,7 +132,7 @@ class ApprovalGate:
             outcome = await self._decide(run, tool, target)
         except asyncio.CancelledError:
             answer = self.broker.take_cancelled_answer(run.run_id)
-            self._write_line(
+            write_gate_line(
                 run,
                 tool,
                 target,
@@ -149,7 +148,7 @@ class ApprovalGate:
             raise
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-        self._write_line(run, tool, target, tainted, outcome)
+        write_gate_line(run, tool, target, tainted, outcome)
         return outcome.decision
 
     async def precheck(self, run: RunContext, tool: str, target: ToolTarget) -> GateDecision:
@@ -162,30 +161,8 @@ class ApprovalGate:
         outcome = await self._decide(run, tool, target, ask=False)
         if not outcome.decision.allowed and outcome.reason is not None:
             note_step_refusal(_STEP_REASONS[outcome.reason])
-            self._write_line(run, tool, target, run.taint.is_set(), outcome)
+            write_gate_line(run, tool, target, run.taint.is_set(), outcome)
         return outcome.decision
-
-    def _write_line(
-        self,
-        run: RunContext,
-        tool: str,
-        target: ToolTarget,
-        tainted: bool,
-        outcome: GateOutcome,
-    ) -> None:
-        """The sink's gate line, from what this check decided."""
-        allowed = outcome.decision.allowed
-        write_line(
-            GateDecisionLine(
-                run.run_id,
-                outcome.request_id,
-                tool,
-                "asked" if outcome.asked else ("allowed" if allowed else "refused"),
-                line_category(tool, target, tainted),
-                outcome.resolution,
-                outcome.reason,
-            )
-        )
 
     async def _decide(
         self, run: RunContext, tool: str, target: ToolTarget, *, ask: bool = True
@@ -211,9 +188,7 @@ class ApprovalGate:
             # the goal and schedule writes, so it can never skip the card.
             memory: CategoryId = "memory"
             categories, primary = (memory,), memory
-        live, live_refusal = live_check(
-            self.tokens, self._snapshot, run, tool, categories, primary, target, mode
-        )
+        live, live_refusal = self._live_check(run, tool, categories, primary, target)
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed
@@ -235,13 +210,21 @@ class ApprovalGate:
         blocking: CategoryId | None = next((c for c in categories if results[c] == "block"), None)
         if blocking is not None:
             return refused(blocked_reason(blocking), "blocked_by_policy", "block")
-        if not forced and ("ask" not in results.values() or never_asks(tool)):
+        # Offered only on a sole Mac-control Ask from policy/mode (task 392).
+        offered = not forced and categories == ("desktop_control",) and results[primary] == "ask"
+        granted = offered and self.broker.has_run_grant(run.run_id, state.policy.revision)
+        if granted or (not forced and ("ask" not in results.values() or never_asks(tool))):
             if not self.tokens.is_live(run) or not state.running:
                 return GateOutcome(GateDecision(False, _ENDED), reason="ended")
-            return allowed
+            if granted:
+                live, live_refusal = self._live_check(
+                    run, tool, categories, primary, target, state.policy.revision
+                )
+            return GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if not ask:
             return allowed
-        return await self._ask(run, tool, target, categories, primary, live, live_refusal)
+        card = build_card(run, tool, target, categories, primary, offered, state.policy.revision)
+        return await self._ask(run, tool, target, categories, primary, card, live, live_refusal)
 
     async def _ask(
         self,
@@ -250,12 +233,12 @@ class ApprovalGate:
         target: ToolTarget,
         categories: tuple[CategoryId, ...],
         primary: CategoryId,
+        card: ApprovalCard,
         live: Callable[[], bool],
         live_refusal: Callable[[], StepRefusal | None],
     ) -> GateOutcome:
         started = perf_counter()
         started_at = utc_now_iso()
-        card = build_card(run, tool, target, categories, primary)
         try:
             answer = await self.broker.request(card.request)
         except asyncio.CancelledError:
@@ -331,6 +314,17 @@ class ApprovalGate:
             )
         if not self.tokens.is_live(run) or not state.running:
             return outcome(GateDecision(False, _ENDED), "ended")
+        # Bound to the offered revision; a change grants nothing (task 392).
+        if (
+            answer.scope == "run"
+            and categories == ("desktop_control",)
+            and state.policy is not None
+            and state.policy.revision == card.revision
+        ):
+            self.broker.grant_run(run.run_id, card.revision)
+            live, live_refusal = self._live_check(
+                run, tool, categories, categories[0], target, card.revision
+            )
         return outcome(GateDecision(True, live=live, live_refusal=live_refusal), None)
 
     async def _refused_without_card(

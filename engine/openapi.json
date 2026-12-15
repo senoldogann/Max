@@ -3678,6 +3678,11 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "scope_offered": {
+            "type": "boolean",
+            "title": "Scope Offered",
+            "default": false
           }
         },
         "type": "object",
@@ -3699,7 +3704,8 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "scope_offered"
         ],
         "title": "ApprovalOut"
       },
@@ -3756,6 +3762,11 @@
             "type": "array",
             "title": "Details",
             "default": []
+          },
+          "scope_offered": {
+            "type": "boolean",
+            "title": "Scope Offered",
+            "default": false
           }
         },
         "type": "object",
@@ -3768,7 +3779,8 @@
           "title_key",
           "title_args",
           "icon",
-          "details"
+          "details",
+          "scope_offered"
         ],
         "title": "ApprovalRequestedEvent"
       },
@@ -3802,6 +3814,13 @@
           "status"
         ],
         "title": "ApprovalResolvedEvent"
+      },
+      "ApprovalScope": {
+        "type": "string",
+        "enum": [
+          "once",
+          "run"
+        ]
       },
       "ApprovalStatus": {
         "type": "string",
@@ -4506,6 +4525,10 @@
           "allow": {
             "type": "boolean",
             "title": "Allow"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ApprovalScope",
+            "default": "once"
           },
           "proof": {
             "anyOf": [
