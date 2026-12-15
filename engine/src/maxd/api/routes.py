@@ -76,6 +76,7 @@ from maxd.store.skills import SkillStore
 #: ``library``: ``GET /v1/library`` lists the files the owner sent and
 #: Max wrote; the apps' Library tab asks only when this name is listed
 #: (task 572).
+#: ``feed_generate``: feed prompt card and Generate button (task 659).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -96,6 +97,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     # MEMORY.md changes; the Recent changes list shows only when this
     # name is listed (task 545).
     "memory_changes",
+    "feed_generate",
 )
 
 
@@ -297,7 +299,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _schedules,
     _hooks,
     _activity,
-    lambda w: register_feed(w.protected, w.settings.database_path),
+    lambda w: register_feed(w.protected, w.parts.launcher),
     lambda w: register_library(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed

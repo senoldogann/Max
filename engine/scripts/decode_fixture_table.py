@@ -212,6 +212,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("DELETE", "/v1/schedules/{schedule_id}/hook-secret"): (
         "no MaxKit call site removes a hook secret yet"
     ),
+    ("GET", "/v1/feed/prompt"): "no MaxKit call site reads the feed prompt yet (task 659)",
+    ("PUT", "/v1/feed/prompt"): "no MaxKit call site sets the feed prompt yet (task 659)",
+    ("POST", "/v1/feed/generate"): "no MaxKit call site generates a feed post yet (task 659)",
 }
 
 
