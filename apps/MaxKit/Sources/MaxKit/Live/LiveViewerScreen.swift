@@ -49,7 +49,14 @@ struct LiveViewerCanvas<Content: View>: View {
     @GestureState private var touch = LiveViewerTouch()
 
     var body: some View {
-        content()
+        #if os(iOS)
+        let page = content().environment(
+            \.liveVisiblePage, shownZoom.visiblePage(viewSize: viewSize, frameSize: frameSize)
+        )
+        #else
+        let page = content()
+        #endif
+        page
             .frame(width: frameSize.width * fitScale, height: frameSize.height * fitScale)
             .scaleEffect(shownZoom.magnification)
             .offset(shownZoom.offset)

@@ -82,6 +82,8 @@ from maxd.store.skills import SkillStore
 #: ``chrome_history``: the Privacy screen's own consent tick and manual
 #: Chrome history import (task 678).
 #: ``feed_generate``: feed prompt card and Generate button (task 659).
+#: ``needs_you``: ``GET /v1/needs-you`` lists what waits on the owner; the apps
+#: ask only when this name is listed (task 334).
 VERSION_FEATURES: tuple[str, ...] = (
     "message_edit",
     "attachments",
@@ -104,6 +106,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     #: models and efforts the selected provider accepts (task 629).
     "provider_models",
     "feed_generate",
+    "needs_you",
 )
 
 
