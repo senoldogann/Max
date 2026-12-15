@@ -53,8 +53,15 @@ def tool_category(tool: str) -> CategoryId | None:
     browser tools: a Block refuses it and an Ask asks (task 325 review).
     ``watch_video`` reads a video's captions through the same fetch (task 331),
     and ``web_search`` reads a result page the same way (task 351).
+    ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
+    browsing too.
     """
-    if tool.startswith("browser_") or tool in {"web_fetch", "watch_video", "web_search"}:
+    if tool.startswith("browser_") or tool in {
+        "web_fetch",
+        "watch_video",
+        "web_search",
+        "flight_search",
+    }:
         return "web_browsing"
     if tool == "fill_secret":
         # A fill can sign in, so it is web browsing on the top-level host.

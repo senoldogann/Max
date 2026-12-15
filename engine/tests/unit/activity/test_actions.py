@@ -61,6 +61,7 @@ EXPECTED_TOOLS = {
     "messages_send",
     "one_time_code",
     "web_fetch",
+    "flight_search",
     "shell_run",
     "shell_poll",
     "shell_kill",
