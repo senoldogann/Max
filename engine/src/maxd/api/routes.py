@@ -37,6 +37,7 @@ from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
+from maxd.api.push_preferences import register_push_preferences
 from maxd.api.reports import register_reports
 from maxd.api.responses import (
     ActiveRunOut,
@@ -293,6 +294,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
         w.protected, PolicyStore(w.settings.database_path), w.parts.approval_broker
     ),
     lambda w: register_push_token(w.protected, w.parts.token_store),
+    lambda w: register_push_preferences(w.protected, w.settings.database_path),
     lambda w: register_proof_key(w.protected, w.parts.token_store),
     lambda w: register_reports(w.protected, w.settings),
     lambda w: register_privacy(w.protected, w.settings, w.parts),

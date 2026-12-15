@@ -2434,6 +2434,73 @@
         }
       }
     },
+    "/v1/push-preferences": {
+      "get": {
+        "summary": "Get Push Preferences",
+        "operationId": "get_push_preferences_v1_push_preferences_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreferencesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/push-preferences/{kind}": {
+      "put": {
+        "summary": "Put Push Preference",
+        "operationId": "put_push_preference_v1_push_preferences__kind__put",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Kind"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushPreferenceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PushPreferencesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/devices/self/proof-key": {
       "put": {
         "summary": "Put Proof Key",
@@ -6154,6 +6221,80 @@
           "sandbox",
           "production"
         ]
+      },
+      "PushKind": {
+        "type": "string",
+        "enum": [
+          "approval",
+          "finished",
+          "blocked",
+          "question"
+        ]
+      },
+      "PushLockReason": {
+        "type": "string",
+        "const": "approval_waiting"
+      },
+      "PushPreferenceBody": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "PushPreferenceBody",
+        "description": "A switch move: the new value and nothing else."
+      },
+      "PushPreferenceOut": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PushKind"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "locked": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PushLockReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "enabled",
+          "locked"
+        ],
+        "title": "PushPreferenceOut",
+        "description": "One switch: its saved value, and why it cannot move when it cannot."
+      },
+      "PushPreferencesOut": {
+        "properties": {
+          "kinds": {
+            "items": {
+              "$ref": "#/components/schemas/PushPreferenceOut"
+            },
+            "type": "array",
+            "title": "Kinds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kinds"
+        ],
+        "title": "PushPreferencesOut",
+        "description": "The four switches, in the order the apps show them."
       },
       "PushTokenBody": {
         "properties": {
