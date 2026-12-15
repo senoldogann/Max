@@ -16,8 +16,18 @@ from datetime import UTC, datetime
 from importlib import import_module
 from threading import Event
 from time import monotonic
-from typing import Protocol, cast
+from typing import cast
 
+from maxd.calendar.eventkit_protocols import (
+    CalendarRef,
+    Date,
+    DateComponents,
+    EventItem,
+    EventKit,
+    Foundation,
+    ReminderItem,
+    Store,
+)
 from maxd.calendar.logic import (
     AccessOutcome,
     AuthorizationState,
@@ -57,142 +67,10 @@ class CalendarTargetMissing(RuntimeError):
     """No calendar or list carries the name Max was given; nothing was written."""
 
 
-class _Date(Protocol):
-    def timeIntervalSince1970(self) -> float: ...
-
-
-class _DateClass(Protocol):
-    def dateWithTimeIntervalSince1970_(self, seconds: float) -> _Date: ...
-
-
-class _CalendarRef(Protocol):
-    def title(self) -> str | None: ...
-
-
-class _Event(Protocol):
-    def title(self) -> str | None: ...
-    def startDate(self) -> _Date: ...
-    def endDate(self) -> _Date: ...
-    def isAllDay(self) -> bool: ...
-    def location(self) -> str | None: ...
-    def calendar(self) -> _CalendarRef | None: ...
-
-
-class _DateComponents(Protocol):
-    def date(self) -> _Date | None: ...
-
-
-class _ReminderItem(Protocol):
-    def title(self) -> str | None: ...
-    def dueDateComponents(self) -> _DateComponents | None: ...
-    def calendar(self) -> _CalendarRef | None: ...
-
-
-class _WritableEvent(_Event, Protocol):
-    def setTitle_(self, title: str | None) -> None: ...
-    def setStartDate_(self, date: _Date) -> None: ...
-    def setEndDate_(self, date: _Date) -> None: ...
-    def setAllDay_(self, flag: bool) -> None: ...
-    def setLocation_(self, location: str | None) -> None: ...
-    def setCalendar_(self, calendar: _CalendarRef | None) -> None: ...
-    def calendarItemIdentifier(self) -> str: ...
-
-
-class _WritableReminder(_ReminderItem, Protocol):
-    def setTitle_(self, title: str | None) -> None: ...
-    def setDueDateComponents_(self, components: _DateComponents | None) -> None: ...
-    def setCalendar_(self, calendar: _CalendarRef | None) -> None: ...
-    def calendarItemIdentifier(self) -> str: ...
-
-
-class _CalendarItem(Protocol):
-    """A saved event or reminder as the store hands it back for removal."""
-
-    def calendarItemIdentifier(self) -> str: ...
-
-
-class _Predicate(Protocol):
-    pass
-
-
-class _Store(Protocol):
-    def requestFullAccessToEventsWithCompletion_(
-        self, handler: Callable[[bool, object | None], None]
-    ) -> None: ...
-    def requestFullAccessToRemindersWithCompletion_(
-        self, handler: Callable[[bool, object | None], None]
-    ) -> None: ...
-    def predicateForEventsWithStartDate_endDate_calendars_(
-        self, start: _Date, end: _Date, calendars: None
-    ) -> _Predicate: ...
-    def eventsMatchingPredicate_(self, predicate: _Predicate) -> Sequence[_Event]: ...
-    def predicateForIncompleteRemindersWithDueDateStarting_ending_calendars_(
-        self, start: None, end: None, calendars: None
-    ) -> _Predicate: ...
-    def fetchRemindersMatchingPredicate_completion_(
-        self, predicate: _Predicate, handler: Callable[[Sequence[_ReminderItem] | None], None]
-    ) -> None: ...
-    def calendarsForEntityType_(self, entity: int) -> Sequence[_CalendarRef]: ...
-    def defaultCalendarForNewEvents(self) -> _CalendarRef | None: ...
-    def defaultCalendarForNewReminders(self) -> _CalendarRef | None: ...
-    def saveEvent_span_error_(
-        self, event: _WritableEvent, span: int, error: None
-    ) -> tuple[bool, object]: ...
-    def saveReminder_commit_error_(
-        self, reminder: _WritableReminder, commit: bool, error: None
-    ) -> tuple[bool, object]: ...
-    def calendarItemWithIdentifier_(self, identifier: str) -> _CalendarItem | None: ...
-    def removeEvent_span_error_(
-        self, event: _CalendarItem, span: int, error: None
-    ) -> tuple[bool, object]: ...
-    def removeReminder_commit_error_(
-        self, reminder: _CalendarItem, commit: bool, error: None
-    ) -> tuple[bool, object]: ...
-
-
-class _StoreClass(Protocol):
-    def alloc(self) -> "_StoreClass": ...
-    def init(self) -> _Store: ...
-    def authorizationStatusForEntityType_(self, entity: int) -> int: ...
-
-
-class _EventClass(Protocol):
-    def eventWithEventStore_(self, store: _Store) -> _WritableEvent: ...
-
-
-class _ReminderClass(Protocol):
-    def reminderWithEventStore_(self, store: _Store) -> _WritableReminder: ...
-
-
-class _EventKit(Protocol):
-    EKEventStore: _StoreClass
-    EKEvent: _EventClass
-    EKReminder: _ReminderClass
-    EKSpanThisEvent: int
-
-
-class _NSCalendar(Protocol):
-    def components_fromDate_(self, units: int, date: _Date) -> _DateComponents: ...
-
-
-class _NSCalendarClass(Protocol):
-    def currentCalendar(self) -> _NSCalendar: ...
-
-
-class _Foundation(Protocol):
-    NSDate: _DateClass
-    NSCalendar: _NSCalendarClass
-    NSCalendarUnitYear: int
-    NSCalendarUnitMonth: int
-    NSCalendarUnitDay: int
-    NSCalendarUnitHour: int
-    NSCalendarUnitMinute: int
-
-
-def _eventkit() -> _EventKit:
+def _eventkit() -> EventKit:
     if sys.platform != "darwin":
         raise CalendarUnavailable("The Mac calendar is only available on macOS.")
-    return cast(_EventKit, import_module("EventKit"))
+    return cast(EventKit, import_module("EventKit"))
 
 
 def authorization(kind: CalendarKind) -> AuthorizationState:
@@ -232,9 +110,9 @@ class EventKitCalendar:
             None, None, None
         )
         done = Event()
-        fetched: list[Sequence[_ReminderItem] | None] = []
+        fetched: list[Sequence[ReminderItem] | None] = []
 
-        def completion(items: Sequence[_ReminderItem] | None) -> None:
+        def completion(items: Sequence[ReminderItem] | None) -> None:
             fetched.append(items)
             done.set()
 
@@ -290,7 +168,7 @@ class EventKitCalendar:
             removed, _ = store.removeReminder_commit_error_(item, True, None)
         return bool(removed)
 
-    def _granted_store(self, kind: CalendarKind, deadline: Deadline) -> _Store:
+    def _granted_store(self, kind: CalendarKind, deadline: Deadline) -> Store:
         """A store with access, asking once when never asked.
 
         The request names its own outcome, so the authorization is read
@@ -308,7 +186,7 @@ class EventKitCalendar:
             raise CalendarAccessError(access_error(kind, state))
         return store
 
-    def _request(self, store: _Store, kind: CalendarKind, deadline: Deadline) -> AccessOutcome:
+    def _request(self, store: Store, kind: CalendarKind, deadline: Deadline) -> AccessOutcome:
         """Show the system prompt and wait, within ``deadline``, for the answer."""
         done = Event()
         answer: list[bool] = []
@@ -326,23 +204,23 @@ class EventKitCalendar:
         return access_outcome(answer[0] if answer else None)
 
 
-def _moment(date: _Date) -> datetime:
+def _moment(date: Date) -> datetime:
     return datetime.fromtimestamp(date.timeIntervalSince1970(), tz=UTC)
 
 
-def _nsdate(moment: datetime) -> _Date:
-    foundation = cast(_Foundation, import_module("Foundation"))
+def _nsdate(moment: datetime) -> Date:
+    foundation = cast(Foundation, import_module("Foundation"))
     return foundation.NSDate.dateWithTimeIntervalSince1970_(moment.timestamp())
 
 
-def _components(moment: datetime) -> _DateComponents:
+def _components(moment: datetime) -> DateComponents:
     """The moment as year, month, day, hour and minute in the Mac's own zone.
 
     EventKit stores a reminder's due date as components, which is what the
     owner reads in Reminders; the current calendar of the Mac answers with
     the owner's zone, and daylight saving at that date.
     """
-    foundation = cast(_Foundation, import_module("Foundation"))
+    foundation = cast(Foundation, import_module("Foundation"))
     units = (
         foundation.NSCalendarUnitYear
         | foundation.NSCalendarUnitMonth
@@ -353,7 +231,7 @@ def _components(moment: datetime) -> _DateComponents:
     return foundation.NSCalendar.currentCalendar().components_fromDate_(units, _nsdate(moment))
 
 
-def _choosing_calendar(store: _Store, kind: CalendarKind, wanted: str) -> _CalendarRef:
+def _choosing_calendar(store: Store, kind: CalendarKind, wanted: str) -> CalendarRef:
     """The calendar or list to write into, by the owner's name or the default.
 
     A name that matches nothing raises instead of silently landing in the
@@ -391,11 +269,11 @@ def _saved(outcome: tuple[bool, object], kind: str) -> None:
     raise CalendarUnavailable(f"Max could not save the {kind}: {reason}")
 
 
-def _calendar_title(ref: _CalendarRef | None) -> str:
+def _calendar_title(ref: CalendarRef | None) -> str:
     return (ref.title() if ref is not None else None) or ""
 
 
-def _event(item: _Event) -> CalendarEvent:
+def _event(item: EventItem) -> CalendarEvent:
     return CalendarEvent(
         title=item.title() or "(untitled)",
         start=_moment(item.startDate()),
@@ -406,7 +284,7 @@ def _event(item: _Event) -> CalendarEvent:
     )
 
 
-def _reminder(item: _ReminderItem) -> Reminder:
+def _reminder(item: ReminderItem) -> Reminder:
     components = item.dueDateComponents()
     date = components.date() if components is not None else None
     return Reminder(
