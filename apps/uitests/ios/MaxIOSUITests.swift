@@ -60,6 +60,34 @@ final class MaxIOSUITests: XCTestCase {
         )
     }
 
+    /// The tab bar still switches destinations (task 377 item 5): the tests
+    /// open tabs through the drawer rows, and the bar itself sat untested
+    /// until then. Taps the third tab (Ideas) and the first (Chat) by
+    /// position because the tab labels are localized.
+    @MainActor
+    func testTabBarSwitchesToIdeasAndBack() throws {
+        let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 20),
+            "composer did not appear; the chat is the landing screen"
+        )
+        let bar = app.tabBars.firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "no tab bar on the chat screen")
+        XCTAssertGreaterThanOrEqual(
+            bar.buttons.count, 4, "the tab bar does not show its four destinations"
+        )
+        bar.buttons.element(boundBy: 2).tap()
+        XCTAssertTrue(
+            app.buttons["ideas-new"].waitForExistence(timeout: 15),
+            "the Ideas tab did not show its screen. Accessibility tree:\n\(app.debugDescription)"
+        )
+        bar.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(
+            E2EHarness.composer(in: app).waitForExistence(timeout: 15),
+            "the Chat tab did not return to the chat"
+        )
+    }
+
     @MainActor
     func testProfileIdentityCardsStayCompactAndOpenMemory() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())

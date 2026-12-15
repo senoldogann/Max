@@ -200,12 +200,16 @@ final class ChatLiveUpdateTests: XCTestCase {
         await session.start()
         XCTAssertEqual(session.openConversationID, "c1")
         if servesChange {
-            // The watch's first tick records the baseline, then reloads the
-            // messages with the poll still in flight; wait for it to finish,
-            // or a catch-up started now is refused as a poll in flight.
-            for _ in 0..<200 where session.changeBaseline == nil || session.changePollInFlight {
+            // The watch's first tick records the baseline before its reload
+            // ends, and `changePollInFlight` stays set until then: both
+            // `pollChangeOnce()` and `catchUpAfterStream(id:)` return without
+            // doing anything meanwhile. Found on the merge queue (PR 685), where
+            // a loaded Mac made the first poll outlast the test's setup. Wait
+            // for the whole poll instead of racing it.
+            for _ in 0..<500 where session.changeBaseline == nil || session.changePollInFlight {
                 try? await Task.sleep(for: .milliseconds(10))
             }
+            XCTAssertFalse(session.changePollInFlight)
             XCTAssertEqual(session.changeBaseline, ChangeBaseline(conversationID: "c1", token: "t1"))
         }
         session.watchTask?.cancel()

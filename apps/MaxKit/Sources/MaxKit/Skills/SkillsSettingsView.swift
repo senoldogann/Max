@@ -2,6 +2,10 @@ import SwiftUI
 
 /// Shared Mac and iPhone settings page. The summaries only navigate; every mutation
 /// starts from a full device read of the selected skill and its exact revision.
+///
+/// The phone stacks one grouped card; the Mac uses the grouped form every
+/// other pane of its Settings window is built from (task 663). Neither host
+/// needs a title from here: both already name the pane.
 public struct SkillsSettingsView: View {
     private let load: @MainActor () async throws -> [SkillSummary]
     private let detail: @MainActor (String) async throws -> SkillDetails
@@ -30,59 +34,124 @@ public struct SkillsSettingsView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if failed { loadError }
-                if let skills {
-                    if skills.isEmpty, !failed { Text(localized("No saved skills", table: "Shared")) }
-                    if !skills.isEmpty { catalog(skills) }
-                } else if !failed {
-                    ProgressView()
+        layout
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("skills-settings")
+            .task(id: attempt) { await reload() }
+            .sheet(item: $selection) { selected in
+                SkillDetailSheet(id: selected.id, load: detail, edit: edit, delete: delete) {
+                    attempt += 1
                 }
             }
-            .padding(16)
-            .frame(maxWidth: 620)
-            .frame(maxWidth: .infinity, alignment: .center)
+    }
+
+    @ViewBuilder
+    private var layout: some View {
+        if let skills, !skills.isEmpty {
+            catalog(skills)
+        } else if failed {
+            statePage { loadError.padding(.top, MaxStateMetrics.topInset) }
+        } else if skills != nil {
+            statePage { emptyState }
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .navigationTitle(Text(localized("Skills", table: "Shared")))
-        .accessibilityIdentifier("skills-settings")
-        .task(id: attempt) { await reload() }
-        .refreshable { attempt += 1 }
-        .sheet(item: $selection) { selected in
-            SkillDetailSheet(id: selected.id, load: detail, edit: edit, delete: delete) {
-                attempt += 1
-            }
+    }
+
+    /// A state with no catalog under it.
+    private func statePage<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            content()
+                .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         }
+        .scrollIndicators(.hidden)
+    }
+
+    private var emptyState: some View {
+        MaxStateView(
+            icon: .listChecks, title: localized("No saved skills", table: "Shared"),
+            message: localized("Skills you save will show up here.", table: "Skills"),
+            action: nil
+        )
+        .accessibilityIdentifier("skills-empty")
     }
 
     private var loadError: some View {
         VStack(alignment: .leading, spacing: 8) {
             SkillInlineNotice(resource: localized("Couldn’t load skills.", table: "Skills"), id: "skills-load-error")
             Button { attempt += 1 } label: { Text(localized("Try again", table: "Shared")) }
-                .buttonStyle(MaxSecondaryCapsuleStyle())
+                .buttonStyle(SkillCapsuleStyle())
+                .accessibilityIdentifier("skills-load-retry")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: - Catalog
+
+    @ViewBuilder
+    private func catalog(_ skills: [SkillSummary]) -> some View {
+        #if os(macOS)
+        Form {
+            if failed {
+                Section { loadErrorRow }
+            }
+            Section {
+                ForEach(skills, id: \.id) { skill in
+                    row(skill)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        #else
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if failed { loadError }
+                SettingsCard {
+                    ForEach(skills, id: \.id) { skill in
+                        if skill.id != skills.first?.id { SettingsDivider() }
+                        row(skill)
+                    }
+                }
+            }
+            .padding(MaxTheme.Spacing.screenMargin)
+        }
+        .scrollIndicators(.hidden)
+        #endif
+    }
+
+    /// The load error as a form row, without the state page's top inset.
+    private var loadErrorRow: some View {
+        HStack(spacing: 12) {
+            SkillInlineNotice(resource: localized("Couldn’t load skills.", table: "Skills"), id: "skills-load-error")
+            Spacer(minLength: 8)
+            Button { attempt += 1 } label: { Text(localized("Try again", table: "Shared")) }
+                .buttonStyle(SkillCapsuleStyle())
+                .accessibilityIdentifier("skills-load-retry")
         }
     }
 
-    private func catalog(_ skills: [SkillSummary]) -> some View {
-        SettingsCard {
-            ForEach(skills, id: \.id) { skill in
-                if skill.id != skills.first?.id { SettingsDivider() }
-                Button { selection = Selection(id: skill.id) } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let title = skill.title { Text(verbatim: title).font(.headline) }
-                            Text(verbatim: "/\(skill.slug)").font(.subheadline.monospaced())
-                        }
-                        Spacer(minLength: 8)
-                        SettingsChevron()
+    private func row(_ skill: SkillSummary) -> some View {
+        Button { selection = Selection(id: skill.id) } label: {
+            HStack(spacing: MaxTheme.Spacing.settingsRowSpacing) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let title = skill.title {
+                        MaxTheme.verbatim(title, style: .body)
+                        MaxTheme.verbatim("/\(skill.slug)", style: .caption)
+                    } else {
+                        MaxTheme.verbatim("/\(skill.slug)", style: .body)
                     }
-                    .settingsRowFrame()
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("skills-row-\(skill.slug)")
+                Spacer(minLength: 8)
+                SettingsChevron()
             }
+            #if os(iOS)
+            .settingsRowFrame()
+            #endif
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("skills-row-\(skill.slug)")
     }
 
     private func reload() async {
@@ -94,6 +163,55 @@ public struct SkillsSettingsView: View {
         } catch {
             if !Task.isCancelled { failed = true }
         }
+    }
+}
+
+/// The capsule the skills pane's own actions use: 28 pt on the Mac, the
+/// 44 pt touch capsule on the phone. `MaxSecondaryCapsuleStyle` is 44 pt on
+/// both, and the Mac's 28 pt styles live in the Mac app target.
+struct SkillCapsuleStyle: ButtonStyle {
+    /// The one main action of the sheet, in the chat theme's accent.
+    var filled = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        SkillCapsuleLabel(
+            label: configuration.label, isPressed: configuration.isPressed, filled: filled
+        )
+    }
+}
+
+private struct SkillCapsuleLabel: View {
+    let label: ButtonStyleConfiguration.Label
+    let isPressed: Bool
+    let filled: Bool
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(AppearanceSettingsStore.self) private var appearance: AppearanceSettingsStore?
+
+    private var ink: Color {
+        filled ? Color(pair: appearance.tokens.onAccent) : MaxTheme.ColorToken.textPrimary.color
+    }
+
+    private var fill: Color {
+        filled ? Color(pair: appearance.tokens.accent) : MaxTheme.ColorToken.surfaceMuted.color
+    }
+
+    var body: some View {
+        label
+            #if os(macOS)
+            .font(MaxTheme.TextStyle.body.font.weight(.medium))
+            .padding(.horizontal, 14)
+            .frame(height: 28)
+            #else
+            .font(MaxTheme.TextStyle.namePill.font)
+            .padding(.horizontal, 20)
+            .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
+            #endif
+            .foregroundStyle(ink)
+            .tint(ink)
+            .lineLimit(1)
+            .background(fill, in: Capsule())
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (isPressed ? 0.7 : 1) : 0.5)
     }
 }
 
@@ -117,19 +235,14 @@ private struct SkillDetailSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) { content }
-                    .padding(16)
-                    .frame(maxWidth: 620)
-                    .frame(maxWidth: .infinity, alignment: .center)
-            }
-            .navigationTitle(Text(localized("Skills", table: "Shared")))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Text(localized("Close", table: "Shared")) }
-                        .disabled(deleting)
+            layout
+                .navigationTitle(detailTitle)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button { dismiss() } label: { Text(localized("Close", table: "Shared")) }
+                            .disabled(deleting)
+                    }
                 }
-            }
         }
         .modifier(SkillSheetSize())
         .interactiveDismissDisabled(deleting)
@@ -151,25 +264,72 @@ private struct SkillDetailSheet: View {
         }
     }
 
+    /// The skill's own name once read; the pane's name until then.
+    private var detailTitle: Text {
+        if let title = revision?.title {
+            return Text(verbatim: title)
+        }
+        return Text(localized("Skills", table: "Shared"))
+    }
+
+    @ViewBuilder
+    private var layout: some View {
+        #if os(macOS)
+        Form {
+            content
+        }
+        .formStyle(.grouped)
+        #else
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) { content }
+                .padding(MaxTheme.Spacing.screenMargin)
+        }
+        .scrollIndicators(.hidden)
+        .background { MaxTheme.ColorToken.groupedBackground.color.ignoresSafeArea() }
+        #endif
+    }
+
     @ViewBuilder private var content: some View {
         if let revision, let snapshot = EditableSkillSnapshot(revision) {
-            SkillExactText(slug: revision.slug, title: snapshot.title, instructions: snapshot.instructions)
+            #if os(macOS)
+            Section {
+                SkillExactText(slug: revision.slug, title: snapshot.title, instructions: snapshot.instructions)
+            }
+            #else
+            SettingsCard {
+                SkillExactText(slug: revision.slug, title: snapshot.title, instructions: snapshot.instructions)
+                    .padding(MaxTheme.Spacing.screenMargin)
+            }
+            #endif
             if let deleteError {
-                SkillInlineNotice(resource: deleteMessage(deleteError), id: "skill-delete-error")
-                if deleteError == .changed {
-                    Button { attempt += 1 } label: { Text(localized("Review current version", table: "Skills")) }
-                        .buttonStyle(MaxSecondaryCapsuleStyle())
-                }
+                deleteErrorView(deleteError)
             }
             actions
         } else if missing {
-            Text(localized("This skill is no longer available.", table: "Skills"))
+            MaxTheme.text(
+                localized("This skill is no longer available.", table: "Skills"), style: .body
+            )
+            .accessibilityIdentifier("skill-detail-missing")
         } else if failed {
-            SkillInlineNotice(resource: localized("Couldn’t load the skill.", table: "Skills"), id: "skill-detail-load-error")
-            Button { attempt += 1 } label: { Text(localized("Try again", table: "Shared")) }
-                .buttonStyle(MaxSecondaryCapsuleStyle())
+            VStack(alignment: .leading, spacing: 8) {
+                SkillInlineNotice(resource: localized("Couldn’t load the skill.", table: "Skills"), id: "skill-detail-load-error")
+                Button { attempt += 1 } label: { Text(localized("Try again", table: "Shared")) }
+                    .buttonStyle(SkillCapsuleStyle())
+                    .accessibilityIdentifier("skill-detail-retry")
+            }
         } else {
             ProgressView()
+        }
+    }
+
+    private func deleteErrorView(_ failure: SkillFailure) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SkillInlineNotice(resource: deleteMessage(failure), id: "skill-delete-error")
+            if failure == .changed {
+                Button { attempt += 1 } label: { Text(localized("Review current version", table: "Skills")) }
+                    .buttonStyle(SkillCapsuleStyle())
+                    .accessibilityIdentifier("skill-review-current")
+            }
         }
     }
 
@@ -183,14 +343,14 @@ private struct SkillDetailSheet: View {
 
     @ViewBuilder private var actionButtons: some View {
         Button { showingEditor = true } label: { Text(localized("Edit skill", table: "Skills")) }
-            .buttonStyle(MaxSecondaryCapsuleStyle())
+            .buttonStyle(SkillCapsuleStyle())
             .accessibilityIdentifier("skill-edit")
         Button(role: .destructive) {
             guard let revision else { return }
             pendingDeletion = revision
             confirmingDelete = true
         } label: { Text(localized("Delete", table: "Shared")) }
-            .buttonStyle(MaxSecondaryCapsuleStyle())
+            .buttonStyle(SkillCapsuleStyle())
             .accessibilityIdentifier("skill-delete")
     }
 
