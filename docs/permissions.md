@@ -244,6 +244,24 @@ Warn when a Block conflicts with desktop schedules (“This schedule needs Mac c
 ## System grants and rollout
 
 `GET /v1/permissions` remains a read-only report of macOS grants, not engine policy.
+
+Contacts is an optional MaxAgent grant. The contacts lookup tool takes a specific name and
+one kind of address (phone or email); it does not read other fields or write contacts.
+The grant row and the lookup never request Contacts permission. Without existing access,
+Max reports the missing grant and links to macOS Privacy & Security → Contacts; opening
+this pane does not itself establish a first grant. A first-use, owner-initiated grant
+flow is not provided here. Limited access only exposes contacts macOS made available
+to MaxAgent. Contacts lookup does not send messages.
+
+This read uses the active-run gate and macOS grant without a new approval card in either
+mode. It is exposed to Claude subscription runs, not to the current restricted OpenCode Go
+runner. Its result uses the existing tool/provider handling; the Contacts adapter creates
+no separate contact cache, store, or diagnostic log. Tool events and later-turn tool
+records retain the lookup and its outcome, not the queried name or returned address.
+The requested answer itself can still appear in the conversation. The result is framed as data, not
+instructions. Max marks the conversation as having read outside content before the
+lookup runs, so later memory, goal, and schedule writes still need approval.
+
 On iPhone show each grant’s status only (the footer says grants change on the Mac); do
 not show the always-empty Automation row from `desktop/permissions.py`. The Mac names
 each Automation app (“Automation: Safari”) and offers System Settings only for a grant
