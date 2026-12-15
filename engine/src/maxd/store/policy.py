@@ -59,7 +59,8 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 )
 #: What a tainted conversation asks for even where the policy resolves to
 #: Allow, Full Auto included (docs/architecture/hands.md, task 319): a
-#: command an injected page could have written. ``system_settings`` is
+#: command an injected page could have written, and a delete (a move to
+#: the Trash, task 322) it could have asked for. ``system_settings`` is
 #: also where the desktop steps the classifier recognizes land: a submit
 #: key (Return, Enter, Cmd+Return) in a terminal, Cmd+R or a Run item in a
 #: script editor, opening a local page, a settings change (fix-312-r4
@@ -70,7 +71,7 @@ _ASK_RISKY_ASKS: frozenset[CategoryId] = frozenset(
 #: keyboard shortcut, an editor's built-in terminal, a Save panel); they
 #: predate taint and are a follow-up task. Memory writes ask by tool name
 #: instead (``maxd.agent.taint``), since a memory read never asks.
-_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "system_settings"})
+_TAINT_ASKS: frozenset[CategoryId] = frozenset({"run_commands", "system_settings", "delete"})
 _RANK: dict[EffectiveResult, int] = {"allow": 0, "ask": 1, "block": 2}
 # Column names are fixed here, never built from request input.
 _COLUMNS: dict[CategoryId, str] = {category: f'"{category}"' for category in CATEGORIES}
