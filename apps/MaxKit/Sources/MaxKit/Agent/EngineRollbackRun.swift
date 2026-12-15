@@ -72,9 +72,10 @@ public struct EngineRollback: Sendable {
             marker: marker, installedBuild: layout.build, treePending: layout.isPending, failedBuild: layout.failedBuild
         )
         guard plan.finishRollback else { throw EngineRollbackError.noRollback }
-        let named = layout.legacyDatabaseBackupName(for: marker.build)
-            ?? layout.build.map { EngineDatabaseBackup.fileName($0) }
-        return engineRollbackMarker(recorded: marker, failedBuild: marker.build, receiptBackup: named)
+        // An older interrupted rollback may have lost the receipt. The previous build's
+        // predicted filename is not provenance: it may belong to another update.
+        let name = layout.legacyDatabaseBackupName(for: marker.build)
+        return engineRollbackMarker(recorded: marker, failedBuild: marker.build, receiptBackup: name)
     }
 
     private func runLocked(now: Date, log: (String) -> Void) throws -> EngineRollbackOutcome {
@@ -87,17 +88,7 @@ public struct EngineRollback: Sendable {
             pass.withdrewFailedTree = true
         }
         let backup = try backupURL(marker)
-        if marker.databaseVersion == nil, !marker.databaseWasAbsent {
-            do {
-                marker = try resolveUnknownOrigin(marker, backup: backup, store: store, log: log)
-            } catch {
-                // In an uncertain legacy state, never put the previous engine back on this store.
-                if layout.hasEngineTree && !layout.hasPreviousTreeAside {
-                    try layout.parkPreviousTreeLocked()
-                }
-                throw error
-            }
-        }
+        marker = try prepareDatabase(marker, backup: backup, store: store, log: log)
         while true {
             switch engineRollbackStep(try state(marker, backup: backup, pass: pass, log: log)) {
             case .withdrawFailedTree:
@@ -117,26 +108,69 @@ public struct EngineRollback: Sendable {
                 marker = try beginRestore(marker, now: now)
                 let replaced = try replacedFolder(marker)
                 try store.preserveLiveFiles(into: replaced)
+                marker = try recordDatabaseVerified(marker)
                 log("Preserved the new database in \(replaced.lastPathComponent).")
                 pass.restoredDatabase = true
             case .recordRestoreVerified:
-                marker = marker.databaseRestoreVerified()
-                try layout.writeInstallMarker(marker)
+                marker = try recordDatabaseVerified(marker)
             case .restorePreviousTree:
                 try layout.restorePreviousTreeLocked()
                 pass.restoredPreviousTree = true
             case .clearMarker:
-                try layout.clearInstallMarker()
-                layout.removeStaleDiscards(now: now, excluding: retired, log: log)
-                return EngineRollbackOutcome(
-                    previousEngine: layout.hasEngineTree,
-                    replacedDatabase: pass.restoredDatabase || (marker.databaseWasAbsent && marker.databaseReplaced != nil)
-                        ? try replacedFolder(marker) : nil
-                )
+                return try finish(marker, pass: pass, now: now, retired: retired, log: log)
             case .blocked(let error):
+                if error == .backupMissing && layout.hasEngineTree && !layout.hasPreviousTreeAside {
+                    try layout.parkPreviousTreeLocked()
+                }
                 throw error
             }
         }
+    }
+
+    private func prepareDatabase(
+        _ marker: EngineInstallMarker, backup: URL?, store: EngineDatabaseRestore, log: (String) -> Void
+    ) throws -> EngineInstallMarker {
+        if marker.databaseWasAbsent {
+            guard !marker.databaseRestored, marker.databaseReplaced != nil else { return marker }
+            if !store.hasLiveFiles || (layout.hasEngineTree && !layout.hasPreviousTreeAside && !layout.hasFailedTree) {
+                // An interrupted archive may already have moved the last file. The previous
+                // tree in the start path is also evidence that the earlier updater finished moving it.
+                // Do not move a fresh store made by that now-running previous version.
+                try flushEngineDirectory(try replacedFolder(marker))
+                try flushEngineDirectory(layout.root)
+                return try recordDatabaseVerified(marker)
+            }
+            return marker
+        }
+        guard marker.databaseVersion == nil else { return marker }
+        do {
+            return try resolveUnknownOrigin(marker, backup: backup, store: store, log: log)
+        } catch {
+            if layout.hasEngineTree && !layout.hasPreviousTreeAside {
+                try layout.parkPreviousTreeLocked()
+            }
+            throw error
+        }
+    }
+
+    private func recordDatabaseVerified(_ marker: EngineInstallMarker) throws -> EngineInstallMarker {
+        let verified = marker.databaseRestoreVerified()
+        try layout.writeInstallMarker(verified)
+        return verified
+    }
+
+    private func finish(
+        _ marker: EngineInstallMarker, pass: EngineRollbackPass, now: Date, retired: Set<URL>, log: (String) -> Void
+    ) throws -> EngineRollbackOutcome {
+        let archived = pass.restoredDatabase || (marker.databaseWasAbsent && marker.databaseReplaced != nil)
+        let replaced = archived ? try replacedFolder(marker) : nil
+        do {
+            try layout.clearInstallMarker()
+        } catch {
+            log("Engine recovery finished, but its journal could not be removed or flushed (\(error)).")
+        }
+        layout.removeStaleDiscards(now: now, excluding: retired, log: log)
+        return EngineRollbackOutcome(previousEngine: layout.hasEngineTree, replacedDatabase: replaced)
     }
 
     private func resolveUnknownOrigin(
@@ -177,7 +211,7 @@ public struct EngineRollback: Sendable {
                 previousAside: layout.hasPreviousTreeAside
             ),
             pass: pass,
-            archiveNewStore: marker.databaseWasAbsent && EngineDatabaseRestore(root: layout.root).hasLiveFiles
+            archiveNewStore: marker.databaseWasAbsent && !marker.databaseRestored && EngineDatabaseRestore(root: layout.root).hasLiveFiles
         )
     }
 

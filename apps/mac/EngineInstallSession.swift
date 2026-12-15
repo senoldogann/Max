@@ -45,7 +45,12 @@ final class EngineInstallSession {
             } catch EngineInstallFailure.rolledBack(let backup) {
                 receive(.restored(message(for: EngineInstallFailure.rolledBack(backup))))
             } catch {
-                if case .recoveryBlocked = error as? EngineInstallFailure { recoveryIsBlocked = true }
+                switch error as? EngineInstallFailure {
+                case .recoveryBlocked, .recoveryFilesUnavailable:
+                    recoveryIsBlocked = true
+                default:
+                    break
+                }
                 receive(.failed(message(for: error)))
             }
         }
@@ -82,8 +87,10 @@ final class EngineInstallSession {
             String(localized: "Max could not read its database, so it kept the engine that was running. Open the logs before trying again.")
         case .rollbackFailed(let backup):
             withBackup(String(localized: "Max could not restart the engine safely. Open the logs before trying again."), backup)
-        case .recoveryBlocked(let reason, let backup):
-            withBackup(recoveryMessage(reason), backup)
+        case .recoveryBlocked(let reason, let backup, let engineStopped):
+            withBackup(recoveryMessage(reason, engineStopped: engineStopped), backup)
+        case .recoveryFilesUnavailable(let backup):
+            withBackup(recoveryMessage(.backupMissing, engineStopped: true), backup)
         case nil:
             if (error as? CocoaError)?.code == .fileWriteOutOfSpace || (error as? POSIXError)?.code == .ENOSPC {
                 String(localized: "Free up some disk space, then try again.")
@@ -100,8 +107,8 @@ final class EngineInstallSession {
         return folder
     }
 
-    private func recoveryMessage(_ reason: EngineRollbackError?) -> String {
-        switch reason {
+    private func recoveryMessage(_ reason: EngineRollbackError, engineStopped: Bool) -> String {
+        let reasonText = switch reason {
         case .backupMissing:
             String(localized: "Max could not find the database backup needed for recovery.")
         case .backupUnusable, .databaseNotRestored, .restoreNotVerifiable:
@@ -113,6 +120,10 @@ final class EngineInstallSession {
         default:
             String(localized: "Max could not finish engine recovery. Check the engine logs before trying again.")
         }
+        if engineStopped {
+            return reasonText + "\n" + String(localized: "Max stopped the engine to protect your data.")
+        }
+        return reasonText
     }
 
     private func withBackup(_ message: String, _ backup: URL?) -> String {

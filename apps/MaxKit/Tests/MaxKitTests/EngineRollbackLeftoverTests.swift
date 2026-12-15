@@ -143,6 +143,60 @@ final class EngineRollbackLeftoverTests: XCTestCase {
         }
     }
 
+    /// Task 357 review: the previous engine may already have created a new store before the journal clears.
+    func testResumedRollbackNeverArchivesThePreviousEnginesNewStore() throws {
+        let layout = try makeLayout(previousTree: true)
+        try layout.activate(EngineRollbackFixture.stage(layout, build: "2"))
+        try layout.writeInstallMarker(EngineInstallMarker(
+            build: "2", databaseVersion: nil, databaseBackup: nil, rollingBack: true, databaseWasAbsent: true
+        ))
+        let live = EngineDatabaseSchema.store(in: layout.root)
+        try EngineRollbackFixture.writeStore(live, version: 16, note: "created by the failed update")
+
+        let rollback = EngineRollback(layout: layout)
+        var archivedMarker: EngineInstallMarker?
+        let outcome = try rollback.run(starting: nil, now: now) { line in
+            if line.hasPrefix("Preserved the new database") { archivedMarker = try? layout.readInstallMarker() }
+        }
+        let marker = try XCTUnwrap(archivedMarker)
+        XCTAssertTrue(marker.databaseRestored, "record the archive before putting the engine back")
+        let archived = try XCTUnwrap(outcome.replacedDatabase)
+        XCTAssertEqual(layout.build, "1")
+
+        // Recreate the disk state just before clearing the journal, then let the previous engine's
+        // new store exist at the live path. No new rollback should touch either database.
+        try layout.writeInstallMarker(marker)
+        try EngineRollbackFixture.writeStore(live, version: 15, note: "written after recovery")
+
+        XCTAssertNoThrow(try rollback.run(starting: nil, now: now) { _ in })
+        XCTAssertEqual(layout.build, "1")
+        XCTAssertEqual(try EngineRollbackFixture.rows(in: live), ["written after recovery"])
+        XCTAssertEqual(
+            try EngineRollbackFixture.rows(in: EngineDatabaseSchema.store(in: archived)), ["created by the failed update"]
+        )
+        XCTAssertFalse(layout.hasInstallMarker)
+    }
+
+    func testAnInterruptedLegacyRollbackDoesNotRestoreAGuessedBackup() throws {
+        let fixture = try EngineRollbackFixture.failedUpdate(previousTree: true, in: self, at: now)
+        let layout = fixture.layout
+        try exchangeEngineDirectories(layout.engine, layout.backup)
+        try FileManager.default.removeItem(at: layout.backup.appendingPathComponent(".max-database-backup"))
+        try layout.recordFailedBuild("2")
+        try Data(#"{"build":"2","databaseVersion":15}"#.utf8)
+            .write(to: layout.installMarkerURL, options: .atomic)
+        // The orphan backup has the predicted filename and the expected schema, but no receipt ties it to build 2.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.backup.path))
+        let rollback = EngineRollback(layout: layout)
+        XCTAssertNil(rollback.existingBackup(starting: nil))
+        XCTAssertThrowsError(try rollback.run(starting: nil, now: now) { _ in }) {
+            XCTAssertEqual($0 as? EngineRollbackError, .backupMissing)
+        }
+        XCTAssertEqual(try fixture.liveVersion(), 16)
+        XCTAssertEqual(try fixture.rows(), ["before the update", "written by the failed engine"])
+        XCTAssertTrue(layout.hasInstallMarker)
+    }
+
     private func makeLayout(previousTree: Bool) throws -> EngineInstallLayout {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)

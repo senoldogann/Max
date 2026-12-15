@@ -209,7 +209,13 @@ actor EngineInstaller {
                 ? "The rollback marker remains; next launch can resume."
                 : "No rolling-back marker is recorded; the next launch will recheck the install."
             writeEngineInstallLog("Rollback stopped (\(error)). \(status)", to: log)
-            throw EngineInstallFailure.recoveryBlocked(error as? EngineRollbackError, backup: backup)
+            if let reason = error as? EngineRollbackError, reason != .noRollback {
+                throw EngineInstallFailure.recoveryBlocked(reason, backup: backup, engineStopped: true)
+            }
+            if error as? EngineLayoutError == .invalidBackup {
+                throw EngineInstallFailure.recoveryFilesUnavailable(backup: backup)
+            }
+            throw EngineInstallFailure.rollbackFailed(backup)
         }
         let healthy = outcome.previousEngine ? await kickstartAndVerify(build: layout.build, currentAPI: false, log: log) : false
         throw EngineInstallFailure(engineRollbackVerdict(previousEngine: outcome.previousEngine, previousEngineHealthy: healthy), backup: backup)
@@ -266,7 +272,7 @@ actor EngineInstaller {
                 defer { try? log.close() }
                 writeEngineInstallLog("Install stopped: the unreadable marker was kept (\(error)).", to: log)
             }
-            throw EngineInstallFailure.recoveryBlocked(.invalidMarker, backup: nil)
+            throw EngineInstallFailure.recoveryBlocked(.invalidMarker, backup: nil, engineStopped: false)
         }
         // A stale marker is inert; the next leased install overwrites it.
         // Never change a marker while deciding whether the daemon is busy.

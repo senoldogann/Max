@@ -1,6 +1,16 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Max stopped the engine to protect your data." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, verilerini korumak için motoru durdurdu."
+          }
+        }
+      }
+    },
     "Max could not find the database backup needed for recovery." : {
       "localizations" : {
         "tr" : {

@@ -59,8 +59,9 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   The lease is released before starting the replacement engine.
   The installer can resume an older half-completed rollback when the failed build matches the journal and
   the previous tree is already in place. A previous-version backup named in a legacy tree receipt is read
-  before use. If the recorded pre-install store did not exist, the new database and sidecars are moved
-  into `database-replaced-*` instead of being deleted. A missing marker does not establish that the store
+  before use; a guessed filename is not enough. If the recorded pre-install store did not exist,
+  the new database and sidecars are moved into `database-replaced-*` instead of being deleted. Completion
+  of that move is recorded before the previous tree returns, so a later retry will not move its new store. A missing marker does not establish that the store
   was absent. If the correct store cannot be verified, recovery stops without deleting the data.
 
   [APFS atomic safe-save](https://developer.apple.com/library/archive/documentation/FileManagement/Conceptual/APFS_Guide/Features/Features.html)
@@ -71,14 +72,16 @@ Mac app registers it in `apps/mac/AgentRegistration.swift`.
   macOS accepted the calls on files and directories on the tested APFS Data volume; that does not
   establish a universal drive guarantee, or substitute for a power-loss test.
 
-  **Blocked recovery:** Open Recovery Folder shows the existing data directory; Open engine logs
-  explains which step blocked. Do not remove the journal or replace just one SQLite file to force
+  **Blocked recovery:** Max stops the engine when it cannot verify a safe restore. For recovery files
+  that need repair, Open Recovery Folder shows the existing data directory; Open engine logs explains
+  which step blocked. A transient launcher error uses the ordinary retry and log controls. Do not remove the journal or replace just one SQLite file to force
   startup. To preserve everything, quit Max, stop MaxAgent and any manually started maxd, confirm
   none is running, and copy the entire recovery directory to a private location. Keep that export.
   If recovery needs its missing backup, put the verified pre-update backup back under the exact
   name in `backups/`, together with the `-wal` and `-shm` files from that same set when present.
   Do not mix sidecars between copies. Leave the live files, engine trees and marker in place so Max
-  can validate and resume. If the exact set is unavailable, keep the export and ask for help rather
+  can validate and resume. A successful recovery with only journal cleanup left still reports success;
+  a retained journal cannot repeat a verified move. If the exact set is unavailable, keep the export and ask for help rather
   than discarding recovery. Retry only after the reported condition is fixed.
 
   The installer does not rewrite user data or roll back database migrations, except as described under
