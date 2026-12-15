@@ -32,6 +32,26 @@ final class OpenResponseFieldsTests: XCTestCase {
         }
     }
 
+    /// One memory change whose actor and op both come from a newer engine;
+    /// the page and the known row beside it must stay readable.
+    private func memoryChangesRow() throws -> MemoryChange {
+        let page = try JSONDecoder().decode(
+            MemoryChangesPage.self,
+            from: Data(
+                """
+                {"changes":[
+                  {"id":2,"actor":"a_value_from_the_future","op":"a_value_from_the_future",
+                   "created_at":"2026-12-15T10:00:00+00:00"},
+                  {"id":1,"actor":"owner","op":"owner_save",
+                   "created_at":"2026-12-15T09:00:00+00:00"}],
+                 "next_before":null}
+                """.utf8
+            )
+        )
+        XCTAssertEqual(page.changes.count, 2)
+        return try XCTUnwrap(page.changes.first)
+    }
+
     private func rows<T: Decodable>(_ type: T.Type, _ json: String) throws -> [T] {
         try JSONDecoder().decode([T].self, from: Data(json.utf8))
     }
@@ -301,6 +321,10 @@ final class OpenResponseFieldsTests: XCTestCase {
             return try memoryDocumentRow()
         case "PUT /v1/memory/{file} response 200.file":
             return try memoryDocumentRow()
+        case "GET /v1/memory-changes response 200.changes[].actor":
+            return try memoryChangesRow().actor.isUnknown
+        case "GET /v1/memory-changes response 200.changes[].op":
+            return try memoryChangesRow().op.isUnknown
         case "GET /v1/goals response 200[].status":
             let decoded = try rows(
                 Goal.self,
