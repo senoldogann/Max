@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, cast
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from maxd.net.addresses import browser_host, readable_host
+from maxd.net.addresses import browser_host
 from maxd.tool_steps import (
     ToolStepCounts,
     ToolStepEvent,
@@ -194,10 +194,7 @@ def host_target(value: object) -> str | None:
         # A name that only resolves on the owner's network is an address
         # there, like the single-label names above.
         return None
-    try:
-        return readable_host(host)
-    except (UnicodeError, ValueError):
-        return None
+    return folded
 
 
 def file_target(value: object) -> str | None:

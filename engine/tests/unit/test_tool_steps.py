@@ -205,8 +205,11 @@ def test_a_tool_without_a_kind_raises() -> None:
         ("https://EXAMPLE.com./", "example.com"),
         # Port and userinfo are stripped, never carried.
         ("https://user:password@example.com:8443/x", "example.com"),
-        ("https://münchen.de/", "münchen.de"),
-        ("https://xn--mnchen-3ya.de/", "münchen.de"),
+        ("https://münchen.de/", "xn--mnchen-3ya.de"),
+        ("https://xn--mnchen-3ya.de/", "xn--mnchen-3ya.de"),
+        # A lookalike stays punycode (security review of PR 628).
+        ("https://xn--pple-43d.com/", "xn--pple-43d.com"),
+        ("https://\u0430pple.com/", "xn--pple-43d.com"),
     ],
 )
 def test_a_url_gives_its_host_only(url: str, host: str) -> None:

@@ -2,7 +2,7 @@ from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.summary import approval_summary, target_details
 
 
-def test_summary_keeps_a_public_idn_readable_and_quotes_only_resolved_labels() -> None:
+def test_summary_uses_punycode_and_quotes_only_resolved_labels() -> None:
     target = ToolTarget(
         "https://tést.example/path?password=ALPHA",
         "click",
@@ -14,7 +14,7 @@ def test_summary_keeps_a_public_idn_readable_and_quotes_only_resolved_labels() -
     )
     details = target_details(target)
     result = approval_summary("payment", details)
-    assert 'host "tést.example"' in result
+    assert 'host "xn--tst-bma.example"' in result
     assert 'name "Pay \\"now\\""' in result
     assert 'key "Return"' in result
     assert "typed text (12 characters; contents hidden)" in result
@@ -29,6 +29,17 @@ def test_a_browser_folded_host_is_shown_as_the_browser_opens_it() -> None:
     details = target_details(target)
     assert details["host"] == "127.0.0.1"
     assert 'host "127.0.0.1"' in approval_summary("web_browsing", details)
+
+
+def test_a_lookalike_host_is_shown_as_punycode() -> None:
+    """Security review of PR 628: the card decoded ``xn--pple-43d.com`` to a
+    Cyrillic ``\u0430pple.com``, which reads as apple.com."""
+    target = ToolTarget("https://xn--pple-43d.com/checkout", "click")
+    details = target_details(target)
+    assert details["host"] == "xn--pple-43d.com"
+    assert 'host "xn--pple-43d.com"' in approval_summary("payment", details)
+    unicode_target = ToolTarget("https://\u0430pple.com/checkout", "click")
+    assert target_details(unicode_target)["host"] == "xn--pple-43d.com"
 
 
 def test_a_fill_summary_names_the_saved_login() -> None:

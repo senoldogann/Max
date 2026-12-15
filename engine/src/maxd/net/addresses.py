@@ -131,37 +131,6 @@ def browser_host(host: str) -> str:
             return remapped.lower()
 
 
-def readable_host(host: str) -> str:
-    """The host as the owner should read it, folded like a browser.
-
-    A host already written in UTS 46 form keeps that readable form, so a
-    public IDN such as ``münchen.de`` stays ``münchen.de``. A host that UTS 46
-    changes (a filler, a squared letter, a segmented digit) is shown as the
-    ASCII name the browser opens, so a card cannot name a different site from
-    the one the browser reaches. Raises :class:`UnicodeError` like
-    :func:`browser_host`.
-    """
-    name = host.strip().rstrip(".").lower()
-    if not name:
-        raise UnicodeError("empty host")
-    if name.isascii():
-        if "xn--" not in name:
-            return name
-        try:
-            return idna.decode(name)
-        except (UnicodeError, ValueError):
-            return name
-    folded = browser_host(name)
-    remapped = idna.uts46_remap(name, std3_rules=False, transitional=False)
-    if remapped.casefold() != name.casefold():
-        return folded
-    try:
-        decoded = idna.decode(folded)
-    except (UnicodeError, ValueError):
-        return name
-    return name if decoded.casefold() == name.casefold() else folded
-
-
 def ascii_hosts(host: str) -> frozenset[str]:
     """Every ASCII name ``host`` may be read as: web_fetch's fold and a browser's.
 

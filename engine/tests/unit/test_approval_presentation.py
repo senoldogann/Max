@@ -211,11 +211,19 @@ def test_a_browser_folded_host_is_shown_on_the_card() -> None:
     assert _rows("browser_act", "web_browsing", target)["Site"] == "127.0.0.1"
 
 
-def test_a_public_idn_keeps_its_readable_form_on_the_card() -> None:
+def test_an_idn_is_shown_as_punycode_on_the_card() -> None:
     target = ToolTarget("https://tést.example/", "click")
     card = approval_presentation("browser_act", "web_browsing", target)
-    assert card.title_args.site == "tést.example"
-    assert _rows("browser_act", "web_browsing", target)["Site"] == "tést.example"
+    assert card.title_args.site == "xn--tst-bma.example"
+    assert _rows("browser_act", "web_browsing", target)["Site"] == "xn--tst-bma.example"
+
+
+def test_a_lookalike_host_is_punycode_on_the_card() -> None:
+    """Security review of PR 628: ``xn--pple-43d.com`` must not read as apple.com."""
+    target = ToolTarget("https://xn--pple-43d.com/checkout", "click")
+    card = approval_presentation("browser_act", "web_browsing", target)
+    assert card.title_args.site == "xn--pple-43d.com"
+    assert _rows("browser_act", "web_browsing", target)["Site"] == "xn--pple-43d.com"
 
 
 def test_an_upload_site_row_folds_the_host_like_a_browser() -> None:
@@ -227,7 +235,7 @@ def test_an_upload_site_row_folds_the_host_like_a_browser() -> None:
     assert rows["Site"] == "https://127.0.0.1"
 
 
-def test_a_public_idn_download_origin_keeps_its_readable_form() -> None:
+def test_an_idn_download_origin_is_shown_as_punycode() -> None:
     card = approval_presentation(
         "browser_upload",
         "send",
@@ -240,7 +248,7 @@ def test_a_public_idn_download_origin_keeps_its_readable_form() -> None:
         ),
     )
     rows = [(detail.label, detail.value) for detail in card.details]
-    assert ("Downloaded from", "https://tést.example") in rows
+    assert ("Downloaded from", "https://xn--tst-bma.example") in rows
 
 
 def test_a_fill_secret_card_names_the_saved_login_not_a_control() -> None:

@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from maxd.agent.tools.gate import ToolTarget
 from maxd.approvals.types import ApprovalCategory
 from maxd.json_types import JsonObject
-from maxd.net.addresses import browser_host, readable_host
+from maxd.net.addresses import browser_host
 
 #: Default-ignorable code points that are not in a ``C*`` category, so
 #: ``visible_command`` would otherwise show them raw and invisible: the
@@ -96,10 +96,15 @@ def visible_command(command: str | None) -> str:
 
 
 def display_host(url: str) -> str:
-    """The URL's host as the owner should read it, folded like a browser."""
+    """The URL's host as the browser opens it: always the ASCII (punycode) form.
+
+    A card never decodes ``xn--``: a lookalike such as ``xn--pple-43d.com``
+    would read as ``\u0430pple.com``, so the card would give the owner less
+    protection than the browser's address bar.
+    """
     try:
         host = urlsplit(url).hostname
-        return clean_label(readable_host(host), 254) if host else ""
+        return clean_label(browser_host(host), 254) if host else ""
     except (ValueError, UnicodeError):
         return ""
 
@@ -139,7 +144,7 @@ def site_origin(url: str) -> str:
 
 
 def display_origin(url: str) -> str:
-    """``url`` as an origin with the host in the owner's readable form."""
+    """``url`` as an origin with the host in the ASCII form a browser opens."""
     try:
         split = urlsplit(url)
         port = split.port
