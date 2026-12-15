@@ -1,0 +1,1 @@
++2480 task 616: flight_search adds one deferred tool schema (airport, date, party, cabin and currency arguments with their allowed values) so the model can ask for a route once and get up to five quote cards back, instead of driving a browser through a flight site on every search.
