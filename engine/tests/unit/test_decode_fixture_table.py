@@ -40,10 +40,21 @@ def _called_routes() -> set[tuple[str, str]]:
         for match in re.finditer(r'download\(path:\s*"([^"]+)"', source):
             # A download is a GET whose body the app saves, not decodes.
             called.add(("GET", _template(match.group(1))))
-        for match in re.finditer(r'path\s*=\s*"(v1/[^"]+)"', source):
-            # The one call site that builds its path first: the
-            # policy category patch, whose method is on the next line.
-            called.add(("PATCH", _template(match.group(1))))
+        built = list(re.finditer(r'path\s*=\s*"(v1/[^"]+)"', source))
+        for index, match in enumerate(built):
+            # A call site that builds its path first (the policy
+            # category patch, the attachment upload and read): the
+            # method is the one the following call passes that path
+            # with, read from the call and never assumed, so a PUT
+            # or GET built this way is not read as a PATCH the
+            # engine does not serve (task 574).
+            end = built[index + 1].start() if index + 1 < len(built) else len(source)
+            call = re.search(
+                r"(?:method:\s*)?\.(get|post|put|patch|delete),\s*path:\s*path\b",
+                source[match.end() : end],
+            )
+            assert call is not None, f"{path}: the built path {match.group(1)} is never called with"
+            called.add((_METHODS[call.group(1)], _template(match.group(1))))
     return called
 
 
