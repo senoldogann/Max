@@ -15,6 +15,7 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.contacts import ContactTools
 from maxd.agent.tools.find_help import with_find_help
 from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
@@ -121,6 +122,7 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: s.memory_tools.registry(),
     lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
     lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
+    lambda s: ContactTools.on_this_mac(s.held_gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
     lambda s: MailTools.on_this_mac(
         s.held_gate, MailDraftStore(s.settings.database_path)
@@ -207,10 +209,6 @@ def tool_registry(
 
 
 def shell_tools_on_this_mac(settings: Settings, gate: Gate) -> ShellTools:
-    # Taint is task 319; until its real signal lands every run counts as
-    # tainted (review-424), so every command asks in every mode, safe
-    # ones and Full Auto included, and the sandbox denies the network.
-    # Landing 319 replaces this with the conversation's real signal.
-    return ShellTools.on_this_mac(
-        gate, home=Path.home(), data_dir=settings.data_dir, tainted=lambda run: True
-    )
+    # The registry marks shell tools as untrusted before dispatch, so the
+    # gate and the sandbox read the same persisted conversation latch.
+    return ShellTools.on_this_mac(gate, home=Path.home(), data_dir=settings.data_dir)
