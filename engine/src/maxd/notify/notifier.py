@@ -370,7 +370,7 @@ class PushNotifier:
                 request_id=request_id,
                 run_id=run_id,
             ),
-            PushOptions(expires, collapse_id, push_type="background"),
+            PushOptions(expires, collapse_id, push_type="background", priority=5),
         )
 
     def _start(
