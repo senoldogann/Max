@@ -80,7 +80,7 @@ struct MaxMacApp: App {
     }
 
     var body: some Scene {
-        WindowGroup(id: "main") {
+        Window("Max", id: "main") {
             // The window's minimum height comes from here, not from the
             // screen on show: a wrapped notice or state message would
             // otherwise grow the open window past the bottom of the screen.
@@ -120,6 +120,7 @@ struct MaxMacApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .commands {
+            MacNewChatCommands()
             CommandGroup(after: .help) {
                 ReportProblemMenuItem(center: reportCenter)
             }
@@ -219,6 +220,29 @@ struct MaxMacApp: App {
         loginItem.refresh()
         engineInstall.startIfNeeded(agent: agentRegistration)
     }
+}
+
+/// Replaces File → New Window rather than racing the rail for Command-N.
+/// Only the ready main scene supplies an action, even if another window is key.
+private struct MacNewChatCommands: Commands {
+    @FocusedValue(\.maxNewChat) private var newChat
+
+    var body: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New chat") { newChat?.perform() }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(newChat?.isEnabled != true)
+        }
+    }
+}
+
+struct MacNewChatCommand {
+    let isEnabled: Bool
+    let perform: @MainActor () -> Void
+}
+
+extension FocusedValues {
+    @Entry var maxNewChat: MacNewChatCommand?
 }
 
 /// Brings the main window forward when the quick-ask panel sends a question:
