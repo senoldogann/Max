@@ -1,0 +1,90 @@
+import MaxKit
+import SwiftUI
+
+/// Connecting to maxd from the Mac root: a launch or manual connect, and
+/// the retry that keeps an offline chat when it can (task 474).
+extension MacRootView {
+    /// Opens maxd and starts the chat; the chat's first round is the one
+    /// version check, and only an agreeing engine gets the other sessions.
+    /// A second call while one is in flight is a no-op. The replaced
+    /// chat's `ChatSession.handover()` is read before the connect to
+    /// prepare the new chat's start, and again after it to finish, so
+    /// text typed while maxd was coming back is kept too.
+    func connect(recoveringChat: ChatSession? = nil) async {
+        guard !isConnecting else { return }
+        isConnecting = true
+        defer {
+            isConnecting = false
+            // An engine change can cancel this task before its replacement can connect.
+            if reconnectWhenIdle {
+                reconnectWhenIdle = false
+                Task { await connect() }
+            }
+        }
+        let previous = connection.session
+        let recovery = recoveringChat === previous ? recoveringChat : nil
+        let next = await MacConnection.connect(handover: previous?.handover(), recoveringChat: recovery)
+        guard !Task.isCancelled else {
+            // A replacement may already be polling; the retained chat must keep watching.
+            if let replacement = next.session, replacement !== connection.session {
+                replacement.stopWatching()
+            }
+            return
+        }
+        switch next {
+        case .ready(_, _, _, _, let client):
+            activitySession = ActivitySession(client: client, limit: 50)
+            feedSession = FeedSession(client: client, limit: 50)
+            ideasSession = IdeasSession(client: client)
+            schedulesSession = SchedulesSession(client: client)
+            approvalsSession = ApprovalsSession(client: client)
+            sideChatList = SideChatList(client: client)
+        case .offline(let kept) where kept === previous:
+            guard connection.session === kept else { return }
+            finishConnect(next)
+            if kept.isConnected {
+                // A watch return arrived during the manual attempt.
+                Task { await connect(recoveringChat: kept) }
+            }
+            return
+        case .offline:
+            // maxd is only away: the list sessions are kept, so an open
+            // editor sheet keeps the draft the owner typed while it
+            // restarts (task 304). The next ready connect rebuilds them.
+            break
+        case .starting, .needsUpdate, .unavailable:
+            dropSessions()
+        }
+        finishConnect(next)
+        await reloadSideChats()
+    }
+
+    func finishConnect(_ next: MacConnection) {
+        let current = connection.session
+        let replacement = next.session
+        if replacement === current {
+            connection = next
+            return
+        }
+        let handover = current?.handover()
+        current?.stopWatching()
+        connection = next
+        if let handover {
+            replacement?.finish(replacing: handover)
+        }
+    }
+
+    /// Runs the launch check again without overlapping a retry.
+    func retry() {
+        guard !isRetrying else { return }
+        isRetrying = true
+        Task {
+            if case .offline(let session) = connection {
+                await connect(recoveringChat: session)
+            } else {
+                await connect()
+            }
+            isRetrying = false
+        }
+    }
+}

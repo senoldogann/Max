@@ -14,8 +14,10 @@ struct MacRootView: View {
     /// `MacRootView+Columns.swift`; the sessions below are too.
     @State var selection: Destination? = .chat
     @State var connection: MacConnection = .starting
-    @State private var isConnecting = false
-    @State private var reconnectWhenIdle = false
+    /// Internal for `MacRootView+Connection.swift`, as are `sideChatList`,
+    /// `reloadSideChats` and `dropSessions`.
+    @State var isConnecting = false
+    @State var reconnectWhenIdle = false
     @State var activitySession: ActivitySession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
@@ -36,7 +38,7 @@ struct MacRootView: View {
     /// The app's problem-report center: the root keeps its context
     /// current and flushes its outbox whenever Max is usable.
     let reportCenter: MacReportCenter
-    @State private var sideChatList: SideChatList?
+    @State var sideChatList: SideChatList?
     /// Whether New chat can start, for the rail in `MacRootView+Columns.swift`.
     var sideChatListAvailable: Bool { sideChatList != nil }
     @State private var chatSearchText = ""
@@ -207,7 +209,7 @@ struct MacRootView: View {
     }
 
     /// Reloads the side chats without changing the search.
-    private func reloadSideChats() async {
+    func reloadSideChats() async {
         await sideChatList?.load(openConversationID: nil, query: chatSearchText)
         await indexChatsForSpotlight()
     }
@@ -294,92 +296,6 @@ struct MacRootView: View {
         }
     }
 
-    // MARK: - Connection
-
-    /// Opens maxd and starts the chat; the chat's first round is the one
-    /// version check, and only an agreeing engine gets the other sessions.
-    /// A second call while one is in flight is a no-op. The replaced
-    /// chat's `ChatSession.handover()` is read before the connect to
-    /// prepare the new chat's start, and again after it to finish, so
-    /// text typed while maxd was coming back is kept too.
-    func connect(recoveringChat: ChatSession? = nil) async {
-        guard !isConnecting else { return }
-        isConnecting = true
-        defer {
-            isConnecting = false
-            // An engine change can cancel this task before its replacement can connect.
-            if reconnectWhenIdle {
-                reconnectWhenIdle = false
-                Task { await connect() }
-            }
-        }
-        let previous = connection.session
-        let recovery = recoveringChat === previous ? recoveringChat : nil
-        let next = await MacConnection.connect(handover: previous?.handover(), recoveringChat: recovery)
-        guard !Task.isCancelled else {
-            // A replacement may already be polling; the retained chat must keep watching.
-            if let replacement = next.session, replacement !== connection.session {
-                replacement.stopWatching()
-            }
-            return
-        }
-        switch next {
-        case .ready(_, _, _, _, let client):
-            activitySession = ActivitySession(client: client, limit: 50)
-            feedSession = FeedSession(client: client, limit: 50)
-            ideasSession = IdeasSession(client: client)
-            schedulesSession = SchedulesSession(client: client)
-            approvalsSession = ApprovalsSession(client: client)
-            sideChatList = SideChatList(client: client)
-        case .offline(let kept) where kept === previous:
-            guard connection.session === kept else { return }
-            finishConnect(next)
-            if kept.isConnected {
-                // A watch return arrived during the manual attempt.
-                Task { await connect(recoveringChat: kept) }
-            }
-            return
-        case .offline:
-            // maxd is only away: the list sessions are kept, so an open
-            // editor sheet keeps the draft the owner typed while it
-            // restarts (task 304). The next ready connect rebuilds them.
-            break
-        case .starting, .needsUpdate, .unavailable:
-            dropSessions()
-        }
-        finishConnect(next)
-        await reloadSideChats()
-    }
-
-    private func finishConnect(_ next: MacConnection) {
-        let current = connection.session
-        let replacement = next.session
-        if replacement === current {
-            connection = next
-            return
-        }
-        let handover = current?.handover()
-        current?.stopWatching()
-        connection = next
-        if let handover {
-            replacement?.finish(replacing: handover)
-        }
-    }
-
-    /// Runs the launch check again without overlapping a retry.
-    func retry() {
-        guard !isRetrying else { return }
-        isRetrying = true
-        Task {
-            if case .offline(let session) = connection {
-                await connect(recoveringChat: session)
-            } else {
-                await connect()
-            }
-            isRetrying = false
-        }
-    }
-
     /// Moves a live chat that lost maxd to the offline state: the other
     /// destinations show why they have nothing, and the chat keeps its
     /// session, so the draft and the transcript survive the move.
@@ -395,7 +311,7 @@ struct MacRootView: View {
         connection = .offline(session)
     }
 
-    private func dropSessions() {
+    func dropSessions() {
         activitySession = nil
         feedSession = nil
         ideasSession = nil
