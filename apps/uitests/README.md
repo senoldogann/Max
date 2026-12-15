@@ -116,7 +116,7 @@ run of `e2e-maxd.sh` does not check them.
 ## The screen tour
 
 `apps/scripts/mac-screen-tour.sh` saves one screenshot of every Mac page, so the
-Mac can be compared with `docs/design.md` (macOS) and the Mac mockup without
+Mac can be compared with `docs/design/macos.md` (macOS) and the Mac mockup without
 launching it. A plain `xcodebuild test` skips the tour; `MAX_E2E_TOUR` picks its
 pass:
 
@@ -241,6 +241,17 @@ The fixture scripts eight identical reply turns, because each chat send
 consumes one turn and both platforms may share one maxd. The reply text
 must match `E2EHarness.defaultReplyText`; override it per run with
 `TEST_RUNNER_MAX_E2E_REPLY_TEXT` when using a different script.
+
+## Shared flows stop at their first failed check
+
+`continueAfterFailure = false` does not stop a Swift async test, so the
+shared flows (`RecoverFlow`, `PermissionFlow`, `MessagePictureFlow`,
+`ReplyBubblesFlow`) and the harness steps they take check through
+`check(_:_:)` and `checkEqual(_:_:_:)` in `shared/FlowCheck.swift`
+instead of `XCTAssert…` (task 476). A failed check records the XCTest
+failure at its own line and throws `FlowStopped`, which ends the flow and
+its test there; callers write `try` (`try await` for an async flow). A
+new shared flow uses the same helpers and keeps no copy of its own.
 
 ## What each test covers
 
@@ -428,11 +439,13 @@ Settings → Permissions from the drawer (`settings-row-permissions`).
 
 iOS problem report (`MaxIOSReportUITests`): Settings → Report a
 problem (`settings-row-report-problem`, the entry XCUITest can reach —
-it cannot shake), type a unique note, Send, and the shared
-`ReportStore` helper (`shared/ReportStore.swift`, agreed with the Mac
-report test) polls the test maxd's `maxd.sqlite3` until the
-`problem_reports` table holds that note. No guard: it runs in the
-shared chat phase and the unique note keeps it independent.
+it cannot shake), type a unique note through the shared
+`NoteTyping.typeNote` helper (`shared/NoteTyping.swift`, which reads the
+field back until it holds the note; agreed with the Mac report test),
+Send, and the shared `ReportStore` helper (`shared/ReportStore.swift`)
+polls the test maxd's `maxd.sqlite3` until the `problem_reports` table
+holds that note. No guard: it runs in the shared chat phase and the
+unique note keeps it independent.
 
 iOS ideas and feed (`MaxIOSIdeasUITests`, guarded by `MAX_E2E_IDEAS=1`):
 the same two tests as Mac, with iOS differences — Hide is in a row's

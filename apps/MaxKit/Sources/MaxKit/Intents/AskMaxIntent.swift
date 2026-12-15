@@ -7,7 +7,7 @@ import AppIntents
 /// `ChatSession.ask(_:)`, so an ask obeys the same rules as a typed message:
 /// it waits while Max is offline and keeps a draft the owner typed.
 public struct AskMaxIntent: AppIntent {
-    public static var title: LocalizedStringResource { LocalizedStringResource("Ask Max", bundle: .module) }
+    public static var title: LocalizedStringResource { LocalizedStringResource("Ask Max", table: "Intents", bundle: .module) }
 
     /// The question is for the chat, so running this brings Max forward.
     public static var openAppWhenRun: Bool { true }
