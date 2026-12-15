@@ -86,6 +86,10 @@ final class ApprovalNotifier: NSObject {
     /// private, because the notification delegate lives in
     /// `ApprovalNotifier+Delegate.swift`.
     nonisolated static let categoryID = "approval-waiting"
+    /// For an approval that does not offer Allow (`approvalOffersAllow`):
+    /// Deny only, so the banner never offers to allow an action this
+    /// build cannot describe.
+    nonisolated static let denyOnlyCategoryID = "approval-waiting-deny-only"
     /// Open and Deny only, no Allow: the card shows the whole stored
     /// text the owner approves, the notification only its summary
     /// (task 319 round 2), or a command the banner cannot show whole
@@ -130,6 +134,12 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
+        let denyOnlyCategory = UNNotificationCategory(
+            identifier: Self.denyOnlyCategoryID,
+            actions: [deny],
+            intentIdentifiers: [],
+            options: []
+        )
         let open = UNNotificationAction(
             identifier: Self.openActionID, title: String(localized: "Open"),
             options: [.foreground]
@@ -147,7 +157,8 @@ final class ApprovalNotifier: NSObject {
             intentIdentifiers: [],
             options: []
         )
-        center.setNotificationCategories([category, openCategory, failed, Self.runCategory()])
+        center.setNotificationCategories(
+            [category, denyOnlyCategory, openCategory, failed, Self.runCategory()])
     }
 
     /// True once per notification click that no root view has handled yet.
@@ -239,12 +250,16 @@ final class ApprovalNotifier: NSObject {
         // The localized question, never the engine's English debug summary.
         content.body = approvalListTitle(for: approval, locale: .current)
         content.sound = .default
-        // Allow only when the summary names the whole action (task 319
-        // round 2) and the card has no Command row (review-424-r2).
+        // A Command row, or a title kind whose summary does not name the
+        // whole action (task 319 round 2), opens the full card; an
+        // approval that does not offer Allow (a category this build cannot
+        // describe) gets Deny only; the rest get both. Open wins when both
+        // apply: the card it opens offers Deny only.
         content.categoryIdentifier =
-            approvalNotificationOffersAllow(approval.titleKey)
-                && approvalNotificationKind(details: approval.details) == .actionable
-            ? Self.categoryID : Self.openCategoryID
+            approvalNotificationKind(details: approval.details) == .openOnly
+                || !approvalNotificationOffersAllow(approval.titleKey)
+            ? Self.openCategoryID
+            : approvalOffersAllow(approval) ? Self.categoryID : Self.denyOnlyCategoryID
         var userInfo: [AnyHashable: Any] = [
             Self.approvalIDKey: approval.id,
             "summary": approvalListTitle(for: approval, locale: .current),
@@ -335,13 +350,21 @@ final class ApprovalNotifier: NSObject {
     /// 426 queues, as on the iPhone; any other refusal drops the entry
     /// and posts the failure notice, except a 409, which is final and
     /// silent. `approvalDecisionFailureOutcome` sorts the failure into
-    /// queue, panel, already decided or notice. Returns the queue
-    /// outcome for the caller.
+    /// queue, panel, already decided or notice (`reportDecisionFailure`).
+    /// Returns the queue outcome for the caller. An allow is sent only
+    /// when the approval offers it (`notificationAllowDecision`), checked
+    /// before any proof starts, on the queued path too.
     private func send(
         _ decision: QueuedApprovalDecision, with client: MaxClient, fromQueue: Bool = false
     ) async -> ApprovalDecisionSendOutcome {
         notifiedIDs.remove(decision.approvalID)
         saveRememberedIDs()
+        if decision.allow,
+            let blocked = await allowBlockedOutcome(decision, with: client, fromQueue: fromQueue)
+        {
+            decisionCount += 1
+            return blocked
+        }
         let flow = DeviceProofFlow.live(client: client, keyStore: DeviceProofKeyStore())
         do {
             _ = try await flow.deciding(
@@ -369,26 +392,7 @@ final class ApprovalNotifier: NSObject {
             logger.warning(
                 "approval decision failed: \(error.localizedDescription, privacy: .public)"
             )
-            let outcome = approvalDecisionSendOutcome(for: error)
-            switch approvalDecisionFailureOutcome(for: error) {
-            case .queueForReconnect:
-                // A queued entry's notice was posted when it queued; a
-                // flush that still cannot reach maxd does not repost it
-                // on every poll.
-                if !fromQueue {
-                    await postFailure(.couldNotSend, approvalID: decision.approvalID)
-                }
-            case .openApprovalsPanel:
-                await postFailure(.couldNotSend, approvalID: decision.approvalID)
-                openApprovals(approvalID: decision.approvalID)
-            case .alreadyDecided:
-                // A 409 is final and silent; a stale notice comes down.
-                removeFailureNotice(approvalID: decision.approvalID)
-            case .postNotice(let notice):
-                if !(fromQueue && outcome == .retryLater) {
-                    await postFailure(notice, approvalID: decision.approvalID)
-                }
-            }
+            let outcome = await reportDecisionFailure(error, decision: decision, fromQueue: fromQueue)
             decisionCount += 1
             return outcome
         }
