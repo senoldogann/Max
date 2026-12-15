@@ -10,13 +10,15 @@ drops everything else.
 
 The kind set is closed and has no catch-all. ``TOOL_STEP_TOOLS`` classifies
 every tool the engine registers (``web_search`` is Max's own tool since
-task 351, recorded like any other). A tool mapped to ``None`` is part of the answer itself
-(cards, a question), the same reading ``activity/actions.py`` gives it, so
-it records no step; a tool missing from the table is a bug the unit test
-fails on, so a new tool has to choose its kind. Kinds no tool uses yet
-(``file_move``, ``command_run``, ``subagent_start`` and the rest) are the
-spec's closed set, named now so the apps can word them before the tools
-land.
+task 351, recorded like any other), plus ``subagent``, the Claude CLI's
+sub-agent start (task 547), which never reaches the MCP server, so its step
+is built from the stream's tool call instead. A tool mapped to ``None`` is
+part of the answer itself (cards, a question), the same reading
+``activity/actions.py`` gives it, so it records no step; a tool missing from
+the table is a bug the unit test fails on, so a new tool has to choose its
+kind. Kinds no tool uses yet (``file_move``, ``command_run`` and the rest)
+are the spec's closed set, named now so the apps can word them before the
+tools land.
 """
 
 from contextvars import ContextVar
@@ -148,10 +150,10 @@ class ToolStepCounts:
 class ToolStepEvent:
     """One tool call, as a persisted ``tool_step`` run event.
 
-    ``agent`` is 0 for the main agent and ``depth`` its nesting; no
-    subagent runs yet, so both are always 0 today and the fields keep
-    the shape the profile spec reads. ``duration_ms`` is ``None`` only
-    for the CLI's own search, whose timing the engine never sees.
+    ``agent`` is 0 for the main agent and 1, 2, ... for the CLI's
+    sub-agents in the order they started, and ``depth`` is its nesting
+    (task 547). ``duration_ms`` is ``None`` only for the step built from
+    the stream (a sub-agent start), whose timing the engine never sees.
     """
 
     call_id: str
@@ -234,11 +236,31 @@ def approval_step(
     )
 
 
-def subagent_start_step(call_id: str, tool: str, started_at: str) -> ToolStepEvent:
-    """The step for a sub-agent the CLI started (task 539).
+#: The provider's id for the tool call this task is running (task 547), when the
+#: client sent one; the run's ledger maps it to the agent that made the call, so
+#: every step the call records (its approval wait included) names that agent.
+_CALL_ID: ContextVar[str | None] = ContextVar("max_tool_step_call_id", default=None)
 
-    The Task input is a prompt and never enters the step; the outcome
-    is ``unknown`` because the stream names no result for the start.
+
+def note_step_call(call_id: str | None) -> None:
+    """Record the provider's id for the call now running, or that it has none."""
+    _CALL_ID.set(call_id)
+
+
+def step_call_id() -> str | None:
+    """The provider's id for the call now running, when it sent one."""
+    return _CALL_ID.get()
+
+
+def stream_step(
+    call_id: str, tool: str, started_at: str, *, agent: int = 0, depth: int = 0
+) -> ToolStepEvent:
+    """The step for a call the CLI runs itself, built from the stream's tool call.
+
+    Only a sub-agent start (``tool`` is ``subagent``) is one: it never reaches
+    the MCP server, so the outcome is ``unknown`` and the duration ``None``; the
+    sub-agent's instructions never enter it. ``agent`` is the agent that
+    started the sub-agent.
     """
     return ToolStepEvent(
         call_id=call_id,
@@ -249,6 +271,8 @@ def subagent_start_step(call_id: str, tool: str, started_at: str) -> ToolStepEve
         reason=None,
         started_at=started_at,
         duration_ms=None,
+        agent=agent,
+        depth=depth,
     )
 
 

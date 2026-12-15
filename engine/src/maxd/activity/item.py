@@ -73,6 +73,9 @@ class ActivityItem:
     ``is_main_chat`` says the run belongs to the owner's main chat, so the
     apps can name that instead. Older clients ignore both.
 
+    ``subagents`` counts the sub-agents the run started (task 547); what
+    they did shows in ``actions`` like the main agent's own tools.
+
     ``refusal`` is the last step the engine refused before any card in
     this run (task 387), or ``None`` when no step was refused that way;
     the apps word it from its reason and title key. Additive.
@@ -95,6 +98,7 @@ class ActivityItem:
     actions: tuple[ActivityActionKind, ...]
     conversation_title: str | None
     is_main_chat: bool
+    subagents: int = 0
     #: The run was cut off and the owner may resume it (task 333).
     can_resume: bool = False
     refusal: StepRefusal | None = None

@@ -10,7 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from maxd.api.auth import require_device_token
 from maxd.api.messages import message_responses
+from maxd.api.not_started import erasing_refusal
 from maxd.api.responses import ConversationChangeOut, ConversationOut, MessageOut
+from maxd.erase_gate import EraseGate
 from maxd.schedules.models import ApprovalMode, ProofBody
 from maxd.store import ConversationStore, RunStore
 from maxd.store.attachments import AttachmentStore
@@ -117,15 +119,20 @@ def register_conversations(
     resume_supported: bool = True,
     *,
     pending_skills: Callable[[str], Mapping[str, str]] | None = None,
+    erase_gate: EraseGate | None = None,
 ) -> None:
     """Register conversation and message-listing routes.
 
     ``resume_supported`` is false under a provider that cannot resume a
-    cut-off run, so no failure offers a resume (task 333).
+    cut-off run, so no failure offers a resume (task 333). While
+    ``erase_gate`` is up no chat is created, so none survives the erase
+    empty (recheck-386-r2).
     """
 
     @protected.post("/v1/conversations", status_code=201)
     def create_conversation(body: CreateConversationBody) -> ConversationOut:
+        if erase_gate is not None and erase_gate.up:
+            raise erasing_refusal()
         conversation = conversations.create_conversation(body.title)
         return ConversationOut(
             id=conversation.id,
