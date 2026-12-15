@@ -24,7 +24,16 @@ builds, and the sheet says the share could not be kept.
 1. The App Group inbox and the shared sheet, with tests; split into
    the MaxKitShare product the extensions link on their own.
 2. Both extension targets, the App Group entitlements, this note.
-3. The apps take the inbox in on open: text and links into the chosen
-   chat, files through the attachment upload, the payload removed only
-   after the send.
-4. Simulator check sharing a Safari link; Mac share sheet check.
+3. The drain's foundation: the MaxKit attachment upload, delete and
+   attachment-carrying send, and the persisted drain state
+   (`drain.json` beside the payload: conversation id, attachment ids,
+   `message_id` = the payload id, and a refusal when maxd refuses the
+   share for good), written before the first upload so a retry replays
+   instead of duplicating.
+4. The drain itself in both apps: triggers on open and connection,
+   one flight at a time, HEIC converted to JPEG at a 2048 px long
+   side, a refused share (413/422) skipped into a visible "Could not
+   share" row with Remove and, for a provider refusal only, Retry;
+   the sheet enforces the 20 MiB per-message total and refuses movies
+   and unsupported types up front.
+5. Simulator check sharing a Safari link; Mac share sheet check.
