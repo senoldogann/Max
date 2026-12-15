@@ -4,15 +4,20 @@ Pure: the page is text in, hits out. The lite page needs no key and no
 JavaScript; each result is a ``result-link`` anchor followed by a
 ``result-snippet`` cell. An anchor's address is DuckDuckGo's redirect
 (``//duckduckgo.com/l/?uddg=<address>``), so the real address is decoded
-from it. A hit whose address is not public http or https, points back at
-DuckDuckGo itself (an ad's click tracker), or carries a control character or
-whitespace (which could forge extra lines in the listing), is dropped.
+from it. A hit whose address is not public http or https, names a local
+host or a non-public IP address, points back at DuckDuckGo itself (an ad's
+click tracker), or carries a control character, whitespace or invisible
+formatting character (which could forge extra lines or read as a different
+address in the listing), is dropped.
 """
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlencode, urlsplit
+
+from maxd.net.addresses import host_name_problem, host_problem
 
 LITE_ENDPOINT = "https://lite.duckduckgo.com/lite/"
 #: At most this many hits are kept from one page.
@@ -22,9 +27,6 @@ MAX_SNIPPET_CHARS = 400
 MAX_ADDRESS_CHARS = 500
 
 _SPACES = re.compile(r"\s+")
-#: A control character or whitespace: ``urlsplit`` drops newlines silently, so an
-#: address carrying one would pass the checks and break the listing's lines.
-_UNSAFE_ADDRESS = re.compile(r"[\x00-\x20\x7f\s]")
 _OWN_HOSTS = frozenset({"duckduckgo.com", "lite.duckduckgo.com", "html.duckduckgo.com"})
 #: Words only DuckDuckGo's bot check page carries, never a result page.
 _CHALLENGE_MARKERS = ("anomaly-modal", "anomaly.js", "challenge-form")
@@ -47,6 +49,20 @@ def _cut(text: str, limit: int) -> str:
     return squeezed if len(squeezed) <= limit else squeezed[: limit - 1].rstrip() + "…"
 
 
+def _unsafe_address(text: str) -> bool:
+    """Whether ``text`` carries a character that bends the listing.
+
+    A control character or whitespace can forge extra lines (``urlsplit``
+    drops newlines silently, so the address would pass the checks and break
+    the listing's lines). An invisible formatting character (a bidi override
+    such as U+202E, a zero-width space, a soft hyphen) is not shown, so the
+    listing would read as a different address than the one followed
+    (review-525-r2 finding 2). Control and invisible formatting characters
+    are category C in Unicode; whitespace is any space.
+    """
+    return any(char.isspace() or unicodedata.category(char)[0] == "C" for char in text)
+
+
 def result_address(href: str) -> str | None:
     """The public address a result anchor leads to, or ``None`` when it has none."""
     try:
@@ -62,7 +78,12 @@ def result_address(href: str) -> str | None:
         return None
     if parts.scheme not in ("http", "https") or not host or host in _OWN_HOSTS:
         return None
-    if len(href) > MAX_ADDRESS_CHARS or _UNSAFE_ADDRESS.search(href):
+    if len(href) > MAX_ADDRESS_CHARS or _unsafe_address(href):
+        return None
+    # A local name (``localhost``, ``.local``, ``.internal``) or a non-public IP
+    # address (loopback, private, link-local, metadata) is no search hit: the
+    # model must never see it as one (review-525-r2 finding 1).
+    if host_name_problem(host) is not None or host_problem(host) is not None:
         return None
     return href
 

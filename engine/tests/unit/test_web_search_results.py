@@ -91,3 +91,39 @@ def test_an_address_with_a_control_character_or_space_is_dropped() -> None:
     for raw in ("%0D", "%09", "%20", "%00", "%7F", "%C2%85", "%E2%80%A8"):
         assert result_address(f"//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F{raw}x") is None
     assert result_address("https://a.example/b c") is None
+
+
+def test_a_result_whose_address_is_not_public_is_dropped() -> None:
+    """review-525-r2 finding 1: the docstring promised public addresses only, but a
+    hit could still name this Mac, the local network or cloud metadata."""
+    for href in (
+        "http://localhost/",
+        "http://127.0.0.1/",
+        "http://[::1]/",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://10.0.0.5/admin",
+        "http://192.168.1.1/",
+        "http://printer.local/",
+        "http://box.internal/",
+        "http://[fe80::1]/",
+        "http://[::ffff:127.0.0.1]/",
+        "http://0177.0.0.1/",
+    ):
+        assert result_address(href) is None, href
+    page = (
+        "<a class='result-link' href='http://127.0.0.1/secret'>Local</a>"
+        "<td class='result-snippet'>s</td>"
+        "<a class='result-link' href='https://docs.python.org/'>Public</a>"
+        "<td class='result-snippet'>s</td>"
+    )
+    assert [hit.url for hit in parse_lite_results(page)] == ["https://docs.python.org/"]
+
+
+def test_an_address_with_an_invisible_formatting_character_is_dropped() -> None:
+    """review-525-r2 finding 2: a bidi override or a zero-width character is not
+    shown, so the listing would read as a different address than the one followed."""
+    for raw in ("%E2%80%AE", "%E2%80%8B", "%E2%80%8F", "%E2%81%A6", "%EF%BB%BF", "%C2%AD"):
+        assert (
+            result_address(f"//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2F{raw}x") is None
+        ), raw
+    assert result_address("https://a.example/\u202ex") is None

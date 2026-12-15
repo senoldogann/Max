@@ -28,6 +28,7 @@ from maxd.api.hook_provisioning import register_hook_provisioning
 from maxd.api.run_launch import EngineClosing, RunLauncher
 from maxd.schedules.hook_secrets import HookSecretError, HookSecretStore, new_hook_secret
 from maxd.schedules.hooks import (
+    HOOK_LIMITER_MAX_IDS,
     HOOK_RATE_LIMIT,
     HOOK_RATE_WINDOW_SECONDS,
     HOOK_REJECTED_LIMIT,
@@ -115,8 +116,12 @@ class _HookRoute:
         self._launcher = launcher
         self._clock = clock
         self._configured_provider = configured_provider
-        self._accepted = HookRateLimiter(HOOK_RATE_LIMIT, HOOK_RATE_WINDOW_SECONDS)
-        self._rejected = HookRateLimiter(HOOK_REJECTED_LIMIT, HOOK_RATE_WINDOW_SECONDS)
+        self._accepted = HookRateLimiter(
+            HOOK_RATE_LIMIT, HOOK_RATE_WINDOW_SECONDS, max_ids=HOOK_LIMITER_MAX_IDS
+        )
+        self._rejected = HookRateLimiter(
+            HOOK_REJECTED_LIMIT, HOOK_RATE_WINDOW_SECONDS, max_ids=HOOK_LIMITER_MAX_IDS
+        )
         self._replay = HookReplayGuard()
 
     async def call(self, schedule_id: str, request: Request) -> HookRunOut:
@@ -134,17 +139,19 @@ class _HookRoute:
         if isinstance(checked, str):
             raise _unauthorized(schedule_id, checked)
         # The budget is keyed by the path id and spent before the
-        # lookup, so an unknown id turns to 429 exactly like a real
-        # one (review-511-r1 finding 4). It is spent before the secret
-        # read and given back only once the call proves itself, so
-        # concurrent bad calls cannot all pass a check before any of
-        # them counts, and a failed Keychain read counts too
-        # (review-511-r2 finding 1).
-        retry = self._rejected.take(schedule_id, now)
+        # secret read, so an unknown id turns to 429 exactly like a real
+        # one (review-511-r1 finding 4). The schedule is looked up first
+        # only to tell a real id from an invented one at the cap: a real
+        # schedule is still admitted when a flood filled the limiter
+        # (review-525-r2 finding 4). The place is given back only once
+        # the call proves itself, so concurrent bad calls cannot all pass
+        # a check before any of them counts, and a failed Keychain read
+        # counts too (review-511-r2 finding 1).
+        schedule = self._schedules.get(schedule_id)
+        retry = self._rejected.take(schedule_id, now, known=schedule is not None)
         if retry is not None:
             raise self._rate_limited(schedule_id, retry)
         signature = request.headers.get(SIGNATURE_HEADER, "")
-        schedule = self._schedules.get(schedule_id)
         if schedule is None:
             # Spend the same HMAC an unknown id would cost if it were
             # real; the result is thrown away.
