@@ -158,8 +158,9 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         try await assertCache(store, holds: "A", texts: ["from A"], after: session)
     }
 
-    /// The reply stream itself drops with the engine: the half reply stays
-    /// on screen, and the cache the drop writes still holds no half reply.
+    /// The reply stream itself drops with the engine and every reconnect
+    /// drops too, until the client gives up: the half reply stays on
+    /// screen, and the cache the drop writes still holds no half reply.
     func testADroppedStreamDoesNotCacheTheHalfReply() async throws {
         let (session, store) = try makeSession()
         let events = try await openRunning(session, "A", runID: "run-a")
@@ -172,6 +173,14 @@ final class ChatStaleLeftoverTests: StaleLoadTestCase {
         }
 
         events.fail(.notConnectedToInternet)
+        // One drop is not the end: the client reconnects and resumes from
+        // the last event. The dropped connection delivered events, so it
+        // counts as the first failure in a row; fail every reconnect as
+        // well, and the client gives up after maxEventAttempts in a row
+        // and the reply stream throws the connection error.
+        for _ in 1..<MaxClient.maxEventAttempts {
+            try await held("GET /v1/runs/run-a/events").fail(.notConnectedToInternet)
+        }
         await until("the chat went lost") { session.connectionState == .lost }
         // The stream's own cache write follows the lost transition's.
         await until("the half reply is still on screen") {
