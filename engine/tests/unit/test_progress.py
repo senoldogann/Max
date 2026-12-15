@@ -212,3 +212,10 @@ def test_changing_approach_after_a_nudge_clears_the_pattern() -> None:
 def test_ok_verdicts_carry_no_text() -> None:
     [verdict] = _run([(_B, _ok(_view("page", 1), 0.0))])
     assert verdict == Verdict("ok", "")
+
+
+def test_repeated_surface_calls_while_the_owner_holds_the_view_stay_ok() -> None:
+    """Found in the task 381 review: ``_held`` results are parked, so the
+    owner steering the live view never reads as the agent repeating itself."""
+    steps = [(_A, _held("no such element", True, float(second))) for second in range(6)]
+    assert _kinds(steps) == ["ok"] * 6
