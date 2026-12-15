@@ -114,7 +114,9 @@ TOOL_GROUPS: tuple[ToolGroup, ...] = (
     lambda s: RecallTools(s.settings.database_path, s.held_gate).registry(),
     lambda s: CalendarTools.on_this_mac(s.held_gate).registry(),
     lambda s: MessagesTools.on_this_mac(s.held_gate, BrowserPageHost(s.browser)).registry(),
-    lambda s: MailTools.on_this_mac(s.held_gate, MailDraftStore(s.settings.database_path)).registry(),
+    lambda s: MailTools.on_this_mac(
+        s.held_gate, MailDraftStore(s.settings.database_path)
+    ).registry(),
     lambda s: WebSearchTools.on_this_mac(s.held_gate).registry(),
     lambda s: FlightSearchTools.on_this_mac(s.held_gate).registry(),
     _shell,
