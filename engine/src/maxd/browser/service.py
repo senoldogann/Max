@@ -122,7 +122,10 @@ class BrowserService:
         session = await self.session()
 
         def check() -> str | None:
-            if self.owner_control.get(run_id).owners:
+            state = self.owner_control.get(run_id)
+            if state.ended:
+                return "run_ended"
+            if state.owners:
                 return "owner_control"
             if not live():
                 return "run_ended"
@@ -253,6 +256,9 @@ class BrowserService:
         return True
 
     async def close(self) -> None:
+        # Wake tool calls waiting out an owner hold (task 597) first:
+        # shutdown must not leave them parked on a hold nobody hands back.
+        self.owner_control.close()
         try:
             async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS), self._lifecycle:
                 self._closed = True

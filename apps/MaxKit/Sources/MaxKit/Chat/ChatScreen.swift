@@ -323,9 +323,9 @@ public struct ChatScreen: View {
         !message.role.isOwner && !message.text.isEmpty
     }
 
-    /// The bubble, with the message's menu when this message can be revised.
-    /// A menu is attached only when it has something in it, so a chat that
-    /// cannot revise a message opens no empty menu.
+    /// The bubble with its menu and VoiceOver actions; the swipe is
+    /// on the bubble itself. A swipe is never the only way in: the
+    /// same Reply is in the menu, on Mac hover and as a custom action.
     @ViewBuilder
     private func messageBubble(_ message: ChatMessage) -> some View {
         let bubble = MessageBubble(
@@ -350,22 +350,39 @@ public struct ChatScreen: View {
             onPartRevealed: { index in
                 revealedPart = ChatReplyPartID(messageID: message.id, index: index)
             },
-            hoverActions: hoverActions(for: message)
+            hoverActions: hoverActions(for: message),
+            onSwipeReply: session.canReply(to: message)
+                ? { session.beginReply(to: message) } : nil
         )
         .equatable()
-        if session.canRevise(message) || offersReplyActions(message) {
-            bubble.contextMenu { messageMenu(message) }
-        } else {
-            bubble
-        }
+        let canReply = session.canReply(to: message)
+        bubble
+            .modifier(MessageMenu(
+                shown: canReply || session.canRevise(message) || offersReplyActions(message)
+            ) { messageMenu(message) })
+            .accessibilityActions {
+                if canReply {
+                    Button(String(localized: "Reply", table: "Push", bundle: .module)) {
+                        session.beginReply(to: message)
+                    }
+                }
+            }
     }
 
-    /// What the owner can do with one message: edit their own text, or ask for
-    /// another answer to the turn, from either side of it.
-    /// Internal: the hover `ellipsis` menu in `ChatScreen+HoverActions.swift`
-    /// shows these same items.
+    /// What the owner can do with one message. Internal: the hover
+    /// `ellipsis` menu shows these same items.
     @ViewBuilder
     func messageMenu(_ message: ChatMessage) -> some View {
+        if session.canReply(to: message) {
+            Button { session.beginReply(to: message) } label: {
+                Label {
+                    Text(localized("Reply", table: "Push"))
+                } icon: {
+                    MaxIcon.reply.image
+                }
+            }
+            .accessibilityIdentifier("chat-message-reply")
+        }
         if offersReplyActions(message) {
             Button { copyToClipboard(MarkdownRenderCache.spokenText(for: message.text)) } label: { Text(localized("Copy text", table: "Chat")) }
             Button { copyToClipboard(message.text) } label: { Text(localized("Copy Markdown", table: "Chat")) }
