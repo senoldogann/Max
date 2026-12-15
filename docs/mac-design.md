@@ -47,6 +47,10 @@ features in this redesign; unbuilt parts stay hidden, as `docs/design.md` requir
 
 ## Window frame and icon rail
 
+Max has one main window. File → New chat (`⌘N`) starts a chat when that window is
+key and ready; it never creates another window. The Dock and menu bar reopen the
+main window after it closes.
+
 The window is full-height `background` with no toolbar background and no title text. The traffic
 lights sit in the rail's top area, over the background, as in the reference.
 
@@ -192,9 +196,8 @@ the rail avatar keeps toggling the panel. Under the header, a segmented control 
    shared streams, the panel's only expand path (the picture opens no sheet of its own); the
    viewer starts the picked stream at once. While this panel shows, the in-chat live card hides,
    so the picture never shows twice. The segments carry VoiceOver labels and ⌥⌘1–4 shortcuts.
-4. **Soul and Memory** (`fingerprint`): the SOUL and MEMORY image cards from the iOS profile,
-   stacked, opening the document viewer sheet. This replaces the plain two-row list in today's
-   `MemoryInspector`.
+4. **Soul and Memory** (`fingerprint`): the same two compact document rows as the iOS
+   profile, opening the document viewer sheet. The rose and olive colors are confined to the glyphs' tiles.
 
 The segment choice is remembered per window. The inspector is also where a run's live view
 appears when the owner asks from the menu bar, unchanged.
@@ -322,6 +325,12 @@ Dark mode follows the appearance setting with the existing dark pairs. New Mac t
 | `Radius.bubbleMac` | 18 | Mac chat bubbles (iOS keeps 22) |
 | `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |
+| `Spacing.macStatusPillMaxWidth` | 320 | status pill cap, middle-truncated (iPhone 240) |
+| `Spacing.chatListPanelMin/MaxHeight` | 200 / 440 | chat list panel fits its rows |
+| `Spacing.railAvatarMinSize` | 44 | rail avatar floor under the 56 cap |
+| `Spacing.macTranscriptTopInset` | 60 | first transcript row clears the floating pills |
+| `Radius.composerMax` | 24 | composer corners cap as the draft grows |
+| `Radius.questionRow` | 12 | question choice rows on `ChatCardSurface` |
 | `Shadow.pill*` | opacity 0.08, radius 12, y 4 | floating pills and panels (softer than `Shadow.circle*`) |
 | `Shadow.modal*` | opacity 0.18, radius 32, y 12 | settings card over the scrim |
 | scrim | black 0.32 | behind modal cards and the overlay inspector |

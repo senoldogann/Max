@@ -15,6 +15,7 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.find_help import with_find_help
 from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
@@ -192,7 +193,8 @@ def tool_registry(
         help_requests,
         taint,
     )
-    return recording_refusals(served_tools(services).wrapped(tainting(taint)), record_refusal)
+    tools = served_tools(services).wrapped(tainting(taint))
+    return recording_refusals(with_find_help(tools), record_refusal)
 
 
 def shell_tools_on_this_mac(settings: Settings, gate: Gate) -> ShellTools:

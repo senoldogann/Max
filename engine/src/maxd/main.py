@@ -4,7 +4,6 @@ import argparse
 import asyncio
 import logging
 import os
-import shutil
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -35,6 +34,9 @@ from maxd.browser.driver import BrowserConfig
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.schedule_replay import ScheduleRecordings
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.claude_updates import ClaudeNotFoundError as ClaudeNotFoundError
+from maxd.claude_updates import check_claude_updates
+from maxd.claude_updates import claude_executable as _claude_executable
 from maxd.data_dir_lock import DataDirLock
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.pointer import PointerOverlay
@@ -57,6 +59,7 @@ from maxd.run_watchers import RunWatchers
 from maxd.secret_requests.broker import SecretBroker
 from maxd.secret_requests.vault_seam import UnavailableSecretVault
 from maxd.settings import Settings
+from maxd.skill_import_preview import PREVIEW_SKILL_IMPORT_FLAG, print_skill_preview
 from maxd.store import DeviceTokenStore, NewerDatabaseError
 from maxd.store.approvals import ApprovalStore
 from maxd.store.goals import ScheduleStore
@@ -70,24 +73,6 @@ from maxd.tool_wiring import tool_registry as tool_registry
 from maxd.vault.debug_guard import debug_enables_password_logging
 
 logger = logging.getLogger(__name__)
-
-
-class ClaudeNotFoundError(RuntimeError):
-    """The Claude Code CLI that the default provider runs is not installed."""
-
-
-def _claude_executable() -> Path:
-    """``MAX_CLAUDE_PATH`` when set (launchd gives maxd a minimal PATH), else ``claude`` on
-    PATH."""
-    configured = os.environ.get("MAX_CLAUDE_PATH")
-    found = configured or shutil.which("claude")
-    if found is None or not Path(found).is_file():
-        raise ClaudeNotFoundError(
-            "Claude Code is not installed or not on PATH; install it, sign in with "
-            "`claude`, or set MAX_CLAUDE_PATH to the executable"
-            + (f" (MAX_CLAUDE_PATH={configured})" if configured else "")
-        )
-    return Path(found)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +103,8 @@ def provider_config(settings: Settings) -> ClaudeConfig | OpenCodeGoConfig | Scr
 
 
 async def _serve(settings: Settings, app: FastAPI) -> None:
+    if not settings.test_mode:
+        app.state.health_update_probe = check_claude_updates
     await serve_listeners(settings, app, cast(FastAPI, app.state.tailnet_app))
 
 
@@ -299,6 +286,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         status = print_health_report(Settings.from_env(os.environ).database_path)
         if status:
             raise SystemExit(status)
+        return
+    if arguments[:1] == [PREVIEW_SKILL_IMPORT_FLAG]:
+        if (code := print_skill_preview(arguments[1:])) != 0:
+            raise SystemExit(code)
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)

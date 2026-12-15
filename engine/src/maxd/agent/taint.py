@@ -127,6 +127,9 @@ TOOL_TRUST: dict[str, ToolTrust] = {
     # A page from Max's own workspace, like present_items: the result
     # names the page and its beside-files, nothing from outside.
     "present_page": "trusted",
+    # Task 619: returns only names and descriptions of Max's own registered
+    # tools, matched against the owner's need; no outside text reaches it.
+    "find_help": "trusted",
     # The owner's own saved-login metadata, and a fill whose result is a
     # fixed outcome code: no page text and no secret value reaches the
     # model through either.
@@ -178,6 +181,8 @@ TAINTED_CARD_REFUSAL = (
 #: Tools that ask the owner while the conversation is tainted, in every
 #: approval mode: an injected page must not write itself into memory, a
 #: goal or a schedule (a schedule prompt is a standing instruction).
+#: Generic desktop input can change state even when its label does not
+#: describe the effect. Ask for the input without interpreting app UI.
 _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
     {
         "memory_append",
@@ -186,6 +191,8 @@ _ASK_WHEN_TAINTED: frozenset[str] = frozenset(
         "goal_create",
         "goal_update_progress",
         "schedule_create",
+        "desktop_act",
+        "browser_extension_remove",
     }
 )
 

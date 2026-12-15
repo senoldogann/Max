@@ -16,6 +16,7 @@ from maxd.agent.tools.progress_watch import observed_result, stop_refusal
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.lines import ToolStep
+from maxd.live.handoff import OwnerControl
 from maxd.step_refused import StepRefusal, StepRefused
 from maxd.tool_step_targets import TOOL_STEP_TOOLS, call_step
 from maxd.tool_steps import (
@@ -23,6 +24,7 @@ from maxd.tool_steps import (
     clear_step_refusal,
     note_step_call,
     note_step_refusal,
+    step_call_id,
     take_step_refusal,
     utc_now_iso,
 )
@@ -167,6 +169,15 @@ def _agent_refusal(record: tuple[int, int, str | None], name: str) -> ToolResult
     return None
 
 
+def visible_tool_metadata(run: RunContext, name: str) -> bool:
+    """A listed tool is visible to help only when the caller can reach dispatch."""
+    call_id = step_call_id()
+    if run.activity.made_by_main_agent(call_id):
+        return True
+    record = run.activity.agent_record(call_id) if call_id is not None else None
+    return record is not None and record[0] > 0 and _agent_refusal(record, name) is None
+
+
 async def _refused(
     run: RunContext, registry: ToolRegistry, name: str, result: ToolResult
 ) -> ToolResult:
@@ -225,9 +236,14 @@ async def dispatch_tool(
     name: str,
     arguments: JsonObject,
     call_id: str | None = None,
+    owner_control: OwnerControl | None = None,
 ) -> ToolResult:
     """Run one call; ``call_id`` is the provider's id for it, when the client sent one,
-    so its steps name the agent (main or sub-agent) that made it (task 547)."""
+    so its steps name the agent (main or sub-agent) that made it (task 547).
+    ``owner_control`` is the live-view board the MCP route shares with the
+    tool guards, read when the result is judged so a surface call made while
+    the owner holds control is parked (task 381); the Go route has no live
+    view and passes none."""
     started = perf_counter()
     started_at = utc_now_iso()
     clear_step_refusal()
@@ -255,4 +271,5 @@ async def dispatch_tool(
         # The agent wait came before the call, so the step names its agent here; a
         # stop during that wait still records the step (found in review 529 r1).
         _record_step(run, registry, name, arguments, result, started_at, started, cancelled)
-    return observed_result(run, name, arguments, result)
+    owner_holds = owner_control is not None and bool(owner_control.get(run.run_id).owners)
+    return observed_result(run, name, arguments, result, owner_holds)
