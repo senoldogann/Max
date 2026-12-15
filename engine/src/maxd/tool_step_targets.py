@@ -74,6 +74,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "browser_viewport": "page_act",
     "browser_wait_text": "page_read",
     "calendar_events": "calendar_read",
+    # Record that Contacts was read, never the queried name or result.
+    "contacts_lookup": "app_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
     "desktop_look": "app_read",

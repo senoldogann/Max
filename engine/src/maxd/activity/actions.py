@@ -58,6 +58,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_viewport": "browsed_web",
     "browser_wait_text": "browsed_web",
     "calendar_events": "used_mac",
+    "contacts_lookup": "used_mac",
     "desktop_act": "used_mac",
     "desktop_apps": "used_mac",
     "desktop_look": "used_mac",
