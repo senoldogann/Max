@@ -183,6 +183,9 @@ class RawSnapshot:
     secret_refs: frozenset[str]
     #: The IP address the document was served from, when the driver saw it.
     served_from: str | None = None
+    #: Boxes of links and frames outside the viewport that no scroll reveals;
+    #: None when not read. Read for ``browser_links`` only (review 523 r2).
+    unreachable_links: tuple[tuple[int, int, int, int], ...] | None = None
 
 
 @dataclass(frozen=True)

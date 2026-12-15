@@ -198,6 +198,7 @@ extension ChatSession {
     /// since the flush, is neither saved nor posted; the flush after this
     /// picks the next one.
     private func postMessage(_ picked: PendingChatSend) async {
+        let ticket = continuingTicket(for: picked.conversationID)
         guard acceptsPosts, isForegroundActive, !isReadOnly,
               let post = posts.first(where: { $0.id == picked.id }),
               let engineHasQueue,
@@ -225,8 +226,9 @@ extension ChatSession {
         }
         acknowledgePending(post.id)
         // A discarded session leaves the screen and the shared cache to
-        // the live one.
-        guard !isDiscarded, conversationID == post.conversationID else { return }
+        // the live one, and so does a newer selection: the ticket is the
+        // one staleness rule, here as for a load.
+        guard applies(ticket) else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
             transcript.messages[index].runID = accepted.runID
@@ -236,7 +238,7 @@ extension ChatSession {
             // A different device may own the current reply, or this may be
             // an already-finished submission whose earlier ACK was lost.
             do {
-                try await reloadAcceptedQueue(in: post.conversationID)
+                try await reloadAcceptedQueue(in: post.conversationID, ticket: ticket)
             } catch {
                 if chatLoadFailure(for: error) == .gone {
                     await leaveDeletedChat(id: post.conversationID)
@@ -305,14 +307,14 @@ extension ChatSession {
         if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }
     }
 
-    private func reloadAcceptedQueue(in id: String) async throws {
+    private func reloadAcceptedQueue(in id: String, ticket: ChatLoadTicket) async throws {
         // The same in-flight race as the Done refetch: a message accepted
         // while this fetch runs is not in the stored list yet, and a card
         // anchored under a streamed segment must not lose its message.
         let shownBeforeFetch = Set(transcript.messages.map(\.id))
         let pendingBeforeFetch = Set(posts.map(\.id))
         let stored = try await client.messages(conversationID: id)
-        guard conversationID == id, replyTask == nil else { return }
+        guard applies(ticket), replyTask == nil else { return }
         transcript = mergingRefetchedMessages(
             try chatMessages(from: stored), into: transcript,
             shownBeforeFetch: shownBeforeFetch, pendingBeforeFetch: pendingBeforeFetch,
