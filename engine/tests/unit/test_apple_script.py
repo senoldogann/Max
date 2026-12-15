@@ -5,6 +5,7 @@ mapping, the environment filter and the result cap run on Linux.
 """
 
 import asyncio
+import sys
 from collections.abc import Mapping
 
 from maxd.agent.run_context import ConversationTaint, RunContext
@@ -52,7 +53,8 @@ def _tools(
         runner,
         untrusted,  # type: ignore[arg-type]
         environ if environ is not None else {"HOME": "/Users/owner", "PATH": "/usr/bin:/bin"},
-        osascript="/bin/true",
+        # Any real executable: macOS has no /bin/true.
+        osascript=sys.executable,
     )
 
 
