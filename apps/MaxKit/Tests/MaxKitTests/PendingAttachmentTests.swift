@@ -348,15 +348,17 @@ final class PendingAttachmentTests: XCTestCase {
         )
         // A plain post still waits for the queue answer instead of
         // going legacy for want of one.
-        post.attachments = nil
-        post.text = "Hi"
+        let plain = PendingChatSend(
+            id: UUID(), conversationID: "a", text: "Hi", date: .now,
+            spokenLanguage: nil, dictated: false
+        )
         XCTAssertNil(flushablePendingChatRoute(
-            post, held: [], queueSupported: nil, skillsSupported: nil,
+            plain, held: [], queueSupported: nil, skillsSupported: nil,
             attachmentsSupported: true
         ))
         XCTAssertEqual(
             flushablePendingChatRoute(
-                post, held: [], queueSupported: false, skillsSupported: nil,
+                plain, held: [], queueSupported: false, skillsSupported: nil,
                 attachmentsSupported: true
             ),
             .legacy
