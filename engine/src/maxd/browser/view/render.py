@@ -7,7 +7,8 @@ when that is clearly smaller, and fit the whole fenced result to the character
 budget. Page text only ever leaves inside ``fence_untrusted``.
 """
 
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 
 from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import (
@@ -61,6 +62,17 @@ class RenderedFind:
 
     text: str
     refs: tuple[str, ...]
+
+
+def redacted_snapshot(snapshot: RawSnapshot, redact: Callable[[str], str]) -> RawSnapshot:
+    """``snapshot`` with its page text and title passed through ``redact`` in full.
+
+    The view clips a line, a title and a find hit, so a filled secret is
+    redacted before any of that: redacting the clipped result afterwards
+    misses a value cut at the clip and shows its prefix (task 639). The URL
+    stays as read: the gate and the diff base compare it.
+    """
+    return replace(snapshot, text=redact(snapshot.text), title=redact(snapshot.title))
 
 
 def _compose(lines: tuple[SnapshotLine, ...], width: int, height: int) -> str:
@@ -169,6 +181,22 @@ def render_view(snapshot: RawSnapshot, previous: PreviousView | None, nonce: str
         previous=current,
         is_diff=True,
     )
+
+
+def render_redacted(
+    snapshot: RawSnapshot,
+    previous: PreviousView | None,
+    nonce: str,
+    redact: Callable[[str], str],
+) -> RenderedView:
+    """``render_view`` of the redacted snapshot against the redacted diff base.
+
+    The base is redacted again with the run's current secrets, so a value
+    filled since it was kept reads the same on both sides of the diff
+    (task 639).
+    """
+    base = None if previous is None else replace(previous, body=redact(previous.body))
+    return render_view(redacted_snapshot(snapshot, redact), base, nonce)
 
 
 def _body_budget(snapshot: RawSnapshot, nonce: str) -> int:

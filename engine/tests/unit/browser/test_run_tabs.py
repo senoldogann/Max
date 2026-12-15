@@ -39,8 +39,8 @@ def _service(fake: _FakeSession, keep: float) -> BrowserService:
 def test_each_run_has_its_own_view_and_tab() -> None:
     fake = _FakeSession()
     service = _service(fake, 0.05)
-    assert service.view("run-a") is service.view("run-a")
-    assert service.view("run-a") is not service.view("run-b")
+    assert service.view("run-a", str) is service.view("run-a", str)
+    assert service.view("run-a", str) is not service.view("run-b", str)
     assert service.has_tab("run-a")
     asyncio.run(service.close_run("run-a"))
     assert fake.closed == ["run-a"]

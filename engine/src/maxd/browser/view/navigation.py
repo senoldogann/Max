@@ -10,7 +10,7 @@ never read through the gate.
 """
 
 import secrets
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from maxd.browser.driver import BrowserDriverError, ChromeSession
@@ -20,7 +20,7 @@ from maxd.browser.driver.types import RawSnapshot
 from maxd.browser.snapshot import fence_untrusted
 from maxd.browser.view.errors import error_line
 from maxd.browser.view.notices import withheld
-from maxd.browser.view.render import PreviousView, render_links
+from maxd.browser.view.render import PreviousView, redacted_snapshot, render_links
 from maxd.local_network import is_engine_url, is_local_url, served_locally
 
 _URL_CHARS = 300
@@ -59,6 +59,7 @@ class NavigationView:
     _session: ChromeSession
     _run_id: str
     _previous: PreviousView | None
+    _redact: Callable[[str], str]
 
     def token(self) -> ViewToken:
         raise NotImplementedError
@@ -122,7 +123,7 @@ class NavigationView:
         """The whole page's web links; the refs shown become actable, the diff base stays."""
         snapshot, token = await self._approved_snapshot(approved, links=True)
         notes = self._notes(snapshot.url)
-        found = render_links(snapshot, limit, secrets.token_hex(8))
+        found = render_links(redacted_snapshot(snapshot, self._redact), limit, secrets.token_hex(8))
         self._issue_found(snapshot, found.refs, token)
         return notes + found.text
 

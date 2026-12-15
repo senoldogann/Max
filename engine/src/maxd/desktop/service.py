@@ -22,6 +22,7 @@ from maxd.desktop.view import (
     build_view,
     expand_presentation,
     present,
+    redacted_view,
 )
 from maxd.desktop.window_root import focused_window_key
 from maxd.step_refused import StepRefusal
@@ -252,11 +253,13 @@ class DesktopService:
         )
         return LOOK_MAX_CHARS - len(frame)
 
-    async def look(self, app: str | None, run_id: str | None) -> str:
+    async def look(self, app: str | None, run_id: str | None, redact: Callable[[str], str]) -> str:
         """Read an app and present it: a skeleton when the window is dense, a
         diff on a repeat look at the same window within ``run_id``, else the
         full view. Without a ``run_id`` every look is a first look, so bench
-        scripts that search the view never get a diff."""
+        scripts that search the view never get a diff. ``redact`` (the run's
+        filled secrets) runs on every full label and value before the
+        presentation clips them (task 639)."""
         previous, previous_issued = self._base, frozenset(self._issued)
         previous_regions = frozenset(self._regions_shown)
         withdrawn, recover = frozenset(self._withdrawn), self._recover_withdrawn
@@ -276,9 +279,10 @@ class DesktopService:
             and previous.root_key == focused_window_key(snapshot.root)
         )
         diff_base = previous if same_window and not recover else None
+        shown = redacted_view(view, redact)
         presentation = present(
-            view,
-            diff_base.view if diff_base is not None else None,
+            shown,
+            None if diff_base is None else redacted_view(diff_base.view, redact),
             diff_base.skeleton_presented if diff_base is not None else False,
             previous_issued if same_window else frozenset(),
             previous_regions if same_window else frozenset(),
@@ -286,7 +290,7 @@ class DesktopService:
         if same_window:
             withdrawn |= presentation.withdrawn
             if presentation.kind == "diff" and not presentation.has_changes and withdrawn:
-                presentation = present(view, None, False, frozenset(), frozenset())
+                presentation = present(shown, None, False, frozenset(), frozenset())
             still_present = {f"a{node.ref}" for node in view.nodes}
             self._withdrawn = (set(withdrawn) & still_present) - presentation.issued
         self._snapshot, self._view = snapshot, view
@@ -308,7 +312,9 @@ class DesktopService:
         )
         return self._fenced(snapshot.app, presentation, view.truncated)
 
-    async def expand(self, app: str | None, run_id: str | None, ref: str) -> str:
+    async def expand(
+        self, app: str | None, run_id: str | None, ref: str, redact: Callable[[str], str]
+    ) -> str:
         """Read inside region ``ref`` of the skeleton the same run was last
         shown, from the snapshot already held: no new accessibility walk. The
         caller has already gated ``app`` as the app that skeleton came from,
@@ -328,7 +334,7 @@ class DesktopService:
         if await self._call(lambda: self._driver.window_key(app)) != base.root_key:
             raise DesktopError(EXPAND_STALE)
         presentation = expand_presentation(
-            view, ref, frozenset(self._issued), frozenset(self._expandable)
+            redacted_view(view, redact), ref, frozenset(self._issued), frozenset(self._expandable)
         )
         if presentation is None:
             raise DesktopError("Expand a region reference from the latest skeleton view.")

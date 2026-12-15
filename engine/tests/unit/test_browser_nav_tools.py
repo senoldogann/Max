@@ -78,7 +78,7 @@ class _Service:
     def actions(self, run_id: str) -> asyncio.Lock:
         return self._lock
 
-    def view(self, run_id: str) -> BrowserView:
+    def view(self, run_id: str, redact: object) -> BrowserView:
         return cast(BrowserView, self.fake_view)
 
     async def session(self) -> None:

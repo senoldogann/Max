@@ -148,7 +148,7 @@ def test_redirect_after_gate(tmp_path: Path, tool: str, redirect: str, reason: s
             )
         assert result.is_error and reason in result.text
         assert "Private" not in result.text
-        assert browser.view(_ID).issued_ref("e2") is None
+        assert browser.view(_ID, str).issued_ref("e2") is None
 
     asyncio.run(run())
 

@@ -103,9 +103,14 @@ class DesktopTools:
                     return denied
                 if request.expand is not None:
                     return ToolResult(
-                        await self._desktop.expand(bundle, run.run_id, request.expand), False
+                        await self._desktop.expand(
+                            bundle, run.run_id, request.expand, run.activity.redact
+                        ),
+                        False,
                     )
-                return ToolResult(await self._desktop.look(bundle, run.run_id), False)
+                return ToolResult(
+                    await self._desktop.look(bundle, run.run_id, run.activity.redact), False
+                )
         except ValidationError:
             return ToolResult(
                 "Give a running app's name or bundle ID, or omit it; expand takes a "
@@ -187,7 +192,9 @@ class DesktopTools:
             note = await self._restore_focus(applied, focused)
             try:
                 # An open step may name the app; its bundle is what was opened.
-                view = await self._desktop.look(focused or targets[-1].app, run.run_id)
+                view = await self._desktop.look(
+                    focused or targets[-1].app, run.run_id, run.activity.redact
+                )
             except Exception as error:
                 return _failed(error, completed, note)
         return ToolResult(f"{note}\n{view}" if note else view, False)

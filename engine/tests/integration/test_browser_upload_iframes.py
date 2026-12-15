@@ -88,11 +88,13 @@ def test_a_cross_origin_iframe_input_shows_the_iframe_origin(tmp_path: Path) -> 
             try:
                 ask_risky = fixture.run("ask_risky")
                 await service.session()
-                await service.view(ask_risky.run_id).navigate(outer_url)
+                await service.view(ask_risky.run_id, str).navigate(outer_url)
                 # The view, not the gated look: a 127.0.0.1 page is local-network,
                 # so the gated look would ask instead of reading.
                 async with asyncio.timeout(5):
-                    while "Attachment" not in (view := await service.view(ask_risky.run_id).look()):
+                    while "Attachment" not in (
+                        view := await service.view(ask_risky.run_id, str).look()
+                    ):
                         await asyncio.sleep(0.05)
                 asking = asyncio.create_task(
                     files.upload(
@@ -107,7 +109,7 @@ def test_a_cross_origin_iframe_input_shows_the_iframe_origin(tmp_path: Path) -> 
                 assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
                 sent = await asking
                 assert not sent.is_error, sent.text
-                assert "notes.txt:17" in await service.view(ask_risky.run_id).look()
+                assert "notes.txt:17" in await service.view(ask_risky.run_id, str).look()
             finally:
                 await service.close()
         finally:
@@ -134,7 +136,7 @@ def test_a_chooser_from_a_cross_origin_iframe_names_the_iframe(tmp_path: Path) -
             try:
                 full_auto = fixture.run("full_auto")
                 await service.session()
-                await service.view(full_auto.run_id).navigate(outer_url + "/")
+                await service.view(full_auto.run_id, str).navigate(outer_url + "/")
                 view = await wait_attachment(service, full_auto)
                 opened = await tools.act(
                     full_auto,
@@ -148,7 +150,7 @@ def test_a_chooser_from_a_cross_origin_iframe_names_the_iframe(tmp_path: Path) -
                 assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
                 sent = await asking
                 assert not sent.is_error, sent.text
-                assert "notes.txt:17" in await service.view(full_auto.run_id).look()
+                assert "notes.txt:17" in await service.view(full_auto.run_id, str).look()
                 # Again, but the iframe navigates while the owner decides.
                 view = await wait_attachment(service, full_auto)
                 opened = await tools.act(
@@ -167,7 +169,7 @@ def test_a_chooser_from_a_cross_origin_iframe_names_the_iframe(tmp_path: Path) -
                 assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
                 refused = await asking
                 assert refused.is_error and "changed while waiting" in refused.text
-                assert "nothing chosen" in await service.view(full_auto.run_id).look()
+                assert "nothing chosen" in await service.view(full_auto.run_id, str).look()
             finally:
                 await service.close()
         finally:
@@ -227,7 +229,7 @@ def test_an_about_blank_iframe_is_refused_before_the_gate(tmp_path: Path) -> Non
             try:
                 full_auto = fixture.run("full_auto")
                 await service.session()
-                await service.view(full_auto.run_id).navigate(outer_url + "/blank.html")
+                await service.view(full_auto.run_id, str).navigate(outer_url + "/blank.html")
                 view = await wait_attachment(service, full_auto)
                 refused = await _refused_before_gate(
                     files,
@@ -317,7 +319,7 @@ def test_a_file_page_cannot_spoof_the_site_row(tmp_path: Path) -> None:
             assert fixture.broker.decide(approval.id, True, fixture.device_id, None) is not None
             sent = await asking
             assert not sent.is_error, sent.text
-            assert "notes.txt" in await service.view(ask_risky.run_id).look()
+            assert "notes.txt" in await service.view(ask_risky.run_id, str).look()
         finally:
             await service.close()
 
@@ -349,7 +351,7 @@ def test_a_frame_that_changes_during_a_held_read_is_refused(tmp_path: Path) -> N
             try:
                 full_auto = fixture.run("full_auto")
                 await service.session()
-                await service.view(full_auto.run_id).navigate(outer_url + "/")
+                await service.view(full_auto.run_id, str).navigate(outer_url + "/")
                 view = await wait_attachment(service, full_auto)
                 asking = asyncio.create_task(
                     files.upload(
@@ -371,7 +373,7 @@ def test_a_frame_that_changes_during_a_held_read_is_refused(tmp_path: Path) -> N
                 held.set()
                 refused = await asyncio.wait_for(asking, 10)
                 assert refused.is_error and "changed while waiting" in refused.text, refused.text
-                assert "nothing chosen" in await service.view(full_auto.run_id).look()
+                assert "nothing chosen" in await service.view(full_auto.run_id, str).look()
             finally:
                 held.set()
                 await service.close()

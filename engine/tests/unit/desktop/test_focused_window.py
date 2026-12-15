@@ -89,7 +89,7 @@ def _act(
     async def run() -> None:
         service = DesktopService(driver, monotonic)
         try:
-            view = await service.look("test.editor", None)
+            view = await service.look("test.editor", None, str)
             assert "[a1]" in view
             if before_input is not None:
                 before_input()
