@@ -165,6 +165,10 @@ private final class PairingRedirectProtocol: URLProtocol {
             var next = request
             next.url = target
             client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: redirect)
+            // A refused redirect ends this load with the 3xx itself; a
+            // followed one starts a new load and ignores these two calls.
+            client?.urlProtocol(self, didReceive: redirect, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
         } else if let response = HTTPURLResponse(
             url: url, statusCode: 418, httpVersion: "HTTP/1.1", headerFields: nil
         ) {
