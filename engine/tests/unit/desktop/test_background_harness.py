@@ -6,11 +6,13 @@ whose focused app/element and control window frame a test can move.
 """
 
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
 from maxd.desktop.cua import Arguments, CuaResult, DriverRefused, NoDriver
+from maxd.desktop.escape_stop import BorrowedInput
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import Snapshot
@@ -25,6 +27,9 @@ class PresenceStub:
 
     def away(self) -> bool:
         return self.away_now
+
+    def note_owner_return(self) -> None:
+        self.away_now = False
 
     def note_own_input(self, began: float, ended: float) -> None:
         self.notes.append((began, ended))
@@ -174,6 +179,10 @@ class PathsDesk:
         fronts = {"test.other": self.other, "dev.senoldogan.max": self.max_app}
         self.mac = FakeMac([self.editor, self.other, self.max_app], fronts[front])
         self.events = FakeEvents()
+        self.borrow = BorrowedInput()
+        monkeypatch.setattr(
+            "maxd.desktop.background.borrowed_input", lambda: nullcontext(self.borrow)
+        )
         self.element = object()
         self.node = node or AxNode(
             "AXButton", 42, title="Send", frame=Frame(100, 100, 50, 20),

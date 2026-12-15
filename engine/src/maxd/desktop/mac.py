@@ -176,7 +176,6 @@ class MacDriver:
     def _bring_forward(self, apps: Apps, frontmost: Front, owner: AppInfo, target: AppInfo) -> None:
         """Bring the target forward; the owner's app comes back after the batch."""
         bundle = bundle_of(target)
-        # Keep the owner's first front app across the batch's steps.
         if self._restore_to is None:
             self._restore_to = (owner, bundle)
         if not activate(
@@ -201,7 +200,6 @@ class MacDriver:
         plan = plan_focus("focus", bundle, front.bundle_id if front else None)
         if not activate(apps, frontmost, target, settle_s, time.monotonic, sleep, self._home):
             raise DesktopError(f"{bundle} could not be brought forward. Look again before acting.")
-        # Only remember the owner's app when this step really moved focus.
         moved = front is not None and plan.restore_to is not None
         self._restore_to = (front, bundle) if moved and front is not None else None
         return bundle
@@ -265,6 +263,9 @@ class MacDriver:
         if running.pid != snapshot.pid or self._pid != snapshot.pid:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
         return running
+
+    def _leave_owner_focus(self) -> None:
+        self._restore_to = None
 
     def prepare_drag(
         self, snapshot: Snapshot, key: int, destination: int, step: Step, live: Callable[[], bool]
@@ -342,7 +343,7 @@ class MacDriver:
                 native = (ax, events, frontmost)
                 note = self.paths.dispatch(step_input(
                     step, snapshot, bundle, approved, element, root, native, owner,
-                    bring_forward, live))  # fmt: skip
+                    bring_forward, live, self._leave_owner_focus))  # fmt: skip
             settle(ax, snapshot.pid)
             return note
 
@@ -389,7 +390,7 @@ class MacDriver:
                 native = (ax, events, frontmost)
                 note = self.paths.dispatch(step_input(
                     step, snapshot, bundle, None, None, root, native, owner,
-                    bring_forward, live))  # fmt: skip
+                    bring_forward, live, self._leave_owner_focus))  # fmt: skip
             else:
                 raise DesktopError("This desktop step needs a reference.")
             settle(ax, snapshot.pid)
