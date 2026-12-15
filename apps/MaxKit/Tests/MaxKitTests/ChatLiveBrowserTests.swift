@@ -344,6 +344,7 @@ final class ChatLiveBrowserTests: XCTestCase {
             "browser_act": .browsedWeb,
             "browser_check": .browsedWeb,
             "desktop_look": .usedMac,
+            "desktop_search": .usedMac,
             "desktop_act": .usedMac,
             "goal_list": .readGoals,
             "goal_update_progress": .updatedGoals,

@@ -19,7 +19,8 @@ A conversation is **tainted** once untrusted text has entered it.
 
 - **Sources:**
   - every `browser_*` tool, `web_search`, `web_fetch` and `watch_video` (task 331);
-  - `desktop_look` text, and `desktop_act`, whose result ends with a look at the app (task 628);
+  - `desktop_look` and `desktop_search` text, and `desktop_act`, whose result ends with a look at the
+    app (task 628);
   - `file_read` outside the Max workspace;
   - `messages_read` and `one_time_code` (task 611; they call the taint seam already);
   - memory written while the conversation is tainted.

@@ -297,7 +297,7 @@ def approval_presentation(
             return _browser(category, target, key)
         case "fill_secret":
             return fill_secret_card(category, target)
-        case "desktop_look":
+        case "desktop_look" | "desktop_search":
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
