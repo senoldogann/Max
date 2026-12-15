@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import cast
 
 from maxd.activity import ActivityItem, activity_items
+from maxd.engine_message_copy import activity_outcome_kind
 from maxd.json_types import JsonObject
 from maxd.schedules.models import ApprovalMode
 from maxd.store.conversations import EngineTitleKind
@@ -116,7 +117,12 @@ class ActivityStore:
             else frozenset(),
         )
         return [
-            replace(row, engine_title_kind=title_kinds.get(row.conversation_id)) for row in rows
+            replace(
+                row,
+                engine_title_kind=(title_kind := title_kinds.get(row.conversation_id)),
+                outcome_kind=activity_outcome_kind(title_kind, row.outcome),
+            )
+            for row in rows
         ]
 
 

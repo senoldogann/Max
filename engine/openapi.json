@@ -3391,6 +3391,22 @@
               }
             ],
             "title": "Narrative"
+          },
+          "outcome_kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ideas_prompt",
+                  "ideas_ready",
+                  "memory_tidy_prompt"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Outcome Kind"
           }
         },
         "type": "object",
