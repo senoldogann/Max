@@ -190,7 +190,6 @@ struct ApprovalsInspector: View {
         )
     }
 
-
     private func historyRow(_ approval: Approval) -> some View {
         let presentation = approvalRowPresentation(for: approval)
         return HStack(alignment: .top, spacing: 10) {

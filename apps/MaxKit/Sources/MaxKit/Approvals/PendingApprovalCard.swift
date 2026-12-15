@@ -4,7 +4,9 @@ import SwiftUI
 /// chat or scheduled job asked, the detail rows, and Deny and Allow as
 /// two equal capsules in that order — the one treatment on the iPhone
 /// profile and in the Mac inspector, at each platform's density. An
-/// unknown category can only be denied, and says why Allow rests.
+/// unknown category can only be denied, and says why Allow rests. When the
+/// summary alone does not name the whole action, the detail rows stand in
+/// full before Allow (task 319 round 3): a notification's Open lands here.
 public struct PendingApprovalCard: View {
     /// The iPhone's 44 pt capsules, or the Mac's 28 pt ones.
     public enum Density {

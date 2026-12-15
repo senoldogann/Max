@@ -22,6 +22,7 @@ public func policyCategoryTitle(_ id: PolicyCategoryID, locale: Locale) -> Strin
     case .send: return policyWord("Sending", locale: locale)
     case .delete: return policyWord("Deleting", locale: locale)
     case .systemSettings: return policyWord("System settings", locale: locale)
+    case .runCommands: return policyWord("Run commands", locale: locale)
     case .unknown(let raw): return raw
     }
 }
@@ -44,6 +45,8 @@ public func policyCategoryDetail(_ id: PolicyCategoryID, locale: Locale) -> Stri
         return policyWord("Deleting files, emails or records", locale: locale)
     case .systemSettings:
         return policyWord("Changing System Settings or Max’s Soul", locale: locale)
+    case .runCommands:
+        return policyWord("Running commands on your Mac", locale: locale)
     case .unknown:
         return nil
     }
