@@ -28,7 +28,7 @@ from maxd.approvals.presentation_mail import mail_presentation
 from maxd.approvals.presentation_wire import presentation_from_json as presentation_from_json
 from maxd.approvals.presentation_wire import presentation_json as presentation_json
 from maxd.approvals.schedule_card import schedule_card
-from maxd.approvals.summary import clean_label, punycode_host, site_origin, visible_command
+from maxd.approvals.summary import clean_label, display_host, display_origin, visible_command
 from maxd.approvals.types import (
     ApprovalCategory,
     ApprovalDetail,
@@ -53,7 +53,7 @@ def _typed_text(target: ToolTarget) -> ApprovalDetail | None:
 def _browser(
     category: ApprovalCategory, target: ToolTarget, key: ApprovalTitleKey
 ) -> ApprovalPresentation:
-    host = punycode_host(target.url)
+    host = display_host(target.url)
     name = clean_label(target.name, 100)
     action = clean_label(target.action, 32)
     fields = [clean_label(field, 80) for field in target.fields[:20]]
@@ -86,7 +86,7 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
     distinct origin, so the owner sees both sites when they differ; an
     origin Max does not know reads as unknown, never as the Site row.
     """
-    host = punycode_host(target.url)
+    host = display_host(target.url)
     return ApprovalPresentation(
         "browser_use_control",
         ApprovalTitleArgs(site=host),
@@ -94,9 +94,14 @@ def _upload(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresentat
         _rows(
             # The origin, not the bare host: scheme and a non-default port
             # are part of which site receives the file (task 327).
-            _row("Site", site_origin(target.url)),
+            _row("Site", display_origin(target.url)),
             *(
-                _row("Downloaded from", clean_label(source, 300) if source else "unknown site")
+                _row(
+                    "Downloaded from",
+                    clean_label(display_origin(source) or source, 300)
+                    if source
+                    else "unknown site",
+                )
                 for source in target.downloaded_from
             ),
             _row("Action", "drop" if target.drop_target else "upload"),
@@ -256,13 +261,13 @@ def _generic(category: ApprovalCategory, target: ToolTarget) -> ApprovalPresenta
     return ApprovalPresentation(
         "generic",
         ApprovalTitleArgs(
-            site=punycode_host(target.url),
+            site=display_host(target.url),
             app=clean_label(target.app_bundle_id, 160),
             control=clean_label(target.name, 100),
         ),
         "generic",
         _rows(
-            _row("Site", punycode_host(target.url)),
+            _row("Site", display_host(target.url)),
             _row("App", clean_label(target.app_bundle_id, 160)),
             _row("Action", clean_label(target.action, 32)),
             _row("Control", clean_label(target.name, 100)),

@@ -192,7 +192,7 @@ struct MenuRowButtonStyle: ButtonStyle {
                 .background(
                     MaxTheme.ColorToken.surfaceMuted.color
                         .opacity(isHovered || configuration.isPressed ? 1 : 0),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: RoundedRectangle(cornerRadius: MaxTheme.Radius.rowHover / 2, style: .continuous)
                 )
                 .contentShape(Rectangle())
                 .onHover { isHovered = $0 }
