@@ -316,7 +316,7 @@ an action. State that must change still goes through the approval gate.
 
 ### Rendering
 
-The question sits inside the assistant bubble, under its text: the sentence, then the options as
+The question sits under the assistant reply's text, on its own surface: the sentence, then the options as
 full-width rows with dashed outlines.
 
 - Before an answer: every row is a button with a numbered leading label, the label, and the

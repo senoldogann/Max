@@ -105,11 +105,13 @@ The chat is the home screen and the one the reference leads with.
   2026-12-14, task 537).
 - **Column.** The transcript is centered, maximum 720 pt wide. Date separators are centered
   `caption` timestamps between groups, as today.
-- **Bubbles.** Assistant messages are left-aligned `surfaceMuted` bubbles; owner messages are
-  right-aligned in the chat theme's bubble color. Mac bubble radius is 18 pt (a new Mac token;
-  iOS keeps 22), padding 16 horizontal / 12 vertical, and the chat text size is its own Mac
-  style (see Tokens) with 1.45 line height. Action cards, the live browser card, approval
-  cards and the "Waiting in line" caption keep their current content and take the column width.
+- **Bubbles.** Assistant messages are plain left-aligned text on the background at the column
+  width, no bubble (task 682); owner messages are right-aligned in the chat theme's bubble color,
+  soft grey in the default ink theme. The owner bubble's Mac radius is 18 pt (iOS keeps 22),
+  padding 16 horizontal / 12 vertical, and the chat text size is its own Mac style (see Tokens)
+  with 1.45 line height. A clear top bar the floating pills' height keeps the first row below
+  them, with the soft edge fade under it. Action cards, the live browser card, approval cards
+  and the "Waiting in line" caption keep their current content and take the column width.
 - **Result cards.** A reply's result cards draw as the shared sideways row
   (`docs/design/result-cards.md`): three cards in the 720 pt column with the next peeking, a
   196 pt card growing with Dynamic Type, and a chrome circle arrow at each side of
@@ -133,11 +135,12 @@ The chat is the home screen and the one the reference leads with.
   reload (`⌘R`), the page's host centered, "Open in browser" as a secondary capsule and a close
   `x` (`⌘W`, Escape). The web view keeps no cookies or storage (a non-persistent data store) and
   has no script message handlers; a link that asks for a new window loads in the same sheet.
-- **Suggested replies** render as dashed-outline rounded boxes inside the assistant bubble
+- **Suggested replies** render as dashed-outline rounded boxes under the assistant reply
   (1 pt dashed `controlStroke`, radius 12), stacked full-width, when the engine offers them.
   Until the engine sends suggestions, nothing shows.
-- **Hover actions.** Hovering a message shows small icon buttons beside the bubble: reply, copy,
-  and `ellipsis` for the rest. They appear on hover only, never shift the layout, and every action
+- **Hover actions.** Hovering a message shows small icon buttons at its trailing edge (beside
+  the owner bubble): reply, copy, and
+  `ellipsis` for the rest. They appear on hover only, never shift the layout, and every action
   is also in the right-click menu.
 - **Composer.** A floating white pill at the bottom of the column, 64 pt tall, `surface` fill,
   hairline border, soft shadow: `plus` on the left (hidden until attachments work, per the
@@ -304,7 +307,7 @@ inspector pushing the chat column is the side-by-side the app has.
 ## Tokens
 
 Colors reuse `MaxTheme.ColorToken` unchanged — `background` is already the reference's
-near-white, `surfaceMuted` the assistant bubble and selection fill, `separator` the hairlines.
+near-white, `surfaceMuted` the selection fill, `separator` the hairlines.
 Dark mode follows the appearance setting with the existing dark pairs. New Mac tokens, added to
 `MaxTheme` beside the shared ones (names proposed):
 
@@ -317,7 +320,7 @@ Dark mode follows the appearance setting with the existing dark pairs. New Mac t
 | `Spacing.pageColumnWidth` | 900 | content pages |
 | `Spacing.inspectorWidth` | 420 | inspector panel |
 | `Spacing.composerHeight` | 64 | composer pill |
-| `Radius.bubbleMac` | 18 | Mac chat bubbles (iOS keeps 22) |
+| `Radius.bubbleMac` | 18 | Mac owner bubble (iOS keeps 22) |
 | `Radius.panel` | 24 | chat list panel, grouped cards (existing `card`) |
 | `Radius.modal` | 28 | settings and onboarding cards |
 | `Shadow.pill*` | opacity 0.08, radius 12, y 4 | floating pills and panels (softer than `Shadow.circle*`) |

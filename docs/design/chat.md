@@ -4,25 +4,29 @@ Part of [Max design language](../design.md).
 
 ## Screens and components
 
-- **Chat:** assistant messages are left-aligned `assistantBubble` bubbles without avatars; owner messages are
-  right-aligned `userBubble` bubbles. A reply that fits one screen of the chat area stays one bubble;
-  only a longer reply shows as two or three bubbles 4 pt apart (separate messages sit 12 pt apart),
+- **Chat:** assistant messages are plain left-aligned text on `background` at the column width, no
+  bubble and no avatar (task 682); owner messages are right-aligned bubbles in the chat theme's color,
+  soft grey in the default `ink` theme. A longer reply shows as two or three parts at the paragraph
+  gap, reading as one continuous text (separate messages sit 12 pt apart),
   each part about one screen, arriving one after another behind the typing dots with the new part's
   top scrolled to the top of the visible area; history and Reduce Motion show every part at once, and
   the menu and VoiceOver act on the whole message. A scheduled run's turn in its home chat is neither: it is one quiet
   centered `caption` line with the `clock-3` glyph, the schedule's prompt first line and when the run fired
   ("Sabah özeti · 08:30", the day named before today), never the owner's bubble, and it offers no edit or
   ask-again. The reply under it is the run's answer. A picture a message carries — one Max drew for its
-  reply, or an image the owner sent — sits in the bubble under its text (a reply with no text is its
+  reply, or an image the owner sent — sits under its text (a reply with no text is its
   picture alone), at most 280 pt wide on the iPhone and 360 pt in the Mac column, 14 pt corners and a
   hairline edge; its placeholder keeps the picture's shape while the bytes load, and a picture that
-  cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the bubble on a
+  cannot load says so with a retry. Placeholder and picture take the same box, narrowed to the column on a
   narrow iPhone, and only a thumbnail sized for that box is decoded. A tap opens it large on black with close
   and share circles (full screen on the iPhone; a window-sized sheet on the Mac that `Esc` closes); sharing
   is how it saves. A long press on the iPhone and a right-click on the Mac offer Open picture and Copy
   picture. VoiceOver names several pictures in one message "Picture 1 of 2". A feed row and a finished run's notification open the
   home chat scrolled to that run's line. Time separators are centered `caption`: the time alone for today, "Dün 11:50"
-  for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt in a bubble as tall as a one-line reply. A
+  for yesterday, "9 Ara 13:26" before that. The typing dots are 7 pt on the background, no bubble, as
+  tall as a one-line reply. The first row never touches the top chrome: on the Mac a clear top bar the
+  floating pills' height reserves the inset and lets the soft edge fade draw under them; the iPhone's
+  chrome bar does the same. A
   failure under a message is a 14 pt `destructive` `circle-alert` with the sentence in `caption` `textSecondary`, on
   the side of the message it belongs to. A step refused before any approval card (a policy block, an unreadable
   policy, the owner holding control, a hard deny, or a step that cannot be shown safely on a card) is one row where

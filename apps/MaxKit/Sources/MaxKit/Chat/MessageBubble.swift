@@ -1,18 +1,19 @@
 import SwiftUI
 
-/// One chat bubble.
+/// One chat message.
 ///
-/// Assistant messages sit on the left in `assistantBubble` without an avatar; the owner's
-/// messages sit on the right in the chat theme's bubble color. See `docs/design/chat.md`,
-/// "Screens and components → Chat".
+/// Assistant messages are plain text on the background at the column
+/// width, no bubble (task 682); the owner's sit on the right in the
+/// chat theme's bubble. See `docs/design/chat.md`, "Screens and
+/// components → Chat".
 ///
-/// A reply longer than one screen shows as two or three bubbles, one
-/// after another (`ReplyBubbleSplitter`); a reply that fits the screen
-/// stays one bubble. The stored message stays one, the menu
-/// and VoiceOver act on the whole, and the parts sit 4 pt apart where
-/// separate messages sit 12 pt apart. A reply that just completed pops in
-/// part by part, the typing dots standing in for each part still to come;
-/// history and Reduce Motion show every part at once.
+/// A reply longer than one screen shows as two or three parts, one
+/// after another (`ReplyBubbleSplitter`), at the paragraph gap so
+/// they read as one continuous text. The stored message stays one;
+/// the menu and VoiceOver act on the whole. A reply that just
+/// completed pops in part by part, the typing dots standing in for
+/// each part still to come; history and Reduce Motion show every
+/// part at once.
 public struct MessageBubble: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -116,8 +117,11 @@ public struct MessageBubble: View {
     }
 
     public var body: some View {
-        ChatBubbleLane(trailing: message.role.isOwner, fullWidth: takesLaneWidth) {
-            VStack(alignment: .leading, spacing: 4) {
+        ChatBubbleLane(
+            trailing: message.role.isOwner,
+            fullWidth: takesLaneWidth || !message.role.isOwner
+        ) {
+            VStack(alignment: .leading, spacing: message.role.isOwner ? 4 : 10) {
                 ForEach(Array(parts.prefix(shownParts).enumerated()), id: \.offset) { index, part in
                     partBubble(part, index: index)
                 }
@@ -127,9 +131,13 @@ public struct MessageBubble: View {
                         .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
                 }
             }
+            // The assistant has no bubble to catch the pointer, so the
+            // whole rectangle stays the hover/swipe/menu area.
+            .contentShape(Rectangle())
             .modifier(ReplySwipeGate(enabled: onSwipeReply != nil) { onSwipeReply?() })
-            // Beside the bubble, over the column's empty side: an overlay,
-            // so showing them never shifts the layout.
+            // Beside the owner's bubble, over the column's empty side;
+            // at the trailing edge of an assistant message, which takes
+            // the whole column. An overlay, so layout never shifts.
             .overlay(
                 alignment: message.role.isOwner ? .topLeading : .topTrailing
             ) { hoverActionsView }
@@ -173,9 +181,9 @@ public struct MessageBubble: View {
         onPopped()
     }
 
-    /// One part's bubble. Pictures, cards and questions ride in the
-    /// last part, so they arrive with the end of the reply they
-    /// belong to; a reply with no text is its pictures alone.
+    /// One part of the message: the owner's bubble, or the assistant's
+    /// plain text. Pictures, cards and questions ride in the last
+    /// part; a reply with no text is its pictures alone.
     private func partBubble(_ part: String, index: Int) -> some View {
         let isLast = index == parts.count - 1
         return VStack(alignment: .leading, spacing: 10) {
@@ -215,15 +223,18 @@ public struct MessageBubble: View {
                 }
             }
         }
-        // The lane already caps a text bubble at 88% of the column, so only a
-        // bubble with cards or questions takes the whole width they need.
-        .frame(maxWidth: takesLaneWidth ? .infinity : nil, alignment: .leading)
+        // The lane caps the owner's bubble at 88% of the column; the
+        // assistant's text and a bubble with cards take the whole width.
+        .frame(
+            maxWidth: takesLaneWidth || !message.role.isOwner ? .infinity : nil,
+            alignment: .leading
+        )
         .multilineTextAlignment(.leading)
         .textSelection(.enabled)
-        .padding(.horizontal, MaxTheme.Spacing.screenMargin)
-        .padding(.vertical, 12)
+        .padding(.horizontal, message.role.isOwner ? MaxTheme.Spacing.screenMargin : 0)
+        .padding(.vertical, message.role.isOwner ? 12 : 0)
         .background(
-            backgroundColor,
+            message.role.isOwner ? backgroundColor : Color.clear,
             in: RoundedRectangle(cornerRadius: bubbleRadius, style: .continuous)
         )
         // VoiceOver reads the parts as one message: the first part carries
@@ -239,7 +250,7 @@ public struct MessageBubble: View {
         .id(ChatReplyPartID(messageID: message.id, index: index))
     }
 
-    /// Assistant bubbles render Markdown blocks: lists, tasks, quotes,
+    /// Assistant replies render Markdown blocks: lists, tasks, quotes,
     /// tables, code, rules and headings, every heading at `rowTitle` so a
     /// reply never outgrows its text. The owner's stay a single run of
     /// inline text.
@@ -261,9 +272,10 @@ public struct MessageBubble: View {
                 textStyle: chatTextStyle,
                 foreground: foregroundColor,
                 // The code face marks inline code; textSecondary would miss
-                // 4.5:1 on the light assistant bubble.
+                // 4.5:1 on the background.
                 codeForeground: nil,
-                linkColor: linkColor
+                linkColor: linkColor,
+                blockSurface: MaxTheme.ColorToken.assistantBubble.color
             )
         }
     }
@@ -337,14 +349,17 @@ public struct MessageBubble: View {
         #endif
     }
 
-    /// How far the actions sit from the bubble's edge: their own width
-    /// (28 pt buttons, 4 pt apart, 4 pt of bridging padding), outward —
-    /// right of an assistant bubble, left of the owner's.
+    /// How far the actions sit from the message's edge: their own
+    /// width (28 pt buttons, 4 pt apart, 4 pt of bridging padding),
+    /// outward from the owner's bubble.
     private func hoverActionsOffset(_ actions: MessageHoverActions) -> CGFloat {
         let buttons = (actions.reply == nil ? 0 : 1) + (actions.copy == nil ? 0 : 1)
             + (actions.menu == nil ? 0 : 1)
         let width = CGFloat(buttons) * 28 + CGFloat(max(buttons - 1, 0)) * 4 + 4
-        return message.role.isOwner ? -width : width
+        // The assistant's text takes the whole column (task 682), so
+        // its actions sit at the trailing edge, over the text's end,
+        // instead of beyond the column.
+        return message.role.isOwner ? -width : 0
     }
 
     private func hoverButton(
@@ -375,10 +390,9 @@ public struct MessageBubble: View {
             .contentShape(Circle())
     }
 
+    /// The owner's bubble color; the assistant has no bubble.
     private var backgroundColor: Color {
-        message.role.isOwner
-            ? Color(pair: appearance.tokens.userBubble)
-            : MaxTheme.ColorToken.assistantBubble.color
+        Color(pair: appearance.tokens.userBubble)
     }
 
     private var foregroundColor: Color {

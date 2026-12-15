@@ -27,8 +27,9 @@ public enum MaxTheme {
         case background
         case surface
         case surfaceMuted
-        /// The assistant's chat bubble and the typing dots: a step darker than
-        /// `surfaceMuted` in light, so the bubble's edge shows on `background`.
+        /// Card, question and mail surfaces inside a reply: a step
+        /// darker than `surfaceMuted` in light, so their edge shows on
+        /// `background`. Assistant text itself has no bubble (task 682).
         case assistantBubble
         case textPrimary
         case textSecondary
@@ -321,10 +322,11 @@ public enum MaxTheme {
         case rose
         case amber
 
-        /// The owner's chat bubble.
+        /// The owner's chat bubble. Ink is soft (task 682): a pale
+        /// grey pill, not the solid black one the owner called ugly.
         public var bubble: ColorPair {
             switch self {
-            case .ink: return ColorToken.userBubble.pair
+            case .ink: return ColorPair(light: "#EFEFF1", dark: "#2C2C2E")
             case .blue: return ColorPair(light: "#1D5FD6", dark: "#2F6FDE")
             case .violet: return ColorPair(light: "#6D28D9", dark: "#7C3AED")
             case .teal: return ColorPair(light: "#0F766E", dark: "#128277")
@@ -337,7 +339,7 @@ public enum MaxTheme {
         /// Text on the owner's bubble.
         public var onBubble: ColorPair {
             switch self {
-            case .ink: return ColorToken.background.pair
+            case .ink: return ColorToken.textPrimary.pair
             default: return ColorPair(light: "#FFFFFF", dark: "#FFFFFF")
             }
         }
