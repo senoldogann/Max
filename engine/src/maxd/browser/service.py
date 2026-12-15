@@ -182,6 +182,8 @@ class BrowserService:
         time runs out, so the owner can finish what the run handed over.
         """
         self.owner_control.forget(run_id)
+        # A held tab stays open for the owner with no sign that Max drove it.
+        await self._session.hide_cursor(run_id)
         if run_id in self._held and not self._closed:
             self._held.discard(run_id)
             previous = self._keep.pop(run_id, None)
