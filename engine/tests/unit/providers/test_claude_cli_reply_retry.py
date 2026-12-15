@@ -147,14 +147,16 @@ def test_a_diverging_turn_after_a_tool_call_never_repeats_the_previous_turn() ->
     later turn is a turn of its own even when it shares a prefix with the previous one."""
     stream = ReplyStream()
     assert stream.parse(_delta("Done.")) == [TextDelta("Done.")]
-    assert stream.parse(_tool_use("tool-1", "example")) == [ToolCall("tool-1", "example")]
+    assert stream.parse(_tool_use("tool-1", "mcp__max__example")) == [ToolCall("tool-1", "example")]
     assert stream.parse(_delta("Done. Next")) == [TextDelta("\n\nDone. Next", starts_turn=True)]
 
     diverging = ReplyStream()
     assert diverging.parse(_delta("The weekly notes are ready.")) == [
         TextDelta("The weekly notes are ready.")
     ]
-    assert diverging.parse(_tool_use("tool-1", "example")) == [ToolCall("tool-1", "example")]
+    assert diverging.parse(_tool_use("tool-1", "mcp__max__example")) == [
+        ToolCall("tool-1", "example")
+    ]
     assert diverging.parse(_delta("Different.")) == [TextDelta("\n\nDifferent.", starts_turn=True)]
 
 
@@ -207,7 +209,7 @@ def test_text_tool_call_text_on_one_line_marks_only_the_later_text() -> None:
         "m1",
         [
             _text_block("Look."),
-            {"type": "tool_use", "id": "tool-1", "name": "example"},
+            {"type": "tool_use", "id": "tool-1", "name": "mcp__max__example"},
             _text_block("Done."),
         ],
     )

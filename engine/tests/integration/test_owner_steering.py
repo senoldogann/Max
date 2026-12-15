@@ -21,13 +21,13 @@ from mcp.client.streamable_http import streamable_http_client
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools.mcp_server import LocalMcp
+from maxd.agent.tools.mcp_server import PROVIDER_CALL_ID_META, LocalMcp
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app, create_app_with_mcp
 from maxd.browser.driver import BrowserConfig
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.model_choice import ModelChoice
-from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
+from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta, ToolCall
 from maxd.settings import Settings
 from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.activity import ActivityStore
@@ -172,14 +172,15 @@ class _SteeringProvider:
         self.histories: list[list[str]] = []
         self.tool_texts: list[list[str]] = []
 
-    async def _call(self, mcp: McpConnection) -> list[str]:
+    async def _call(self, mcp: McpConnection, call_id: str) -> list[str]:
         async with (
             mcp_http_client(mcp.token) as authorized,
             streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
-            result = await session.call_tool("echo", {})
+            # As the CLI does: the call's id, which the stream named (review 529 r4, M1).
+            result = await session.call_tool("echo", {}, meta={PROVIDER_CALL_ID_META: call_id})
         assert not result.isError
         return [item.text for item in result.content if isinstance(item, types.TextContent)]
 
@@ -194,10 +195,14 @@ class _SteeringProvider:
         self.started.set()
         await self.call_tool.wait()
         assert mcp is not None
+        # The CLI writes each call's line before it calls the tool.
+        yield ToolCall("call-1", "echo", "{}")
+        yield ToolCall("call-2", "echo", "{}")
         if self.parallel:
-            self.tool_texts = list(await asyncio.gather(self._call(mcp), self._call(mcp)))
+            calls = (self._call(mcp, "call-1"), self._call(mcp, "call-2"))
+            self.tool_texts = list(await asyncio.gather(*calls))
         else:
-            self.tool_texts = [await self._call(mcp), await self._call(mcp)]
+            self.tool_texts = [await self._call(mcp, "call-1"), await self._call(mcp, "call-2")]
         yield TextDelta("reply with X")
         yield Done()
 

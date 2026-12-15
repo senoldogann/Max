@@ -401,6 +401,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// lists no `scheduler_hold`, so the app sends no request and the
     /// contract's 404 probe is not needed (task 448 review, item 3).
     case schedulerHold = "scheduler_hold"
+    /// The owner's data: Settings → Privacy's `GET /v1/privacy`,
+    /// `GET /v1/privacy/export` and `POST /v1/privacy/erase` routes.
+    case dataExport = "data_export"
     /// Resuming a cut-off run: `POST /v1/runs/{run_id}/resume`, behind
     /// the chat's Resume button. An engine before it lists no
     /// `run_resume`, so the button never shows and the route is never

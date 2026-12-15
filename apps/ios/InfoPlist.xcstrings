@@ -38,13 +38,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Max uses Face ID to confirm loosening a permission."
+            "value": "Max uses Face ID to confirm loosening a permission or erasing your data."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Max, bir izni gevşetmeyi onaylamak için Face ID kullanır."
+            "value": "Max, bir izni gevşetmeyi veya verilerini silmeyi onaylamak için Face ID kullanır."
           }
         }
       }
