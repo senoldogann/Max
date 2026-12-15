@@ -7,7 +7,8 @@ Part of [Max design language](../design.md).
 - **Profile sheet:** close and share circles; avatar with an edit badge; name + connection status: a green
   filled bolt and "Connected", or a muted plug and "Not connected" / "Not paired" (the reason shows once, in
   the segment below, never in the header);
-  the avatar level with the close and share circles in the top row, the name and connection status
+  the avatar level with the close and share circles in the top row (on Schedules the right circle is the
+  plus that adds a schedule, mirroring the close circle), the name and connection status
   under it, then a 44 pt capsule segmented bar with 5 icon segments, every glyph in `textPrimary` and the
   selected one on a 36 pt `surfaceMuted` capsule. Each segment starts 16 pt under the bar. Activity: rows
   under "Today", "Yesterday" and date headers (`rowTitle`), each a 44 pt tinted icon circle (chat:

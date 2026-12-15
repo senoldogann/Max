@@ -23,6 +23,10 @@ TAINT_SOURCE_TOOLS: frozenset[str] = frozenset(
         "desktop_look",
         "desktop_search",
         "desktop_act",
+        # The owner's own Safari is a page like any other (task 634).
+        "safari_open",
+        "safari_read",
+        "safari_act",
         "flight_search",
     }
 )

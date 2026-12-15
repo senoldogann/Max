@@ -21,7 +21,7 @@ final class MaxIOSReportUITests: XCTestCase {
             E2EHarness.composer(in: app).waitForExistence(timeout: 20),
             "composer did not appear; is maxd running on the MAX_DATA_DIR passed?"
         )
-        E2EHarness.openSettingsFromDrawer(in: app)
+        try E2EHarness.openSettingsFromDrawer(in: app)
 
         let row = app.descendants(matching: .any)["settings-row-report-problem"]
             .firstMatch
