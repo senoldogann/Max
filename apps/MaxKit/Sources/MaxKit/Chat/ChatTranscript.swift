@@ -62,6 +62,7 @@ public struct ChatApproval: Identifiable, Equatable, Sendable {
 /// secret request and an approval that share an id never stand in for
 /// each other.
 public enum PendingChatCard: Equatable, Hashable, Sendable {
+    case help(String)
     case secret(String)
     case approval(String)
 }
@@ -77,6 +78,7 @@ public struct ChatTranscript: Equatable, Sendable {
     /// The secret cards asked in this chat, in the order Max asked them.
     /// The typed values are never here; see `ChatSecretRequest`.
     public var secretRequests: [ChatSecretRequest] = []
+    public var helpRequests: [ChatHelpRequest] = []
     var recoverySteps: [ChatRecoveryStep] = []
     /// The steps refused before any card in this chat, in the order
     /// they were refused, equal adjacent rows collapsed.
@@ -147,6 +149,14 @@ public struct ChatTranscript: Equatable, Sendable {
         secretRequests.contains { $0.status == .pending }
     }
 
+    /// Whether Max waits on the owner to finish a step (task 249).
+    public var hasPendingHelp: Bool { helpRequests.contains { $0.status == .pending } }
+
+    /// The help card waiting on the owner, if any.
+    public var pendingHelpRequest: ChatHelpRequest? {
+        helpRequests.first { $0.status == .pending }
+    }
+
     /// The secret card waiting on the owner, for the live viewer's banner.
     public var pendingSecretRequest: ChatSecretRequest? {
         secretRequests.first { $0.status == .pending }
@@ -161,6 +171,7 @@ public struct ChatTranscript: Equatable, Sendable {
     /// before an approval, the caption's own order. Nil when the run
     /// waits on nobody.
     public var pendingCard: PendingChatCard? {
+        if let request = pendingHelpRequest { return .help(request.id) }
         if let request = pendingSecretRequest { return .secret(request.id) }
         if let approval = pendingApproval { return .approval(approval.id) }
         return nil
@@ -263,6 +274,10 @@ public func applying(
         next = requestingSecret(request, in: next)
     case .secretResolved(let id, let status, _):
         next = resolvingSecret(id: id, status: status, in: next)
+    case .helpRequested(let request):
+        next = requestingHelp(request, in: next)
+    case .helpResolved(let id, let status):
+        next = resolvingHelp(id: id, status: status, in: next)
     case .stepRefused(let event):
         next = refusingStep(event, in: next)
     case .done:
@@ -308,7 +323,8 @@ public func avatarSnapshot(of transcript: ChatTranscript, isConnected: Bool) -> 
     AvatarSnapshot(
         isConnected: isConnected,
         isVoiceActive: false,
-        isAwaitingApproval: transcript.hasPendingApproval || transcript.hasPendingSecretRequest,
+        isAwaitingApproval: transcript.hasPendingApproval
+            || transcript.hasPendingSecretRequest || transcript.hasPendingHelp,
         pendingReactions: transcript.pendingReactions,
         activeToolName: transcript.activeToolName,
         streamedTextLength: transcript.streamedTextLength,

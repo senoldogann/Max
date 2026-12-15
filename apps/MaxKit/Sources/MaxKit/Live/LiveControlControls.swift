@@ -24,12 +24,16 @@ struct LiveControlControls: View {
             if model.canTakeControl {
                 HStack(spacing: 8) {
                     controlButton("Take control", identifier: "live-take-control") {
-                        Task { await model.takeControl(finishStep: false) }
+                        Task { await model.takeControl(finishStep: model.helpPending) }
                     }
-                    controlButton(
-                        "Finish this step yourself", identifier: "live-finish-step"
-                    ) {
-                        Task { await model.takeControl(finishStep: true) }
+                    // While help waits, taking control already is
+                    // finishing the step: one button, not two.
+                    if !model.helpPending {
+                        controlButton(
+                            "Finish this step yourself", identifier: "live-finish-step"
+                        ) {
+                            Task { await model.takeControl(finishStep: true) }
+                        }
                     }
                 }
             } else if model.canSendInput {
@@ -37,7 +41,10 @@ struct LiveControlControls: View {
                     MaxTheme.text(localized("You have control"), style: .caption)
                         .accessibilityIdentifier("live-you-have-control")
                     Spacer()
-                    controlButton("Hand back", identifier: "live-hand-back") {
+                    controlButton(
+                        model.helpPending ? "Continue" : "Hand back",
+                        identifier: "live-hand-back"
+                    ) {
                         clearField()
                         Task { await model.handBack() }
                     }

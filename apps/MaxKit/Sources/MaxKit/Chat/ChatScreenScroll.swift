@@ -165,6 +165,7 @@ extension ChatScreen {
     func scrollToPendingCard(_ proxy: ScrollViewProxy) {
         let target: ChatTimelineRow.ID?
         switch session.transcript.pendingCard {
+        case .help(let id): target = .help(id)
         case .secret(let id): target = .secret(id)
         case .approval(let id): target = .approval(id)
         case nil: target = nil

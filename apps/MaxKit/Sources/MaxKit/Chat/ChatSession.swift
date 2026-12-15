@@ -387,6 +387,7 @@ public final class ChatSession {
     /// no control buttons and sends no input.
     public func syncLiveControl(to model: LiveViewModel) {
         model.controlRunID = runningRunID
+        model.helpPending = transcript.hasPendingHelp
         if let engineHasLiveRemoteInput {
             model.remoteInputAvailable = engineHasLiveRemoteInput
         }
@@ -498,7 +499,7 @@ public final class ChatSession {
         case .textDelta(let text):
             speechBuffer += text
             enqueueSpeakable(language: language, isFinal: false)
-        case .toolCall, .approvalRequested, .secretRequested:
+        case .toolCall, .approvalRequested, .secretRequested, .helpRequested:
             // The reply pauses for a tool or the owner's decision; what it said so far is complete.
             enqueueSpeakable(language: language, isFinal: true)
         case .done:
@@ -507,7 +508,7 @@ public final class ChatSession {
             speaker.stop()
             speechBuffer = ""
         case .started, .usage, .approvalResolved, .toolStep, .secretResolved, .recoveryStep,
-            .stepRefused:
+            .stepRefused, .helpResolved:
             break
         }
     }

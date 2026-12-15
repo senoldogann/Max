@@ -48,6 +48,8 @@ public final class LiveViewModel: Identifiable {
     /// Whether the engine lists `live_remote_input`; without it no
     /// control buttons show and no input is ever sent.
     public var remoteInputAvailable = false
+    /// The run waits on the owner (task 249): offer Continue.
+    public var helpPending = false
     /// Why the last take-control, hand-back or input batch failed, in
     /// the owner's words; the picture stays live beside it.
     public internal(set) var controlErrorMessage: String?

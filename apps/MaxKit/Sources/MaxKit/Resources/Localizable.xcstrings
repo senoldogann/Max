@@ -11801,6 +11801,76 @@
           }
         }
       }
+    },
+    "Continue" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devam et"
+          }
+        }
+      }
+    },
+    "Open live view" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görünümü aç"
+          }
+        }
+      }
+    },
+    "Max needs you to sign in" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in giriş yapmana ihtiyacı var"
+          }
+        }
+      }
+    },
+    "Max needs you to pass a check" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in bir kontrolü geçmene ihtiyacı var"
+          }
+        }
+      }
+    },
+    "Max needs you to finish a payment" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max’in ödemeyi tamamlamana ihtiyacı var"
+          }
+        }
+      }
+    },
+    "Finish this step in the live view, then tap Continue. Nothing you type there is saved or logged." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adımı canlı görünümde bitir, sonra Devam et’e dokun. Orada yazdığın hiçbir şey kaydedilmez veya günlüğe yazılmaz."
+          }
+        }
+      }
+    },
+    "You finished this step" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu adımı tamamladın"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
