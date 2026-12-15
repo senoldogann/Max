@@ -44,11 +44,17 @@ extension MaxClient {
     }
 
     /// A body-carrying call with extra request headers, such as the
-    /// `If-Match` revision a policy change must match.
+    /// `If-Match` revision a policy change must match. A `timeout` replaces
+    /// the URL loading default for this one request, as a decision sent
+    /// from a notification action needs (`approvalDecisionTimeout`).
     func perform<T: Decodable, B: Encodable>(
-        _ method: Method, path: String, body: B, headers: [String: String]
+        _ method: Method, path: String, body: B, headers: [String: String],
+        timeout: TimeInterval? = nil
     ) async throws -> T {
-        let request = try jsonRequest(method: method, path: path, body: body, headers: headers)
+        var request = try jsonRequest(method: method, path: path, body: body, headers: headers)
+        if let timeout {
+            request.timeoutInterval = timeout
+        }
         return try await decode(try await send(request, path: path))
     }
 

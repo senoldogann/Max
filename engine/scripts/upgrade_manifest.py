@@ -26,6 +26,18 @@ from upgrade_json import (
 
 MANIFEST_VERSION = 3
 
+# What the smoke cannot cover, printed as skip lines by verify.
+SKIPS = [
+    "attachments: no attachment API yet (task 248), so none can be seeded",
+    "push tokens and push_environment: in no API reply",
+    "vault entries: not seeded; no vault API or helper in the smoke",
+    "device last_seen_at and current: in-memory and caller-relative, not stored data",
+    "schedule blocked: derived from the running provider, which differs per phase",
+    "settings from the environment or defaults: only settings.json values are compared",
+    "runs and run events: no read route for them at the stable tag",
+    "policy challenges: the challenges route is write-only, and none are seeded",
+]
+
 
 @dataclass(frozen=True)
 class Conversation:

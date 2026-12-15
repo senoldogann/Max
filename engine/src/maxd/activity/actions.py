@@ -34,6 +34,8 @@ ActivityActionKind = Literal[
 #: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "web_search": "browsed_web",
+    # Kiwi.com's flight search reads the web like a search (task 616).
+    "flight_search": "browsed_web",
     "browser_navigate": "browsed_web",
     "browser_look": "browsed_web",
     "browser_find": "browsed_web",
@@ -56,6 +58,11 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "browser_viewport": "browsed_web",
     "browser_tabs": "browsed_web",
     "browser_wait_text": "browsed_web",
+    "browser_create_login": "browsed_web",
+    # The owner's own Safari reads and acts like a browser (task 634).
+    "safari_open": "browsed_web",
+    "safari_read": "browsed_web",
+    "safari_act": "browsed_web",
     "web_fetch": "browsed_web",
     # Reading a video's captions is reading the web, like web_fetch.
     "watch_video": "browsed_web",
@@ -68,12 +75,16 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "goal_update_progress": "updated_goals",
     "schedule_list": "read_goals",
     "schedule_create": "updated_goals",
+    "schedule_delete": "updated_goals",
     "memory_recall": "read_memory",
     "memory_write": "updated_memory",
     "memory_append": "updated_memory",
     "memory_edit": "updated_memory",
     "calendar_events": "used_mac",
     "reminders_list": "used_mac",
+    "mail_search": "used_mac",
+    "mail_read": "used_mac",
+    "mail_draft": "used_mac",
     # Messages are the Mac's own app, read and sent through it (task 611).
     "messages_read": "used_mac",
     "messages_send": "used_mac",

@@ -333,7 +333,7 @@ extension MacRootView {
     @ViewBuilder
     var ideasColumn: some View {
         if let ideasSession {
-            MacIdeasScreen(session: ideasSession, onCompose: composeInChat)
+            MacIdeasScreen(session: ideasSession, onCompose: composeInChat, onStart: composeInNewChat)
         } else {
             ProgressView()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

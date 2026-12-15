@@ -15,7 +15,7 @@ final class MaxMacChatDressUITests: XCTestCase {
     @MainActor
     func testSendThenHoverCopyCopiesTheReply() throws {
         let app = E2EHarness.launch(dataDirectory: try E2EHarness.requireDataDirectory())
-        E2EHarness.sendMessageAndAwaitReply(in: app)
+        try E2EHarness.sendMessageAndAwaitReply(in: app)
 
         // The reply's bubble, by the part identifier the bubble sets: the
         // last part in the transcript, since the Mac suite shares one maxd

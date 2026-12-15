@@ -29,8 +29,17 @@ public struct SchedulesScreen: View {
     /// for its home chat (task 567). Nil where the host has no chat to
     /// open, and the editor then offers none.
     private let onOpenConversation: ((String) -> Void)?
+    /// Set by a host that draws the add control in its own bar (the iPhone
+    /// profile sheet, level with its close circle): true opens the empty
+    /// editor once and is set back to false. Nil where the screen draws
+    /// its own plus.
+    private let createRequest: Binding<Bool>?
     @State private var editor: ScheduleEditorTarget?
     @State private var deletingSchedule: Schedule?
+
+    /// The add control's VoiceOver label, for a host that draws the plus in
+    /// its own bar, so both places read the same words.
+    public static var createLabel: String { String(localized: "Create a schedule", bundle: .module) }
 
     public init(
         session: SchedulesSession, onOpenConversation: ((String) -> Void)? = nil
@@ -39,18 +48,22 @@ public struct SchedulesScreen: View {
         self.title = .shown
         self.createPresented = nil
         self.onOpenConversation = onOpenConversation
+        self.createRequest = nil
     }
 
-    /// The screen without its large "Schedules" title, for a host that
-    /// already names the segment; it starts right under the host's own bar.
+    /// The screen without its large "Schedules" title and without its own
+    /// plus, for a host that already names the segment and draws the add
+    /// control in its own bar; it starts right under that bar.
     public init(
         embeddedSession session: SchedulesSession,
+        createRequest: Binding<Bool>,
         onOpenConversation: ((String) -> Void)? = nil
     ) {
         self.session = session
         self.title = .embedded
         self.createPresented = nil
         self.onOpenConversation = onOpenConversation
+        self.createRequest = createRequest
     }
 
     /// The screen inside the Mac page frame: no title or header of its
@@ -65,12 +78,13 @@ public struct SchedulesScreen: View {
         self.title = .framed
         self.createPresented = createPresented
         self.onOpenConversation = onOpenConversation
+        self.createRequest = nil
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                if title != .framed {
+                if title == .shown {
                     header
                 }
                 if let failure = session.failure, !session.schedules.isEmpty {
@@ -117,6 +131,12 @@ public struct SchedulesScreen: View {
             if presented {
                 editor = .new
             }
+        }
+        // An embedding host's plus asks the same way and is reset at once.
+        .onChange(of: createRequest?.wrappedValue ?? false) { _, requested in
+            guard requested else { return }
+            editor = .new
+            createRequest?.wrappedValue = false
         }
         .sheet(item: $editor, onDismiss: editorDismissed) { target in
             ScheduleEditorSheet(
@@ -184,16 +204,14 @@ public struct SchedulesScreen: View {
         }
     }
 
-    /// The screen's top line: its title where the host does not name the
-    /// screen, and the one way to add a schedule, a plus at the trailing
-    /// end. The iPhone profile segment and the Mac schedules page draw the
-    /// same line, so both have the add control in the same place.
+    /// The screen's top line where it names itself (the Mac schedules page):
+    /// the title and the one way to add a schedule, a plus at the trailing
+    /// end. Embedded in the iPhone profile sheet, the sheet draws that plus
+    /// in its own top bar, level with the close circle (owner, 2026-12-15).
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            if title == .shown {
-                MaxTheme.text(localized("Schedules"), style: .screenTitle)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            MaxTheme.text(localized("Schedules"), style: .screenTitle)
+                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Button {
                 editor = .new

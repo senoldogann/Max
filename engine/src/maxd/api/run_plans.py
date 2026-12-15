@@ -24,6 +24,7 @@ from maxd.settings import Settings
 from maxd.store import Message, Run
 from maxd.store.chat_queue import current_chat_text
 from maxd.store.history import read_history_summary, store_history_summary
+from maxd.store.reply_quotes import current_prompt_text
 from maxd.store.run_resume import resume_note_for
 from maxd.store.skills import Skill
 
@@ -125,7 +126,7 @@ class RunPlans:
         elif current is None:
             failure = StartFailure("No current Go chat message was found.", False)
         prompt = PublicGoPrompt(
-            current or "",
+            current_prompt_text(path, run, current) if current is not None else "",
             with_tools=self._go_tools is not None,
             attachments=current_chat_attachments(
                 path, self._settings.attachments_dir, run.conversation_id, run.id
