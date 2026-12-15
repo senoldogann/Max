@@ -74,7 +74,7 @@ private struct SettingsHeader: ViewModifier {
     }
 }
 
-/// The header's close or back circle: the sheet circle of `docs/design.md`, filled
+/// The header's close or back circle: the sheet circle of `docs/design/spacing.md`, filled
 /// with `groupedSurface` so it stands off the grouped page in dark mode too.
 private struct SettingsHeaderCircle: View {
     let icon: MaxIcon
