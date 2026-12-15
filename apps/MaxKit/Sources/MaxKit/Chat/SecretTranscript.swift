@@ -50,7 +50,7 @@ public struct ChatSecretRequest: Identifiable, Equatable, Sendable {
 public func requestingSecret(
     _ request: SecretRequestedEvent, in transcript: ChatTranscript
 ) -> ChatTranscript {
-    var next = completingReplySegment(in: transcript)
+    var next = transcript
     guard !next.secretRequests.contains(where: { $0.id == request.id }) else { return next }
     next.secretRequests.append(
         ChatSecretRequest(
@@ -60,7 +60,7 @@ public func requestingSecret(
             site: request.site,
             kind: request.kind,
             status: .pending,
-            afterMessageID: next.messages.prefix(replyInsertionIndex(next)).last?.id,
+            afterMessageID: lastVisibleMessageBeforeReply(in: next),
             isDeciding: false,
             decisionError: nil
         )
