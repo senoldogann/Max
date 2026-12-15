@@ -334,6 +334,7 @@ def presentation_from_stored(
         fill_field_ref=str(target["fill_field_ref"])
         if isinstance(target.get("fill_field_ref"), str)
         else None,
+        fill_kind=str(target["fill_kind"]) if isinstance(target.get("fill_kind"), str) else None,
         command=str(target["command"]) if isinstance(target.get("command"), str) else None,
         cwd=str(target["cwd"]) if isinstance(target.get("cwd"), str) else None,
     )
