@@ -18,7 +18,7 @@ import uvicorn
 from fastapi import FastAPI
 
 from maxd.agent.prompt import base_system_prompt
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
 from maxd.agent.tools.web_search import WebSearchTools
@@ -70,7 +70,9 @@ async def _live(tmp_path: Path, executable: Path) -> tuple[list[object], list[st
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = int(listener.getsockname()[1])
-        token = mcp.tokens.mint(RunContext("live-search", "full_auto", None, "fixture-chat"))
+        token = mcp.tokens.mint(
+            RunContext("live-search", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         connection = McpConnection(f"http://127.0.0.1:{port}{MCP_PATH}", token)
         app = create_app_with_mcp(Settings(data_dir=tmp_path, port=port), provider, mcp)
         question = "Who won the most recent Formula 1 drivers' championship? Search the web."

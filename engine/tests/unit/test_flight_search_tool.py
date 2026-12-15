@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.flight_search import MAX_OFFERS, WITHHELD_TEXT, FlightSearchTools
@@ -29,7 +29,7 @@ from maxd.travel.kiwi import (
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("flight-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _ARGS: JsonObject = {"origin": "IST", "destination": "LHR", "departure": "2030-05-01"}
 
 
@@ -109,7 +109,7 @@ def _call(
 
 
 def test_a_search_shows_quote_cards_and_fences_the_quotes() -> None:
-    run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+    run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     search = _Search(_result(_offer(100.0), _offer(80.0)))
     result = _call(_tools(search), run=run)
     assert not result.is_error
@@ -130,7 +130,7 @@ def test_a_search_shows_quote_cards_and_fences_the_quotes() -> None:
 
 
 def test_a_return_trip_card_names_both_legs_and_the_query_keeps_the_return() -> None:
-    run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+    run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     search = _Search(_result(_offer(100.0, inbound=True)))
     args: JsonObject = {
         **_ARGS,
@@ -156,7 +156,7 @@ def test_a_return_trip_card_names_both_legs_and_the_query_keeps_the_return() -> 
 
 
 def test_at_most_five_cards_are_shown() -> None:
-    run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+    run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     search = _Search(_result(*[_offer(float(price)) for price in range(100, 108)]))
     result = _call(_tools(search), run=run)
     assert not result.is_error
@@ -166,7 +166,7 @@ def test_at_most_five_cards_are_shown() -> None:
 
 
 def test_no_offers_means_no_cards_and_no_mark() -> None:
-    run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+    run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     marks = _Marks()
     result = _call(_tools(_Search(_result()), marks), run=run)
     assert not result.is_error
@@ -176,7 +176,7 @@ def test_no_offers_means_no_cards_and_no_mark() -> None:
 
 
 def test_a_search_error_is_a_tool_error_with_no_cards() -> None:
-    run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+    run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     marks = _Marks()
     result = _call(
         _tools(_Search(error="Kiwi.com flight search could not be reached."), marks), run=run
@@ -218,7 +218,7 @@ def test_a_search_error_is_a_tool_error_with_no_cards() -> None:
 def test_a_bad_request_is_refused_before_the_gate_or_the_network(
     args: JsonObject,
 ) -> None:
-    run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+    run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     search = _Search(_result(_offer()))
     marks = _Marks()
     result = _call(_tools(search, marks), args, run)
@@ -292,7 +292,7 @@ def test_a_block_set_mid_run_refuses_the_next_search(tmp_path: Path) -> None:
 
 def test_the_conversation_is_marked_before_the_cards_and_results_return() -> None:
     async def scenario() -> tuple[ToolResult, RunContext]:
-        run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+        run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
         marks = _Marks()
         marks.release.clear()
         tools = _tools(_Search(_result(_offer())), marks)
@@ -313,7 +313,7 @@ def test_the_conversation_is_marked_before_the_cards_and_results_return() -> Non
 
 
 def test_a_failed_mark_withholds_the_quotes_and_adds_no_cards() -> None:
-    run = RunContext("flight-run", "full_auto", None, "fixture-chat")
+    run = RunContext("flight-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
     marks = _Marks(fails=True)
     result = _call(_tools(_Search(_result(_offer())), marks), run=run)
     assert result == ToolResult(WITHHELD_TEXT, True)
