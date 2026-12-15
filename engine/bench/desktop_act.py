@@ -60,7 +60,7 @@ async def wait_for_editor(service: DesktopService) -> str:
 
 async def _act(service: DesktopService, step: Step) -> tuple[float, str | None]:
     """One timed step on a fresh look; its milliseconds and path note."""
-    await service.look(None, None)
+    await service.look(None, None, str)
     target = service.resolve(step, None)
     if target.app != _APP:
         raise DesktopError("TextEdit is no longer frontmost.")
