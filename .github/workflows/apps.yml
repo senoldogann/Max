@@ -389,9 +389,11 @@ jobs:
         env:
           MAX_DECODE_FIXTURES_DIR: ${{ runner.temp }}/head-fixtures
           MAX_DECODE_FIXTURES_REQUIRED: "1"
+          MAX_DECODE_FIXTURES_BASELINE_APP: "1"
         run: |
           git worktree add "$RUNNER_TEMP/baseline" "${{ steps.pairing.outputs.tag }}"
           cp apps/MaxKit/Tests/MaxKitTests/DecodeFixturesTests.swift \
+            apps/MaxKit/Tests/MaxKitTests/DecodeFixtureRunErrors.swift \
             "$RUNNER_TEMP/baseline/apps/MaxKit/Tests/MaxKitTests/"
           cd "$RUNNER_TEMP/baseline/apps/MaxKit"
           swift test --build-system swiftbuild --filter DecodeFixturesTests
