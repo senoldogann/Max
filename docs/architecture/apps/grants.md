@@ -24,3 +24,6 @@ Part of [Max architecture: apps](../apps.md).
   attach the grants to the terminal.
 - **macOS asks to re-confirm Screen Recording about monthly.** maxd detects it, fails desktop runs with that reason
   and pushes it to the phone.
+- **Emergency stop (task 694):** The dormant listen-only adapter uses preflight only. Once wired, it will
+  need the owner's Input Monitoring grant for MaxAgent. Secure Event Input (password entry or Terminal's
+  secure keyboard entry) blinds the tap. It consumes no events and never reads or stores characters.
