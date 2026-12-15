@@ -334,9 +334,7 @@ async def stream_run(
                         reply = "".join(text)
                     else:
                         tail = "".join(text[tail_start:])
-                        # The provider opens each turn after a tool with a
-                        # paragraph break; the answer starts at its first word.
-                        reply = tail.lstrip() if tail.strip() else "".join(text)
+                        reply = tail if tail.strip() else "".join(text)
                     return RunOutcome(event, reply, run.activity.items(), ledger.digest())
                 if isinstance(event, Error):
                     if plan.finish_private_reply is not None:

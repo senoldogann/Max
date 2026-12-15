@@ -78,8 +78,9 @@ final class ChatStaleRunTests: StaleLoadTestCase {
         await until("the stream goes on after the reconnect") {
             session.transcript.activeToolName == "web_search"
         }
-        // The tool call drops the provisional reply: it was narration, not the answer.
-        XCTAssertEqual(session.transcript.messages.map(\.text), ["from A"])
+        XCTAssertEqual(
+            session.transcript.messages.map(\.text), ["from A", "partial reply and more"]
+        )
     }
 
     /// A's stop is still being sent when the owner opens B, and the engine
