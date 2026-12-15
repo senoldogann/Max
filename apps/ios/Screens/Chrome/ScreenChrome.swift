@@ -25,13 +25,18 @@ struct MainScreenChrome: ViewModifier {
     let contextIcon: MaxIcon
     let contextLabel: String
     let onMenu: () -> Void
-    /// Opens the profile from the context circle and the avatar. Nil while
-    /// the app has no live connection: the profile would only repeat that,
-    /// so the circle hides and the avatar is not a button.
+    /// Opens the profile from the context circle, and from the avatar
+    /// menu. Nil while the app has no live connection: the profile would
+    /// only repeat that, so the circle hides and the avatar is not a
+    /// button.
     let onContext: (() -> Void)?
+    /// The avatar menu's "Soul and Memory": opens the profile on Soul and
+    /// Memory, the existing surface for who Max is (see `AvatarMenu`).
+    /// Nil together with `onContext`.
+    let onEditName: (() -> Void)?
     /// The chat screen's context circle is a menu: share the chat, or
-    /// open the profile it would otherwise open. The avatar still opens
-    /// the profile either way.
+    /// open the profile it would otherwise open. The avatar's menu
+    /// offers the profile either way.
     let sharesChat: Bool
 
     /// Told where the chrome ends, so the report toast floats under it.
@@ -98,7 +103,8 @@ struct MainScreenChrome: ViewModifier {
             // The identity is hidden on its own under the top chrome's
             // case, like each circle beside it (task 656).
             ChatTopBarIdentity(
-                chatSession: chatSession, isConnected: isConnected, onOpen: onContext
+                chatSession: chatSession, isConnected: isConnected,
+                onOpen: onContext, onEditName: onEditName
             )
             .accessibilityHidden(isCovered)
         }
@@ -168,7 +174,8 @@ extension View {
         contextLabel: String,
         sharesChat: Bool,
         onMenu: @escaping () -> Void,
-        onContext: (() -> Void)?
+        onContext: (() -> Void)?,
+        onEditName: (() -> Void)?
     ) -> some View {
         modifier(
             MainScreenChrome(
@@ -178,6 +185,7 @@ extension View {
                 contextLabel: contextLabel,
                 onMenu: onMenu,
                 onContext: onContext,
+                onEditName: onEditName,
                 sharesChat: sharesChat
             )
         )
@@ -193,10 +201,12 @@ struct ChatTopBarIdentity: View {
     let chatSession: ChatSession?
     let isConnected: Bool
     let onOpen: (() -> Void)?
+    let onEditName: (() -> Void)?
 
     var body: some View {
         TopBarIdentity(
             avatarState: avatarState, statusLine: statusLine, onOpen: onOpen,
+            onEditName: onEditName,
             onCaptionTap: chatSession.map { session in { session.scrollToPendingCard() } }
         )
     }
@@ -239,8 +249,11 @@ struct TopBarIdentity: View {
 
     let avatarState: AvatarState
     let statusLine: ChatStatusLine?
-    /// Opens the profile; nil leaves the avatar a plain picture.
+    /// Opens the profile from the avatar menu; nil leaves the avatar a
+    /// plain picture.
     let onOpen: (() -> Void)?
+    /// The avatar menu's "Soul and Memory"; nil with `onOpen`.
+    let onEditName: (() -> Void)?
     /// Scrolls to the pending card; only the waiting caption calls it,
     /// and only while that caption shows (decision 3317).
     let onCaptionTap: (() -> Void)?
@@ -273,8 +286,9 @@ struct TopBarIdentity: View {
         .fixedSize()
     }
 
-    /// The avatar opens the profile; the waiting caption below it is its
-    /// own button, so the two taps never fight over the pill.
+    /// Tapping the avatar opens its menu (Soul and Memory, background color,
+    /// the profile); the waiting caption below it is its own button, so
+    /// the two taps never fight over the pill.
     @ViewBuilder
     private var avatar: some View {
         // Reactions are dropped until the iOS app has a client that queues them.
@@ -284,11 +298,16 @@ struct TopBarIdentity: View {
             size: appearance.tokens.avatarDiameter,
             background: appearance.tokens.avatarBackground.map { Color(pair: $0) }
         ) { _ in }
-        if let onOpen {
-            Button(action: onOpen) { picture }
-                .buttonStyle(MaxPressedOpacityStyle())
-                .accessibilityLabel(Text(identityLabel))
-                .accessibilityHint(Text("Opens the profile"))
+        if let onOpen, let onEditName {
+            AvatarMenu(onEditName: onEditName, onOpenProfile: onOpen) {
+                // The picture is the menu's only content, so the label
+                // goes on it too: iOS builds the menu button's element
+                // from its label view (see ScheduleRow).
+                picture.accessibilityLabel(Text(identityLabel))
+            }
+            .accessibilityLabel(Text(identityLabel))
+            .accessibilityHint(Text("Soul, memory and avatar background"))
+            .accessibilityIdentifier("chrome-avatar-menu")
         } else {
             picture
                 .accessibilityElement(children: .ignore)

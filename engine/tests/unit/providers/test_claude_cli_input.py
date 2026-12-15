@@ -138,3 +138,23 @@ def test_a_missing_file_of_the_newest_message_is_a_stub_that_says_so() -> None:
 def test_an_empty_message_with_a_file_has_no_empty_transcript_block() -> None:
     blocks = _content(build_input([ChatMessage("user", "", (_image(),))], _NONCE).stdin)
     assert len(blocks) == 3
+
+
+def test_a_video_is_a_fenced_stub_and_never_a_native_block() -> None:
+    """Task 574: even with its bytes in hand, a video sends no block."""
+    clip = PromptAttachment("v1", "video", "clip.mp4", "video/mp4", 8, b"\x00\x00\x00\x18ftyp")
+    for messages in (
+        [ChatMessage("user", "Watch this", (clip,))],
+        [
+            ChatMessage("user", "Watch this", (clip,)),
+            ChatMessage("assistant", "I cannot."),
+            ChatMessage("user", "And now?"),
+        ],
+    ):
+        built = build_input(messages, _NONCE)
+        blocks = _content(built.stdin)
+        assert [block["type"] for block in blocks] == ["text"] * len(blocks)
+        stub = cast(str, blocks[1]["text"])
+        assert "Max cannot watch videos" in stub
+        assert "clip.mp4" in stub and "8 bytes" in stub
+        assert base64.b64encode(b"\x00\x00\x00\x18ftyp").decode("ascii") not in built.stdin
