@@ -231,15 +231,38 @@ struct SetupChecklist: View {
             }
             Spacer(minLength: 12)
             PermissionStatusLabel(presentation: permissionStatusPresentation(for: step.status))
-            if step.status != .granted, let url = step.pane.settingsURL {
-                Button("Open System Settings") {
-                    openURL(url)
-                }
-                .controlSize(.small)
-                .accessibilityLabel("Open System Settings for \(step.pane.label)")
-            }
+            grantControl(step)
         }
         .accessibilityElement(children: .contain)
+    }
+
+    /// A missing grant's one way forward. Calendar and Reminders can be
+    /// asked for here while macOS has not asked yet (task 440): their
+    /// Settings panes list only apps already prompted, so the button
+    /// would open a pane with no Max row. Once refused, the pane is the
+    /// way, as for every other grant.
+    @ViewBuilder
+    private func grantControl(_ step: OnboardingStep) -> some View {
+        if step.status == .notAsked, let kind = PermissionRequestKind(pane: step.pane) {
+            if session.asking == kind {
+                ProgressView().controlSize(.small)
+                    .accessibilityLabel("Waiting for your answer")
+            } else {
+                Button("Allow…") {
+                    Task { await session.ask(kind) }
+                }
+                .controlSize(.small)
+                .disabled(session.asking != nil)
+                .accessibilityLabel("Allow \(step.pane.label) access")
+                .accessibilityIdentifier("ask-\(step.id)")
+            }
+        } else if step.status != .granted, let url = step.pane.settingsURL {
+            Button("Open System Settings") {
+                openURL(url)
+            }
+            .controlSize(.small)
+            .accessibilityLabel("Open System Settings for \(step.pane.label)")
+        }
     }
 
     /// A row's title, with "Optional" after it when Done does not wait for it.
@@ -306,15 +329,6 @@ struct DictationInstallButton: View {
     }
 }
 
-/// True once an engine is serving: the installed one, a development one,
-/// or the previous one a failed update restored.
-func setupCanReadGrants(_ stage: EngineInstallStage) -> Bool {
-    switch stage {
-    case .ready, .development, .restored: return true
-    case .idle, .preparing, .starting, .awaitingApproval, .failed, .recoveryBlocked: return false
-    }
-}
-
 /// True while the engine is still on its way, so the grants wait with a
 /// spinner; after a failed install the install row says what went wrong.
 func setupIsWaitingForEngine(_ stage: EngineInstallStage) -> Bool {
@@ -331,6 +345,8 @@ func setupGrantIcon(_ pane: PermissionPane) -> MaxIcon {
     case .screenRecording: return .monitor
     case .automation: return .zap
     case .fullDiskAccess: return .chat
+    case .calendar: return .calendar
+    case .reminders: return .listChecks
     }
 }
 

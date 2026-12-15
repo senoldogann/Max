@@ -75,6 +75,8 @@ extension PermissionPolicyScreen {
         case .screenRecording: return .monitor
         case .automation: return .zap
         case .fullDiskAccess: return .chat
+        case .calendar: return .calendar
+        case .reminders: return .listChecks
         }
     }
 
