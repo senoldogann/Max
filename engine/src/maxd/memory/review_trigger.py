@@ -32,11 +32,11 @@ it); this finish re-evaluation is the one follow-up.
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable, Coroutine
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from maxd.engine_closing import EngineClosing
 from maxd.erase_generation import ERASE_GENERATION
@@ -64,7 +64,7 @@ if TYPE_CHECKING:
 _LOG = logging.getLogger(__name__)
 
 #: The pass work, run inside the launcher-owned task.
-type ReviewWork = Callable[[], Awaitable[None]]
+type ReviewWork = Callable[[], Coroutine[Any, Any, None]]
 #: Start ``work`` as a review run; the run id, or ``None`` while a
 #: background memory pass is in flight or paused (launcher seam).
 type ReviewDispatch = Callable[[ReviewWork], str | None]
@@ -149,6 +149,10 @@ class MemoryReview:
     @property
     def in_flight(self) -> bool:
         return self._in_flight is not None
+
+    @property
+    def recheck_armed(self) -> bool:
+        return self._recheck is not None and not self._recheck.cancelled()
 
     def changed(self, snapshot: MemorySnapshot | None = None) -> None:
         """A memory write committed (or a recheck came due): evaluate."""
