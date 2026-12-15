@@ -35,6 +35,9 @@ struct ScheduleRow: View {
             menu
         }
         .padding(.vertical, MaxTheme.Spacing.listRowVertical)
+        .maxRowHover()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("schedule-row-\(schedule.id)")
     }
 
     private var words: some View {
@@ -45,6 +48,9 @@ struct ScheduleRow: View {
                 .lineLimit(1)
             if let status = scheduleStatusText(schedule, now: now, calendar: .current, locale: .current) {
                 MaxTheme.verbatim(status, style: .caption)
+            }
+            if scheduleIsHighToken(schedule) {
+                ScheduleHighTokenLabel()
             }
             if schedule.createdByMax {
                 MaxTheme.text(localized("Max created this", table: "Schedules"), style: .caption)
@@ -81,6 +87,7 @@ struct ScheduleRow: View {
             .pickerStyle(.inline)
             Divider()
             Button(role: .destructive, action: onDelete) { Text("Delete", tableName: "Shared", bundle: .module) }
+                .accessibilityIdentifier("schedule-delete")
         } label: {
             MaxIcon.more.image
                 .renderingMode(.template)
@@ -100,6 +107,7 @@ struct ScheduleRow: View {
         // The 44 pt target reaches past the row's text column on the right.
         .padding(.trailing, -10)
         .accessibilityLabel(menuLabel)
+        .accessibilityIdentifier("schedule-options-\(schedule.id)")
     }
 
     /// "Options for Check the inbox", read for the ellipsis menu.
@@ -143,5 +151,30 @@ struct ScheduleRow: View {
             }
             .frame(width: MaxTheme.Spacing.rowIconColumn)
             .accessibilityHidden(true)
+    }
+}
+
+/// The high-token mark a schedule row and its editor share: the alert
+/// glyph in `destructive` beside the words in `caption`, so the mark
+/// reads as a warning without painting the row red. VoiceOver reads
+/// the words; the glyph is decorative.
+struct ScheduleHighTokenLabel: View {
+    /// The row's id by default; the editor passes its own so a UI
+    /// test can tell the two marks apart.
+    var accessibilityIdentifier = "schedule.highToken"
+
+    var body: some View {
+        HStack(spacing: 4) {
+            MaxIcon.alert.image
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 14, height: 14)
+                .foregroundStyle(MaxTheme.ColorToken.destructive.color)
+                .accessibilityHidden(true)
+            MaxTheme.text(localized("High-token task", table: "Schedules"), style: .caption)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(accessibilityIdentifier)
     }
 }

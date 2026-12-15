@@ -35,7 +35,7 @@ from maxd.store.runs import Run, RunRow, run_from_row
 
 _RUN_FIELDS = (
     "id, conversation_id, status, created_at, finished_at, approval_mode, provider, schedule_id,"
-    " steered_into"
+    " steered_into, kind"
 )
 #: The run is the newest in its conversation: the conversation has not
 #: moved on past the cut-off, so resuming it cannot duplicate later work.
@@ -107,8 +107,8 @@ def load_cut_off(path: Path, run_id: str) -> CutOffRun | None:
         )
         if row is None:
             return None
-        run = run_from_row(row[:9])
-        latest, literal, is_resume = bool(row[9]), bool(row[10]), bool(row[11])
+        run = run_from_row(row[:10])
+        latest, literal, is_resume = bool(row[10]), bool(row[11]), bool(row[12])
         events = [
             event_from_dict(cast(JsonObject, json.loads(data)))
             for (data,) in cast(
@@ -178,7 +178,7 @@ def _insert_resume_run(db: sqlite3.Connection, original: Run, stamp: str) -> str
     run_id = uuid4().hex
     db.execute(
         "INSERT INTO runs (id, conversation_id, status, created_at, approval_mode, provider,"
-        " schedule_id) VALUES (?, ?, 'queued', ?, ?, ?, ?)",
+        " schedule_id, kind) VALUES (?, ?, 'queued', ?, ?, ?, ?, ?)",
         (
             run_id,
             original.conversation_id,
@@ -186,6 +186,7 @@ def _insert_resume_run(db: sqlite3.Connection, original: Run, stamp: str) -> str
             original.approval_mode,
             original.provider,
             original.schedule_id,
+            original.kind,
         ),
     )
     return run_id

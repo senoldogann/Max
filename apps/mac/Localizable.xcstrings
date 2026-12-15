@@ -173,6 +173,16 @@
         }
       }
     },
+    "Allow %@ access" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ erişimine izin ver"
+          }
+        }
+      }
+    },
     "Allow Max to run in the background to finish setup." : {
       "localizations" : {
         "en" : {
@@ -185,6 +195,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulumu tamamlamak için Max’in arka planda çalışmasına izin ver."
+          }
+        }
+      }
+    },
+    "Allow…" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İzin ver…"
           }
         }
       }
@@ -385,6 +405,16 @@
         }
       }
     },
+    "Chats only for now · ↑↓ move · Return opens · Esc closes" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Şimdilik yalnızca sohbetler · ↑↓ gezin · Return açar · Esc kapatır"
+          }
+        }
+      }
+    },
     "Chats you start show up here." : {
       "localizations" : {
         "tr" : {
@@ -507,6 +537,22 @@
         }
       }
     },
+    "Close settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ayarları kapat"
+          }
+        }
+      }
+    },
     "Closes the welcome window until Max opens again" : {
       "localizations" : {
         "en" : {
@@ -613,6 +659,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Akış yüklenemedi"
+          }
+        }
+      }
+    },
+    "Create a schedule" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Create a schedule"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamanlama oluştur"
           }
         }
       }
@@ -1355,6 +1417,16 @@
         }
       }
     },
+    "Max could not finish restoring the previous engine. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, önceki motoru geri getirmeyi tamamlayamadı. Kurtarma dosyaların korundu."
+          }
+        }
+      }
+    },
     "Max could not identify which database belongs to the previous engine." : {
       "localizations" : {
         "tr" : {
@@ -1377,6 +1449,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max kurulumu tamamlanamadı. İnternet bağlantını ve boş disk alanını kontrol edip tekrar dene."
+          }
+        }
+      }
+    },
+    "Max could not move its engine files to finish recovery. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, kurtarmayı tamamlamak için motor dosyalarını taşıyamadı. Kurtarma dosyaların korundu."
           }
         }
       }
@@ -1525,6 +1607,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max kabul etmedi"
+          }
+        }
+      }
+    },
+    "Max found two copies of its previous engine and stopped recovery to protect your data. Your recovery files were kept." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, önceki motorun iki kopyasını buldu ve verilerini korumak için kurtarmayı durdurdu. Kurtarma dosyaların korundu."
           }
         }
       }
@@ -1955,6 +2047,22 @@
         }
       }
     },
+    "No live view yet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No live view yet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz canlı görünüm yok"
+          }
+        }
+      }
+    },
     "No scheduled tasks yet." : {
       "localizations" : {
         "en" : {
@@ -2067,6 +2175,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kurulum"
+          }
+        }
+      }
+    },
+    "Open" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aç"
           }
         }
       }
@@ -2317,6 +2441,22 @@
         }
       }
     },
+    "Page actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Page actions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sayfa eylemleri"
+          }
+        }
+      }
+    },
     "Pair" : {
       "localizations" : {
         "en" : {
@@ -2529,6 +2669,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Düşünme çabası"
+          }
+        }
+      }
+    },
+    "Recents" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Son sohbetler"
           }
         }
       }
@@ -3079,6 +3229,22 @@
         }
       }
     },
+    "Soul, memory and avatar background" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soul, memory and avatar background"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruh, hafıza ve avatar arka planı"
+          }
+        }
+      }
+    },
     "Start" : {
       "localizations" : {
         "en" : {
@@ -3271,6 +3437,16 @@
         }
       }
     },
+    "The buttons unlock in a moment, so a stray click cannot answer." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düğmeler birazdan etkinleşecek; böylece yanlışlıkla bir tıklama yanıt veremez."
+          }
+        }
+      }
+    },
     "The last engine update failed. Select Try again when you are ready." : {
       "localizations" : {
         "en" : {
@@ -3399,6 +3575,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hedeflerine göre Max’in senin için yapabilecekleri."
+          }
+        }
+      }
+    },
+    "This code has expired." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu kodun süresi doldu."
           }
         }
       }
@@ -3699,6 +3885,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seni bekliyor"
+          }
+        }
+      }
+    },
+    "Waiting for your answer" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yanıtın bekleniyor"
           }
         }
       }

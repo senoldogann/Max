@@ -17,37 +17,61 @@ extension ChatScreen {
             } else if let target = session.visibleReplyTarget {
                 ReplyChip(target: target) { session.clearReplyTarget() }
             }
-            Composer(
-                text: draftBinding,
-                placeholder: composerPlaceholder,
-                onSend: {
-                    let text = session.draft
-                    let scope = session.skillScope
-                    let pin = session.skillPin
-                    let dictated = session.draftIsDictated
-                    let edit = session.editingMessageID
-                    let isNewSlash = edit == nil && SkillSlashDraft(text).isSlashLeading
-                    Task {
-                        guard session.draft == text, session.draftIsDictated == dictated,
-                              session.editingMessageID == edit,
-                              !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
-                        else { return }
-                        await session.sendFromComposer(
-                            spoken: dictated,
-                            language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
-                        )
-                    }
-                },
-                onMic: { Task { await session.toggleDictation() } },
-                // A second tap while the stop is in flight is ignored by the session.
-                onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
-                dictation: session.dictation.state,
-                coveredByDrawer: isBehindDrawer,
-                focusRequested: session.isComposerFocusRequested,
-                onFocused: { session.composerFocusHandled() },
-                isFocused: $composerFocused
-            )
-            .disabled(!session.canCompose)
+            // The picker host owns the photo, video, camera and file
+            // presentation (and the Mac's drop and paste on the
+            // composer); picked files go to the session, which
+            // prepares and uploads them as chips.
+            AttachmentPickerHost(
+                isEnabled: session.canAttach,
+                // The session's limit in force (the engine's, or the
+                // fallback before a version answer), not a copy of
+                // the number here.
+                remainingCount: max(
+                    0,
+                    session.currentAttachmentLimits.maxPerMessage
+                        - session.pendingAttachments.count
+                ),
+                onPicked: { session.addAttachments($0) }
+            ) { onAttach in
+                Composer(
+                    text: draftBinding,
+                    placeholder: composerPlaceholder,
+                    placeholderColor: session.isReadOnly ? .textSecondary : .textTertiary,
+                    onSend: {
+                        let text = session.draft
+                        let scope = session.skillScope
+                        let pin = session.skillPin
+                        let dictated = session.draftIsDictated
+                        let edit = session.editingMessageID
+                        let isNewSlash = edit == nil && SkillSlashDraft(text).isSlashLeading
+                        Task {
+                            guard session.draft == text, session.draftIsDictated == dictated,
+                                  session.editingMessageID == edit,
+                                  !isNewSlash || (session.skillScope == scope && session.skillPin == pin)
+                            else { return }
+                            await session.sendFromComposer(
+                                spoken: dictated,
+                                language: currentDictationLocaleIdentifier(defaults: .standard, bundle: .main)
+                            )
+                        }
+                    },
+                    onMic: { Task { await session.toggleDictation() } },
+                    // A second tap while the stop is in flight is ignored by the session.
+                    onStop: session.canStopRun ? { Task { await session.stopCurrentRun() } } : nil,
+                    dictation: session.dictation.state,
+                    coveredByDrawer: isBehindDrawer,
+                    focusRequested: session.isComposerFocusRequested,
+                    onFocused: { session.composerFocusHandled() },
+                    isFocused: $composerFocused,
+                    attachments: session.pendingAttachments,
+                    canAttach: session.canAttach,
+                    onAttach: onAttach,
+                    onRemoveAttachment: { session.removePendingAttachment(id: $0) },
+                    onRetryAttachment: { session.retryPendingAttachment(id: $0) },
+                    canSend: session.canSendDraft
+                )
+                .disabled(!session.canCompose)
+            }
             dictationStatus
             readOnlyStatus
         }
@@ -84,6 +108,11 @@ extension ChatScreen {
         // The live view's controls act on the run this chat follows;
         // keep the shared model naming it as runs start and end.
         .task(id: session.runningRunID) {
+            if let model = session.liveBrowserModel {
+                session.syncLiveControl(to: model)
+            }
+        }
+        .task(id: session.transcript.hasPendingHelp) {
             if let model = session.liveBrowserModel {
                 session.syncLiveControl(to: model)
             }
