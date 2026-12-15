@@ -99,7 +99,8 @@ func chatCache(
     )
 }
 
-private func saveChatCache(_ cache: ChatCache, to store: ChatCacheStore) {
+// Internal: the background refresh writes through the same save.
+func saveChatCache(_ cache: ChatCache, to store: ChatCacheStore) {
     do {
         try store.save(cache)
     } catch {
