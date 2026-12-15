@@ -78,6 +78,7 @@ public struct LiveBrowserViewer: View {
                 ?? Self.fallbackFrameSize,
             captureDate: frame?.captureDate,
             isPictureVisible: hasPicture,
+            capturesPageInput: model.canSendInput,
             zoom: $zoom
         ) {
             if let error = model.errorMessage {
@@ -86,6 +87,19 @@ public struct LiveBrowserViewer: View {
                 Image(image, scale: 1, label: Text("Browser", tableName: "Shared", bundle: .module))
                     .resizable()
                     .scaledToFit()
+                    .overlay {
+                        if model.canSendInput, let runID = model.controlRunID {
+                            // Transform the picture and its input together. Native
+                            // local coordinates already account for pan and zoom.
+                            LiveInputCaptureView { events in
+                                guard liveCaptureMatchesRun(
+                                    capturedRunID: runID, currentRunID: model.controlRunID
+                                ) else { return }
+                                model.sendInput(events)
+                            }
+                            .id(runID)
+                        }
+                    }
             } else if model.browserState.display == .idle {
                 MaxTheme.text(
                     localized("Max is not using the browser right now", table: "Live"), style: .body,
@@ -97,6 +111,14 @@ public struct LiveBrowserViewer: View {
                 LiveStreamNotice(
                     kind: .waiting(localized("Waiting for the browser…", table: "Live")), retry: retry
                 )
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if model.canTakeControl || model.canSendInput || model.controlErrorMessage != nil {
+                LiveControlControls(model: model)
+                    .padding(.horizontal, MaxTheme.Spacing.screenMargin)
+                    .padding(.vertical, 8)
+                    .background(Color.black)
             }
         }
         .task { await model.start() }

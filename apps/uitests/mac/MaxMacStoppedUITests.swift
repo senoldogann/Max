@@ -38,6 +38,10 @@ final class MaxMacStoppedUITests: XCTestCase {
         let app = E2EHarness.launch(dataDirectory: dataDirectory)
         assertStoppedScreen(in: app)
 
+        app.typeKey("n", modifierFlags: .command)
+        E2EHarness.assertOnlyMainWindow(in: app)
+        assertStoppedScreen(in: app)
+
         // Failure path: maxd is still down, so the retry must land
         // back on the stopped screen. A missing token fails the
         // connect at once; the settle wait lets that attempt finish
@@ -77,6 +81,12 @@ final class MaxMacStoppedUITests: XCTestCase {
         )
         try E2EHarness.assertMainWindowOnScreen(in: app)
         try E2EHarness.sendMessageAndAwaitReply(in: app)
+
+        // The same key starts a fresh chat once the engine is ready.
+        let reply = E2EHarness.element(containingLabel: E2EHarness.expectedReplyText, in: app)
+        app.typeKey("n", modifierFlags: .command)
+        XCTAssertTrue(reply.waitForNonExistence(timeout: 5), "Command-N did not start a new chat")
+        E2EHarness.assertOnlyMainWindow(in: app)
     }
 
     // MARK: - Phase, screen and engine helpers
