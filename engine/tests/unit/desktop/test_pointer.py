@@ -255,7 +255,7 @@ class _Driver:
 
 def _tools(driver: _Driver, process: _Process) -> tuple[DesktopService, ToolRegistry]:
     service = DesktopService(driver, monotonic, _overlay(process))
-    return service, DesktopTools(service, FullAutoGate()).registry()
+    return service, DesktopTools(service, FullAutoGate(), None).registry()
 
 
 def test_desktop_act_shows_each_step_then_thinks() -> None:

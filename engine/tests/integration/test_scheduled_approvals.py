@@ -307,7 +307,7 @@ def test_stopping_a_scheduled_run_expires_and_ends_it(tmp_path: Path) -> None:
         async with _scheduled_run(Settings(data_dir=tmp_path), 3) as scheduled:
             await _wait_started(scheduled.provider)
             pending = await _wait_pending(scheduled.approvals, scheduled.run_id)
-            assert await scheduled.launcher.stop(scheduled.run_id) == "stopped"
+            assert await scheduled.launcher.stop(scheduled.run_id, reason="owner") == "stopped"
 
             assert scheduled.provider.results.empty()
             assert scheduled.approvals.list(["pending"], 10) == []

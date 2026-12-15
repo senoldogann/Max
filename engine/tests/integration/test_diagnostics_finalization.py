@@ -67,7 +67,7 @@ def test_a_stopped_run_writes_one_cancelled_line(tmp_path: Path) -> None:
             run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(run_id) == "stopped"
+            assert await launcher.stop(run_id, reason="owner") == "stopped"
             return run_id
 
         try:
@@ -298,7 +298,7 @@ def test_a_stop_that_meets_a_crashing_cleanup_ends_stopped(
             run_id = launcher.interactive(chat.id, "first", None, ())
             assert run_id is not None
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
-            assert await launcher.stop(run_id) == "stopped"
+            assert await launcher.stop(run_id, reason="owner") == "stopped"
             return run_id
 
         try:
@@ -342,7 +342,7 @@ def test_a_timeout_that_meets_a_crashing_cleanup_ends_timed_out(
             watchdog.release.set()
             await _until_terminal(settings, run_id)
             # Joining the finalization waits for streak and push.
-            _ = await launcher.stop(run_id)
+            _ = await launcher.stop(run_id, reason="owner")
             return schedule.id, run_id
 
         try:

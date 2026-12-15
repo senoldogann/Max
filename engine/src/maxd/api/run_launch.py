@@ -10,6 +10,7 @@ import logging
 from collections.abc import Callable, ValuesView
 from datetime import datetime
 from functools import partial
+from typing import Literal
 
 from maxd.api.chat_advance import ChatAdvances
 from maxd.api.go_run import GoTools
@@ -139,7 +140,7 @@ class RunLauncher:
     def _stop_everything(self) -> StopAll:
         return StopAll(
             self.settings.database_path,
-            lambda run_id: self.stop(run_id),
+            partial(self.stop, reason="owner"),
             self._chats.hold,
             self._chats.forget_held,
             self.advances.cancel,
@@ -234,7 +235,7 @@ class RunLauncher:
             finally:
                 self._keep_awake.run_ended()
 
-    async def stop(self, run_id: str, *, reason: str = "owner") -> StopOutcome:
+    async def stop(self, run_id: str, *, reason: Literal["owner", "esc_stop"]) -> StopOutcome:
         """Stop one in-flight run at the owner's request."""
         if reason == "esc_stop":
             if run_id not in self._run_tasks:

@@ -114,7 +114,7 @@ def _register_run_stop_routes(
 
     @protected.post("/v1/runs/{run_id}/stop", status_code=204)
     async def stop_run(run_id: str) -> Response:
-        outcome = await launcher.stop(run_id)
+        outcome = await launcher.stop(run_id, reason="owner")
         if outcome == "unknown":
             raise HTTPException(status_code=404, detail="run not found")
         if outcome == "finished":

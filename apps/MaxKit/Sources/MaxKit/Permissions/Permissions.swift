@@ -45,6 +45,37 @@ public enum PermissionState: OpenEnum {
     }
 }
 
+/// Whether the Mac engine can listen for the local double-Esc stop shortcut.
+public enum EscapeStopReadiness: OpenEnum {
+    case ready
+    case needsInputMonitoring
+    case unavailable
+    case unknown(String)
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "ready": self = .ready
+        case "needs_input_monitoring": self = .needsInputMonitoring
+        case "unavailable": self = .unavailable
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    public var rawValue: String {
+        switch self {
+        case .ready: return "ready"
+        case .needsInputMonitoring: return "needs_input_monitoring"
+        case .unavailable: return "unavailable"
+        case .unknown(let raw): return raw
+        }
+    }
+
+    public var isUnknown: Bool {
+        if case .unknown = self { return true }
+        return false
+    }
+}
+
 public struct Permissions: Decodable, Equatable, Sendable {
     public struct Automation: Decodable, Equatable, Sendable {
         public let bundleID: String
@@ -62,21 +93,26 @@ public struct Permissions: Decodable, Equatable, Sendable {
     /// Full Disk Access, which lets Max read Messages (task 611). `nil`
     /// from an engine that predates it, so no row shows for it then.
     public let fullDiskAccess: PermissionState?
+    /// Older engines omit this field; nil does not mean Input Monitoring was denied.
+    public let escStop: EscapeStopReadiness?
 
     public init(
         accessibility: PermissionState, screenRecording: PermissionState,
-        automation: [Automation], fullDiskAccess: PermissionState? = nil
+        automation: [Automation], fullDiskAccess: PermissionState? = nil,
+        escStop: EscapeStopReadiness?
     ) {
         self.accessibility = accessibility
         self.screenRecording = screenRecording
         self.automation = automation
         self.fullDiskAccess = fullDiskAccess
+        self.escStop = escStop
     }
 
     enum CodingKeys: String, CodingKey {
         case accessibility, automation
         case screenRecording = "screen_recording"
         case fullDiskAccess = "full_disk_access"
+        case escStop = "esc_stop"
     }
 }
 

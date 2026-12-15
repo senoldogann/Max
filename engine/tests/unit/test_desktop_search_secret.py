@@ -53,7 +53,7 @@ def test_a_filled_secret_in_a_plain_field_is_no_search_oracle() -> None:
         run.activity.add_secret(_SECRET)
         service = DesktopService(Driver(_code_window()), monotonic)
         try:
-            tools = DesktopTools(service, FullAutoGate()).registry()
+            tools = DesktopTools(service, FullAutoGate(), None).registry()
             arguments: JsonObject = {"app": "test.editor", "query": "one-time"}
             label_only = await tools.call(run, "desktop_search", arguments)
             assert "# search: 1 match" in label_only.text

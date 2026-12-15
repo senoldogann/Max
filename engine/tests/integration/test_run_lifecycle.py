@@ -78,7 +78,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
         driver = StoppingDriver(stop)
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, gate).registry()
+            tools = DesktopTools(service, gate, None).registry()
             assert not (await tools.call(run, "desktop_look", {})).is_error
             result = await tools.call(
                 run,

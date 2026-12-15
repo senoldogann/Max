@@ -112,7 +112,7 @@ def test_stop_during_a_scheduled_finish_still_records_the_outcome(
             provider.release("check inbox")
             assert await asyncio.to_thread(finish_started.wait, HANG_GUARD_SECONDS)
 
-            stop = asyncio.create_task(launcher.stop(run_id))
+            stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
             # As in the chat case: the stop cancels the run task while its
             # finished reply is being saved, then the save commits.
             assert await asyncio.to_thread(reads.entered.wait, HANG_GUARD_SECONDS)
@@ -164,20 +164,20 @@ def test_a_failed_terminal_write_is_retried_and_a_later_stop_finishes(
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
 
             if failures == 1:
-                assert await launcher.stop(first) == "stopped"
+                assert await launcher.stop(first, reason="owner") == "stopped"
                 assert terminal.calls == 2
             else:
                 with (
                     caplog.at_level(logging.ERROR, logger="maxd.api.run_stop"),
                     pytest.raises(sqlite3.OperationalError),
                 ):
-                    await launcher.stop(first)
+                    await launcher.stop(first, reason="owner")
                 assert terminal.calls == 2
                 assert "run_stop_finalization_failed" in caplog.text
                 run = RunStore(settings.database_path).get_run(first)
                 assert run is not None and run.status == "running"
                 assert provider.prompts == ["first"]
-                assert await launcher.stop(first) == "stopped"
+                assert await launcher.stop(first, reason="owner") == "stopped"
                 assert terminal.calls == 3
 
             await asyncio.wait_for(provider.completed("second").wait(), HANG_GUARD_SECONDS)
@@ -216,7 +216,7 @@ def test_stopping_a_queued_run_that_starts_at_the_same_moment(
             await asyncio.wait_for(provider.started("first").wait(), HANG_GUARD_SECONDS)
             terminal = TryEndGate(monkeypatch, second, 0)
 
-            stop = asyncio.create_task(launcher.stop(second))
+            stop = asyncio.create_task(launcher.stop(second, reason="owner"))
             await terminal.wait_entered()
             provider.release("first")
             await asyncio.wait_for(provider.started("second").wait(), HANG_GUARD_SECONDS)
@@ -322,7 +322,7 @@ def test_a_stop_arriving_while_close_waits_is_waited_for(
             # Shutdown cancelled the run task and waits on its held write.
             await wait_cancelling(run_task)
             await entered()
-            stop = asyncio.create_task(launcher.stop(run_id))
+            stop = asyncio.create_task(launcher.stop(run_id, reason="owner"))
             await entered()
             gate.release.set()
 

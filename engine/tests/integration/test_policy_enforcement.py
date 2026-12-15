@@ -94,7 +94,7 @@ def test_blocked_desktop_act_applies_no_step(tmp_path: Path) -> None:
         driver = _Driver()
         service = DesktopService(driver, monotonic)
         try:
-            tools = DesktopTools(service, fixture.gate).registry()
+            tools = DesktopTools(service, fixture.gate, None).registry()
             run = fixture.run("full_auto")
             assert not (await tools.call(run, "desktop_look", {})).is_error
             fixture.set_policy("desktop_control", "block")
@@ -384,7 +384,7 @@ def test_blocked_tools_over_real_local_mcp(tmp_path: Path) -> None:
         registry = (
             BrowserTools(browser, fixture.gate)
             .registry()
-            .combined(DesktopTools(service, fixture.gate).registry())
+            .combined(DesktopTools(service, fixture.gate, None).registry())
             .combined(
                 MemoryTools(
                     files, fixture.gate, tmp_path / "memory-backups", tmp_path / "maxd.sqlite3"

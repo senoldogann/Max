@@ -63,9 +63,7 @@ def _spec(name: str, description: str, model: type[BaseModel]) -> ToolSpec:
 
 
 class DesktopTools:
-    def __init__(
-        self, desktop: DesktopService, gate: Gate, escape: EscapeStop | None = None
-    ) -> None:
+    def __init__(self, desktop: DesktopService, gate: Gate, escape: EscapeStop | None) -> None:
         self._escape = escape
         self._desktop = desktop
         self._gate = gate
