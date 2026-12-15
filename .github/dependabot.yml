@@ -1,7 +1,11 @@
-# Keeps the SHA-pinned actions in .github/workflows current.
+# Keeps the SHA-pinned actions and the engine's uv dependencies current.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: uv
+    directory: /engine
     schedule:
       interval: monthly

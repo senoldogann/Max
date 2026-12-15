@@ -64,7 +64,7 @@ public struct ChatPictureView: View {
 
     /// "Picture", or "Picture 2 of 3" when the message has several.
     private var spokenLabel: LocalizedStringResource {
-        count > 1 ? localized("Picture \(position + 1) of \(count)") : localized("Picture")
+        count > 1 ? localized("Picture \(position + 1) of \(count)", table: "Chat") : localized("Picture", table: "Chat")
     }
 
     public var body: some View {
@@ -113,13 +113,13 @@ public struct ChatPictureView: View {
         }
         .buttonStyle(MaxPressedOpacityStyle())
         .contextMenu {
-            Button { showingViewer = true } label: { Text(localized("Open picture")) }
+            Button { showingViewer = true } label: { Text(localized("Open picture", table: "Chat")) }
             if loader != nil {
-                Button { copyPicture() } label: { Text(localized("Copy picture")) }
+                Button { copyPicture() } label: { Text(localized("Copy picture", table: "Chat")) }
             }
         }
         .accessibilityLabel(Text(spokenLabel))
-        .accessibilityHint(Text(localized("Opens the picture large")))
+        .accessibilityHint(Text(localized("Opens the picture large", table: "Chat")))
         .accessibilityIdentifier("chat-message-picture")
     }
 
@@ -138,14 +138,14 @@ public struct ChatPictureView: View {
                     .foregroundStyle(MaxTheme.ColorToken.textSecondary.color)
                     .accessibilityHidden(true)
                 MaxTheme.text(
-                    localized("Picture could not be loaded"),
+                    localized("Picture could not be loaded", table: "Chat"),
                     style: .caption, color: .textSecondary
                 )
                 Button {
                     failed = false
                     attempt += 1
                 } label: {
-                    Text(localized("Try again"))
+                    Text(localized("Try again", table: "Shared"))
                 }
                 .accessibilityIdentifier("chat-message-picture-retry")
             }

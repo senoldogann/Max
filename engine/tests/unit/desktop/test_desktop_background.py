@@ -7,10 +7,10 @@ Services, never activateWithOptions_ (task 323).
 """
 
 from pathlib import Path
-from typing import cast
 
 import pytest
 
+from maxd.desktop.background import StepInput
 from maxd.desktop.input import Step
 from maxd.desktop.mac import MacDriver
 from maxd.desktop.service import DesktopError, Snapshot
@@ -49,13 +49,15 @@ def test_a_click_reaches_a_background_app_without_activating_anything(
 
     clicks: list[int] = []
 
-    def click(*args: object) -> None:
-        clicks.append(cast(int, args[2]))
+    def dispatch(ctx: StepInput) -> str:
+        # Test-change (task 609): the seam moved from mac.click to dispatch.
+        clicks.append(ctx.pid)
+        return "Path: pid (test)"
 
     monkeypatch.setattr("maxd.desktop.mac.guard_control", guard)
     monkeypatch.setattr("maxd.desktop.mac.settle", no_settle)
     monkeypatch.setattr("maxd.desktop.mac.app_element", app_element)
-    monkeypatch.setattr("maxd.desktop.mac.click", click)
+    monkeypatch.setattr(driver.paths, "dispatch", dispatch)
 
     prepared = driver.prepare(
         Snapshot("test.editor", 7, node, False), 42, Step(action="click", ref="a1"), lambda: True

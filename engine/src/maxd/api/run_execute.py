@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from maxd.agent.local_time import LocalTimeUnavailable
-from maxd.agent.run_context import RunContext
+from maxd.agent.progress import SILENCE_LIMIT_SECONDS as SILENCE_LIMIT_SECONDS
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.schedule_actions import ScheduleAttempt, ScheduledActions
 from maxd.api.run_crash import FinalWriteFailed
 from maxd.api.run_go_plan import tool_lease, valid_go_plan
@@ -30,6 +32,7 @@ from maxd.schedules.rules import counts_toward_schedule_failure
 from maxd.secret_requests.broker import SecretBroker
 from maxd.settings import Settings
 from maxd.store import Run, RunStore
+from maxd.store.conversation_taint import ConversationMissingError, ConversationTaintStore
 from maxd.store.goals import ScheduleStore
 
 if TYPE_CHECKING:
@@ -113,6 +116,44 @@ def record_schedule_outcome(
         return None
 
 
+async def _start_context(
+    settings: Settings,
+    record: Run,
+    failure: StartFailure | None,
+    schedule_goal: str | None,
+) -> tuple[RunContext, StartFailure | None]:
+    """The run's context, its taint read from the conversation (task 319).
+    An unreadable flag fails closed as a start failure, so the run still
+    finalizes and a scheduled run still feeds its failure streak and
+    pushes; the latch is set, though no provider runs on it."""
+    try:
+        store = ConversationTaintStore(settings.database_path)
+        tainted = await asyncio.to_thread(store.is_tainted, record.conversation_id)
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            record.conversation_id,
+            ConversationTaint(tainted),
+            schedule_goal=schedule_goal,
+        )
+        return run, failure
+    except (sqlite3.Error, OSError, ConversationMissingError) as error:
+        logger.error(
+            "run_taint_unreadable",
+            extra={"run_id": record.id, "error": type(error).__name__},
+        )
+        run = RunContext(
+            record.id,
+            record.approval_mode,
+            record.schedule_id,
+            record.conversation_id,
+            ConversationTaint(True),
+            schedule_goal=schedule_goal,
+        )
+        return run, StartFailure("maxd could not start this run", False)
+
+
 #: The whole Go run, tool rounds included, ends within this many seconds.
 GO_TOTAL_SECONDS = 15 * 60
 
@@ -120,6 +161,7 @@ GO_TOTAL_SECONDS = 15 * 60
 async def _stream_with_lease(
     settings: Settings,
     provider: Provider,
+    broker: ApprovalBroker,
     run: RunContext,
     plan: RunPlan,
     prompt: ProviderPrompt,
@@ -148,7 +190,15 @@ async def _stream_with_lease(
                             ToolCall(f"scheduled-replay-{run.run_id}", "browser_action_run"),
                         )
                 outcome = await stream_run(
-                    settings, provider, run, plan, connection, prompt, attempt
+                    settings,
+                    provider,
+                    run,
+                    plan,
+                    connection,
+                    prompt,
+                    attempt,
+                    approval_waiting=lambda: broker.waiting(run.run_id),
+                    silence_limit=SILENCE_LIMIT_SECONDS,
                 )
                 return outcome, attempt
     except TimeoutError:
@@ -181,7 +231,7 @@ async def _run_outcome(
         return RunOutcome(Error("unavailable", "This run cannot use OpenCode Go.")), None
     try:
         prompt = plan.prompt()
-        return await _stream_with_lease(settings, provider, run, plan, prompt, scheduled)
+        return await _stream_with_lease(settings, provider, broker, run, plan, prompt, scheduled)
     except TextJobInvalid as error:
         logger.warning("text_job_invalid_output", extra={"run_id": run.run_id})
         return RunOutcome(Error("malformed", str(error)), ""), None
@@ -216,17 +266,19 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
+    stop_sink: Callable[[str], None] | None = None,
 ) -> None:
-    run = RunContext(
-        record.id,
-        record.approval_mode,
-        record.schedule_id,
-        conversation_id=record.conversation_id,
-        schedule_goal=plan.due.schedule.prompt if plan.due is not None else None,
+    run, failure = await _start_context(
+        settings,
+        record,
+        failure,
+        plan.due.schedule.prompt if plan.due is not None else None,
     )
     run.activity.step_sink = run.activity.refusal_sink = step_sink(
         settings.database_path, record.id
     )
+    # Before any tool can run, so the first stop ends the run at once (task 370).
+    run.activity.stop_sink = stop_sink
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
     outcome, attempt = await _run_outcome(
         settings, provider, broker, secret_broker, record, run, plan, failure

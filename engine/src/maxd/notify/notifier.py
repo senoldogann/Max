@@ -12,6 +12,7 @@ from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
     MESSAGES_CODE_BODY_KEY,
     MESSAGES_READ_BODY_KEY,
+    NO_PROGRESS_BODY_KEY,
     approval_payload,
     blocked_payload,
     chat_failed_payload,
@@ -21,6 +22,7 @@ from maxd.notify.payloads import (
     failed_payload,
     finished_payload,
     has_command_row,
+    help_payload,
     secret_payload,
     soul_changed_payload,
 )
@@ -97,6 +99,7 @@ class PushNotifier:
             lambda: approval_payload(
                 approval.id,
                 approval.summary,
+                approval.title_key,
                 approval.run_id,
                 approval.conversation_id,
                 approval.categories,
@@ -116,6 +119,17 @@ class PushNotifier:
         self._start(
             lambda: secret_payload(request.id, request.site, request.conversation_id),
             PushOptions(expires, request.id),
+        )
+
+    async def help_needed(
+        self, request_id: str, kind: str, run_id: str, conversation_id: str
+    ) -> None:
+        """Tell every device the run waits for the owner's hands, until
+        the wait's push window passes; the kind only, never page text."""
+        expires = int(time.time() + self._approval_seconds)
+        self._start(
+            lambda: help_payload(request_id, kind, run_id, conversation_id),
+            PushOptions(expires, request_id),
         )
 
     async def desktop_blocked(self, record: Run, message: str, owner_visible: bool) -> None:
@@ -166,7 +180,7 @@ class PushNotifier:
                     )
             elif record.schedule_id is None:
                 if event.code not in SILENT_CHAT_CODES:
-                    self._push_chat_failure(record, event.message)
+                    self._push_chat_failure(record, event.code, event.message)
             elif schedule_failures == 1:
                 title = self._title(record)
                 self._start(
@@ -220,11 +234,17 @@ class PushNotifier:
         await self.wait_idle()
         await self._sender.aclose()
 
-    def _push_chat_failure(self, record: Run, message: str) -> None:
-        """Tell the owner why a chat reply failed, unless a device read it."""
+    def _push_chat_failure(self, record: Run, code: str, message: str) -> None:
+        """Tell the owner why a chat reply failed, unless a device read it.
+
+        A ``no_progress`` stop pushes a fixed body: its reason names the
+        tool the run repeated, and tool names stay out of pushes.
+        """
+        body_key = NO_PROGRESS_BODY_KEY if code == "no_progress" else None
         if self._watchers.claim_unwatched(record.id):
             self._start(
-                lambda: chat_failed_payload(record.id, record.conversation_id, message), PLAIN
+                lambda: chat_failed_payload(record.id, record.conversation_id, message, body_key),
+                PLAIN,
             )
 
     def _push_chat_finish(self, record: Run, reply: str) -> None:
