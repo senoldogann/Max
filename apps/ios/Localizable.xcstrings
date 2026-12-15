@@ -413,6 +413,22 @@
         }
       }
     },
+    "Stopped: Max kept repeating the same step without getting further." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: Max kept repeating the same step without getting further."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durduruldu: Max ilerlemeden aynı adımı tekrarlayıp durdu."
+          }
+        }
+      }
+    },
     "This scheduled run failed." : {
       "localizations" : {
         "en" : {
@@ -671,12 +687,22 @@
         }
       }
     },
-    "No approvals yet." : {
+    "No approvals yet" : {
       "localizations" : {
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Henüz onay yok."
+            "value" : "Henüz onay yok"
+          }
+        }
+      }
+    },
+    "When Max asks before a risky step, your answer is kept here." : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max riskli bir adımdan önce sorduğunda verdiğin cevap burada saklanır."
           }
         }
       }

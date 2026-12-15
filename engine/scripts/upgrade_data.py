@@ -1,7 +1,9 @@
 """Seed plan and snapshot for the upgrade test (task 364).
 
-Standard library only. The API snapshot is supplemented by read-only
-store probes for fields the API does not expose.
+Standard library only (see upgrade_client.py). The snapshot reads the
+public HTTP API; the one exception is the problem report's stored row
+and screenshot file, read from the data directory because the intake
+is write-only and a re-PUT would repair a lost screenshot.
 """
 
 import base64
@@ -25,7 +27,7 @@ from upgrade_json import (
     optional_text,
     text,
 )
-from upgrade_manifest import Conversation, Manifest, Policy
+from upgrade_manifest import SKIPS, Conversation, Manifest, Policy
 from upgrade_runs import empty_history
 
 LONG_TURNS = 12
@@ -42,17 +44,6 @@ DEVICE_IGNORE = ("last_seen_at", "current")
 # A schedule's blocked is derived from the running provider, and the
 # seed and verify phases run different providers on purpose.
 SCHEDULE_IGNORE = ("blocked",)
-
-# What the smoke cannot cover, printed as skip lines by verify.
-SKIPS = [
-    "attachments: no attachment API yet (task 248), so none can be seeded",
-    "push tokens and push_environment: in no API reply",
-    "vault entries: not seeded; no vault API or helper in the smoke",
-    "device last_seen_at and current: in-memory and caller-relative, not stored data",
-    "schedule blocked: derived from the running provider, which differs per phase",
-    "settings from the environment or defaults: only settings.json values are compared",
-    "policy challenges: the challenges route is write-only, and none are seeded",
-]
 
 
 def _approval_turn() -> list[Json]:
@@ -87,7 +78,8 @@ def provider_script(phase: str) -> JsonObject:
             {"type": "wait", "milliseconds": 30000},
         ]
     )
-    # The manual ideas refresh seed_ideas runs last (task 364 round 4).
+    # seed() refreshes the ideas after every conversation, so that
+    # refresh consumes the last turn.
     turns.append(ideas_turn())
     return {"turns": turns}
 
@@ -180,7 +172,8 @@ def seed_schedules(client: Client) -> None:
     schedule, so upgrade-smoke seeds these in a separate start of the
     old build under its real provider name. The schedules do not fire
     (yearly, and one switched off), and that start's daily ideas job
-    finds today's slot already taken by seed_ideas (task 364 round 4).
+    finds today's slot already taken by seed_ideas, so it adds no idea
+    the manifest does not hold.
     """
     for prompt, cron, enabled in (
         ("Seed yearly schedule.", "0 9 1 1 *", True),
@@ -291,7 +284,7 @@ def _settled_conversations(client: Client) -> list[Conversation]:
     A start under the real provider name runs the ideas job, which adds
     a conversation whose run settles on its own schedule; a snapshot
     taken mid-run would turn verify red later for timing, not data
-    loss (task 364 re-check N2). Bounded: a run that never settles is
+    loss. Bounded: a run that never settles is
     an error naming it, not a hang.
     """
     deadline = time.monotonic() + TIMEOUT_SECONDS
@@ -355,13 +348,25 @@ def snapshot(client: Client) -> Manifest:
 
 
 class ReportState(NamedTuple):
-    """Row, screenshot digest and row-read error: the digest rides along
-    even when SQLite cannot answer, so a locked or corrupt database
-    never prints a false screenshot line (round 5)."""
+    """Row and screenshot digest, each with its own read error, so one
+    failed read never hides the other's result or invents a line."""
 
     row: JsonObject | None
     screenshot_sha256: str | None
-    error: str | None = None
+    row_error: str | None = None
+    screenshot_error: str | None = None
+
+
+def _screenshot_digest(screenshot: Path) -> tuple[str | None, str | None]:
+    """The file's sha256, or None when it is gone; any other read
+    failure is an error, never "missing", so it is not mistaken for
+    a lost file."""
+    try:
+        return hashlib.sha256(screenshot.read_bytes()).hexdigest(), None
+    except FileNotFoundError:
+        return None, None
+    except OSError as error:
+        return None, f"reading the seed report's screenshot {screenshot}: {error}"
 
 
 def report_state(data_dir: Path) -> ReportState:
@@ -369,19 +374,13 @@ def report_state(data_dir: Path) -> ReportState:
 
     Read from the data directory, not the API: the intake is write-only
     and a re-PUT rewrites a lost screenshot, so only the stored row and
-    file prove the upgrade kept them (re-check N1). Row and file are
-    read independently, every column included (round 4). A missing
-    screenshot is a ``None`` digest; any other ``OSError`` reading it
-    raises ``ApiError`` with the cause (round 5). A SQLite failure
-    returns in ``error``, with the digest still read.
+    file prove the upgrade kept them. Row and file are read
+    independently, so a lost screenshot never hides a rewritten row, or
+    the other way round. Every column is read, so a column the new
+    engine adds shows up as a new field. The database opens read-only,
+    so a missing one is an error, not an empty file the read created.
     """
-    screenshot = data_dir / "reports" / f"{REPORT_ID}.jpg"
-    try:
-        digest: str | None = hashlib.sha256(screenshot.read_bytes()).hexdigest()
-    except FileNotFoundError:
-        digest = None
-    except OSError as error:
-        raise ApiError(f"reading the seed report's screenshot {screenshot}: {error}") from error
+    digest, screenshot_error = _screenshot_digest(data_dir / "reports" / f"{REPORT_ID}.jpg")
     database = (data_dir / "maxd.sqlite3").absolute().as_uri() + "?mode=ro"
     try:
         with closing(sqlite3.connect(database, uri=True)) as connection:
@@ -389,6 +388,7 @@ def report_state(data_dir: Path) -> ReportState:
             row = cursor.fetchone()
             names = [column[0] for column in cursor.description]
     except sqlite3.Error as error:
-        return ReportState(None, digest, f"reading the seed report's row in {data_dir}: {error}")
+        row_error = f"reading the seed report's row in {data_dir}: {error}"
+        return ReportState(None, digest, row_error, screenshot_error)
     stored = None if row is None else dict(zip(names, row, strict=True))
-    return ReportState(stored, digest)
+    return ReportState(stored, digest, None, screenshot_error)

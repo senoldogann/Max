@@ -131,13 +131,22 @@ public struct LiveDesktopView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             HStack(spacing: 6) {
                 Circle()
-                    .fill(MaxTheme.ColorToken.statusGreen.color)
+                    .fill(
+                        model.isReconnecting
+                            ? MaxTheme.ColorToken.textSecondary.color
+                            : MaxTheme.ColorToken.statusGreen.color
+                    )
                     .frame(width: 8, height: 8)
-                MaxTheme.text(localized("Live"), style: .caption)
-                MaxTheme.verbatim(
-                    liveFrameAgeText(captureDate: date, now: context.date, locale: .current),
-                    style: .caption
-                )
+                if model.isReconnecting {
+                    MaxTheme.text(localized("Reconnecting…"), style: .caption)
+                } else {
+                    MaxTheme.text(localized("Live"), style: .caption)
+                    MaxTheme.verbatim(
+                        liveFrameAgeText(
+                            captureDate: date, now: context.date, locale: .current),
+                        style: .caption
+                    )
+                }
             }
         }
     }

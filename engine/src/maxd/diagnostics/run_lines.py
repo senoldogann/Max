@@ -33,6 +33,7 @@ def _final_status(code: ErrorCode) -> FinalStatus:
             | "malformed"
             | "unavailable"
             | "too_late"
+            | "no_progress"
         ):
             return "failed"
         case _:
