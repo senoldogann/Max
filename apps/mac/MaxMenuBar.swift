@@ -29,6 +29,11 @@ struct MaxMenuBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             statusLine
+            // The run line's phase word (task 617).
+            if let phase = menuBarRunPhase(activeRuns: session.runs, needsYou: session.needsYou) {
+                MaxTheme.verbatim(phase.title, style: .caption, color: .textSecondary)
+                    .accessibilityIdentifier("menu-bar-run-phase-\(phase.accessibilityToken)")
+            }
             if agent.status != .enabled {
                 agentWarning
             }

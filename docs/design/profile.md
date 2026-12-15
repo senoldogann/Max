@@ -19,10 +19,11 @@ Part of [Max design language](../design.md).
   refused before any card carries the same refused line as the chat row, in `caption` `textSecondary` under those
   lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
-  (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
-  engine's summary in two lines, the source, and a status dot with "status · time". On the iPhone everything on the background (the switch's caption, the headers, the history rows) starts on the screen margin, flush with the switch card's edge; with nothing waiting and no history the segment shows the shared empty state with `shield-check`. Live view: a Browser
-  and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
-  at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
+  (`userBubble`) capsules, then "Approval history" rows on the background: the connector or app icon
+  tile, the localized question, the site or app it touched, the source, and a status dot with "status · time". On the iPhone everything on the background (the switch's caption, the headers, the history rows) starts on the screen margin, flush with the switch card's edge; with nothing waiting and no history the segment shows the shared empty state with `shield-check`. Live view: a Browser
+  and a Desktop card, each a compact `surface` row with its glyph and an "Open browser" / "Show desktop"
+  capsule and an idle status; no empty picture is reserved. Show desktop streams in place, with Stop in the
+  card's title row. A tap on either live
   picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's
   name and a close circle at the top, its Live age and the zoom readout at the bottom (the fit hint until the
   owner zooms, then the percent of the frame's own pixels), pinch to zoom, drag to pan, and a double tap between
@@ -30,7 +31,7 @@ Part of [Max design language](../design.md).
   (recurring = clock glyph, one-off = calendar glyph with a yellow clock badge and an `onBadge` clock;
   a row's `rowTitle` says when in words, "Weekdays at 09:00" ("Weekdays at 9:00 AM" in US English: every
   schedule time follows the locale's own clock, as the system time picker does), over the prompt's first line in `rowSubtitle`
-  and a `caption` with the next run and a failed last run; an on/off switch, then the 44 pt ellipsis menu
+  and a `caption` with the next run and a failed last run; a high-token mark (the `circle-alert` glyph in `destructive` beside a `caption` "High-token task") on a cron that can fire more often than once an hour, an on/off switch, then the 44 pt ellipsis menu
   with the risky-action mode and delete, read by VoiceOver as "Options for \<prompt\>"; tapping the words
   edits it. Above the rows, a "Pause all schedules" row — clock glyph, `rowTitle`, a switch on the right
   with the same track as a row's own — holds every schedule at once; while it is on, a `caption` under the
@@ -44,7 +45,8 @@ Part of [Max design language](../design.md).
   with `background` text; unchosen: `groupedBackground`, since `surfaceMuted` is the card's own color in
   dark mode), monthly with a day, or once with a
   date, plus a time. Never a cron, a time zone, a goal or a desktop switch; a cron made elsewhere shows
-  read-only as Custom until another choice replaces it),
-  Soul and Memory (two image cards with a grainy gradient, `cardTitle`, `cardMeta`, date, and a heart or
-  speech glyph; white text clears 4.5:1 on every stop; Edit opens SOUL.md's editor directly). The Mac
-  inspector's Memory panel stacks the same two cards, one view shared from MaxKit (`MemoryCardView`).
+  read-only as Custom until another choice replaces it, and a custom cron that can fire more often than once an hour carries the same high-token mark in the editor's notes, with a caption saying it can use a lot of tokens),
+  Soul and Memory (two stacked, compact `surface` rows, with a title, subtitle, and updated date. The
+  rose and olive palettes stay in the leading glyph tiles, and the date sits at the trailing edge. Edit opens
+  SOUL.md's editor directly). The
+  Mac inspector's Memory panel uses the same rows, shared from MaxKit (`MemoryCardView`).

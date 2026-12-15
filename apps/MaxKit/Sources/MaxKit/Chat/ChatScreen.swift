@@ -141,6 +141,7 @@ public struct ChatScreen: View {
             ScrollView {
                 transcriptContent
             }
+            .accessibilityIdentifier("chat-transcript-scroll")
             .overlay {
                 if session.showsEmptyChat {
                     ChatEmptyState(
@@ -316,6 +317,8 @@ public struct ChatScreen: View {
     private func messageBubble(_ message: ChatMessage) -> some View {
         let bubble = MessageBubble(
             message,
+            cardImages: session.cardImages,
+            attachments: session.attachmentLoader,
             popsIn: popsIn(message),
             partBudget: replyPartBudget,
             numberedQuestionID: numberedQuestionID(for: message),
@@ -585,6 +588,7 @@ public struct ChatScreen: View {
         TypingDots()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(localized("Max is typing", table: "Chat")))
+            .accessibilityIdentifier("chat-typing-row")
     }
 
     private func failureLine(_ text: String, alignment: HorizontalAlignment) -> some View {
