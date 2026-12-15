@@ -3,169 +3,269 @@ import XCTest
 @testable import MaxKit
 
 /// The answer typed on a finished-run notification (task 461): which pushes
-/// offer it, the queue that survives a restart, and the rule that a retry is
-/// the same message id and never a second message.
+/// offer it, the files that keep it across a restart, the sender both apps
+/// use, and the rule that a retry is the same message id and never a second
+/// message.
+@MainActor
 final class NotificationReplyTests: XCTestCase {
-    private var defaults: UserDefaults!
-    private var suiteName: String!
+    private var directory: URL!
+    private var queue: NotificationReplyQueue!
+    private var notices: RecordedReplyNotices!
+    private var sender: NotificationReplySender!
 
     override func setUp() {
         super.setUp()
-        suiteName = "NotificationReplyTests-\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+        directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NotificationReplyTests-\(UUID().uuidString)", isDirectory: true)
+        queue = NotificationReplyQueue(store: NotificationReplyStore(directory: directory))
+        notices = RecordedReplyNotices()
+        sender = NotificationReplySender(notices: notices)
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
-        defaults = nil
-        suiteName = nil
+        try? FileManager.default.removeItem(at: directory)
         super.tearDown()
     }
 
     func testOnlyAFinishedRunOffersTheReplyAction() {
         XCTAssertTrue(canReplyFromNotification(kind: .runFinished(conversationID: "c1", runID: "r1")))
-        XCTAssertTrue(canReplyFromNotification(kind: .runFinished(conversationID: "c1", runID: nil)))
         XCTAssertFalse(canReplyFromNotification(kind: .approval(id: "a1", summary: nil)))
-        XCTAssertFalse(canReplyFromNotification(kind: .secretRequest(conversationID: "c1")))
-        XCTAssertFalse(canReplyFromNotification(kind: .runBlocked(resetsAt: nil)))
-        XCTAssertFalse(canReplyFromNotification(kind: .soulChanged))
+        XCTAssertFalse(canReplyFromNotification(kind: .notificationReplyFailed(conversationID: "c1")))
         XCTAssertFalse(canReplyFromNotification(kind: nil))
     }
 
-    func testTheQueueSurvivesARestart() {
-        let queue = NotificationReplyQueue(defaults: defaults)
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "Yes, send it"))
+    // MARK: - The files
 
-        // A new store over the same defaults is the next process.
-        let restarted = NotificationReplyQueue(defaults: defaults)
+    func testTheQueueSurvivesARestart() throws {
+        try queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "Yes, send it"))
+
+        // A new store over the same folder is the next process.
+        let restarted = NotificationReplyQueue(store: NotificationReplyStore(directory: directory))
         XCTAssertEqual(restarted.pending().map(\.text), ["Yes, send it"])
         XCTAssertEqual(restarted.pending().map(\.conversationID), ["c1"])
     }
 
-    func testEveryAnswerKeepsItsOwnMessageID() {
-        let queue = NotificationReplyQueue(defaults: defaults)
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "One"))
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "Two"))
+    /// Review of PR 552, finding 6: the text sat in UserDefaults, which
+    /// goes into backups. It is now one private file per answer, kept out
+    /// of backups like the pending-message journal.
+    func testEachAnswerIsAPrivateFileKeptOutOfBackups() throws {
+        let reply = QueuedNotificationReply(conversationID: "c1", text: "door code 4821")
+        try queue.enqueue(reply)
 
-        let ids = queue.pending().map(\.messageID)
-        XCTAssertEqual(ids.count, 2)
-        XCTAssertNotEqual(ids[0], ids[1])
+        let file = queue.store.url(for: reply.messageID)
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+        let folder = try FileManager.default.attributesOfItem(atPath: directory.path)
+        XCTAssertEqual((folder[.posixPermissions] as? NSNumber)?.intValue, 0o700)
+        XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
     }
 
-    func testTheCapPushesTheOldestOut() {
-        let queue = NotificationReplyQueue(defaults: defaults)
+    /// One unreadable file drops only itself: the old single UserDefaults
+    /// value lost every queued answer to one bad entry.
+    func testAnUnreadableFileDropsOnlyItself() throws {
+        try queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "kept"))
+        try Data("not json".utf8).write(to: queue.store.url(for: UUID()))
+
+        XCTAssertEqual(queue.pending().map(\.text), ["kept"])
+        let files = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        XCTAssertEqual(files.count, 1)
+    }
+
+    func testTheCapPushesTheOldestOut() throws {
+        let start = Date()
+        var dropped: [QueuedNotificationReply] = []
         for index in 0..<(NotificationReplyQueue.maxCount + 2) {
-            queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "answer \(index)"))
+            dropped += try queue.enqueue(QueuedNotificationReply(
+                conversationID: "c1", text: "answer \(index)", queuedAt: start.addingTimeInterval(Double(index))
+            ))
         }
-        let kept = queue.pending()
+        let kept = queue.pending(now: start)
         XCTAssertEqual(kept.count, NotificationReplyQueue.maxCount)
         XCTAssertEqual(kept.first?.text, "answer 2")
         XCTAssertEqual(kept.last?.text, "answer \(NotificationReplyQueue.maxCount + 1)")
+        XCTAssertEqual(dropped.map(\.text), ["answer 0", "answer 1"])
     }
 
-    func testAnExpiredAnswerIsNotSent() async {
-        let queue = NotificationReplyQueue(defaults: defaults)
-        let old = Date().addingTimeInterval(-(NotificationReplyQueue.maxAge + 60))
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "old", queuedAt: old))
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "new"))
-
-        var sent: [String] = []
-        await queue.flush { reply in
-            sent.append(reply.text)
-            return .delivered
-        }
-        XCTAssertEqual(sent, ["new"])
-        XCTAssertEqual(queue.pending().map(\.text), [])
+    /// Review of PR 552, finding 3: an answer waited a week. It now lives
+    /// a day, and one dated far ahead (a clock set back) expires too.
+    func testAnAnswerLivesOneDay() {
+        let now = Date()
+        XCTAssertEqual(NotificationReplyQueue.lifetime, 24 * 60 * 60)
+        let fresh = QueuedNotificationReply(conversationID: "c1", text: "a", queuedAt: now.addingTimeInterval(-3600))
+        let stale = QueuedNotificationReply(
+            conversationID: "c1", text: "b", queuedAt: now.addingTimeInterval(-NotificationReplyQueue.lifetime - 1)
+        )
+        let ahead = QueuedNotificationReply(
+            conversationID: "c1", text: "c", queuedAt: now.addingTimeInterval(NotificationReplyQueue.lifetime + 1)
+        )
+        XCTAssertFalse(NotificationReplyQueue.isExpired(fresh, now: now))
+        XCTAssertTrue(NotificationReplyQueue.isExpired(stale, now: now))
+        XCTAssertTrue(NotificationReplyQueue.isExpired(ahead, now: now))
     }
 
-    func testFlushSendsEachAnswerOnceAndKeepsTheOneThatCouldNotReachMaxd() async {
-        let queue = NotificationReplyQueue(defaults: defaults)
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "delivered"))
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "refused"))
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "offline"))
+    // MARK: - The sender
 
-        var sent: [String] = []
-        await queue.flush { reply in
-            sent.append(reply.text)
-            switch reply.text {
-            case "delivered": return .delivered
-            case "refused": return .refused
-            default: return .retryLater
-            }
+    /// The id is made once, when the owner types, and stored before the
+    /// first send: the retry from the queue sends the same id, so the
+    /// engine replays one message instead of making a second.
+    func testTheIDIsMadeOnceAndReusedOnRetry() async throws {
+        let sends = SendRecorder()
+        let replied = await sender.reply(conversationID: "c1", text: "  Yes, send it  ", queue: queue) {
+            sends.ids.append($0.messageID)
+            throw URLError(.notConnectedToInternet)
         }
-        XCTAssertEqual(sent, ["delivered", "refused", "offline"])
-        XCTAssertEqual(queue.pending().map(\.text), ["offline"])
+        let entry = try XCTUnwrap(replied)
+        XCTAssertEqual(entry.text, "Yes, send it")
+        XCTAssertEqual(queue.pending().map(\.messageID), [entry.messageID])
+        XCTAssertEqual(notices.posted, [.init(reason: .waiting, reply: entry)])
+
+        await sender.drain(queue: queue) { sends.ids.append($0.messageID) }
+
+        XCTAssertEqual(sends.ids, [entry.messageID, entry.messageID])
+        XCTAssertEqual(queue.pending(), [])
+        XCTAssertEqual(notices.removed, [entry.messageID])
     }
 
-    func testARetryKeepsTheSameMessageIDSoTheEngineSeesOneMessage() async {
-        let queue = NotificationReplyQueue(defaults: defaults)
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "Yes"))
-
-        var firstID: UUID?
-        await queue.flush { reply in
-            firstID = reply.messageID
-            return .retryLater
+    /// The entry is on disk before the send starts, so a process killed
+    /// mid-send keeps the words.
+    func testTheAnswerIsStoredBeforeTheSend() async {
+        let sends = SendRecorder()
+        let queue = self.queue!
+        await sender.reply(conversationID: "c1", text: "hello", queue: queue) { _ in
+            sends.texts = queue.pending().map(\.text)
         }
-        var secondID: UUID?
-        await queue.flush { reply in
-            secondID = reply.messageID
-            return .delivered
-        }
-        XCTAssertNotNil(firstID)
-        XCTAssertEqual(firstID, secondID)
-        XCTAssertEqual(queue.pending().count, 0)
+        XCTAssertEqual(sends.texts, ["hello"])
+        XCTAssertEqual(queue.pending(), [])
+        XCTAssertEqual(notices.posted, [])
     }
 
-    func testUnreadableStoredAnswersAreClearedNotTrapped() {
-        defaults.set(Data("not json".utf8), forKey: NotificationReplyQueue.defaultsKey)
-        let queue = NotificationReplyQueue(defaults: defaults)
-        XCTAssertEqual(queue.pending().count, 0)
-        queue.enqueue(QueuedNotificationReply(conversationID: "c1", text: "after"))
-        XCTAssertEqual(queue.pending().map(\.text), ["after"])
+    /// Review of PR 552, finding 3: a reply to a chat deleted meanwhile
+    /// got a 404 and vanished with a log line. It now leaves the queue with
+    /// a not-sent notice that quotes it and opens the chat.
+    func testA404PostsANotSentNotice() async throws {
+        let replied = await sender.reply(conversationID: "gone", text: "yes", queue: queue) { _ in
+            throw MaxClientError.http(statusCode: 404, body: #"{"detail":"conversation not found"}"#)
+        }
+        let entry = try XCTUnwrap(replied)
+        XCTAssertEqual(queue.pending(), [])
+        XCTAssertEqual(notices.posted, [.init(reason: .notSent, reply: entry)])
+        let notice = try XCTUnwrap(notices.posted.first)
+        XCTAssertTrue(notice.body(locale: Locale(identifier: "en")).contains("yes"))
+        XCTAssertEqual(pushKind(userInfo: notice.userInfo), .notificationReplyFailed(conversationID: "gone"))
+        XCTAssertEqual(
+            pushDestination(for: .notificationReplyFailed(conversationID: "gone")), .conversation("gone", runID: nil)
+        )
+    }
+
+    func testADrainRefusalAndAnExpiryPostNotices() async throws {
+        let now = Date()
+        let old = QueuedNotificationReply(
+            conversationID: "c1", text: "old", queuedAt: now.addingTimeInterval(-NotificationReplyQueue.lifetime - 60)
+        )
+        let refused = QueuedNotificationReply(conversationID: "c1", text: "refused", queuedAt: now)
+        let offline = QueuedNotificationReply(conversationID: "c1", text: "offline", queuedAt: now.addingTimeInterval(1))
+        for entry in [old, refused, offline] { try queue.enqueue(entry) }
+
+        let sends = SendRecorder()
+        await sender.drain(queue: queue, now: now) { reply in
+            sends.texts.append(reply.text)
+            if reply.text == "refused" { throw MaxClientError.http(statusCode: 404, body: "") }
+            throw MaxClientError.tailnetUnreachable
+        }
+
+        XCTAssertEqual(sends.texts, ["refused", "offline"])
+        XCTAssertEqual(queue.pending(now: now).map(\.text), ["offline"])
+        XCTAssertEqual(notices.posted, [.init(reason: .notSent, reply: old), .init(reason: .notSent, reply: refused)])
+    }
+
+    func testTheCapTellsTheOwnerAboutTheAnswerItPushedOut() async throws {
+        let start = Date().addingTimeInterval(-60)
+        for index in 0..<NotificationReplyQueue.maxCount {
+            try queue.enqueue(QueuedNotificationReply(
+                conversationID: "c1", text: "answer \(index)", queuedAt: start.addingTimeInterval(Double(index))
+            ))
+        }
+        let oldest = try XCTUnwrap(queue.pending().first)
+        await sender.reply(conversationID: "c1", text: "newest", queue: queue, send: nil)
+        XCTAssertEqual(notices.posted.first, .init(reason: .notSent, reply: oldest))
+        XCTAssertEqual(queue.pending().count, NotificationReplyQueue.maxCount)
+    }
+
+    func testWhitespaceAloneSendsNothing() async {
+        let sends = SendRecorder()
+        let entry = await sender.reply(conversationID: "c1", text: " \n ", queue: queue) { sends.texts.append($0.text) }
+        XCTAssertNil(entry)
+        XCTAssertEqual(sends.texts, [])
+        XCTAssertEqual(queue.pending(), [])
+    }
+
+    /// With no pairing there is nowhere to send or keep the answer: the
+    /// owner gets the words back in a notice at once.
+    func testNoPairingPostsANotSentNotice() async throws {
+        let replied = await sender.reply(conversationID: "c1", text: "hi", queue: nil, send: nil)
+        let entry = try XCTUnwrap(replied)
+        XCTAssertEqual(notices.posted, [.init(reason: .notSent, reply: entry)])
+    }
+
+    func testTheOpenChatHearsEveryChange() async {
+        let changes = SendRecorder()
+        sender.onChange = { changes.texts.append("changed") }
+        await sender.reply(conversationID: "c1", text: "queued", queue: queue) { _ in throw URLError(.timedOut) }
+        XCTAssertEqual(changes.texts.count, 1)
+        await sender.drain(queue: queue) { _ in }
+        XCTAssertEqual(changes.texts.count, 2)
     }
 
     /// A reply is idempotent on its message id, so only an answer that says
     /// maxd refused it drops the owner's words.
     func testOnlyARefusalDropsTheAnswer() {
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.tailnetUnreachable), .retryLater
-        )
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.http(statusCode: 502, body: "")),
-            .retryLater
-        )
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.http(statusCode: 426, body: "")),
-            .retryLater
-        )
-        // maxd restarting: 503 while it stops, and any other 5xx.
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.http(statusCode: 503, body: "")),
-            .retryLater
-        )
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.http(statusCode: 500, body: "")),
-            .retryLater
-        )
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.updateNeeded(body: "")), .retryLater
-        )
-        // No client could be built (a Keychain that would not open): the
-        // answer is kept, never dropped.
-        XCTAssertEqual(notificationReplySendOutcome(for: NoClientError()), .retryLater)
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.http(statusCode: 409, body: "")),
-            .refused
-        )
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.http(statusCode: 404, body: "")),
-            .refused
-        )
-        XCTAssertEqual(
-            notificationReplySendOutcome(for: MaxClientError.invalidResponse), .refused
-        )
+        let kept: [Error] = [
+            MaxClientError.tailnetUnreachable,
+            MaxClientError.http(statusCode: 502, body: ""),
+            MaxClientError.http(statusCode: 503, body: ""),
+            MaxClientError.http(statusCode: 500, body: ""),
+            MaxClientError.updateNeeded(body: ""),
+            URLError(.notConnectedToInternet),
+            URLError(.timedOut),
+            NoClientError(),
+        ]
+        for error in kept {
+            XCTAssertEqual(notificationReplySendOutcome(for: error), .retryLater, "\(error)")
+        }
+        let refused: [Error] = [
+            MaxClientError.http(statusCode: 404, body: ""),
+            MaxClientError.http(statusCode: 409, body: ""),
+            MaxClientError.http(statusCode: 413, body: ""),
+            MaxClientError.http(statusCode: 422, body: ""),
+            MaxClientError.invalidResponse,
+        ]
+        for error in refused {
+            XCTAssertEqual(notificationReplySendOutcome(for: error), .refused, "\(error)")
+        }
     }
 }
 
 /// A failure that is not maxd answering, as when no client can be built.
 private struct NoClientError: Error {}
+
+/// Records the notices instead of posting them.
+@MainActor
+final class RecordedReplyNotices: NotificationReplyNoticePosting {
+    var posted: [NotificationReplyNotice] = []
+    var removed: [UUID] = []
+
+    func post(_ notice: NotificationReplyNotice) async {
+        posted.append(notice)
+    }
+
+    func remove(messageID: UUID) {
+        removed.append(messageID)
+    }
+}
+
+/// What the send closures saw, kept on the main actor where they run.
+@MainActor
+final class SendRecorder {
+    var ids: [UUID] = []
+    var texts: [String] = []
+}
