@@ -12,7 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.owner_control import controlled_tools
 from maxd.agent.tools.registry import JsonObject, ToolRegistry
 from maxd.browser.driver import BrowserConfig
@@ -21,7 +21,7 @@ from maxd.desktop.input import Step
 from maxd.desktop.service import DesktopService, PreparedControl, ResolvedApp, Snapshot
 from support.gates import FullAutoGate
 
-RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 OWNER = "error [owner_has_control]"
 STALE = "error [view_before_release]"
 PAGE = """<!doctype html><title>Upload</title>
@@ -87,7 +87,7 @@ async def _open_page(browser: BrowserService, tmp_path: Path) -> None:
     page = tmp_path / "upload.html"
     page.write_text(PAGE)
     await browser.session()
-    await browser.view(RUN.run_id).navigate(page.as_uri())
+    await browser.view(RUN.run_id, str).navigate(page.as_uri())
 
 
 def test_upload_is_refused_while_the_owner_holds_the_run(tmp_path: Path) -> None:

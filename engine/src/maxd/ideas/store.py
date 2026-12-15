@@ -278,8 +278,16 @@ class IdeaStore:
                 )
             return idea
 
-    def restore(self, idea: StoredIdea, retired: tuple[IdeaSpec, ...]) -> None:
+    def restore(
+        self, idea: StoredIdea, retired: tuple[IdeaSpec, ...], read_at: int | None = None
+    ) -> None:
         """Put an idea back if a synchronous accept failed before dispatch,
-        removing the retired key ``take`` added for a built-in idea."""
+        removing the retired key ``take`` added for a built-in idea.
+
+        ``read_at`` is the erase generation before ``take``: an erase that ran
+        since then removed ideas.json, so restoring would put erased ideas back
+        (recheck-386-r3)."""
         with self._lock:
+            if ERASE_GENERATION.moved_since(read_at):
+                return
             self._write(restored_state(self._read(), idea, retired))

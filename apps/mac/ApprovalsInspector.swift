@@ -184,6 +184,9 @@ struct ApprovalsInspector: View {
 
     // MARK: - Waiting and history
 
+    /// One waiting approval. When the summary alone does not name the
+    /// whole action, the card's detail rows stand in full before Allow
+    /// (task 319 round 3): a notification's Open lands here.
     private func pendingRow(_ approval: Approval) -> some View {
         let presentation = approvalRowPresentation(for: approval)
         return VStack(alignment: .leading, spacing: 10) {
@@ -211,7 +214,7 @@ struct ApprovalsInspector: View {
             }
             if !approvalOffersAllow(approval) {
                 MaxTheme.text(
-                    localized("Max asks about an action this app does not know yet; update this app to allow it."),
+                    localized("Max asks about an action this app does not know yet; update this app to allow it.", table: "Chat"),
                     style: .caption, color: .textSecondary
                 )
                 .fixedSize(horizontal: false, vertical: true)

@@ -26,13 +26,35 @@ struct EngineRollbackFixture {
     /// the backup is taken while a writer still holds it open (a backup taken after maxd was
     /// killed): its row lives only in the committed, not checkpointed frames of the backup's
     /// `-wal`. The failed engine closes cleanly, so the live set it leaves has no `-wal`.
-    static func failedUpdateFromALiveLog(in test: XCTestCase, at now: Date) throws -> EngineRollbackFixture {
+    /// With `blockedPolicy` the store also holds the engine's `permission_policy` table
+    /// (migrations.py) checkpointed at `inherit`, then tightened to a payment `block` that
+    /// lives only in the `-wal` when the backup is taken (task 394): a restore that drops
+    /// the log silently loosens the policy back to `inherit`.
+    static func failedUpdateFromALiveLog(
+        in test: XCTestCase, at now: Date, blockedPolicy: Bool = false
+    ) throws -> EngineRollbackFixture {
         let layout = try dataDirectory(previousTree: true, in: test)
         let store = EngineDatabaseSchema.store(in: layout.root)
         var writer: OpaquePointer?
         guard sqlite3_open(store.path, &writer) == SQLITE_OK else { throw SQLiteFailure(message: "open \(store.path)") }
-        let sql = "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE notes(text TEXT); "
+        var sql = "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0; CREATE TABLE notes(text TEXT); "
             + "INSERT INTO notes VALUES('before the update'); PRAGMA user_version = 15;"
+        if blockedPolicy {
+            sql += " CREATE TABLE permission_policy ("
+                + "id INTEGER PRIMARY KEY CHECK (id = 1),"
+                + "revision INTEGER NOT NULL CHECK (revision >= 1),"
+                + "\"web_browsing\" TEXT NOT NULL CHECK (\"web_browsing\" IN ('inherit', 'allow', 'ask', 'block')),"
+                + "\"desktop_control\" TEXT NOT NULL CHECK (\"desktop_control\" IN ('inherit', 'allow', 'ask', 'block')),"
+                + "\"memory\" TEXT NOT NULL CHECK (\"memory\" IN ('inherit', 'allow', 'ask', 'block')),"
+                + "\"payment\" TEXT NOT NULL CHECK (\"payment\" IN ('inherit', 'allow', 'ask', 'block')),"
+                + "\"send\" TEXT NOT NULL CHECK (\"send\" IN ('inherit', 'allow', 'ask', 'block')),"
+                + "\"delete\" TEXT NOT NULL CHECK (\"delete\" IN ('inherit', 'allow', 'ask', 'block')),"
+                + "\"system_settings\" TEXT NOT NULL CHECK (\"system_settings\" IN ('inherit', 'allow', 'ask', 'block')));"
+                + " INSERT INTO permission_policy VALUES (1, 1, 'inherit', 'inherit', 'inherit',"
+                + " 'inherit', 'inherit', 'inherit', 'inherit');"
+                + " PRAGMA wal_checkpoint(TRUNCATE);"
+                + " UPDATE permission_policy SET \"payment\" = 'block', revision = 2 WHERE id = 1;"
+        }
         let backup: URL
         do {
             guard sqlite3_exec(writer, sql, nil, nil, nil) == SQLITE_OK else {
@@ -122,6 +144,27 @@ struct EngineRollbackFixture {
             rows.append(String(cString: sqlite3_column_text(statement, 0)))
         }
         return rows
+    }
+
+    /// The `permission_policy` row of a store as text, column by column. Opened read-write,
+    /// so call it only after every byte check on that store: opening checkpoints its `-wal`.
+    static func policyRow(in store: URL) throws -> [String] {
+        var connection: OpaquePointer?
+        defer { sqlite3_close(connection) }
+        guard sqlite3_open_v2(store.path, &connection, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK else {
+            throw SQLiteFailure(message: "open \(store.path)")
+        }
+        var statement: OpaquePointer?
+        defer { sqlite3_finalize(statement) }
+        let sql = "SELECT id, revision, \"web_browsing\", \"desktop_control\", \"memory\", \"payment\","
+            + " \"send\", \"delete\", \"system_settings\" FROM permission_policy WHERE id = 1"
+        guard sqlite3_prepare_v2(connection, sql, -1, &statement, nil) == SQLITE_OK else {
+            throw SQLiteFailure(message: String(cString: sqlite3_errmsg(connection)))
+        }
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw SQLiteFailure(message: "no permission_policy row in \(store.path)")
+        }
+        return (0..<9).map { String(cString: sqlite3_column_text(statement, Int32($0))) }
     }
 
     func liveVersion() throws -> Int? {

@@ -20,6 +20,15 @@ extension IOSRootView {
         }
     }
 
+    /// Whether the update-needed screen is up: the versions differ, and a
+    /// tapped push must not open Approvals over it (task 532).
+    var isUpdateScreenShowing: Bool {
+        if case .unavailable(_, .unavailableUpdateNeeded) = connection {
+            return true
+        }
+        return false
+    }
+
     /// Whether a connect or reconnect is running: the first connect of
     /// this root, or one the reconnect gate let through.
     var isAttemptInFlight: Bool {

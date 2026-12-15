@@ -17,15 +17,33 @@ form of its own, and a URL-encoded token is also redacted after
 ``unquote_plus`` when the decoded token holds the value. A value a
 page encoded in a non-UTF-8 charset (Latin-1 ``%E4`` for ``ä``) is
 not covered: the bytes do not decode to the value under UTF-8.
+
+A value clipped before redaction no longer matches whole, so a cut must
+come after it (task 639): :func:`clip` redacts, then flattens, then cuts.
+Where a cut cannot wait (a page event kept before the run's redaction is
+known), :func:`keep_head` ends it in a private marker no page can write,
+and :func:`redact_text` drops a fixed margin before that marker, sized by
+the secrets alone. A part of a value is never matched against page text:
+which guesses get masked would tell the page the value (recheck of PR
+#565).
 """
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from secrets import token_hex
 from urllib.parse import quote, quote_plus, unquote_plus
 
 #: What a redacted secret reads as in a model-bound string.
 REDACTED = "[redacted]"
+
+#: What a cut text ends (or, for a kept tail, starts) with.
+CLIP_MARK = "…"
+
+#: Ends a text :func:`keep_head` cut before the run's redaction was known.
+#: Random per process, letters and digits only, so a page cannot write it
+#: and no flattening or escaping changes it; :func:`redact_text` replaces it.
+_KEPT_CUT = f"maxcut{token_hex(16)}"
 
 #: Derived forms shorter than this are never redacted: replacing a one-
 #: or two-character string would mangle ordinary text. The full value
@@ -134,20 +152,36 @@ def _redact_url_tokens(text: str, secret: str) -> str:
     return _URL_TOKEN.sub(replace, text)
 
 
-def redact_text(text: str, secrets: Iterable[str]) -> str:
-    """``text`` with every secret (and its forms) replaced by ``REDACTED``.
+def _cut_margin(secrets: tuple[str, ...]) -> int:
+    """How many characters at the end of a kept cut can hold part of a filled value.
 
-    Longest form first, so a spaced form is not half-masked by its own
-    digits. The encoded forms match case-insensitively — percent-hex
-    digits read either way — while the value and its digit forms match
-    exactly. A URL-encoded token is also redacted after ``unquote_plus``
-    when the decoded token holds the value. A text with no secrets
-    comes back unchanged.
+    One less than the longest form any secret can take: its fixed forms, or
+    every UTF-8 byte percent-encoded (what the URL-token check still decodes).
+    It depends only on the secrets, never on the page's text, so what a cut
+    drops tells the model nothing about how much of a guess matched.
     """
+    longest = 0
+    for secret in secrets:
+        sizes = [len(form) for form in secret_forms(secret)]
+        longest = max(longest, *sizes, 3 * len(secret.encode("utf-8")))
+    return max(longest - 1, 0)
+
+
+def _drop_cut_tail(redacted: str, margin: int) -> str:
+    """``redacted`` without the ``margin`` characters before a kept cut.
+
+    A value split by the cut is a raw run at the very end, so the drop stops
+    at the last :data:`REDACTED` (a whole match the model already sees).
+    """
+    anchor = redacted.rfind(REDACTED)
+    raw_from = 0 if anchor < 0 else anchor + len(REDACTED)
+    return redacted[: max(raw_from, len(redacted) - margin)]
+
+
+def _redact_whole(text: str, secrets: tuple[str, ...]) -> str:
+    """``text`` with every whole secret (and its forms) replaced by ``REDACTED``."""
     redacted = text
     for secret in secrets:
-        if not secret:
-            continue
         encoded: set[str] = _encoded_forms(secret)
         for form in secret_forms(secret):
             if form in encoded:
@@ -160,4 +194,48 @@ def redact_text(text: str, secrets: Iterable[str]) -> str:
     return redacted
 
 
-__all__ = ["REDACTED", "redact_text", "secret_forms"]
+def keep_head(text: str, limit: int, cut: bool = False) -> str:
+    """The first ``limit`` characters of ``text``, unredacted, ending in the cut marker when cut.
+
+    For a value kept before the run's redaction is known: :func:`redact_text`
+    turns the marker into :data:`CLIP_MARK` and drops the characters before it
+    that could hold part of a filled value (see :func:`_cut_margin`). ``cut``
+    says ``text`` was already cut where it was read (a page script's own cap).
+    """
+    return text if len(text) <= limit and not cut else text[:limit] + _KEPT_CUT
+
+
+def clip(text: str, limit: int, redact: Callable[[str], str]) -> str:
+    """``text`` redacted, on one line, cut to ``limit`` characters with the mark.
+
+    Redaction comes first, so neither the cut nor collapsing whitespace
+    can split a filled value before it is matched (task 639).
+    """
+    flat = " ".join(redact(text).split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + CLIP_MARK
+
+
+def redact_text(text: str, secrets: Iterable[str]) -> str:
+    """``text`` with every secret (and its forms) replaced by ``REDACTED``.
+
+    Longest form first, so a spaced form is not half-masked by its own
+    digits. The encoded forms match case-insensitively — percent-hex
+    digits read either way — while the value and its digit forms match
+    exactly. A URL-encoded token is also redacted after ``unquote_plus``
+    when the decoded token holds the value. Before a :func:`keep_head`
+    cut, the characters that could hold part of a value are dropped,
+    however much of one they match, and the cut reads as
+    :data:`CLIP_MARK`. Only whole matches are masked: a page's own text
+    next to a ``…`` is never compared with a part of a value (the recheck
+    of PR #565 recovered a card number from which guesses were masked).
+    A text with no secrets and no cut comes back unchanged.
+    """
+    filled = tuple(secret for secret in secrets if secret)
+    pieces = [_redact_whole(piece, filled) for piece in text.split(_KEPT_CUT)]
+    margin = _cut_margin(filled)
+    for index in range(len(pieces) - 1):
+        pieces[index] = _drop_cut_tail(pieces[index], margin)
+    return CLIP_MARK.join(pieces)
+
+
+__all__ = ["CLIP_MARK", "REDACTED", "clip", "keep_head", "redact_text", "secret_forms"]

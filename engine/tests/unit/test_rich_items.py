@@ -11,6 +11,8 @@ from maxd.rich_items import (
     clamp_items_size,
     decode_items,
     encode_items,
+    mail_draft_item,
+    mail_reply_item,
 )
 from maxd.store import ConversationStore
 
@@ -80,3 +82,17 @@ def test_items_round_trip_through_the_store(tmp_path: Path) -> None:
     assert messages[1].items_json == stored
     assert messages[1].items_schema == ITEMS_SCHEMA
     assert decode_items(messages[1].items_json, messages[1].items_schema) == [_entry()]
+
+
+def test_mail_card_fields_escape_invisible_and_bidi_characters() -> None:
+    """review-522-r2, finding 3: ``_bounded`` only collapsed whitespace, so a
+    U+202E in a reply's sender or subject reordered the SwiftUI card."""
+    draft = mail_draft_item(
+        "call_1", "SUBJ\u202eTXET", ["boss@corp\u202em.com"], "Body\u200b", "d@x"
+    )
+    assert draft.subject == "SUBJ\\u202eTXET"
+    assert draft.to == ["boss@corp\\u202em.com"]
+    assert "\\u200b" in draft.preview
+    reply = mail_reply_item("call_2", "Eve <eve\u200bx.co>", "Re: \u202eLunch", "r@y")
+    assert reply.sender == "Eve <eve\\u200bx.co>"
+    assert reply.subject == "Re: \\u202eLunch"

@@ -34,6 +34,7 @@ import pytest
 
 from maxd.json_types import JsonObject, JsonValue
 from support import api_compat_baseline as _b
+from support import api_compat_exceptions as _x
 from support import api_compat_guarded as _g
 from support.api_compat import api_version_of, classify, classify_live
 from support.api_compat_gate import failures as _failures
@@ -97,11 +98,11 @@ def test_head_against_the_stable_baseline() -> None:
     guards = _b.guards(tag, baseline, head)
     # HEAD's own list: the new app's optional fields (task 530,
     # support.api_compat_sent).
-    failures = _failures(
-        classify(baseline, head, open_fields, _b.new_app_optional_fields(), guards=guards),
-        baseline_api,
-        api_version_of(head),
-    )
+    # Breaking differences the lead accepted against this tag (task 561).
+    excepted = _x.load(_b.REPO)
+    differences = classify(baseline, head, open_fields, _b.new_app_optional_fields(), guards=guards)
+    seen = list(differences)
+    failures = _failures(_x.excuse(differences, tag, excepted), baseline_api, api_version_of(head))
     failures += [
         f"guarded-routes.json lists {route}, which HEAD does not serve"
         for route in _g.unknown_routes(guards.entries, head)
@@ -117,11 +118,12 @@ def test_head_against_the_stable_baseline() -> None:
         # same bump: HEAD's live schema carries the same API stamp
         # as openapi.json (the drift test pins both to API_VERSION).
         live_head = _head_schema(_b.LIVE_SCHEMA_PATH)
+        live = classify_live(live_baseline, live_head, open_fields)
+        seen += live
         failures += _failures(
-            classify_live(live_baseline, live_head, open_fields),
-            baseline_api,
-            api_version_of(live_head),
+            _x.excuse(live, tag, excepted), baseline_api, api_version_of(live_head)
         )
+    failures += _x.stale(seen, tag, excepted)
     # The chosen tag is named in the pytest header on every run
     # (tests/conftest.py), not only in the failure message below.
     assert not failures, (
@@ -463,3 +465,17 @@ def test_a_baseline_file_nested_too_deep_fails_as_not_json(
     with pytest.raises(AssertionError, match="is not JSON") as raised:
         _ = _b.baseline(tag)
     assert isinstance(raised.value.__cause__, RecursionError)
+
+
+def test_reply_to_addition_remains_breaking_without_advertised_capability() -> None:
+    """Task 641: the message bodies refuse unknown fields, so an app may send
+    ``reply_to`` only when the version answer advertises it."""
+    planted, baseline_api, _ = _planted()
+    parsed: JsonValue = json.loads((_b.REPO / "engine" / "openapi.json").read_text())
+    head = _obj(parsed)
+    _ = _properties(_component(head, "VersionOut")).pop("reply_to")
+    failures = _gate_failures(planted, baseline_api, head, frozenset())
+    for method in ("POST", "PUT"):
+        assert any(
+            method + " /v1/conversations" in issue and "reply_to" in issue for issue in failures
+        )

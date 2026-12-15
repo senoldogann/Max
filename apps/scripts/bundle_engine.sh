@@ -65,7 +65,12 @@ done
 
 /usr/bin/lipo -create "${slices[@]}" -output "$helpers/uv"
 if [[ "${CODE_SIGNING_ALLOWED:-NO}" == YES && -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]]; then
-    /usr/bin/codesign --force --options runtime --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$helpers/uv"
+    sign_flags=(--force --options runtime)
+    # Developer ID distribution needs a secure timestamp; local builds do not.
+    case "${EXPANDED_CODE_SIGN_IDENTITY_NAME:-${CODE_SIGN_IDENTITY:-}}" in
+        "Developer ID Application"*) sign_flags+=(--timestamp) ;;
+    esac
+    /usr/bin/codesign "${sign_flags[@]}" --sign "$EXPANDED_CODE_SIGN_IDENTITY" "$helpers/uv"
 fi
 
 source="$resources/engine"
