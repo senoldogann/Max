@@ -35,9 +35,13 @@ public struct LiveMiniPlayer: View {
     @AppStorage("liveMiniOriginX") private var storedOriginX = -1.0
     @AppStorage("liveMiniOriginY") private var storedOriginY = -1.0
     @State private var dragTranslation: CGSize = .zero
-    /// The stream this player currently owns, so a run switching from the
-    /// browser to the Mac hands the old stream back instead of holding both.
-    @State private var ownedKind: LiveWatchKind?
+    /// The one stream this player owns: registered once, handed back once,
+    /// and a run switching from the browser to the Mac hands the old
+    /// stream back instead of holding both.
+    @State private var lease = LiveMiniStreamLease()
+    /// The register and unregister calls in order, so a stop's socket close
+    /// never lands on the stream started after it.
+    @State private var streamWork: Task<Void, Never>?
     @State private var showsMaximize = false
     /// The pill's measured size, for clamping; the design's 44 pt tall.
     @State private var pillSize = CGSize(width: 104, height: LiveMiniPlayerMetrics.pillHeight)
@@ -109,17 +113,19 @@ public struct LiveMiniPlayer: View {
         // The player owns its stream while it floats: the card it stands
         // in for may be unloaded from the lazy stack, and the refcounted
         // models keep the picture alive for whoever still shows it.
-        .task(id: kind) { await startStream() }
-        .onDisappear { stopStream() }
+        // Registered only once the kind's model exists, so a later
+        // unregister never releases an owner this player did not add.
+        .task(id: streamKey) {
+            if hasModel(for: kind) { perform(lease.want(kind)) }
+        }
+        .onDisappear { perform(lease.release()) }
         // Backgrounding hands the stream back, so capture ends on the Mac
         // while the app is away; coming back owns it again from a fresh
-        // key frame, the way the desktop view itself does.
+        // key frame. An inactive-to-active change (Control Center, a
+        // banner) keeps the one registration instead of adding another.
         .onChange(of: scenePhase) { _, phase in
-            switch phase {
-            case .background: stopStream()
-            case .active: Task { await startStream() }
-            default: break
-            }
+            guard hasModel(for: kind) else { return }
+            perform(lease.scenePhaseChanged(to: phase, kind: kind))
         }
     }
 
@@ -323,27 +329,36 @@ public struct LiveMiniPlayer: View {
             }
     }
 
-    private func startStream() async {
-        if let ownedKind, ownedKind != kind {
-            await stopStream(ownedKind)
-        }
-        ownedKind = kind
+    /// The picture and whether its model exists yet: the stream task runs
+    /// again when either changes.
+    private var streamKey: String {
+        "\(kind.rawValue)-\(hasModel(for: kind))"
+    }
+
+    private func hasModel(for kind: LiveWatchKind) -> Bool {
         switch kind {
-        case .browser: await browser?.start()
-        case .desktop: await desktop?.start()
+        case .browser: return browser != nil
+        case .desktop: return desktop != nil
         }
     }
 
-    private func stopStream() {
-        guard let ownedKind else { return }
-        self.ownedKind = nil
-        Task { await stopStream(ownedKind) }
-    }
-
-    private func stopStream(_ kind: LiveWatchKind) async {
-        switch kind {
-        case .browser: await browser?.stop()
-        case .desktop: await desktop?.stop()
+    /// Runs the lease's steps on the shared models, after any still in
+    /// flight, so registers and unregisters reach them in order.
+    private func perform(_ steps: [LiveMiniStreamLease.Step]) {
+        guard !steps.isEmpty else { return }
+        let previous = streamWork
+        let browser = browser
+        let desktop = desktop
+        streamWork = Task {
+            await previous?.value
+            for step in steps {
+                switch step {
+                case .register(.browser): await browser?.start()
+                case .register(.desktop): await desktop?.start()
+                case .unregister(.browser): await browser?.stop()
+                case .unregister(.desktop): await desktop?.stop()
+                }
+            }
         }
     }
 }
