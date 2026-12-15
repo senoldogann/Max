@@ -49,6 +49,10 @@ public struct EngineInstallMarker: Codable, Equatable, Sendable {
         self.databaseRestored = databaseRestored
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case build, databaseVersion, databaseWasAbsent, databaseBackup, rollingBack, databaseReplaced, databaseRestored
+    }
+
     /// A marker written before the rollback fields existed still decodes.
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
