@@ -13,9 +13,9 @@ from maxd.schedules.due import TOO_LATE_CODE, TOO_LATE_MESSAGE, DueSlot
 from maxd.schedules.models import ApprovalMode, ScheduleOut
 from maxd.store.conversation_text import search_keys
 from maxd.store.db import connect
-from maxd.store.goals import schedule_from_row
 from maxd.store.runs import Run
 from maxd.store.schedule_home import resolve_home
+from maxd.store.schedule_insert import schedule_from_row
 
 
 @dataclass(frozen=True, slots=True)

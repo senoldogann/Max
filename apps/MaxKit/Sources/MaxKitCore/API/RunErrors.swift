@@ -18,13 +18,14 @@ public struct RunErrorCode: RawRepresentable, Codable, Hashable, Sendable {
     public static let interrupted = Self(rawValue: "interrupted")
     public static let timedOut = Self(rawValue: "timed_out")
     public static let tooLate = Self(rawValue: "too_late")
+    public static let noProgress = Self(rawValue: "no_progress")
 
     /// Whether the engine sent a code this build does not know yet.
     /// The raw value is kept either way, so the error stays legible.
     public var isUnknown: Bool {
         switch self {
         case .auth, .entitlement, .quota, .reset, .transient, .malformed,
-            .unavailable, .interrupted, .timedOut, .tooLate:
+            .unavailable, .interrupted, .timedOut, .tooLate, .noProgress:
             return false
         default:
             return true
