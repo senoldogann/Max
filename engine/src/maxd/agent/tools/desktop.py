@@ -133,7 +133,9 @@ class DesktopTools:
             )
 
         async def read(bundle: str) -> str:
-            return await self._desktop.search(bundle, run.run_id, request.query)
+            return await self._desktop.search(
+                bundle, run.run_id, request.query, run.activity.redact
+            )
 
         return await self._gated_read(run, "desktop_search", request.app, read)
 

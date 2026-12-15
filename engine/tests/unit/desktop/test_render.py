@@ -189,13 +189,13 @@ def test_prefers_delta_only_for_a_big_view_with_a_small_change() -> None:
 
 def test_search_matches_every_word_and_names_the_ancestor() -> None:
     view: DesktopView = view_of(mail_window(10), LIMITS)
-    hits, total = search(view, "subject message 7", 60)
+    hits, total = search(view, "subject message 7", 60, str)
     assert total == 1
     assert "Subject of message number 7" in hits[0]
-    hits, total = search(view, "compose", 60)
+    hits, total = search(view, "compose", 60, str)
     assert total == 1
     assert "(in toolbar" in hits[0] or "Compose" in hits[0]
-    _hits, total = search(view, "no such words anywhere", 60)
+    _hits, total = search(view, "no such words anywhere", 60, str)
     assert total == 0
 
 
@@ -225,9 +225,9 @@ def test_search_never_matches_or_prints_a_secure_value() -> None:
             replace(node, value="hunter2") if node.secure() else node for node in view.nodes
         ),
     )
-    _hits, total = search(carried, "hunter2", 60)
+    _hits, total = search(carried, "hunter2", 60, str)
     assert total == 0
-    hits, total = search(carried, "password", 60)
+    hits, total = search(carried, "password", 60, str)
     assert total == 1
     assert 'securefield "Password"' in hits[0]
     assert "hunter2" not in hits[0]
