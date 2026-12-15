@@ -16,6 +16,8 @@ struct MaxMenuBar: View {
     /// Opens the shared report window; a sheet inside this panel would
     /// lose clicks, so the report gets its own window.
     let reportCenter: MacReportCenter
+    /// Opens the main window on the inspector's Approvals segment.
+    let onOpenApprovals: () -> Void
     @Binding var showInspector: Bool
     /// Bumped for "Show live view"; the main window owns its segment.
     @Binding var liveViewRequestCount: Int
@@ -35,6 +37,12 @@ struct MaxMenuBar: View {
             EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
             Divider()
             VStack(alignment: .leading, spacing: 2) {
+                if session.needsYou > 0 {
+                    Button(action: onOpenApprovals) {
+                        menuRowLabel(approvalsTitle, icon: .shieldCheck)
+                    }
+                    .accessibilityIdentifier("menu-bar-approvals")
+                }
                 Button {
                     openMainWindow()
                 } label: {
@@ -60,10 +68,21 @@ struct MaxMenuBar: View {
             if let resultText = session.resultText {
                 MaxTheme.verbatim(resultText, style: .caption)
                     .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("menu-bar-result")
             }
         }
         .padding(12)
         .frame(width: 280, alignment: .leading)
+        .background(
+            MaxTheme.ColorToken.surface.color,
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(MaxTheme.ColorToken.separator.color, lineWidth: 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("menu-bar-panel")
         .task { await refreshBackgroundState() }
         // A new opening starts with no stop line: a stop that finished after
         // the last close must not greet the owner here.
@@ -75,7 +94,7 @@ struct MaxMenuBar: View {
     @ViewBuilder
     private var stopControl: some View {
         if isConfirmingStop {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 MaxTheme.verbatim(
                     stopEverythingQuestion(count: session.runs.count),
                     style: .caption, color: .textPrimary
@@ -84,27 +103,36 @@ struct MaxMenuBar: View {
                     Button("Cancel") {
                         isConfirmingStop = false
                     }
+                    .buttonStyle(MacSecondaryButtonStyle())
                     .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier("menu-bar-stop-cancel")
                     Button("Stop", role: .destructive) {
                         isConfirmingStop = false
                         Task { await session.stopEverything() }
                     }
                     // `role: .destructive` does not tint a bordered button on the Mac.
                     .tint(destructiveButtonTint.color)
-                    .keyboardShortcut(.defaultAction)
+                    .accessibilityIdentifier("menu-bar-stop-confirm")
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
         } else {
-            Button("Stop everything", role: .destructive) {
+            Button {
                 isConfirmingStop = true
+            } label: {
+                menuRowLabel("Stop everything", icon: .alert)
             }
-            // `role: .destructive` does not tint a bordered button on the Mac.
-            .tint(destructiveButtonTint.color)
+            .buttonStyle(MenuRowButtonStyle(isDestructive: true))
             .disabled(session.runs.isEmpty || session.isStopping)
             .help("Stops every task in flight, after one confirmation")
+            .accessibilityIdentifier("menu-bar-stop")
         }
+    }
+
+    /// The pending-approvals row: opens the inspector on its Approvals segment.
+    private var approvalsTitle: String {
+        String(localized: "Max, \(session.needsYou) approvals waiting")
     }
 
     /// The status in words, with only the glyph in the status color.
@@ -147,7 +175,7 @@ struct MaxMenuBar: View {
         Label {
             Text(title)
         } icon: {
-            icon.view(size: 16)
+            icon.view(size: 24)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -168,22 +196,30 @@ struct MaxMenuBar: View {
     }
 }
 
-/// A menu-like row in the menu bar panel: no bezel, a quiet fill under the
-/// pointer, a 24 pt minimum height.
+/// A menu-like row in the menu bar panel: no bezel, a 24 pt icon, a quiet
+/// fill under the pointer, and a 32 pt minimum height.
 struct MenuRowButtonStyle: ButtonStyle {
+    var isDestructive = false
+
     func makeBody(configuration: Configuration) -> some View {
-        MenuRow(configuration: configuration)
+        MenuRow(configuration: configuration, isDestructive: isDestructive)
     }
 
     private struct MenuRow: View {
         let configuration: ButtonStyleConfiguration
+        let isDestructive: Bool
         @State private var isHovered = false
 
         var body: some View {
             configuration.label
-                .foregroundStyle(MaxTheme.ColorToken.textPrimary.color)
+                .foregroundStyle(
+                    (isDestructive
+                        ? MaxTheme.ColorToken.destructiveText
+                        : MaxTheme.ColorToken.textPrimary
+                    ).color
+                )
                 .padding(.horizontal, 8)
-                .frame(minHeight: 24)
+                .frame(minHeight: 32)
                 .background(
                     MaxTheme.ColorToken.surfaceMuted.color
                         .opacity(isHovered || configuration.isPressed ? 1 : 0),

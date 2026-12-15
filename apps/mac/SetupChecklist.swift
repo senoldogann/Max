@@ -24,6 +24,7 @@ struct SetupChecklist: View {
     var body: some View {
         Section {
             EngineInstallStatusView(session: engineInstall) { engineInstall.retry(agent: agent) }
+                .accessibilityIdentifier("setup-install-row")
             agentRow
             loginItemRow
         } header: {
@@ -77,6 +78,7 @@ struct SetupChecklist: View {
                 .accessibilityLabel("Open System Settings for sleep")
             }
         }
+        .accessibilityIdentifier("setup-sleep-row")
     }
 
     // MARK: - Background agent
@@ -101,6 +103,7 @@ struct SetupChecklist: View {
             Spacer(minLength: 12)
             agentControl
         }
+        .accessibilityIdentifier("setup-agent-row")
     }
 
     @ViewBuilder
@@ -156,6 +159,7 @@ struct SetupChecklist: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("setup-login-item-row")
     }
 
     /// Turning the switch on registers Max at login; turning it off
@@ -235,6 +239,7 @@ struct SetupChecklist: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("setup-step-\(step.id)")
     }
 
     /// A row's title, with "Optional" after it when Done does not wait for it.
@@ -274,6 +279,7 @@ struct SetupChecklist: View {
                     .accessibilityLabel("Downloading the dictation model")
             }
         }
+        .accessibilityIdentifier("setup-dictation-row")
     }
 }
 

@@ -21,7 +21,7 @@ struct OwnerNotesSection: View {
                     asksAddressForm: asksAddressForm, onSubmit: save
                 )
                 if let issue = session.issue {
-                    MaxTheme.verbatim(issue, style: .caption, color: .destructive)
+                    MaxTheme.verbatim(issue, style: .caption)
                 }
                 HStack {
                     Spacer()
