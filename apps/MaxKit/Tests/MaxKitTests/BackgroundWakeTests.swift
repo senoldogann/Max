@@ -74,25 +74,29 @@ final class BackgroundWakeTests: XCTestCase {
             pendingApprovalIDs: { [] })
         let wake = BackgroundWake(event: .runEnded, conversationID: "c2",
             approvalID: nil, requestID: nil, runID: "r1")
-        XCTAssertEqual(await runBackgroundRefresh(
-            wake: wake, calls: calls, scope: "pairing-a", cacheStore: store), .newData)
+        let first = await runBackgroundRefresh(
+            wake: wake, calls: calls, scope: "pairing-a", cacheStore: store)
+        XCTAssertEqual(first, .newData)
         XCTAssertEqual(try store.load()?.conversationID, "c1")
-        XCTAssertEqual(await runBackgroundRefresh(
-            wake: wake, calls: calls, scope: "pairing-a", cacheStore: store), .noData)
+        let repeated = await runBackgroundRefresh(
+            wake: wake, calls: calls, scope: "pairing-a", cacheStore: store)
+        XCTAssertEqual(repeated, .noData)
         let unreachable = BackgroundRefreshCalls(
             conversations: { throw URLError(.cannotConnectToHost) },
             messages: { _ in [] }, pendingApprovalIDs: { [] })
-        XCTAssertEqual(await runBackgroundRefresh(
-            wake: nil, calls: unreachable, scope: "pairing-a", cacheStore: store), .failed)
+        let failed = await runBackgroundRefresh(
+            wake: nil, calls: unreachable, scope: "pairing-a", cacheStore: store)
+        XCTAssertEqual(failed, .failed)
         XCTAssertEqual(try store.load()?.conversationID, "c1")
         let approval = BackgroundRefreshCalls(
             conversations: { [] }, messages: { _ in [] },
             pendingApprovalIDs: { ["a1"] })
         let approvalWake = BackgroundWake(event: .approval, conversationID: nil,
             approvalID: "a1", requestID: nil, runID: nil)
-        XCTAssertEqual(await runBackgroundRefresh(
+        let approved = await runBackgroundRefresh(
             wake: approvalWake, calls: approval, scope: "pairing-a",
-            cacheStore: store), .newData)
+            cacheStore: store)
+        XCTAssertEqual(approved, .newData)
     }
 
     private static func message(_ id: String, conversationID: String) -> MessageOut {
