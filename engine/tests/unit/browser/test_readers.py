@@ -21,7 +21,7 @@ def _fenced(text: str) -> bool:
 
 
 def test_an_empty_console_says_so_inside_the_fence() -> None:
-    text = render_console(_URL, [], None, 10, _NONCE)
+    text = render_console(_URL, [], None, 10, _NONCE, lambda text: text)
     assert _fenced(text)
     assert "no console messages" in text
     assert _URL in text
@@ -32,7 +32,7 @@ def test_console_lines_are_fenced_newest_first() -> None:
         ConsoleEntry("log", "one", _URL, 1, False),
         ConsoleEntry("error", "two", _URL, 2, False),
     ]
-    text = render_console(_URL, entries, None, 10, _NONCE)
+    text = render_console(_URL, entries, None, 10, _NONCE, lambda text: text)
     assert _fenced(text)
     assert "# console: 2 line(s), newest first" in text
     assert text.index("two") < text.index("one")

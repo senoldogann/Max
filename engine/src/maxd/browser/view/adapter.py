@@ -286,9 +286,8 @@ class BrowserView(UploadsView, NavigationView):
             url = await self.current_url()
         except BrowserDriverError as error:
             return error_line(error.code, str(error))
-        return render_console(
-            url, self._session.console(self._run_id), level, limit, secrets.token_hex(8)
-        )
+        entries = self._session.console(self._run_id)
+        return render_console(url, entries, level, limit, secrets.token_hex(8), self._redact)
 
     async def network(self, needle: str, limit: int) -> str:
         """The XHR and fetch calls the run's tab made, newest first, ``needle`` at most."""
@@ -399,7 +398,9 @@ class BrowserView(UploadsView, NavigationView):
     ) -> str:
         """The notices, then the view, unless the page is withheld."""
         nonce = secrets.token_hex(8)
-        notes = render_notices(snapshot.url, self._session.notices(self._run_id), nonce)
+        notes = render_notices(
+            snapshot.url, self._session.notices(self._run_id), nonce, self._redact
+        )
         if refused := withheld(snapshot, gate_saw_local, self._session.engine_ports):
             self._forget()
             return notes + refused + "\n" + fence_untrusted(snapshot.url, "# not read", nonce)
@@ -410,4 +411,5 @@ class BrowserView(UploadsView, NavigationView):
         return notes + rendered.text
 
     def _notes(self, url: str) -> str:
-        return render_notices(url, self._session.notices(self._run_id), secrets.token_hex(8))
+        notices = self._session.notices(self._run_id)
+        return render_notices(url, notices, secrets.token_hex(8), self._redact)

@@ -24,7 +24,7 @@ from maxd.browser.driver.files import RunFiles
 from maxd.browser.driver.identity import plan_identity
 from maxd.browser.driver.launch import launch_context
 from maxd.browser.driver.link_reach import with_link_reach
-from maxd.browser.driver.page_events import PageEvents
+from maxd.browser.driver.page_events import Notice, PageEvents
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import ApprovedRead, guard_read, read_snapshot
 from maxd.browser.driver.run_tabs import RunTabs
@@ -118,7 +118,7 @@ class ChromeSession(RunTabs):
         """The runs' downloads, file choosers and screenshot files."""
         return self._files
 
-    def notices(self, run_id: str) -> tuple[str, ...]:
+    def notices(self, run_id: str) -> tuple[Notice, ...]:
         """What the run's tabs did on their own since its last view (dialogs, new tabs)."""
         return self._events.take(run_id)
 

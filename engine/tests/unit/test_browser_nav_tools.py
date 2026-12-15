@@ -195,6 +195,10 @@ def test_bad_arguments_are_refused_before_the_gate(tool: str, arguments: dict[st
     asyncio.run(run())
 
 
+def _same(text: str) -> str:
+    return text
+
+
 def test_a_tab_on_the_owners_network_shows_no_title() -> None:
     tabs = (
         RunTab(1, "https://news.example/", "News", "93.184.216.34", False),
@@ -202,13 +206,13 @@ def test_a_tab_on_the_owners_network_shows_no_title() -> None:
         RunTab(3, "http://192.168.1.1/", "Printer", None, False),
         RunTab(4, "about:blank", "", None, False),
     )
-    text = render_tabs(tabs, _URL, "n0nce")
+    text = render_tabs(tabs, _URL, "n0nce", _same)
     assert "- tab 1: News -> https://news.example/" in text
     assert "- tab 2 (current): (title not read: local network) -> https://router.example/" in text
     assert "- tab 4: (no title) -> about:blank" in text
     assert "Router admin" not in text and "Printer" not in text
     assert text.startswith('<web_content nonce="n0nce"')
-    assert render_tabs((), _URL, "n0nce").startswith("This run has no tab yet")
+    assert render_tabs((), _URL, "n0nce", _same).startswith("This run has no tab yet")
 
 
 def test_the_tools_are_wired_into_owner_control_steps_and_cards() -> None:
@@ -247,7 +251,7 @@ def test_a_web_tab_whose_server_is_unknown_shows_no_title() -> None:
     """review-523-r1 HIGH: a tab a page opened commits its first document before Max
     listens, so its server is unknown; it was listed with its title as if public."""
     text = render_tabs(
-        (RunTab(1, "https://router.example/", "Router admin", None, False),), _URL, "n0nce"
+        (RunTab(1, "https://router.example/", "Router admin", None, False),), _URL, "n0nce", _same
     )
     assert "- tab 1: (title not read: local network) -> https://router.example/" in text
     assert "Router admin" not in text

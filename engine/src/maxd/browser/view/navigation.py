@@ -22,8 +22,10 @@ from maxd.browser.view.errors import error_line
 from maxd.browser.view.notices import withheld
 from maxd.browser.view.render import PreviousView, redacted_snapshot, render_links
 from maxd.local_network import is_engine_url, is_local_url, served_locally
+from maxd.vault.redaction import clip
 
 _URL_CHARS = 300
+_TITLE_CHARS = 200
 
 
 @dataclass(frozen=True, slots=True)
@@ -40,14 +42,21 @@ def _tab_is_local(tab: RunTab) -> bool:
     return served_locally(tab.url, tab.served_from)
 
 
-def render_tabs(tabs: Sequence[RunTab], url: str, nonce: str) -> str:
-    """The run's tabs, one line each, fenced as page text: addresses and titles come from pages."""
+def render_tabs(tabs: Sequence[RunTab], url: str, nonce: str, redact: Callable[[str], str]) -> str:
+    """The run's tabs, one line each, fenced as page text: addresses and titles come from pages.
+
+    ``redact`` (the run's filled values) runs on each address and title before
+    it is flattened or cut: a GET login form leaves its password in the URL (task 639).
+    """
     if not tabs:
         return "This run has no tab yet; browser_navigate opens one."
     lines = [f"# {len(tabs)} tabs of this run; switch or close one by its number"]
     for tab in tabs:
-        title = "(title not read: local network)" if _tab_is_local(tab) else tab.title
-        address = tab.url if len(tab.url) <= _URL_CHARS else f"{tab.url[: _URL_CHARS - 1]}…"
+        local = _tab_is_local(tab)
+        title = (
+            "(title not read: local network)" if local else clip(tab.title, _TITLE_CHARS, redact)
+        )
+        address = clip(tab.url, _URL_CHARS, redact)
         mark = " (current)" if tab.current else ""
         lines.append(f"- tab {tab.number}{mark}: {title or '(no title)'} -> {address}")
     return fence_untrusted(url, "\n".join(lines), nonce)
@@ -167,7 +176,7 @@ class NavigationView:
     async def tab_list(self, approved: ApprovedRead) -> str:
         """The run's own tabs, fenced; titles of tabs on the owner's network are not read."""
         tabs = await self._session.tabs(self._run_id)
-        return render_tabs(tabs, approved.url, secrets.token_hex(8))
+        return render_tabs(tabs, approved.url, secrets.token_hex(8), self._redact)
 
     async def tab_address(self, number: int) -> tuple[str, str | None] | None:
         """One of the run's tabs' address and server; ``None`` when there is no such tab."""

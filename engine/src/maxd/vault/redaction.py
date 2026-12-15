@@ -17,15 +17,25 @@ form of its own, and a URL-encoded token is also redacted after
 ``unquote_plus`` when the decoded token holds the value. A value a
 page encoded in a non-UTF-8 charset (Latin-1 ``%E4`` for ``ä``) is
 not covered: the bytes do not decode to the value under UTF-8.
+
+A value clipped before redaction no longer matches whole, so a cut must
+come after it (task 639): :func:`clip` redacts, then flattens, then cuts.
+Where a cut cannot wait (a page event kept before the run's redaction is
+known), it ends in :data:`CLIP_MARK`, and :func:`redact_text` also masks
+a fragment of at least four characters next to that mark when it is the
+start (before the mark) or the end (after it) of a filled value.
 """
 
 import json
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from urllib.parse import quote, quote_plus, unquote_plus
 
 #: What a redacted secret reads as in a model-bound string.
 REDACTED = "[redacted]"
+
+#: What a cut text ends (or, for a kept tail, starts) with.
+CLIP_MARK = "…"
 
 #: Derived forms shorter than this are never redacted: replacing a one-
 #: or two-character string would mangle ordinary text. The full value
@@ -134,6 +144,62 @@ def _redact_url_tokens(text: str, secret: str) -> str:
     return _URL_TOKEN.sub(replace, text)
 
 
+def _fold(text: str, form: str, encoded: set[str]) -> str:
+    return text.casefold() if form in encoded else text
+
+
+def _cut_fragment(piece: str, secret: str, before_mark: bool) -> int:
+    """How many characters at the edge of ``piece`` are a cut-off part of ``secret``.
+
+    Before a mark that is the longest start of a form ``piece`` ends with;
+    after a mark, the longest end of a form ``piece`` starts with. ``0``
+    when none of at least :data:`_MIN_FORM_LENGTH` characters is there.
+    """
+    encoded: set[str] = _encoded_forms(secret)
+    longest = 0
+    for form in secret_forms(secret):
+        for size in range(min(len(form) - 1, len(piece)), max(longest, _MIN_FORM_LENGTH - 1), -1):
+            part = form[:size] if before_mark else form[-size:]
+            edge = piece[-size:] if before_mark else piece[:size]
+            if _fold(edge, form, encoded) == _fold(part, form, encoded):
+                longest = size
+                break
+    return longest
+
+
+def _redact_cut_fragments(text: str, secret: str) -> str:
+    """``text`` with the part of ``secret`` left next to a :data:`CLIP_MARK` redacted."""
+    if CLIP_MARK not in text:
+        return text
+    pieces = text.split(CLIP_MARK)
+    for index, piece in enumerate(pieces):
+        if index < len(pieces) - 1 and (size := _cut_fragment(piece, secret, True)):
+            piece = piece[:-size] + REDACTED
+        if index > 0 and (size := _cut_fragment(piece, secret, False)):
+            piece = REDACTED + piece[size:]
+        pieces[index] = piece
+    return CLIP_MARK.join(pieces)
+
+
+def keep_head(text: str, limit: int) -> str:
+    """The first ``limit`` characters of ``text``, unredacted, ending in the mark when cut.
+
+    For a value kept before the run's redaction is known: the mark lets
+    :func:`redact_text` mask a secret the cut split.
+    """
+    return text if len(text) <= limit else text[: limit - 1] + CLIP_MARK
+
+
+def clip(text: str, limit: int, redact: Callable[[str], str]) -> str:
+    """``text`` redacted, on one line, cut to ``limit`` characters with the mark.
+
+    Redaction comes first, so neither the cut nor collapsing whitespace
+    can split a filled value before it is matched (task 639).
+    """
+    flat = " ".join(redact(text).split())
+    return flat if len(flat) <= limit else flat[: limit - 1] + CLIP_MARK
+
+
 def redact_text(text: str, secrets: Iterable[str]) -> str:
     """``text`` with every secret (and its forms) replaced by ``REDACTED``.
 
@@ -141,8 +207,9 @@ def redact_text(text: str, secrets: Iterable[str]) -> str:
     digits. The encoded forms match case-insensitively — percent-hex
     digits read either way — while the value and its digit forms match
     exactly. A URL-encoded token is also redacted after ``unquote_plus``
-    when the decoded token holds the value. A text with no secrets
-    comes back unchanged.
+    when the decoded token holds the value, and a cut-off part of a
+    value next to :data:`CLIP_MARK` is masked too. A text with no
+    secrets comes back unchanged.
     """
     redacted = text
     for secret in secrets:
@@ -157,7 +224,8 @@ def redact_text(text: str, secrets: Iterable[str]) -> str:
             else:
                 redacted = redacted.replace(form, REDACTED)
         redacted = _redact_url_tokens(redacted, secret)
+        redacted = _redact_cut_fragments(redacted, secret)
     return redacted
 
 
-__all__ = ["REDACTED", "redact_text", "secret_forms"]
+__all__ = ["CLIP_MARK", "REDACTED", "clip", "keep_head", "redact_text", "secret_forms"]

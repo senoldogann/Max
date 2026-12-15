@@ -288,7 +288,7 @@ def test_same_name_downloads_each_enforce_cap(tmp_path: Path) -> None:
         page.fire("download", _Download(source))
         await session.files.finish(_ID, 1)
         assert (session.files.downloads_dir(_ID) / "file.txt").read_bytes() == b"small"
-        assert "Max saved it" in session.notices(_ID)[0]
+        assert "Max saved it" in str(session.notices(_ID)[0])
 
     asyncio.run(run())
 

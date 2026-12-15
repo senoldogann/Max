@@ -7,7 +7,7 @@ bodies are built here, apart from the driver, so they are unit-tested without
 Chromium.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 
 from maxd.browser.snapshot import fence_untrusted
 from maxd.browser.watch.console import ConsoleEntry, console_lines
@@ -17,10 +17,17 @@ from maxd.json_types import JsonValue
 
 
 def render_console(
-    url: str, entries: Iterable[ConsoleEntry], level: str | None, limit: int, nonce: str
+    url: str,
+    entries: Iterable[ConsoleEntry],
+    level: str | None,
+    limit: int,
+    nonce: str,
+    redact: Callable[[str], str],
 ) -> str:
-    """The tab's console lines of ``level`` (all when none), newest first, fenced."""
-    lines: list[str] = console_lines(entries, level, limit)
+    """The tab's console lines of ``level`` (all when none), newest first, fenced.
+
+    ``redact`` runs on each line's text before it is cut (task 639)."""
+    lines: list[str] = console_lines(entries, level, limit, redact)
     header: str = (
         f"# console: {len(lines)} line(s), newest first"
         if lines
