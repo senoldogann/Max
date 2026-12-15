@@ -4,12 +4,21 @@ A search hands the model one ``ref`` per message; ``mail_read`` and a
 reply draft take it back. The ref names the unified mailbox it was found
 in and the message's RFC 5322 Message-ID, base64url-encoded so the model
 copies one token instead of composing a lookup. Nothing here touches Mail.
+
+A ref also carries the sender and subject the search listed, for the
+``mail_read`` card. The model can write any ref, so those two fields are
+signed with a key that lives only in this process: a ref whose signature
+does not match still names its message, but its sender and subject are
+dropped and the card shows only the Message-ID (task 632).
 """
 
 import base64
 import binascii
+import hashlib
+import hmac
 import json
 import re
+import secrets
 from dataclasses import dataclass
 from typing import Literal, cast
 
@@ -27,6 +36,8 @@ MAX_REF_SUBJECT = 200
 MAX_REF_CHARS = 4096
 _MESSAGE_ID = re.compile(r"[\x21-\x7e]+\Z")
 _BRACKETED = re.compile(r"<([^<>\s]+)>")
+#: Signs a ref's sender and subject; new at each engine start, never stored.
+_REF_KEY = secrets.token_bytes(32)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,8 +78,15 @@ def _encode(fields: list[str]) -> str:
     return _PREFIX + token
 
 
-def encode_ref(ref: MailRef) -> str:
-    token = _encode([ref.scope, ref.message_id, ref.sender, ref.subject])
+def _signature(fields: list[str], key: bytes) -> str:
+    payload = json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    digest = hmac.new(key, payload, hashlib.sha256).digest()[:16]
+    return base64.urlsafe_b64encode(digest).decode("ascii").rstrip("=")
+
+
+def encode_ref(ref: MailRef, key: bytes = _REF_KEY) -> str:
+    fields = [ref.scope, ref.message_id, ref.sender, ref.subject]
+    token = _encode([*fields, _signature(fields, key)])
     if len(token) <= MAX_REF_CHARS:
         return token
     # Escaping a full-length id, sender and subject can outgrow the schema
@@ -76,8 +94,12 @@ def encode_ref(ref: MailRef) -> str:
     return _encode([ref.scope, ref.message_id])
 
 
-def decode_ref(text: str) -> MailRef | None:
-    """The ref ``encode_ref`` made, or ``None`` for anything else."""
+def decode_ref(text: str, key: bytes = _REF_KEY) -> MailRef | None:
+    """The ref ``encode_ref`` made, or ``None`` for anything else.
+
+    Sender and subject come back only under a matching signature; an
+    unsigned (older) or forged ref keeps its scope and Message-ID only.
+    """
     if not text.startswith(_PREFIX) or len(text) > MAX_REF_CHARS:
         return None
     token = text[len(_PREFIX) :]
@@ -86,7 +108,7 @@ def decode_ref(text: str) -> MailRef | None:
         payload: object = json.loads(raw.decode("utf-8"))
     except (binascii.Error, UnicodeDecodeError, ValueError):
         return None
-    if not isinstance(payload, list) or len(cast("list[object]", payload)) not in (2, 4):
+    if not isinstance(payload, list) or len(cast("list[object]", payload)) not in (2, 4, 5):
         return None
     fields = cast("list[object]", payload)
     scope, message_id = fields[0], fields[1]
@@ -102,4 +124,8 @@ def decode_ref(text: str) -> MailRef | None:
         return None
     if len(sender) > MAX_REF_SENDER or len(subject) > MAX_REF_SUBJECT:
         return None
+    signature = fields[4] if len(fields) == 5 else None
+    expected = _signature([scope, cleaned, sender, subject], key)
+    if not isinstance(signature, str) or not hmac.compare_digest(signature, expected):
+        return MailRef(scope, cleaned)
     return MailRef(scope, cleaned, sender, subject)

@@ -60,6 +60,25 @@ def test_a_ref_round_trips_and_anything_else_is_refused() -> None:
     assert header_message_ids("<a@b>\n <c@d> <a@b> junk") == ("a@b", "c@d")
 
 
+def test_a_forged_or_unsigned_ref_keeps_its_message_but_not_its_sender() -> None:
+    """Task 632 re-review of PR #522: the ref's sender and subject were
+    unsigned, so a model could pair a real Message-ID with a harmless sender
+    and subject and the read card would show those to the owner."""
+    real = encode_ref(MailRef("inbox", "code@bank.example", "Bank <no@bank.example>", "Your code"))
+    fields = json.loads(base64.urlsafe_b64decode(real[3:] + "=" * (-len(real[3:]) % 4)))
+    fields[2], fields[3] = "Mum <mum@x.example>", "Photos"
+    forged = "m1." + base64.urlsafe_b64encode(
+        json.dumps(fields, separators=(",", ":")).encode()
+    ).decode().rstrip("=")
+    assert decode_ref(forged) == MailRef("inbox", "code@bank.example")
+    legacy = "m1." + base64.urlsafe_b64encode(
+        json.dumps(["inbox", "old@x", "Mum <mum@x.example>", "Photos"]).encode()
+    ).decode().rstrip("=")
+    assert decode_ref(legacy) == MailRef("inbox", "old@x")
+    other_key = encode_ref(MailRef("inbox", "m@x", "a", "b"), key=b"k" * 32)
+    assert decode_ref(other_key) == MailRef("inbox", "m@x")
+
+
 def test_a_ref_that_would_overflow_the_schema_falls_back_to_scope_and_id() -> None:
     """review-522-r3: escaping a full id, sender and subject can outgrow the
     ref bound; the encoded ref stays within it and still names the message."""

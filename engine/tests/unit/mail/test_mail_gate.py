@@ -208,6 +208,15 @@ def test_a_read_card_shows_the_sender_and_subject_from_the_ref(tmp_path: Path) -
     assert rows["Subject"] == "Re: pay\\u200b"
 
 
+def test_a_forged_ref_shows_no_sender_or_subject_on_the_read_card(tmp_path: Path) -> None:
+    """Task 632 re-review of PR #522: a ref signed by another key (a forged
+    one) named a harmless sender and subject on the card for any message."""
+    ref = encode_ref(MailRef("inbox", "m@x", "Mum <mum@x.example>", "Photos"), key=b"k" * 32)
+    rows = _mail_rows(tmp_path, "mail_read", {"ref": ref})
+    assert rows["Message-ID"] == "m@x"
+    assert "From" not in rows and "Subject" not in rows
+
+
 def test_a_reply_draft_card_names_the_original_and_reply_all(tmp_path: Path) -> None:
     """review-522-r2, finding 1 and review-522-r3, finding 1: the reply-all
     flag decides who receives the reply, and Mail fills To from the original's
