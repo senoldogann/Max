@@ -4,7 +4,7 @@ extension ConversationTitleError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .missingKind:
-            String(localized: "The conversation has no title kind.", bundle: .module)
+            String(localized: "The conversation has no title kind.", table: "API", bundle: .module)
         }
     }
 }

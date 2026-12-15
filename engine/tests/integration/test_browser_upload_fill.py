@@ -56,7 +56,7 @@ def test_a_takeover_during_a_busy_fill_gets_no_file(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
@@ -104,7 +104,7 @@ def test_a_blocking_change_listener_says_the_page_may_have_the_files(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
@@ -160,14 +160,14 @@ def test_a_blocking_change_on_the_chooser_says_the_page_may_have_the_files(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
             inner = await inner_frame(page)
             await inner.evaluate("document.querySelector('input[type=file]').click()")
             async with asyncio.timeout(10):
-                while service.view(ask_risky.run_id).chooser() is None:
+                while service.view(ask_risky.run_id, str).chooser() is None:
                     await asyncio.sleep(0.05)
             asking = await approved_upload(
                 fixture, files.upload(ask_risky, {"files": [str(notes)]})
@@ -222,7 +222,7 @@ async def _takeover_during_the_first_step(
     try:
         ask_risky = fixture.run("ask_risky")
         await service.session()
-        await service.view(ask_risky.run_id).navigate(outer_url + "/")
+        await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
         view = await wait_attachment(service, ask_risky)
         page = (await service.session()).page_of(ask_risky.run_id)
         assert page is not None
@@ -231,7 +231,7 @@ async def _takeover_during_the_first_step(
             inner = await inner_frame(page)
             await inner.evaluate("document.querySelector('input[type=file]').click()")
             async with asyncio.timeout(10):
-                while service.view(ask_risky.run_id).chooser() is None:
+                while service.view(ask_risky.run_id, str).chooser() is None:
                     await asyncio.sleep(0.05)
             arguments: JsonObject = {"files": [str(notes)]}
         else:
@@ -304,7 +304,7 @@ def test_an_input_replaced_during_the_fill_is_not_a_success(
         try:
             ask_risky = fixture.run("ask_risky")
             await service.session()
-            await service.view(ask_risky.run_id).navigate(outer_url + "/")
+            await service.view(ask_risky.run_id, str).navigate(outer_url + "/")
             view = await wait_attachment(service, ask_risky)
             page = (await service.session()).page_of(ask_risky.run_id)
             assert page is not None
