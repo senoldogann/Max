@@ -17,6 +17,7 @@ from typing import cast
 from maxd.diagnostics.current import write_run_end
 from maxd.providers.base import Done, Error
 from maxd.providers.events import event_to_dict
+from maxd.run_summary import write_run_summary
 from maxd.store.approvals import expire_run_approvals
 from maxd.store.db import connect
 from maxd.store.run_reply import ReplyItems, insert_reply, insert_terminal_event
@@ -65,6 +66,7 @@ def try_end_run(
         # A stopped run has no text, but what it drew still reaches the owner.
         insert_reply(connection, run_id, conversation_id, "", now)
         insert_terminal_event(connection, run_id, data, now)
+        write_run_summary(connection, run_id, "", event.message)
     # Every end state reaches the sink here, once: a stop, the watchdog,
     # a crashed run and restart recovery. Before the notify, so a notify
     # that raises after the commit still leaves the run its line.
@@ -113,6 +115,9 @@ def finish_existing_run(
             ReplyItems(items_json, items_schema, tool_digest),
         )
         insert_terminal_event(connection, run_id, data, now)
+        write_run_summary(
+            connection, run_id, reply, event.message if isinstance(event, Error) else None
+        )
     # The natural end of a chat, scheduled or private run: the same single
     # place a stopped run ends, so a run has exactly one of these lines.
     # Before the notify, as in try_end_run.
