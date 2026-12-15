@@ -19,10 +19,12 @@ from maxd.api.run_crash import CrashEnding, FinalWriteFailed, crashed_run_event,
 from maxd.api.run_execute import FinalizeRun, RunPlan, StartFailure, execute_run
 from maxd.api.run_execute import RunToolAccess as RunToolAccess
 from maxd.api.run_execute import finish_existing_run as finish_existing_run
+from maxd.api.run_feed import FeedOutcome, FeedRuns
 from maxd.api.run_limits import RUN_LIMITS as RUN_LIMITS
 from maxd.api.run_limits import RunKind, RunLimits
 from maxd.api.run_plans import RunPlans
 from maxd.api.run_private import PrivateRuns
+from maxd.api.run_progress_stop import NoProgressStop
 from maxd.api.run_scheduled import ScheduledRuns, scheduler_held
 from maxd.api.run_shutdown import LauncherWork, wind_down
 from maxd.api.run_stop import RunStopper
@@ -105,12 +107,16 @@ class RunLauncher:
             self._shutdown_cancelled.__contains__,
             self._tabs.close,
             self.advances.advance,
-            self._schedules.timed_out_schedule,
+            self._schedules.watchdog_ended_schedule,
         )
         self._watchdogs = RunWatchdogs(limits, self._end)
+        self._no_progress = NoProgressStop(
+            settings.database_path, self._end, lambda: self._broker.notify
+        )
         self._chats = self._chat_queue()
         self.stops = self._stop_everything()
         self._private = PrivateRuns(settings, provider, self._start)
+        self._feed = FeedRuns(settings, self._plans, self._start, lambda: self.stops.stopping)
         #: Up while the owner's erase runs: nothing starts (recheck-386-r2).
         self.erase_gate = erase_gate if erase_gate is not None else EraseGate()
         self.erase_gate.on_lowered(self._resume_after_erase)
@@ -183,6 +189,10 @@ class RunLauncher:
                 lambda: finish_chat_message,
             ),
         )
+
+    def is_active(self, run_id: str) -> bool:
+        """Whether ``run_id`` has a run task still executing."""
+        return run_id in self._run_tasks
 
     @property
     def tasks(self) -> ValuesView[asyncio.Task[None]]:
@@ -281,6 +291,7 @@ class RunLauncher:
                 owner_visible,
                 finalize,
                 self._secret_broker,
+                stop_sink=self._no_progress.sink(run.id, owner_visible),
             )
         )
         self._run_tasks[run.id] = task
@@ -382,6 +393,11 @@ class RunLauncher:
         if not self.erase_gate.up:
             self._schedules.offer(due)
 
+    def generate_feed(self) -> tuple[FeedOutcome, str | None]:
+        """Start a feed Generate run (see ``FeedRuns.generate``); refused while closing."""
+        self.refuse_when_closing()
+        return self._feed.generate()
+
     def hook(self, schedule_id: str, payload: str) -> HookCall:
         """Queue an admitted hook call (see ``ScheduledRuns.hook``); refused while closing."""
         self.refuse_when_closing()
@@ -405,6 +421,7 @@ class RunLauncher:
                 self._watchdogs,
                 self._shutdown_cancelled,
                 self.stops.tasks,
+                self._no_progress,
                 self._schedules.push_tasks,
                 self._tabs,
                 self._keep_awake,

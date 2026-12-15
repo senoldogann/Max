@@ -106,6 +106,7 @@ public func messageOut(from message: ChatMessage, conversationID: String) -> Mes
     cached.runState = message.runState
     cached.kind = message.messageKind
     cached.location = message.location
+    cached.attachments = message.attachments.map(\.out)
     return cached
 }
 

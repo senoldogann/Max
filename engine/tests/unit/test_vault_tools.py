@@ -14,7 +14,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.vault import FILL_REFUSALS, VaultTools
@@ -269,7 +269,7 @@ class _RefusingGate:
 
 
 def _run(run_id: str = "run-vault") -> RunContext:
-    return RunContext(run_id, "full_auto", None, "fixture-chat")
+    return RunContext(run_id, "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 def test_vault_list_shows_only_this_hosts_metadata(tmp_path: Path) -> None:

@@ -2,17 +2,18 @@ import Foundation
 
 /// A one-shot reaction waiting to play, from highest to lowest priority.
 ///
-/// Each case has an event in the chat transcript that fires it: a failed
-/// run, a memory tool call, a finished run. The `goal_achieved` clip has
-/// no reaction because no event the apps receive says a goal was reached.
+/// Each case has an event that fires it: a failed run, a goal the app
+/// already listed moving to done, a memory tool call, a finished run.
 public enum AvatarReaction: Int, Comparable, CaseIterable, Sendable {
     case blocked = 0
-    case memorySaving = 1
-    case completed = 2
+    case goalAchieved = 1
+    case memorySaving = 2
+    case completed = 3
 
     public var state: AvatarState {
         switch self {
         case .blocked: return .blocked
+        case .goalAchieved: return .goalAchieved
         case .memorySaving: return .memorySaving
         case .completed: return .completed
         }
@@ -73,20 +74,43 @@ public func resolveAvatarState(_ snapshot: AvatarSnapshot) -> AvatarState {
 /// Streamed text longer than this many characters shows `writing`.
 let writingThreshold = 40
 
+/// The engine's memory-writing tools, exactly as `engine/src/maxd/agent/tools/memory.py`
+/// registers them: `memory_write` replaces SOUL.md, `memory_edit` changes
+/// MEMORY.md by keyed ops and `memory_append` adds one lasting fact.
+/// `AvatarTests` reads the engine's registry, so a renamed tool fails a test
+/// instead of silently losing its clip.
+public let avatarMemoryWriteTools: Set<String> = ["memory_write", "memory_edit", "memory_append"]
+
 /// The state a tool maps to, or nil when the tool has no state of its own.
 public func avatarState(forTool name: String) -> AvatarState? {
     let tool = bareToolName(name)
     if tool.hasPrefix("desktop_") { return .desktopAct }
     if tool.hasPrefix("create_") || tool.hasPrefix("generate_") { return .creating }
     if tool.hasPrefix("draft_") { return .writing }
+    if avatarMemoryWriteTools.contains(tool) { return .memorySaving }
     switch tool {
     case "browser_act", "browser_navigate", "browser_click", "browser_check": return .browserUse
     case "web_search", "browser_read", "browser_look", "browser_find", "read_file", "grep", "find": return .searching
-    case "memory_write", "memory_append": return .memorySaving
     case "write_file": return .creating
     case "send_message", "edit_file": return .writing
     default: return nil
     }
+}
+
+/// The reactions one refreshed goals list earns: `goal_achieved` when a goal
+/// the app already held moved to done.
+///
+/// A goal that arrives done is not a transition and plays nothing: that is a
+/// new goal, or the first list after a launch, and neither is a goal being
+/// marked done. No goal tool in `engine/src/maxd/agent/tools/goals.py` sets a
+/// goal's status (`goal_update_progress` replaces the progress note only), so
+/// the owner's mark in the goal menu is the trigger; a goal Max writes as done
+/// is picked up by the next list the app loads, because the comparison is on
+/// the list and not on who changed it.
+public func goalAchievedReactions(from old: [Goal], to new: [Goal]) -> Set<AvatarReaction> {
+    let done = Set(new.filter { $0.status == .done }.map(\.id))
+    let moved = old.contains { $0.status != .done && done.contains($0.id) }
+    return moved ? [.goalAchieved] : []
 }
 
 /// The tool name without the MCP server prefix the Claude CLI adds (`mcp__max__browser_act`).

@@ -1,70 +1,86 @@
 {
-  "sourceLanguage": "en",
-  "strings": {
-    "NSLocationWhenInUseUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max attaches your approximate location to messages you send, only when you turn it on in Settings → Privacy."
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max scans the pairing code on your Mac and takes photos you attach to a chat."
           }
         },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max, yalnızca Ayarlar → Gizlilik bölümünde açtığında, gönderdiğin mesajlara yaklaşık konumunu ekler."
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, Mac’teki eşleştirme kodunu tarar ve sohbete eklediğin fotoğrafları çeker."
           }
         }
       }
     },
-    "NSMicrophoneUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max listens only after you tap the mic button."
+    "NSFaceIDUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max uses Face ID to confirm loosening a permission or erasing your data."
           }
         },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max yalnızca mikrofon düğmesine dokunduktan sonra dinler."
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, bir izni gevşetmeyi veya verilerini silmeyi onaylamak için Face ID kullanır."
           }
         }
       }
     },
-    "NSCameraUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max scans the pairing code on your Mac."
+    "NSLocationWhenInUseUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max attaches your approximate location to messages you send, only when you turn it on in Settings → Privacy."
           }
         },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max, Mac’teki eşleştirme kodunu tarar."
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, yalnızca Ayarlar → Gizlilik bölümünde açtığında, gönderdiğin mesajlara yaklaşık konumunu ekler."
           }
         }
       }
     },
-    "NSFaceIDUsageDescription": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max uses Face ID to confirm loosening a permission or erasing your data."
+    "NSMicrophoneUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max listens only after you tap the mic button."
           }
         },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Max, bir izni gevşetmeyi veya verilerini silmeyi onaylamak için Face ID kullanır."
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max yalnızca mikrofon düğmesine dokunduktan sonra dinler."
+          }
+        }
+      }
+    },
+    "NSPhotoLibraryAddUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max saves photos you choose to your photo library."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max, seçtiğin fotoğrafları fotoğraf kitaplığına kaydeder."
           }
         }
       }
     }
   },
-  "version": "1.0"
+  "version" : "1.0"
 }

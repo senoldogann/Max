@@ -60,6 +60,10 @@ final class GuardedRoutesTests: XCTestCase {
             return GuardedCall(request: route) { client, engine in
                 _ = try await client.saveBrowserTeach(lessonID: Self.lesson, name: "lesson", engine: engine)
             }
+        case "GET /v1/media/{media_id}":
+            return GuardedCall(request: "GET /v1/media/abc123") { client, engine in
+                _ = try await client.cardPicture(id: "abc123", engine: engine)
+            }
         case "POST /v1/runs/{run_id}/resume":
             // The engine sees the filled-in path, not the route template.
             return GuardedCall(request: "POST /v1/runs/run-old/resume") { client, engine in

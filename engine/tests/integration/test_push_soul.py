@@ -8,7 +8,7 @@ import asyncio
 from pathlib import Path
 from typing import cast
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.memory import MemoryTools
 from maxd.agent.tools.registry import JsonObject
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFile, MemoryFiles
@@ -65,8 +65,8 @@ def test_a_run_that_changes_soul_pushes_once_without_its_text(tmp_path: Path) ->
             arguments: JsonObject = {"file": file, "revision": current.revision, "content": content}
             assert not (await registry.call(run, "memory_write", arguments)).is_error
 
-        first = RunContext("run-1", "full_auto", None, "fixture-chat")
-        second = RunContext("run-2", "full_auto", None, "fixture-chat")
+        first = RunContext("run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        second = RunContext("run-2", "full_auto", None, "fixture-chat", ConversationTaint(False))
         await write(first, "soul", "Secret soul line one.")
         await write(first, "soul", "Secret soul line two.")
         # Task 543: MEMORY.md goes through memory_edit/append, never a push.
