@@ -433,6 +433,22 @@
         }
       }
     },
+    "Allow Max to run a command?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow Max to run a command?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Max bir komut çalıştırsın mı?"
+          }
+        }
+      }
+    },
     "Allow Max to send this?" : {
       "localizations" : {
         "en" : {
@@ -849,6 +865,22 @@
         }
       }
     },
+    "Couldn’t load approvals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load approvals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar yüklenemedi"
+          }
+        }
+      }
+    },
     "Delete a schedule" : {
       "localizations" : {
         "en" : {
@@ -961,6 +993,22 @@
         }
       }
     },
+    "Goal category" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Goal category"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hedef kategorisi"
+          }
+        }
+      }
+    },
     "Key" : {
       "localizations" : {
         "en" : {
@@ -977,6 +1025,22 @@
         }
       }
     },
+    "Loading approvals" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading approvals"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onaylar yükleniyor"
+          }
+        }
+      }
+    },
     "Max never allows this" : {
       "localizations" : {
         "en" : {
@@ -989,6 +1053,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max buna hiç izin vermiyor"
+          }
+        }
+      }
+    },
+    "No approvals yet." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No approvals yet."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Henüz onay yok."
           }
         }
       }
@@ -1047,6 +1127,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tuşa basma"
+          }
+        }
+      }
+    },
+    "Progress note" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Progress note"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İlerleme notu"
+          }
+        }
+      }
+    },
+    "Prompt" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prompt"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İstem"
           }
         }
       }
@@ -1307,6 +1419,22 @@
         }
       }
     },
+    "Status" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durum"
+          }
+        }
+      }
+    },
     "Stopped because it couldn’t be shown safely on a card" : {
       "localizations" : {
         "en" : {
@@ -1415,6 +1543,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bu adım reddedildi"
+          }
+        }
+      }
+    },
+    "Timezone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Timezone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saat dilimi"
+          }
+        }
+      }
+    },
+    "Title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Title"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlık"
           }
         }
       }

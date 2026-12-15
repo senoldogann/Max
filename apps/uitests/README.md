@@ -37,24 +37,27 @@ mutate engine state:
 4. The bubbles fixture (`fixtures/long-reply.json`, `MAX_E2E_BUBBLES=1`) per
    platform: one ~1,800-character reply, counted as two or three part bubbles by
    accessibility identifier (task 575).
-5. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
+5. The attachments phase per platform (`MAX_E2E_ATTACHMENTS=1`): a fresh
+   maxd on the chat fixture each, because seeding the image message
+   consumes one scripted turn and leaves a chat behind (task 574).
+6. The pictures phase per platform (`MAX_E2E_PICTURES=1`) on the chat
    fixture: the test seeds a chat carrying a picture over the API
    (consuming a scripted turn), then opens the bubble picture large
    and closes it, by accessibility identifier (task 623). The seeded
    picture is the owner's own upload, since the scripted provider cannot
    run `generate_image`; a drawn picture in Max's reply goes through
    the same shared bubble view and viewer.
-6. The permissions phase per platform:
+7. The permissions phase per platform:
    a fresh maxd per platform, because the policy is engine state and the
    test expects revision 1 before it tightens Send to Block.
-7. The pairing phase (see below).
-8. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
+8. The pairing phase (see below).
+9. The Mac offline phase: a prime test (`MAX_E2E_OFFLINE_PRIME=1`)
    caches the history, the script kills maxd through the pid file
    `e2e-maxd.sh` writes in the data directory (the Mac test runner may not
    be allowed to signal another process), and the offline test
    (`MAX_E2E_OFFLINE=1`) relaunches onto the cache, where the
    existing chat's composer stays writable.
-9. The Mac live-offline phase: one test
+10. The Mac live-offline phase: one test
    (`MAX_E2E_OFFLINE_LIVE=1`), one `xcodebuild` invocation. The test
    sends one turn against the live maxd, POSTs `offline-live-ready`
    to the script's one-shot signal listener on 127.0.0.1:8772 (the
@@ -64,14 +67,14 @@ mutate engine state:
    within 10 s of the signal. Two invocations cannot work: the first
    invocation's app quits when the session ends, so no attach test can
    join it.
-10. The Mac stopped phase: no
+11. The Mac stopped phase: no
    maxd at all first. The script proves 8770/8771 are free (it never
    kills a maxd it did not start), hands the test an empty data
    directory, and runs it through the same `run_signalled_test`
    helper; the test POSTs `stopped-ready` to the signal listener,
    the script starts maxd on that directory, and the test recovers
    in the same app instance.
-11. Last, the recover phases: one test per platform
+12. Last, the recover phases: one test per platform
    (`MAX_E2E_OFFLINE_RECOVER=1`), one `xcodebuild` invocation each,
    on the chat fixture. The test sends one turn, types a draft,
    signals the kill and waits for the not-reachable line, sends the
@@ -471,6 +474,23 @@ and `-ApplePersistenceIgnoreState YES` so macOS restores no window of an
 earlier launch; every launch then fails unless the main window is the only
 one (`E2EHarness.assertOnlyMainWindow`).
 
+Image attachment (`MaxMacAttachmentUITests` and
+`MaxIOSAttachmentUITests`, shared flow in `shared/AttachmentFlow.swift`,
+seeding in `shared/AttachmentAPI.swift`, guarded by
+`MAX_E2E_ATTACHMENTS=1`, task 574): the test seeds a chat through the API
+as an app sends one — create the conversation, `PUT` a PNG to
+`/v1/attachments/{id}`, `POST` the message with `attachment_ids` — then
+launches onto that chat, asserts the bubble's picture
+(`chat-message-picture`, drawn once: no `chat-message-image` beside it)
+and the composer's attach button (`chat-composer-attach`); the pictures
+phase opens and closes the same shared viewer. Seeding consumes one scripted turn and leaves a chat behind,
+so the phase needs a fresh maxd on the chat fixture per platform;
+`run-ui-tests.sh` arranges that (the `mac-attachments` and
+`ios-attachments` phases, after bubbles). By hand: start maxd with
+`fixtures/chat-reply.json`, pass
+`TEST_RUNNER_MAX_DATA_DIR` and `TEST_RUNNER_MAX_E2E_ATTACHMENTS=1`, with
+`-only-testing:MaxMacUITests/MaxMacAttachmentUITests` (or the iOS class).
+
 ## Known limits
 
 - These tests were written on Linux and have not run under Xcode yet; the
@@ -522,3 +542,73 @@ one (`E2EHarness.assertOnlyMainWindow`).
   text, so a sidebar preview of the same reply also satisfies it. A stale
   cached history containing the identical reply text could satisfy it too;
   use a fresh data directory (as above) to avoid that.
+
+### Matched chat cadence (task 600)
+
+On an isolated test Mac, run `MAX_UI_CADENCE_ONLY=1 apps/scripts/run-ui-tests.sh`
+(both platforms; add `mac` or `ios` for one). The optional phase starts its own
+scripted maxd; no signed-in model or page navigation is run. Read
+`cadence-results/chat-cadence-{mac,ios}.json` in the UI test artifact directory.
+Only the bounded JSON attachment is exported on success, not the result bundle.
+Failed runs retain the existing failure evidence. No metric is written into the repo.
+
+For each of short reply, browser work and approval, time starts just before the
+Send control is pressed and ends when the corresponding UI feedback is visible.
+The times include UI automation observation overhead. Counts are visible owner
+and assistant bubbles plus the instrumented typing, browser and approval rows.
+The approval phase measures a specific older row before and after the test engine
+resolves the approval; a lost anchor is recorded rather than scrolled back into view.
+These are baseline observations, not latency or scroll-improvement thresholds.
+
+## Reply timing baseline (Task 600, opt-in)
+
+Use a disposable Mac runner and a fixed iPhone simulator; do **not** run this
+measurement on a personal Mac or a production Max instance. On the baseline
+checkout, regenerate the Xcode project as usual and run in separate Mac and
+iPhone jobs, or one after the other:
+
+```sh
+MAX_E2E_REPLY_TIMING=1 apps/scripts/run-ui-tests.sh mac
+MAX_UI_TEST_SIMULATOR=<fixed-iPhone-simulator-UDID> MAX_E2E_REPLY_TIMING=1 \
+  apps/scripts/run-ui-tests.sh ios
+```
+
+This builds both test bundles from the existing product, runs only the baseline
+phases, then keeps the JSON attachments under
+`UI_TEST_ARTIFACTS_DIR/reply-timing-measurements` (or
+`MAX_REPLY_TIMING_OUTPUT_DIR`). It prints the same JSON as `REPLY_TIMING`
+lines in the job log. Use a fresh artifact directory for each run. Each platform
+writes 24 samples: short reply, approval Allow, simulated browser work, and
+untouched long-reply control; three repetitions each while following the bottom
+and while reading an older row. The seeded history consumes no scripted turns:
+each measured conversation has the same 12 seeded message pairs, with
+identifiers differing only to distinguish those fixture rows. The simulated
+browser case includes a two-second scripted hold, does not navigate a real
+page, and does not establish that the real live preview works.
+
+Keep Reduce Motion off, standard type size, and Mac window geometry fixed for
+the normal run. The captures use the existing Turkish UI harness and report
+the actual viewport/window size and Reduce Motion setting. Use the same
+destination/geometry/type size for variants. For the one control sample per
+platform, turn on Reduce Motion on the disposable runner, choose a new output
+directory, and add `MAX_REPLY_TIMING_REDUCE_MOTION_CONTROL=1`. That mode
+expects Reduce Motion to actually be on and runs only the long-reply control.
+`MAX_REPLY_TIMING_CASE=short|approval|browser|long` selects one case for a
+follow-up run without rebuilding any product behavior.
+
+Timestamps are monotonic milliseconds relative to invoking Send. The terminal
+engine poll measures when the reply is observable in the test store; XCTest
+appearance measures accessibility-tree materialization, not a CoreAnimation
+frame. Viewport visibility is separate. Unobserved timestamps are absent, not
+zero. Report the maximum interval between UI samples because the runner can
+coalesce fast changes. Each tick reads one accessibility snapshot so a live
+message or approval insertion cannot invalidate an indexed element between
+its label and frame reads. Report unavailable snapshot/viewport ticks and
+empty transcript ticks separately; neither proves a reading anchor moved.
+Compare baselines only when their sampling method matches. The fixtures have no separate textual acknowledgment;
+report it as absent, and count the browser status and approval separately.
+Anchor shift is the older fixture row's change in screen points; disappearance
+is a separate result, not a zero shift. A deliberate jump to finish an approval
+or inspect censored offscreen content is recorded as such and is not an
+involuntary scroll. Approval click time is separate from the card's appearance.
+No speed threshold or product behavior is changed by the measurement.

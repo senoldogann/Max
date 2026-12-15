@@ -18,6 +18,7 @@ _CATEGORY_LABELS = {
     "send": "Send",
     "delete": "Delete",
     "system_settings": "System settings",
+    "run_commands": "Run commands",
 }
 
 
