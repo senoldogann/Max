@@ -37,3 +37,48 @@ extension View {
         }
     }
 }
+
+/// The one surface a card inside the chat sits on (task 669): a `surface`
+/// fill at the card radius with a `controlStroke` hairline, so a card on
+/// the `assistantBubble` fill still reads as its own thing in both modes,
+/// as the action and approval cards already did. A question's rows pass
+/// the tighter radius and a dashed stroke: they ask rather than open.
+/// `stroke: nil` keeps the bare fill the action and approval cards had.
+public struct ChatCardSurface: ViewModifier {
+    private let radius: CGFloat
+    private let dashed: Bool
+    private let hasStroke: Bool
+
+    public init(
+        radius: CGFloat = MaxTheme.Radius.card, dashed: Bool = false, stroke: Bool = true
+    ) {
+        self.radius = radius
+        self.dashed = dashed
+        self.hasStroke = stroke
+    }
+
+    public func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return content
+            .background(MaxTheme.ColorToken.surface.color, in: shape)
+            .overlay {
+                if hasStroke {
+                    shape.stroke(
+                        MaxTheme.ColorToken.controlStroke.color,
+                        style: StrokeStyle(lineWidth: 1, dash: dashed ? [4] : [])
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
+            .contentShape(shape)
+    }
+}
+
+extension View {
+    /// Dresses a chat card in the shared `ChatCardSurface`.
+    public func chatCardSurface(
+        radius: CGFloat = MaxTheme.Radius.card, dashed: Bool = false, stroke: Bool = true
+    ) -> some View {
+        modifier(ChatCardSurface(radius: radius, dashed: dashed, stroke: stroke))
+    }
+}

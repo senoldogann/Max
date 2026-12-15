@@ -10,7 +10,7 @@ covers, which of them is most specific, and the calls that always ask.
 from dataclasses import replace
 
 from maxd.agent.gate.classifier import RiskCategory, classify
-from maxd.agent.taint import asks_until_taint
+from maxd.agent.taint import asks_until_taint, asks_when_tainted
 from maxd.agent.tools.gate import ToolTarget
 from maxd.agent.tools.targets import classifier_target
 from maxd.schedules.models import ApprovalMode
@@ -34,25 +34,36 @@ _SCHEDULE_CATEGORIES: dict[str, CategoryId] = {
 }
 
 
-def line_category(tool: str, target: ToolTarget) -> CategoryId | None:
+#: Goal and schedule writes have no category of their own; while the
+#: conversation is tainted they take Memory for that check, because a
+#: goal or a schedule is something Max keeps beyond this chat and the
+#: danger is outside text saving itself (lead decision, task 319).
+_TAINTED_MEMORY_TOOLS = frozenset({"goal_create", "goal_update_progress", "schedule_create"})
+
+
+def line_category(tool: str, target: ToolTarget, tainted: bool) -> CategoryId | None:
     """The category the sink's gate line names: the primary one, else the first.
 
     A goal tool has no category at all, so its line carries none rather than
     failing the check it reports on.
     """
-    categories, primary = applicable_categories(tool, target)
+    categories, primary = applicable_categories(tool, target, tainted)
     if primary is not None:
         return primary
     return categories[0] if categories else None
 
 
-def tool_category(tool: str) -> CategoryId | None:
-    """The tool's own category; goal tools have none, risk only.
+def tool_category(tool: str, tainted: bool) -> CategoryId | None:
+    """The tool's own category; goal and schedule tools have none of
+    their own (risk only), except a tainted write, which is Memory, and a
+    schedule write, which is System settings (task 326; in a tainted chat
+    it falls under both, see ``applicable_categories``).
 
     ``web_fetch`` reads a page over plain HTTP, so it is web browsing like the
     browser tools: a Block refuses it and an Ask asks (task 325 review).
     ``watch_video`` reads a video's captions through the same fetch (task 331),
-    and ``web_search`` reads a result page the same way (task 351).
+    ``web_search`` reads a result page the same way (task 351), and
+    ``present_items`` fetches each card's page and picture (task 626).
     ``flight_search`` calls Kiwi.com's public MCP (task 616), so it is web
     browsing too.
     """
@@ -60,6 +71,7 @@ def tool_category(tool: str) -> CategoryId | None:
         "web_fetch",
         "watch_video",
         "web_search",
+        "present_items",
         "flight_search",
     }:
         return "web_browsing"
@@ -80,6 +92,8 @@ def tool_category(tool: str) -> CategoryId | None:
         # Mac control governs it: a Block refuses every Messages call
         # (review 528 r1, L4), like the Mail tools.
         return "desktop_control"
+    if tainted and tool in _TAINTED_MEMORY_TOOLS:
+        return "memory"
     return _SCHEDULE_CATEGORIES.get(tool)
 
 
@@ -190,7 +204,7 @@ def risk_category(tool: str, target: ToolTarget) -> CategoryId | None:
 
 
 def applicable_categories(
-    tool: str, target: ToolTarget
+    tool: str, target: ToolTarget, tainted: bool
 ) -> tuple[tuple[CategoryId, ...], CategoryId | None]:
     """Applicable categories in catalog order, and the most specific one.
 
@@ -198,9 +212,13 @@ def applicable_categories(
     else the tool category; it drives the card's summary and the single
     ``category`` older readers see.
     """
-    own = tool_category(tool)
+    own = tool_category(tool, tainted)
     risk = risk_category(tool, target)
     found = {category for category in (own, risk) if category is not None}
+    if tool in _SCHEDULE_CATEGORIES:
+        # A tainted schedule write is Memory first, yet a Block on the
+        # schedule category still refuses it.
+        found.add(_SCHEDULE_CATEGORIES[tool])
     if tool == "shell_run":
         # Every kind in the union applies, not only the primary (r4).
         found |= set(shell_categories(target))
@@ -210,10 +228,32 @@ def applicable_categories(
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
+def action_categories(
+    tool: str, target: ToolTarget, tainted: bool
+) -> tuple[tuple[CategoryId, ...], CategoryId | None, bool]:
+    """The categories, the primary one, and whether the call is forced to ask.
+
+    A forced-Ask tool with no category still reaches the card under Memory.
+    """
+    categories, primary = applicable_categories(tool, target, tainted)
+    forced = always_asks(tool, target) or asks_when_tainted(tool, tainted)
+    if primary is None and forced:
+        return ("memory",), "memory", forced
+    return categories, primary, forced
+
+
 def never_asks(tool: str) -> bool:
     """``memory_recall`` reads the owner's own past chats: a Memory
     Block refuses it, but an Ask never turns the read into a card."""
     return tool == "memory_recall"
+
+
+def refuses_instead_of_asking(tool: str) -> bool:
+    """``present_items`` checks the gate per fetched host, but a card
+    picture never prompts (task 626 review): under an Ask the fetch is
+    refused and the card shows without a picture, as under a Block.
+    Only an Allow (or an Inherit that allows) fetches."""
+    return tool == "present_items"
 
 
 def always_asks(tool: str, target: ToolTarget) -> bool:

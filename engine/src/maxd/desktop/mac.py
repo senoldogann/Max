@@ -296,17 +296,18 @@ class MacDriver:
             raise DesktopError("This Mac control is no longer available. Look again.")
         element, expected = found
         root = app_element(ax, snapshot.pid)
-        approved = guard_control(ax, root, element, expected, live)
+        tainted = snapshot.tainted_input
+        approved = guard_control(ax, root, element, expected, live, tainted=tainted)
         extra = step.action in EXTRA_CONTROLS or bool(step.modifiers)
         other = self._elements.get(destination) if destination is not None else None
         if destination is not None and other is None:
             raise DesktopError(DESKTOP_TARGET_CHANGED)
-        target_node = guard_control(ax, root, *other, live) if other else None
+        target_node = guard_control(ax, root, *other, live, tainted=tainted) if other else None
         fields = (target_node.role, label_of(target_node)) if target_node else ()
         identity = ActionIdentity(bundle, approved.role, label_of(approved), fields)
 
         def check_window() -> None:
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             window = attribute(ax, root, "AXFocusedWindow")
             if window is None or self._keys.get(window) != focused_window_key(snapshot.root):
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
@@ -315,18 +316,18 @@ class MacDriver:
             owner = live_front(frontmost)
             require_not_max(owner, current)
             self._bring_forward(apps, frontmost, owner, current)
-            node = guard_control(ax, root, element, expected, live)
+            node = guard_control(ax, root, element, expected, live, tainted=tainted)
             moved = (node.role, label_of(node)) != (approved.role, label_of(approved))
             if live_front(frontmost).pid != snapshot.pid or moved:
                 raise DesktopError(DESKTOP_TARGET_CHANGED)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             return node
 
         def perform() -> str:
             # Guards run right before input, before any path dispatch.
             owner = live_front(frontmost)
             require_not_max(owner, current)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
             if extra:
@@ -362,11 +363,12 @@ class MacDriver:
         if app_refused(bundle):
             raise DesktopRefusal(PROTECTED_INPUT_DENIED, hard_denied(bundle))
         root = app_element(ax, snapshot.pid)
+        tainted = snapshot.tainted_input
         guard_app_input(ax, root, live)
 
         def ready() -> None:
             guard_app_input(ax, root, live)
-            require_not_protected(ax, root, bundle, self._home, self._data_dir)
+            require_not_protected(ax, root, bundle, self._home, self._data_dir, tainted=tainted)
             if not live():
                 raise DesktopError(ACTION_STOPPED)
 

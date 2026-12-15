@@ -3,9 +3,11 @@
 
 Every feature task 578's parity matrix must list is a row once; each row names
 either `MISSING` or at least one repository file, and each named file exists;
-no row is left without a design reference or a gap. The matrix is read from the
-code by hand, so this check keeps it from drifting away from the tree: a file
-that is renamed or deleted fails here.
+no row is left without a design reference or a gap. Each row also carries one
+real claim: the symbol its Mac counterpart must still contain (CLAIMS below),
+so a counterpart that stops drawing the feature fails here, not only a file
+that is renamed or deleted. The `MISSING` row's claim is the opposite: no Mac
+library file may exist while the row says the Mac has nothing.
 
 Usage: check-mac-parity.py <matrix.md> <repository root>
 """
@@ -36,6 +38,35 @@ REQUIRED = [
 ]
 
 HEADER = ["iPhone feature", "Mac counterpart", "design/macos.md", "Gap"]
+
+# One real claim per row: (repository file, text that file must contain).
+# The file is the row's Mac counterpart (or the shared screen it draws), and
+# the text is the symbol that makes the row true, read from the code.
+CLAIMS = {
+    "Chat screen": ("apps/mac/MacRootView+Columns.swift", "ChatScreen(session:"),
+    "Composer and attachments": (
+        "apps/MaxKit/Sources/MaxKit/Chat/ChatScreen.swift",
+        "Composer",
+    ),
+    "Approval card": ("apps/mac/ApprovalsInspector.swift", "ApprovalsSession"),
+    "Live card": ("apps/mac/MacLiveViewerWindow.swift", "LiveViewerSheet("),
+    "Profile segments": ("apps/mac/MacInspector.swift", "inspector-segment-"),
+    "Soul and Memory": ("apps/mac/MemoryInspector.swift", "MemoryDocumentSession"),
+    "Feed": ("apps/mac/MacFeedScreen.swift", "struct MacFeedScreen"),
+    "Ideas": ("apps/mac/MacIdeasScreen.swift", "struct MacIdeasScreen"),
+    "Goals": ("apps/mac/MacPageScreens.swift", "GoalsScreen("),
+    "Schedules": ("apps/mac/MacPageScreens.swift", "SchedulesScreen("),
+    "Settings pages": ("apps/mac/MacSettingsView.swift", "MacSettingsPane"),
+    "Pairing": ("apps/mac/PairingPromptPanel.swift", "Pairing"),
+    "Notifications and answers": (
+        "apps/mac/ApprovalNotifier.swift",
+        "UNUserNotification",
+    ),
+    "Drawer": ("apps/mac/MacChatListPanel.swift", "Search chats"),
+    "Search": ("apps/mac/MacChatListPanel.swift", "Search chats"),
+    "Activity": ("apps/mac/MacRootView+Columns.swift", "ActivityScreen("),
+    "Voice": ("apps/mac/MacSettingsView.swift", "dictation"),
+}
 
 
 def rows_of(lines):
@@ -102,6 +133,23 @@ def main(argv):
             problems.append(f"{name}: no design/macos.md reference")
         if not gap:
             problems.append(f"{name}: no gap line")
+        if name == "Library":
+            mac_dir = os.path.join(root, "apps", "mac")
+            if os.path.isdir(mac_dir) and any(
+                "Library" in entry for entry in os.listdir(mac_dir)
+            ):
+                problems.append("Library: a Mac library file exists; the row is stale")
+        elif name in CLAIMS:
+            claim_path, needle = CLAIMS[name]
+            try:
+                with open(os.path.join(root, claim_path), encoding="utf-8") as handle:
+                    claim_text = handle.read()
+            except OSError:
+                claim_text = ""
+            if needle not in claim_text:
+                problems.append(f"{name}: {claim_path} no longer contains {needle!r}")
+        else:
+            problems.append(f"{name}: no claim checked for this row")
     for name in REQUIRED:
         count = seen.get(name, 0)
         if count == 0:
