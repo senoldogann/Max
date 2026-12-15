@@ -580,6 +580,9 @@ public enum EngineFeature: String, Sendable, CaseIterable {
     /// sent message (task 460). An engine before it refuses that field,
     /// so the phone attaches nothing until this name is listed.
     case turnLocation = "turn_location"
+    /// What waits on the owner: `GET /v1/needs-you`, behind the Needs you
+    /// list (task 334).
+    case needsYou = "needs_you"
     /// The Privacy screen's Chrome history tick and manual import:
     /// the `…/privacy/chrome-history` routes (task 678).
     case chromeHistory = "chrome_history"

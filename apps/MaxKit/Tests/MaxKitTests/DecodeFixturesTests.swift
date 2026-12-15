@@ -245,6 +245,29 @@ final class DecodeFixturesTests: XCTestCase {
 
     // The run-steps route (task 539) arrived after the baseline tag;
     // its steps decode as MaxKit's own ToolStep, which the tag has.
+    /// The Needs you list (task 334) postdates the baseline tag this
+    /// file is copied into, so it decodes through a mirror of the wire
+    /// shape: count, and one row per waiting item with its snake_case ids.
+    private struct NeedsYouMirror: Decodable {
+        struct Item: Decodable {
+            let id: String
+            let kind: String
+            let runID: String
+            let conversationID: String
+            let title: String
+            let since: String
+
+            enum CodingKeys: String, CodingKey {
+                case id, kind, title, since
+                case runID = "run_id"
+                case conversationID = "conversation_id"
+            }
+        }
+
+        let count: Int
+        let items: [Item]
+    }
+
     private struct RunStepsMirror: Decodable {
         struct Group: Decodable {
             let agent: Int
@@ -458,6 +481,7 @@ final class DecodeFixturesTests: XCTestCase {
         case "RunSteps": _ = try decoder.decode(RunStepsMirror.self, from: data)
         case "[LibraryItem]": _ = try decoder.decode([LibraryItemMirror].self, from: data)
         case "BrowserTeachState": _ = try decoder.decode(BrowserTeachStateMirror.self, from: data)
+        case "NeedsYouList": _ = try decoder.decode(NeedsYouMirror.self, from: data)
         default: XCTFail("no decode case for \(swiftType); add one beside the route table row")
         }
     }
