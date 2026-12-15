@@ -1,0 +1,1 @@
++1700 task 611: messages_read, messages_send and one_time_code (three deferred tools) and the <messages> fence and send rule: the run sends 45,698; the fence line is what tells the model chat text is other people's words, and the rule keeps sends to what the owner asked for.

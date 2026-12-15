@@ -341,6 +341,7 @@ struct MacRootView: View {
         // or not Max is frontmost: its poll is loopback, and the scene phase
         // here reads background even with the window on screen.
         connection = next
+        approvalNotifier.showReplies(in: next.session)
         if let handover {
             next.session?.finish(replacing: handover)
         }

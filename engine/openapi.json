@@ -5453,6 +5453,10 @@
           },
           "reminders": {
             "$ref": "#/components/schemas/EventGrant"
+          },
+          "full_disk_access": {
+            "$ref": "#/components/schemas/Grant",
+            "default": "denied"
           }
         },
         "type": "object",
