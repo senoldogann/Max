@@ -287,21 +287,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         if status:
             raise SystemExit(status)
         return
-    if arguments[:1] == ["--health-report"]:
-        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
-        status = print_health_report(Settings.from_env(os.environ).database_path)
-        if status:
-            raise SystemExit(status)
-        return
     if arguments[:1] == [PREVIEW_SKILL_IMPORT_FLAG]:
         if (code := print_skill_preview(arguments[1:])) != 0:
             raise SystemExit(code)
-        return
-    if arguments[:1] == ["--health-report"]:
-        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
-        status = print_health_report(Settings.from_env(os.environ).database_path)
-        if status:
-            raise SystemExit(status)
         return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
