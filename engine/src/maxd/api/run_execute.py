@@ -226,6 +226,7 @@ async def execute_run(
     owner_visible: bool,
     finalize: FinalizeRun,
     secret_broker: SecretBroker | None = None,
+    stop_sink: Callable[[str], None] | None = None,
 ) -> None:
     run = RunContext(
         record.id,
@@ -237,6 +238,8 @@ async def execute_run(
     run.activity.step_sink = run.activity.refusal_sink = step_sink(
         settings.database_path, record.id
     )
+    # Before any tool can run, so the first stop ends the run at once (task 370).
+    run.activity.stop_sink = stop_sink
     scheduled = plan.access.scheduled_actions if isinstance(plan.access, RunToolAccess) else None
     outcome, attempt = await _run_outcome(
         settings, provider, broker, secret_broker, record, run, plan, failure

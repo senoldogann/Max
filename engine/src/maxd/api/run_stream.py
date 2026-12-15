@@ -232,13 +232,12 @@ class ToolLedger:
 
 
 def _stopped_outcome(run: RunContext) -> RunOutcome | None:
-    """The watchdog's stop as the run's outcome, else None: whatever the
-    model says next, the run ends with that reason."""
+    """The watchdog's stop as the run's outcome, else None. The launcher's
+    stop path normally ends it first (task 370); this fallback covers a run
+    with no sink, and the store keeps the terminal event to one."""
     stopped = run.activity.stop_reason()
     if stopped is None:
         return None
-    # The reason names tools and counts only, never arguments or results.
-    logger.warning("run_stopped_no_progress", extra={"run_id": run.run_id, "reason": stopped})
     return RunOutcome(Error("no_progress", stopped), "")
 
 
