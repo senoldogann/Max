@@ -7232,14 +7232,26 @@
           "opened": {
             "type": "boolean",
             "title": "Opened"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           }
         },
         "type": "object",
         "required": [
-          "opened"
+          "opened",
+          "reason"
         ],
         "title": "SignInWindowOut",
-        "description": "The ordinary Chrome sign-in window was opened on Max's profile."
+        "description": "Whether the sign-in window's Chrome took Max's profile.\n\n``opened`` is true only once that Chrome holds the profile; when the\nbounded wait for its lock runs out, ``opened`` is false and ``reason``\nnames why (``window_hold_timeout``) instead of claiming a window that\nmay never have started (task 555, PR #418 follow-up)."
       },
       "SkillProposalCard": {
         "properties": {

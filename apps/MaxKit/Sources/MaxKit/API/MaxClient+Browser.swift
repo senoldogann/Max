@@ -45,9 +45,12 @@ public struct ChromeImportResult: Codable, Equatable, Sendable {
     }
 }
 
-/// The ordinary Chrome sign-in window was opened on Max's profile.
+/// Whether the sign-in window's Chrome took Max's profile. `opened` is
+/// false, with the named `reason` (`window_hold_timeout`), when the
+/// engine's bounded wait for that Chrome to hold the profile ran out.
 public struct SignInWindowResult: Codable, Equatable, Sendable {
     public var opened: Bool
+    public var reason: String?
 }
 
 /// The owner-started browser profile routes of the engine contract:

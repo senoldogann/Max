@@ -165,9 +165,7 @@ class BrowserService:
         )
 
     @contextlib.asynccontextmanager
-    async def profile_work(
-        self, lesson_open: Callable[[], bool] = lambda: False
-    ) -> AsyncGenerator[None]:
+    async def profile_work(self, lesson_open: Callable[[], bool]) -> AsyncGenerator[None]:
         """Close the idle runs' session for work on the profile itself.
 
         Importing the owner's sign-ins and opening a sign-in window
@@ -180,6 +178,9 @@ class BrowserService:
         relaunches Chrome on the profile as the work left it.
         While ``lesson_open`` says a browser lesson's tab is open it
         refuses with :class:`BrowserLessonOpenError` the same way.
+        ``lesson_open`` is required, with no default: a caller that
+        forgets it must fail loudly, not silently skip the lesson check
+        (task 555, PR #418 follow-up).
         """
         async with self._lifecycle:
             if self._closed:

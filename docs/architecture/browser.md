@@ -19,7 +19,9 @@
   browser or a browser lesson's tab is open, the import and the sign-in window answer 409 and close nothing — a run
   or lesson never loses its page under it — and Settings shows that reason. The sign-in route keeps the browser's
   lifecycle lock until the window's Chrome holds the profile (bounded), so no browser action launches the runs'
-  Chrome on it in between. The same pane opens an ordinary sign-in window — plain Chrome on Max's
+  Chrome on it in between; if the bound runs out it answers `opened=false` with reason `window_hold_timeout`
+  rather than claiming a window that may never have started, and a cancelled import or window request keeps the
+  lock until its thread work has finished, so nothing races a half-done import. The same pane opens an ordinary sign-in window — plain Chrome on Max's
   profile with no automation switches and the marker's keychain switches — so the owner can sign in where automated
   browsers are refused, and the runs' session then uses that sign-in once the window is quit. Before every start on
   the profile its preferences say the last run crashed (`browser/profile/preferences.py`, with `--hide-crash-

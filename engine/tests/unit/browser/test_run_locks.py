@@ -105,9 +105,9 @@ def test_profile_work_refuses_while_a_run_action_is_in_flight() -> None:
         service = _service()
         async with service.actions("run-a"):
             with pytest.raises(BrowserInUseError):
-                async with service.profile_work():
+                async with service.profile_work(lambda: False):
                     pass
-        async with service.profile_work():
+        async with service.profile_work(lambda: False):
             pass
 
     asyncio.run(run())

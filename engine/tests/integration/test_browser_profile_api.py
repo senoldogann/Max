@@ -26,6 +26,7 @@ from maxd.api.browser_profile import BrowserProfileActions, register_browser_pro
 from maxd.browser.driver import BrowserConfig, ChromeSession
 from maxd.browser.profile import MaxProfileHeldError
 from maxd.browser.profile.holder import profile_holder_pid
+from maxd.browser.profile.import_cookies import ImportReport
 from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
 from maxd.settings import Settings
 from maxd.store import DeviceTokenStore
@@ -177,7 +178,7 @@ def test_sign_in_window_opens_after_closing_the_session(tmp_path: Path) -> None:
     response = client.post("/v1/browser/sign-in-window", json={"url": "https://example.com/login"})
 
     assert response.status_code == 200
-    assert response.json() == {"opened": True}
+    assert response.json() == {"opened": True, "reason": None}
     assert session.closed == 1
     assert opened == [(tmp_path / "data" / "chrome-profile", "https://example.com/login")]
 
@@ -342,6 +343,7 @@ def test_no_browser_action_launches_before_the_window_holds_the_profile(
     actions = BrowserProfileActions(
         browser,
         max_dir,
+        lesson_open=lambda: False,
         source_user_data_dir=tmp_path / "chrome",
         opener=lambda _dir, _url: os.getpid(),
         holder=holder,
@@ -377,7 +379,9 @@ def test_no_browser_action_launches_before_the_window_holds_the_profile(
 
 def test_a_window_that_never_holds_the_profile_frees_the_browser(tmp_path: Path) -> None:
     """The wait for the window's lock is bounded (PR #418 review): a window
-    that failed to start never holds the profile, and the browser is freed."""
+    that failed to start never holds the profile, and the browser is freed.
+    The answer must not claim it opened (PR #418 follow-up): it reports
+    ``opened=false`` with the named reason ``window_hold_timeout``."""
     client, _, _ = _client(tmp_path, _source(tmp_path))
     browser = cast(BrowserService, client.app.state.browser)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
     actions = cast(BrowserProfileActions, client.app.state.actions)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
@@ -395,4 +399,68 @@ def test_a_window_that_never_holds_the_profile_frees_the_browser(tmp_path: Path)
     response = cast(httpx.Client, TestClient(app)).post("/v1/browser/sign-in-window", json={})
 
     assert response.status_code == 200
+    assert response.json() == {"opened": False, "reason": "window_hold_timeout"}
     assert not browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]
+
+
+@pytest.mark.parametrize("route", ["/v1/browser/import-chrome", "/v1/browser/sign-in-window"])
+def test_a_cancelled_request_keeps_the_profile_lock_until_the_work_ends(
+    tmp_path: Path, route: str
+) -> None:
+    """Found in the PR #418 follow-up review (task 555): the importer and
+    the window opener run in a thread that request cancellation does not
+    stop, so cancelling answered at once and released the lifecycle lock
+    while the thread still copied into the profile or started Chrome on
+    it — a second import or a run's launch could race the half-done work.
+    The route now holds the lock until the thread finishes, then answers
+    the cancellation.
+    """
+    client, _, _ = _client(tmp_path, _source(tmp_path))
+    browser = cast(BrowserService, client.app.state.browser)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    actions = cast(BrowserProfileActions, client.app.state.actions)  # pyright: ignore[reportAttributeAccessIssue,reportUnknownMemberType]
+    started = threading.Event()
+    release = threading.Event()
+    finished: list[str] = []
+
+    def importer(source_dir: Path, source_profile: str, max_dir: Path) -> ImportReport:
+        started.set()
+        assert release.wait(HANG_GUARD_SECONDS)
+        finished.append("import")
+        return ImportReport(source_profile, max_dir / "Default", (), True)
+
+    def opener(user_data_dir: Path, url: str | None) -> int:
+        started.set()
+        assert release.wait(HANG_GUARD_SECONDS)
+        finished.append("open")
+        return 4242
+
+    app = FastAPI()
+    register_browser_profile(
+        router := APIRouter(), replace(actions, importer=importer, opener=opener)
+    )
+    app.include_router(router)
+
+    async def check() -> None:
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://local.test") as http:
+            request = asyncio.create_task(http.post(route, json={}))
+            assert await asyncio.to_thread(started.wait, HANG_GUARD_SECONDS)
+            request.cancel()
+            try:
+                # Let the cancellation land; the thread work is still
+                # blocked, so the request cannot be done and the lock
+                # must still be held.
+                for _ in range(10):
+                    await asyncio.sleep(0)
+                assert not request.done()
+                assert finished == []
+                assert browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]
+                release.set()
+                with pytest.raises(asyncio.CancelledError):
+                    await request
+            finally:
+                release.set()
+        assert finished == ["import" if "import" in route else "open"]
+        assert not browser._lifecycle.locked()  # pyright: ignore[reportPrivateUsage]
+
+    asyncio.run(check())

@@ -239,9 +239,16 @@ class ChromeImportOut(ResponseModel):
 
 
 class SignInWindowOut(ResponseModel):
-    """The ordinary Chrome sign-in window was opened on Max's profile."""
+    """Whether the sign-in window's Chrome took Max's profile.
+
+    ``opened`` is true only once that Chrome holds the profile; when the
+    bounded wait for its lock runs out, ``opened`` is false and ``reason``
+    names why (``window_hold_timeout``) instead of claiming a window that
+    may never have started (task 555, PR #418 follow-up).
+    """
 
     opened: bool
+    reason: str | None = None
 
 
 class TextDeltaEvent(BaseModel):
