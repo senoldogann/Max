@@ -84,24 +84,24 @@ struct GoalRow: View {
 
     private var options: some View {
         Menu {
-            Button(action: onDiscuss) { Text("Discuss in chat", bundle: .module) }
+            Button(action: onDiscuss) { Text("Discuss in chat", tableName: "Goals", bundle: .module) }
                 .accessibilityIdentifier("goal-discuss")
             Button(action: onToggle) {
-                Text(goal.status == .done ? localized("Undo completion") : localized("Mark done"))
+                Text(goal.status == .done ? localized("Undo completion", table: "Goals") : localized("Mark done", table: "Goals"))
             }
             .disabled(isChanging)
             .accessibilityIdentifier("goal-completion")
             if let onAddSubgoal {
-                Button(action: onAddSubgoal) { Text("Add subgoal", bundle: .module) }
+                Button(action: onAddSubgoal) { Text("Add subgoal", tableName: "Goals", bundle: .module) }
                     .accessibilityIdentifier("goal-add-subgoal")
             }
             if let onDetach {
-                Button(action: onDetach) { Text("Detach subgoal", bundle: .module) }
+                Button(action: onDetach) { Text("Detach subgoal", tableName: "Goals", bundle: .module) }
                     .disabled(isChanging)
                     .accessibilityIdentifier("goal-detach-subgoal")
             }
-            Button(action: onEdit) { Text("Edit", bundle: .module) }
-            Button(role: .destructive, action: onDelete) { Text("Delete", bundle: .module) }
+            Button(action: onEdit) { Text("Edit", tableName: "Shared", bundle: .module) }
+            Button(role: .destructive, action: onDelete) { Text("Delete", tableName: "Shared", bundle: .module) }
         } label: {
             MaxIcon.moreVertical.image
                 .renderingMode(.template)
@@ -118,7 +118,7 @@ struct GoalRow: View {
         .menuIndicator(.hidden)
         .buttonStyle(.plain)
         .padding(-Self.hitOutset(20))
-        .accessibilityLabel(Text(localized("Options for \(goal.title)")))
+        .accessibilityLabel(Text(localized("Options for \(goal.title)", table: "Shared")))
         .accessibilityIdentifier("goal-options-\(goal.id)")
     }
 
@@ -130,8 +130,8 @@ struct GoalRow: View {
 
     private var toggleLabel: String {
         goal.status == .done
-            ? String(localized: "Mark \(goal.title) as not done", bundle: .module)
-            : String(localized: "Mark \(goal.title) as done", bundle: .module)
+            ? String(localized: "Mark \(goal.title) as not done", table: "Goals", bundle: .module)
+            : String(localized: "Mark \(goal.title) as done", table: "Goals", bundle: .module)
     }
 }
 
@@ -181,7 +181,7 @@ struct GoalCategoryRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(localized("Create a goal: \(category.label)")))
+        .accessibilityLabel(Text(localized("Create a goal: \(category.label)", table: "Goals")))
     }
 
     private static let height: CGFloat = 56
@@ -212,13 +212,13 @@ enum GoalCategory: String, CaseIterable, Identifiable {
     /// The category as the owner reads it, from the MaxKit catalog.
     var label: String {
         switch self {
-        case .health: return String(localized: "Health", bundle: .module)
-        case .relationships: return String(localized: "Relationships", bundle: .module)
-        case .money: return String(localized: "Money", bundle: .module)
-        case .career: return String(localized: "Career", bundle: .module)
-        case .interests: return String(localized: "Interests", bundle: .module)
-        case .productivity: return String(localized: "Productivity", bundle: .module)
-        case .somethingElse: return String(localized: "Something else", bundle: .module)
+        case .health: return String(localized: "Health", table: "Goals", bundle: .module)
+        case .relationships: return String(localized: "Relationships", table: "Goals", bundle: .module)
+        case .money: return String(localized: "Money", table: "Goals", bundle: .module)
+        case .career: return String(localized: "Career", table: "Goals", bundle: .module)
+        case .interests: return String(localized: "Interests", table: "Goals", bundle: .module)
+        case .productivity: return String(localized: "Productivity", table: "Goals", bundle: .module)
+        case .somethingElse: return String(localized: "Something else", table: "Goals", bundle: .module)
         }
     }
 

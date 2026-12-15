@@ -31,7 +31,7 @@ public struct SchedulesScreen: View {
 
     /// The add control's VoiceOver label, for a host that draws the plus in
     /// its own bar, so both places read the same words.
-    public static var createLabel: String { String(localized: "Create a schedule", bundle: .module) }
+    public static var createLabel: String { String(localized: "Create a schedule", table: "Shared", bundle: .module) }
 
     public init(
         session: SchedulesSession, onOpenConversation: ((String) -> Void)? = nil
@@ -113,7 +113,7 @@ public struct SchedulesScreen: View {
             )
         }
         .confirmationDialog(
-            Text(localized("Delete this schedule?")),
+            Text(localized("Delete this schedule?", table: "Schedules")),
             isPresented: deleteConfirmationPresented,
             titleVisibility: .visible,
             presenting: deletingSchedule
@@ -121,11 +121,11 @@ public struct SchedulesScreen: View {
             Button(role: .destructive) {
                 Task { _ = await session.delete(schedule) }
             } label: {
-                Text("Delete", bundle: .module)
+                Text("Delete", tableName: "Shared", bundle: .module)
             }
-            Button(role: .cancel) {} label: { Text("Cancel", bundle: .module) }
+            Button(role: .cancel) {} label: { Text("Cancel", tableName: "Shared", bundle: .module) }
         } message: { schedule in
-            Text(localized("“\(activityPromptTitle(schedule.prompt))” will be deleted."))
+            Text(localized("“\(activityPromptTitle(schedule.prompt))” will be deleted.", table: "Shared"))
         }
     }
 
@@ -146,10 +146,10 @@ public struct SchedulesScreen: View {
             ProgressView()
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.top, MaxTheme.Spacing.sectionGap)
-                .accessibilityLabel(Text(localized("Loading schedules")))
+                .accessibilityLabel(Text(localized("Loading schedules", table: "Schedules")))
         } else if let failure = session.failure, session.schedules.isEmpty {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load schedules"), failure: failure,
+                icon: .alert, title: localized("Couldn’t load schedules", table: "Schedules"), failure: failure,
                 action: retry
             )
         } else if session.schedules.isEmpty {
@@ -165,7 +165,7 @@ public struct SchedulesScreen: View {
     /// in its own top bar, level with the close circle (owner, 2026-12-15).
     private var header: some View {
         HStack(alignment: .center, spacing: 12) {
-            MaxTheme.text(localized("Schedules"), style: .screenTitle)
+            MaxTheme.text(localized("Schedules", table: "Shared"), style: .screenTitle)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
             Button {
@@ -182,7 +182,7 @@ public struct SchedulesScreen: View {
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Create a schedule")))
+            .accessibilityLabel(Text(localized("Create a schedule", table: "Shared")))
             .accessibilityIdentifier("schedules-create")
         }
         .padding(.bottom, MaxTheme.Spacing.sectionGap)
@@ -202,10 +202,10 @@ public struct SchedulesScreen: View {
                 .frame(width: MaxTheme.Spacing.rowIconColumn)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                MaxTheme.text(localized("Pause all schedules"), style: .rowTitle)
+                MaxTheme.text(localized("Pause all schedules", table: "Schedules"), style: .rowTitle)
                 if session.holdPaused == true {
                     MaxTheme.text(
-                        localized("No schedule will start. Tasks already running keep going."),
+                        localized("No schedule will start. Tasks already running keep going.", table: "Schedules"),
                         style: .caption
                     )
                     .fixedSize(horizontal: false, vertical: true)
@@ -217,7 +217,7 @@ public struct SchedulesScreen: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Toggle(isOn: holdBinding) {
-                Text(localized("Pause all schedules"))
+                Text(localized("Pause all schedules", table: "Schedules"))
             }
             .toggleStyle(.maxSwitch)
             .labelsHidden()
@@ -260,7 +260,7 @@ public struct SchedulesScreen: View {
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: session.isLoading) {
             Task { await session.load() }
         }
     }
@@ -301,7 +301,7 @@ private struct SchedulesEmptyState: View {
                 .frame(width: 64, height: 64)
                 .background(MaxTheme.ColorToken.surfaceMuted.color, in: Circle())
                 .accessibilityHidden(true)
-            MaxTheme.text(localized("Max can do things for you on a schedule."), style: .rowTitle)
+            MaxTheme.text(localized("Max can do things for you on a schedule.", table: "Schedules"), style: .rowTitle)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 16)

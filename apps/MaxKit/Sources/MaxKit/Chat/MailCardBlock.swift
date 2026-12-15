@@ -39,7 +39,7 @@ public struct MailCardBlock: View {
             Button {
                 openURL(card.url)
             } label: {
-                Label(String(localized: "Open in Mail", bundle: .module), systemImage: "envelope")
+                Label(String(localized: "Open in Mail", table: "Chat", bundle: .module), systemImage: "envelope")
                     .font(MaxTheme.TextStyle.caption.font)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -71,7 +71,7 @@ public struct MailCardBlock: View {
                 .accessibilityHidden(true)
             Text(headerText)
             if card.kind == .draft {
-                Text(String(localized: "Not sent", bundle: .module))
+                Text(String(localized: "Not sent", table: "Chat", bundle: .module))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(MaxTheme.ColorToken.surfaceMuted.color, in: Capsule())
@@ -84,12 +84,12 @@ public struct MailCardBlock: View {
 
     private var headerText: String {
         card.kind == .draft
-            ? String(localized: "Draft in Mail", bundle: .module)
-            : String(localized: "Reply in Mail", bundle: .module)
+            ? String(localized: "Draft in Mail", table: "Chat", bundle: .module)
+            : String(localized: "Reply in Mail", table: "Chat", bundle: .module)
     }
 
     private var subjectText: String {
-        card.subject.isEmpty ? String(localized: "(no subject)", bundle: .module) : card.subject
+        card.subject.isEmpty ? String(localized: "(no subject)", table: "Chat", bundle: .module) : card.subject
     }
 
     /// "To …" on a draft, "From …" on a reply; nothing when unnamed.
@@ -98,10 +98,10 @@ public struct MailCardBlock: View {
         case .draft:
             guard !card.recipients.isEmpty else { return nil }
             let names = card.recipients.joined(separator: ", ")
-            return String(localized: "To \(names)", bundle: .module)
+            return String(localized: "To \(names)", table: "Chat", bundle: .module)
         case .reply:
             guard !card.sender.isEmpty else { return nil }
-            return String(localized: "From \(card.sender)", bundle: .module)
+            return String(localized: "From \(card.sender)", table: "Chat", bundle: .module)
         }
     }
 

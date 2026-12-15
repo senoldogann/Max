@@ -80,7 +80,7 @@ extension FeedMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidDate(let time):
-            return String(localized: "the feed returned an invalid time: \(time)", bundle: .module)
+            return String(localized: "the feed returned an invalid time: \(time)", table: "Feed", bundle: .module)
         }
     }
 }
@@ -223,7 +223,7 @@ public func feedTitleText(for item: FeedItem, locale: Locale) -> String {
     case .prompt:
         return item.title
     case .scheduled:
-        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module))
     case .unknown:
         return item.title
     }
