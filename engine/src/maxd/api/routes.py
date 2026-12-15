@@ -35,7 +35,7 @@ from maxd.api.message_attachments import (
 from maxd.api.message_routes import register_literal_message_route, register_message_route
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
-from maxd.api.permissions import register_permissions
+from maxd.api.permissions import register_permission_request, register_permissions
 from maxd.api.policy import register_policy
 from maxd.api.privacy import register_privacy
 from maxd.api.reports import register_reports
@@ -92,6 +92,7 @@ VERSION_FEATURES: tuple[str, ...] = (
     "run_resume",
     "activity_run_steps",
     "run_artifacts",
+    "permission_request",
     "library",
     "feed_generate",
 )
@@ -322,6 +323,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     lambda w: register_devices(w.protected, w.parts.sessions, w.parts.pairing),
     _include_routers,
     lambda w: register_local_pairing(w.app.router, w.parts.pairing, w.settings.public_url),
+    lambda w: register_permission_request(w.app.router),
     lambda w: register_settings(w.app.router, w.settings, w.parts.run_store, w.restart),
     _local_claude_schedule,
     _exchange,
