@@ -17,7 +17,7 @@ from typing import cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.gate import GateDecision, ToolTarget
@@ -61,7 +61,9 @@ def _present(
         policy = PolicyStore(database)
         policy.patch("web_browsing", choice, policy.read().revision)
     tokens = RunTokens()
-    run = RunContext("present-gate-run", "full_auto", None, "fixture-chat")
+    run = RunContext(
+        "present-gate-run", "full_auto", None, "fixture-chat", ConversationTaint(False)
+    )
     tokens.mint(run)
     conversation = ConversationStore(database).create_conversation("cards")
     with closing(sqlite3.connect(database)) as connection, connection:
@@ -111,7 +113,9 @@ def test_an_http_image_url_is_never_fetched(tmp_path: Path) -> None:
 
 def test_without_a_gate_nothing_is_fetched(tmp_path: Path) -> None:
     """Fail closed: a wiring that forgets the gate loses pictures."""
-    run = RunContext("present-gate-run", "full_auto", None, "fixture-chat")
+    run = RunContext(
+        "present-gate-run", "full_auto", None, "fixture-chat", ConversationTaint(False)
+    )
     pictures = _Pictures()
     tool = PresentItems(pictures)
     result = asyncio.run(tool.call(run, cast(JsonObject, {"items": [_CARD]})))
@@ -141,7 +145,9 @@ def test_the_gate_is_asked_again_for_the_same_host() -> None:
     """Task 626 review: no per-host authorizer cache, so a mid-call
     Allow-to-Block flip stops the second card on the same host
     instead of reusing the first decision."""
-    run = RunContext("present-gate-run", "full_auto", None, "fixture-chat")
+    run = RunContext(
+        "present-gate-run", "full_auto", None, "fixture-chat", ConversationTaint(False)
+    )
     pictures = _Pictures()
     gate = _FlippingGate()
     tool = PresentItems(pictures, gate)
