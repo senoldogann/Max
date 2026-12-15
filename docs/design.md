@@ -336,7 +336,7 @@ table wider than the bubble scrolls sideways inside it. A quote is its blocks be
   lines, so a scheduled or goal run nobody watched still says why the step did not happen. Approvals:
   the open chat's ask-first switch, "Waiting for you" cards with equal Deny (`surfaceMuted`) and Allow
   (`userBubble`) capsules, then "Approval history" rows on the background: the localized question, the
-  engine's summary in two lines, the source, and a status dot with "status · time". Live view: a Browser
+  engine's summary in two lines, the source, and a status dot with "status · time". On the iPhone everything on the background (the switch's caption, the headers, the history rows) starts on the screen margin, flush with the switch card's edge; with nothing waiting and no history the segment shows the shared empty state with `shield-check`. Live view: a Browser
   and a Desktop card, each a 16:10 `surfaceMuted` preview with an "Open browser" / "Show desktop" capsule
   at its bottom right; Show desktop streams in place, with Stop in the card's title row. A tap on either live
   picture, or the `maximize-2` control in its corner, opens it full screen: the picture on black, the stream's

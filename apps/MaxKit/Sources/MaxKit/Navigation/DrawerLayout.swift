@@ -61,12 +61,14 @@ public enum DrawerLayout {
 
 extension EnvironmentValues {
     /// True while the drawer covers the live screen. The screen's floating chrome (the top
-    /// circles, the avatar and the composer) hides, so only the dimmed content strip shows.
+    /// circles, the avatar, the composer and the jump-to-end circle) hides, so only the
+    /// dimmed content strip shows.
     @Entry public var maxIsBehindDrawer = false
 }
 
 /// Which of the live screen's floating controls an open drawer covers: the top
-/// chrome (the menu circle, the avatar and the context circle) and the composer.
+/// chrome (the menu circle, the avatar and the context circle), the composer
+/// and the chat's jump-to-end circle.
 ///
 /// A covered control keeps its place, so the screen never moves, but it leaves
 /// the accessibility tree, so VoiceOver reaches only the drawer and the
@@ -75,6 +77,7 @@ extension EnvironmentValues {
 public enum DrawerCoveredControl: String, CaseIterable, Sendable {
     case topChrome
     case composer
+    case jumpToEnd
 
     /// Whether this control is out of the accessibility tree.
     public func isCovered(drawerOpen: Bool) -> Bool {
