@@ -75,27 +75,16 @@ public struct QuestionBlock: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            MaxTheme.ColorToken.assistantBubble.color,
-            in: RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-        )
         // Dashed, not solid: a row asks rather than opens, unlike a card.
-        .overlay(
-            RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous)
-                .stroke(
-                    MaxTheme.ColorToken.controlStroke.color,
-                    style: StrokeStyle(lineWidth: 1, dash: [4])
-                )
-        )
-        .contentShape(RoundedRectangle(cornerRadius: MaxTheme.Radius.card, style: .continuous))
+        .chatCardSurface(radius: MaxTheme.Radius.questionRow, dashed: true)
     }
 
     /// The folded card: a check mark and the answer, with no rows left to read.
     private func answeredRow(_ answer: String) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: "checkmark")
-                .font(.caption)
+            MaxIcon.check.view(size: MaxTheme.Spacing.captionIconSize)
                 .foregroundStyle(MaxTheme.TextStyle.caption.colorToken.color)
+                .accessibilityHidden(true)
             Text(String(localized: "Answer: \(answer)", table: "ChatQuestions", bundle: .module))
                 .font(MaxTheme.TextStyle.rowTitle.font)
                 .foregroundStyle(MaxTheme.TextStyle.rowTitle.colorToken.color)

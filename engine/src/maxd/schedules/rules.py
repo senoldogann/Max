@@ -19,9 +19,19 @@ MAX_CONSECUTIVE_SCHEDULE_FAILURES = 10
 #: Error codes that never count toward the failure rule: a used-up
 #: usage window (`quota`/`reset`) already pushes once per window, and
 #: account or network state (`auth`/`entitlement`/`transient`) is not
-#: the schedule's fault either; an owner stop is not a failure.
+#: the schedule's fault either; an owner stop, or a hold the owner kept
+#: past its ceiling (task 597), is not a failure.
 _UNCOUNTED_FAILURE_CODES = frozenset(
-    {"quota", "reset", "auth", "entitlement", "transient", "interrupted", "too_late"}
+    {
+        "quota",
+        "reset",
+        "auth",
+        "entitlement",
+        "transient",
+        "interrupted",
+        "too_late",
+        "owner_hold_expired",
+    }
 )
 
 

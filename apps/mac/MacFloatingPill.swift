@@ -121,8 +121,10 @@ struct MacStatusPill: View {
                     color: statusLine?.needsApproval == true ? .link : .textPrimary
                 )
                 .lineLimit(1)
+                .truncationMode(.middle)
             }
             .padding(.horizontal, 14)
+            .frame(maxWidth: MaxTheme.Spacing.macStatusPillMaxWidth)
             .frame(height: 36)
             .macFloatingPill()
             .contentShape(Capsule())
@@ -135,7 +137,6 @@ struct MacStatusPill: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .fixedSize()
         .accessibilityLabel(Text(verbatim: statusText))
         .accessibilityIdentifier("mac-status-pill")
     }
