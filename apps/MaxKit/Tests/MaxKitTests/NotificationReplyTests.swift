@@ -29,7 +29,7 @@ final class NotificationReplyTests: XCTestCase {
 
     func testOnlyAFinishedRunOffersTheReplyAction() {
         XCTAssertTrue(canReplyFromNotification(kind: .runFinished(conversationID: "c1", runID: "r1")))
-        XCTAssertFalse(canReplyFromNotification(kind: .approval(id: "a1", summary: nil)))
+        XCTAssertFalse(canReplyFromNotification(kind: .approval(id: "a1", summary: nil, titleKey: nil)))
         XCTAssertFalse(canReplyFromNotification(kind: .notificationReplyFailed(conversationID: "c1")))
         XCTAssertFalse(canReplyFromNotification(kind: nil))
     }

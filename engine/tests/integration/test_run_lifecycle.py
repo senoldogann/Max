@@ -17,7 +17,7 @@ from time import monotonic
 import pytest
 from pytest import MonkeyPatch
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.approval_gate import ApprovalGate
 from maxd.agent.tools.desktop import DesktopTools
@@ -64,7 +64,7 @@ def test_stop_during_a_multi_step_act_does_not_run_the_next_step(
             settings.database_path, MessageRun(chat.id, "save twice", "scripted", mode, None)
         )
         assert record is not None
-        run = RunContext(record.id, mode, None, record.conversation_id)
+        run = RunContext(record.id, mode, None, record.conversation_id, ConversationTaint(False))
         tokens = RunTokens()
         token = tokens.mint(run)
         broker = ApprovalBroker(ApprovalStore(settings.database_path), 3)

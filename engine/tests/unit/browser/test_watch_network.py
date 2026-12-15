@@ -24,6 +24,10 @@ from maxd.browser.watch.network import (
 )
 
 
+def _same(text: str) -> str:
+    return text
+
+
 class _Request:
     def __init__(self, kind: str, method: str = "GET") -> None:
         self.resource_type = kind
@@ -87,7 +91,7 @@ def test_a_listed_call_starts_with_its_number_and_hides_a_token() -> None:
     kept = _kept(
         _Response("https://shop.example/api/list?access_token=abc&page=2", body=b'{"a":1}')
     )
-    (line,) = call_lines(kept, "", 10)
+    (line,) = call_lines(kept, "", 10, _same)
     assert line.startswith("#0 GET 200 application/json 7 B ")
     assert "abc" not in line
     assert "access_token=[hidden]" in line
@@ -99,26 +103,28 @@ def test_a_list_is_newest_first_bounded_and_filtered_on_what_is_shown() -> None:
         _Response("https://shop.example/api/list"),
         _Response("https://shop.example/api/other"),
     )
-    assert [line.split()[0] for line in call_lines(kept, "/api/", 10)] == ["#1", "#0"]
-    assert [line.split()[0] for line in call_lines(kept, "api/", 1)] == ["#1"]
-    assert call_lines(kept, "nothing", 10) == []
+    assert [line.split()[0] for line in call_lines(kept, "/api/", 10, _same)] == ["#1", "#0"]
+    assert [line.split()[0] for line in call_lines(kept, "api/", 1, _same)] == ["#1"]
+    assert call_lines(kept, "nothing", 10, _same) == []
 
 
 def test_a_json_answer_is_written_compactly_with_its_secret_keys_hidden() -> None:
-    answer = read_answer(')]}\'\n{"items": [1, 2], "session_token": "abc", "url": "x?token=abc"}')
+    answer = read_answer(
+        ')]}\'\n{"items": [1, 2], "session_token": "abc", "url": "x?token=abc"}', _same
+    )
     assert answer == '{"items":[1,2],"session_token":"[hidden]","url":"x?token=[hidden]"}'
 
 
 def test_an_answer_of_json_lines_is_written_one_to_a_line() -> None:
-    assert read_answer('{"a":1}\n{"b":2}\n') == '{"a":1}\n{"b":2}'
+    assert read_answer('{"a":1}\n{"b":2}\n', _same) == '{"a":1}\n{"b":2}'
 
 
 def test_text_that_is_no_json_keeps_its_own_lines_with_secrets_hidden() -> None:
-    assert read_answer("password: hunter2\nplain") == "password: [hidden]\nplain"
+    assert read_answer("password: hunter2\nplain", _same) == "password: [hidden]\nplain"
 
 
 def test_a_huge_answer_is_cut_and_says_so() -> None:
-    answer = read_answer("y" * (ANSWER_CHARS + 100))
+    answer = read_answer("y" * (ANSWER_CHARS + 100), _same)
     assert len(answer) <= ANSWER_CHARS + len(CUT) + 1
     assert answer.endswith(CUT)
 
@@ -128,7 +134,7 @@ def test_an_answer_the_page_let_go_of_names_the_remedy() -> None:
 
     async def run() -> None:
         with pytest.raises(CallGoneError, match="load the page again"):
-            await answer_text(kept[0])
+            await answer_text(kept[0], _same)
 
     asyncio.run(run())
 
@@ -144,6 +150,6 @@ def test_an_answer_that_is_no_text_is_refused_with_its_type() -> None:
 
     async def run() -> None:
         with pytest.raises(CallGoneError, match="application/octet-stream"):
-            await answer_text(kept[0])
+            await answer_text(kept[0], _same)
 
     asyncio.run(run())

@@ -3,8 +3,7 @@
 import json
 from datetime import UTC, datetime
 
-from maxd.agent.taint import asks_until_taint
-from maxd.agent.taint_sources import UNTRUSTED_ITEM_TYPES, taints_conversation
+from maxd.agent.taint import UNTRUSTED_ITEM_TYPES, asks_until_taint, taints_conversation
 from maxd.agent.tools.gate_categories import tool_category
 from maxd.mail.logic import IncomingReply
 from maxd.mail.replies import RoutedReply, reply_notice
@@ -32,7 +31,7 @@ def test_every_mail_tool_is_mac_control_and_asks_until_taint() -> None:
     with no card."""
     for tool in ("mail_search", "mail_read", "mail_draft"):
         assert asks_until_taint(tool)
-        assert tool_category(tool) == "desktop_control"
+        assert tool_category(tool, False) == "desktop_control"
 
 
 def test_a_reply_notice_is_an_untrusted_item_with_fixed_text() -> None:
