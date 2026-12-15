@@ -17,6 +17,7 @@ from maxd.agent.tools.desktop_notes import (
     join_notes,
     safe_path_note,
 )
+from maxd.agent.tools.desktop_point import desktop_point_entry
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget, refused_result_off_loop
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.agent.tools.targets import RISKY_BATCH, risky_batch
@@ -93,6 +94,7 @@ class DesktopTools:
                     ),
                     self.search,
                 ),
+                desktop_point_entry(self._desktop, self._gate),
                 (
                     _spec(
                         "desktop_act",

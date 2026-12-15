@@ -62,6 +62,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "desktop_act": "used_mac",
     "desktop_apps": "used_mac",
     "desktop_look": "used_mac",
+    "desktop_point": "used_mac",
     "desktop_search": "used_mac",
     "fill_secret": "browsed_web",
     # Looking up a tool description is not an owner-visible action.
