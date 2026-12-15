@@ -289,6 +289,22 @@
         }
       }
     },
+    "Copy picture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy picture"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resmi kopyala"
+          }
+        }
+      }
+    },
     "Discuss in chat" : {
       "localizations" : {
         "en" : {
@@ -605,6 +621,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tamam"
+          }
+        }
+      }
+    },
+    "Privacy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gizlilik"
+          }
+        }
+      }
+    },
+    "Open picture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open picture"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resmi aç"
+          }
+        }
+      }
+    },
+    "Picture %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picture %1$lld of %2$lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resim %1$lld / %2$lld"
           }
         }
       }
@@ -987,6 +1051,76 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Oku"
+          }
+        }
+      }
+    },
+    "Watch live" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı izle"
+          }
+        }
+      }
+    },
+    "Expand" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Büyüt"
+          }
+        }
+      }
+    },
+    "Open desktop" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masaüstünü aç"
+          }
+        }
+      }
+    },
+    "Open full screen" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam ekran aç"
+          }
+        }
+      }
+    },
+    "Hide the live picture" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görüntüyü gizle"
+          }
+        }
+      }
+    },
+    "Show the live picture" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görüntüyü göster"
+          }
+        }
+      }
+    },
+    "Close live view" : {
+      "localizations" : {
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Canlı görünümü kapat"
           }
         }
       }
@@ -2519,6 +2653,38 @@
         }
       }
     },
+    "Finishing dictation…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finishing dictation…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte tamamlanıyor…"
+          }
+        }
+      }
+    },
+    "Starting dictation…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starting dictation…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dikte başlatılıyor…"
+          }
+        }
+      }
+    },
     "Downloading the dictation model…" : {
       "localizations" : {
         "en" : {
@@ -3329,6 +3495,22 @@
         }
       }
     },
+    "Message actions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Message actions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesaj eylemleri"
+          }
+        }
+      }
+    },
     "Mondays" : {
       "localizations" : {
         "en" : {
@@ -3515,6 +3697,22 @@
         }
       }
     },
+    "Opens the picture large" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the picture large"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resmi büyük açar"
+          }
+        }
+      }
+    },
     "Options for %@" : {
       "localizations" : {
         "en" : {
@@ -3601,6 +3799,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bir kategori seç ve ne istediğini kısaca anlat; sana göre gelişen bir plan hazırlayayım."
+          }
+        }
+      }
+    },
+    "Picture" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picture"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resim"
+          }
+        }
+      }
+    },
+    "Picture could not be loaded" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Picture could not be loaded"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resim yüklenemedi"
           }
         }
       }
@@ -10111,7 +10341,7 @@
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geri ver"
+            "value" : "Max’e bırak"
           }
         }
       }
@@ -11296,6 +11526,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Max “%@” yanıtını gönderemedi. Yeniden yazmak için sohbeti aç."
+          }
+        }
+      }
+    },
+    "Cards, %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cards, %lld"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kartlar, %lld"
+          }
+        }
+      }
+    },
+    "Next card" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next card"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sonraki kart"
+          }
+        }
+      }
+    },
+    "Previous card" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Previous card"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Önceki kart"
           }
         }
       }

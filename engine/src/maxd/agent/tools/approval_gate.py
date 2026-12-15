@@ -23,6 +23,7 @@ from maxd.agent.tools.gate_categories import (
     applicable_categories,
     blocked_reason,
     blocking_category,
+    desktop_risks,
     line_category,
     never_asks,
     risk_category,
@@ -92,9 +93,13 @@ class ApprovalGate:
         unreadable policy is not an ask: ``check`` refuses that step.
         """
         # A shell line's union can ask on a non-primary kind (r4):
-        # delete=Allow with send=Ask still asks.
-        risks = shell_categories(target) if tool == "shell_run" else ()
-        if tool != "shell_run":
+        # delete=Allow with send=Ask still asks. A desktop gesture with a
+        # second control asks on either control's risk (task 610).
+        if tool == "shell_run":
+            risks = shell_categories(target)
+        elif tool == "desktop_act":
+            risks = desktop_risks(target)
+        else:
             risk = risk_category(tool, target)
             risks = (risk,) if risk is not None else ()
         if not risks:

@@ -68,8 +68,11 @@ def test_wrapper_records_each_distinct_refusal_once_per_run() -> None:
     )
 
     async def scenario() -> None:
+        # One run's calls share its RunContext, which holds its recorded keys
+        # (review 529 r4, L2).
+        run = _run()
         for _ in range(50):
-            result = await registry.call(_run(), "memory_write", {})
+            result = await registry.call(run, "memory_write", {})
             assert result.is_error
         # Another run records its own event for the same refusal key.
         other = RunContext("run-2", "full_auto", None, "conv-1")

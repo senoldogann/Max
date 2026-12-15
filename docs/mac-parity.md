@@ -14,7 +14,7 @@ present, every named Mac file exists, and no row is left without a gap.
 | iPhone feature | Mac counterpart | design.md macOS | Gap |
 | --- | --- | --- | --- |
 | Chat screen (`apps/MaxKit/Sources/MaxKit/Chat/ChatScreen.swift`) | `apps/mac/MacRootView.swift` | Same `ChatScreen` in the detail column, centered in `readableColumn()` | None: chat and pages share the 720 pt column |
-| Composer and attachments (`apps/MaxKit/Sources/MaxKit/Chat/Composer.swift`) | `apps/mac/MacRootView+Columns.swift` | Composer edges level with the bubbles in the same column | Attachments have no Mac-specific check; the picker is the shared one |
+| Composer and attachments (`apps/MaxKit/Sources/MaxKit/Chat/Composer.swift`) | `apps/mac/MacRootView+Columns.swift` | Composer edges level with the bubbles in the same column | Attachments have no Mac-specific check; the picker is the shared one. A message's pictures are one shared view in the bubble on both platforms (task 623) |
 | Approval card (`apps/MaxKit/Sources/MaxKit/Chat/ApprovalCard.swift`) | `apps/mac/ApprovalsInspector.swift` | Card in the chat, the same decisions in the inspector | None: both surfaces show the same card |
 | Live card (`apps/MaxKit/Sources/MaxKit/Chat/LiveBrowserCard.swift`) | `apps/mac/MacInspector.swift` | Live panel in the inspector | Mac has no full-screen viewer or zoom; task 405 |
 | Profile segments (`apps/ios/Screens/Profile/ProfileSegmentedBar.swift`) | `apps/mac/MacInspector.swift` | A capsule segment bar at the top of the inspector | iPhone has five segments; the Mac inspector has three, Activity and Schedules are separate destinations |

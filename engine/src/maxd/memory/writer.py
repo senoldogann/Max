@@ -19,9 +19,9 @@ does a later quote that does not spell out the re-added text. A lift is
 recorded in the same batch as an ``undo`` tombstone row, so the key can
 be updated, moved and forgotten again afterwards without a quote.
 
-After the replace, a busy database does not fail the write: the file
-has landed, so the batch stays pending and reconcile commits it later.
-Failing the tool result instead would invite a duplicate retry.
+After the replace, a busy database does not fail the write: the file has
+landed, so the batch stays pending for reconcile (a failed tool result would
+invite a duplicate retry).
 """
 
 import logging
@@ -47,6 +47,7 @@ from maxd.memory.files import (
 from maxd.store.memory_history import MemoryHistoryStore, Tombstone, text_hash
 
 _LOG = logging.getLogger(__name__)
+type Keep = Callable[[bytes], None]
 
 
 def _now() -> datetime:
@@ -132,9 +133,10 @@ class MemoryWriter:
         actor: Actor,
         owner_messages: tuple[OwnerMessage, ...],
         copy_keys: frozenset[str] | None,
+        read_at: int | None = None,
     ) -> WriteOutcome:
         """Apply ``ops`` to MEMORY.md in the design's write order."""
-        with self._files.locked():
+        with self._files.locked(read_at):
             self._reconcile_locked()
             before = self._files.snapshot("memory")
             text = before.data.decode("utf-8")
@@ -282,13 +284,13 @@ class MemoryWriter:
         derived = {entry.key for entry in parse(text).entries if entry.derived}
         return any(row.key in derived and row.op in ("update", "merge") for row in rows)
 
-    def owner_save(self, file: MemoryFile, content: str, base_sha256: str) -> MemorySnapshot:
+    def owner_save(
+        self, file: MemoryFile, content: str, base_sha256: str, read_at: int | None = None
+    ) -> MemorySnapshot:
         """The owner's editor save: backup, pending row without text, replace.
-
-        Raises :class:`MemoryChangedError` when the file moved since the
-        editor read it, exactly as the compare-and-swap did before.
-        """
-        with self._files.locked():
+        Raises :class:`MemoryChangedError` when the file moved since the editor
+        read it, or an erase ran since the save arrived (``read_at``)."""
+        with self._files.locked(read_at, file):
             self._reconcile_locked()
             before = self._files.snapshot(file)
             if before.sha256 != base_sha256:
@@ -363,20 +365,17 @@ class MemoryWriter:
         )
 
     def standing_write(
-        self, file: MemoryFile, content: str, base_sha256: str, keep: Callable[[bytes], None]
+        self, file: MemoryFile, text: str, base: str, keep: Keep, read_at: int | None = None
     ) -> MemorySnapshot:
-        """A gated IDENTITY.md or SOUL.md write, backed up through ``keep``.
-
-        Neither file has entries or history rows; the backup and the
-        compare-and-swap are its whole write path, under the same lock.
-        """
-        with self._files.locked():
+        """A gated IDENTITY.md or SOUL.md write, backed up through ``keep`` before replace.
+        ``read_at`` refuses a write read before an erase (recheck-386-r2)."""
+        with self._files.locked(read_at, file):
             self._reconcile_locked()
             before = self._files.snapshot(file)
-            if before.sha256 != base_sha256:
+            if before.sha256 != base:
                 raise MemoryChangedError(before.sha256)
             keep(before.data)
-            return self._files.replace_locked(file, content, lambda: self._still(file, before))
+            return self._files.replace_locked(file, text, lambda: self._still(file, before))
 
     def _still(self, file: MemoryFile, before: MemorySnapshot) -> None:
         """The file still holds ``before``; an outside edit is never replaced."""
@@ -385,8 +384,7 @@ class MemoryWriter:
             raise MemoryChangedError(current.sha256)
 
     def _commit(self, batch: str, now: datetime) -> None:
-        """Commit after the replace; a busy database leaves the batch
-        pending for reconcile and never fails the landed write."""
+        """Commit after the replace; a busy store leaves it to reconcile."""
         try:
             self._store.commit_batch(batch, now)
         except sqlite3.OperationalError as error:

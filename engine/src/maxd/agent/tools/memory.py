@@ -23,7 +23,6 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.tools.gate import Gate, ToolTarget
 from maxd.agent.tools.memory_edit import (
     MAX_CONTENT_BYTES,
-    WRITE_NAMES,
     AppendRequest,
     EditRequest,
     WriteRequest,
@@ -35,14 +34,14 @@ from maxd.agent.tools.memory_edit import (
     parse_ops,
     parse_write,
     refusal_result,
-    scheduled_result,
     success_result,
-    too_large_result,
     visible_keys,
 )
+from maxd.agent.tools.memory_refusals import WRITE_NAMES, scheduled_result, too_large_result
 from maxd.agent.tools.memory_tidy import consolidation_registry
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.approvals.presentation import change_fits_card
+from maxd.erase_generation import ERASE_GENERATION
 from maxd.memory import MEMORY_BUDGET_BYTES, MemoryFile, MemoryFiles
 from maxd.memory.backups import back_up
 from maxd.memory.diff import line_change
@@ -147,6 +146,9 @@ class MemoryTools:
         if isinstance(request, ToolResult):
             return request
         file, name = request.file, WRITE_NAMES[request.file]
+        # A write that read its file before an owner erase is refused as
+        # changed, as memory edits are (recheck-386-r2, fix 2).
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot(file)
             previous = current.data.decode("utf-8")
@@ -156,7 +158,6 @@ class MemoryTools:
             return changed_result(file, current)
         change = await asyncio.to_thread(line_change, previous, request.content)
         if not change_fits_card(change):
-            # Too large for the card in full: refused before any card, as unshowable (task 387).
             return too_large_result(name)
         target = ToolTarget("", "memory_write", name=file, text=request.content, change=change)
         decision = await self._gate.check(run, "memory_write", target)
@@ -167,7 +168,12 @@ class MemoryTools:
                 keep = partial(self._keep_copy, run.run_id, file)
                 try:
                     written = await asyncio.to_thread(
-                        self._writer.standing_write, file, request.content, current.sha256, keep
+                        self._writer.standing_write,
+                        file,
+                        request.content,
+                        current.sha256,
+                        keep,
+                        read_at,
                     )
                 except MemoryChangedError:
                     return changed_result(file, self._files.snapshot(file))
@@ -190,6 +196,7 @@ class MemoryTools:
     async def memory_edit(self, run: RunContext, arguments: JsonObject) -> ToolResult:
         if run.schedule_id is not None:
             return scheduled_result("memory_edit")
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -250,6 +257,7 @@ class MemoryTools:
                         actor="chat",
                         owner_messages=messages,
                         copy_keys=None if handed else copy_keys,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:
@@ -277,6 +285,7 @@ class MemoryTools:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
         if not request.text.strip() or len(request.text.encode("utf-8")) > MAX_CONTENT_BYTES:
             return ToolResult("Give memory_append one line of text up to 64 KB.", True)
+        read_at = ERASE_GENERATION.current()
         try:
             current = self._files.snapshot("memory")
             text = current.data.decode("utf-8")
@@ -315,7 +324,11 @@ class MemoryTools:
                     return denied
                 outcome = await asyncio.to_thread(
                     lambda: self._writer.apply(
-                        (op,), actor="chat", owner_messages=messages, copy_keys=None
+                        (op,),
+                        actor="chat",
+                        owner_messages=messages,
+                        copy_keys=None,
+                        read_at=read_at,
                     )
                 )
         except MemoryChangedError:

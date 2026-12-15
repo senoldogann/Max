@@ -69,8 +69,9 @@ def _assistant(parent: str | None, blocks: list[dict[str, object]]) -> str:
 def test_recorded_stream_with_one_subagent_numbers_its_calls() -> None:
     """A recorded CLI stream: main starts a Task, the sub-agent searches.
 
-    The Task prompt and the sub-agent's arguments never ride in the
-    events, and the sub-agent's text never joins the reply.
+    The start is Max's one ``subagent`` call (task 547) and its prompt never
+    rides in the events; the sub-agent's call carries its number and, like the
+    main agent's calls, its arguments; its text never joins the reply.
     """
     stream = ReplyStream()
     started = stream.parse(
@@ -86,7 +87,7 @@ def test_recorded_stream_with_one_subagent_numbers_its_calls() -> None:
             ],
         )
     )
-    assert started == [ToolCall("task-1", "Task")]
+    assert started == [ToolCall("task-1", "subagent")]
     searched = stream.parse(
         _assistant(
             "task-1",
@@ -101,6 +102,8 @@ def test_recorded_stream_with_one_subagent_numbers_its_calls() -> None:
             ],
         )
     )
-    assert searched == [ToolCall("search-1", "web_search", None, agent=1, depth=1)]
+    assert searched == [
+        ToolCall("search-1", "web_search", '{"query": "private query"}', agent=1, depth=1)
+    ]
     # A parent no Task call started is still dropped whole.
     assert stream.parse(_assistant("other", [{"type": "text", "text": "x"}])) == []
