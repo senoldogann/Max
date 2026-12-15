@@ -51,4 +51,8 @@ public struct HelpRequestedEvent: Equatable, Sendable {
     public var id: String
     public var kind: HelpKind
 
+    public init(id: String, kind: HelpKind) {
+        self.id = id
+        self.kind = kind
+    }
 }

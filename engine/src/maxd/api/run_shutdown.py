@@ -75,6 +75,11 @@ async def wind_down(work: LauncherWork) -> None:
             *work.progress_stops.tasks,
             return_exceptions=True,
         )
+        # ``gather`` of only finished tasks completes eagerly (Python 3.13),
+        # so the await above never yields; a finished task's done callback,
+        # which drops it from the sets read below, would then never run and
+        # this loop would spin forever. Yield once per pass.
+        await asyncio.sleep(0)
         if not (
             work.stopper.active() or work.run_tasks or work.stop_alls or work.progress_stops.tasks
         ):
@@ -87,6 +92,7 @@ async def wind_down(work: LauncherWork) -> None:
     await work.tabs.drain()
     while work.progress_stops.tasks:
         await asyncio.gather(*tuple(work.progress_stops.tasks), return_exceptions=True)
+        await asyncio.sleep(0)  # Let done callbacks run; see the loop above.
     work.progress_stops.closed = True
     # Done callbacks may not have run yet; release the assertion here
     # so engine shutdown never leaves it held. Their later run_ended
