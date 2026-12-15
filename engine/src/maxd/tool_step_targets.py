@@ -75,6 +75,8 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     "calendar_events": "calendar_read",
     "desktop_act": "app_act",
     "desktop_apps": "app_read",
+    "desktop_clipboard_read": "app_read",
+    "desktop_clipboard_write": "app_act",
     "desktop_look": "app_read",
     "desktop_search": "app_read",
     # A vault fill types into a field on the page as browser_act does; its

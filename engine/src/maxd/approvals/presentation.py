@@ -306,6 +306,18 @@ def approval_presentation(
         case "mail_search" | "mail_read" | "mail_draft":
             # The card code lives in its own module (the 400-line limit).
             return mail_presentation(target, tool, _category(category).value)
+        case "desktop_clipboard_read" | "desktop_clipboard_write":
+            return ApprovalPresentation(
+                "generic",
+                ApprovalTitleArgs(control="Mac clipboard"),
+                "generic",
+                _rows(
+                    _row("Action", clean_label(target.action, 32)),
+                    _row("Control", "Mac clipboard"),
+                    *(_row(label, _excerpt(value)) for label, value in target.stored),
+                    _category(category),
+                ),
+            )
         case "memory_recall" | "memory_write" | "memory_append" | "memory_edit":
             return _memory(category, target)
         case "goal_list" | "schedule_list":

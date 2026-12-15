@@ -39,6 +39,8 @@ REGISTERED_TOOLS: tuple[str, ...] = (
     "calendar_events",
     "desktop_act",
     "desktop_apps",
+    "desktop_clipboard_read",
+    "desktop_clipboard_write",
     "desktop_look",
     "desktop_search",
     "fill_secret",

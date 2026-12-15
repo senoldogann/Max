@@ -214,6 +214,14 @@ class ApprovalGate:
         live, live_refusal = live_check(
             self.tokens, self._snapshot, run, tool, categories, primary, target, mode
         )
+        if tool == "desktop_clipboard_write":
+            # A tainted chat's write must stay tainted: a trust change while
+            # the card waits refuses the write (task 631).
+            inner_live = live
+
+            def live() -> bool:
+                return inner_live() and run.taint.is_set() == tainted
+
         allowed = GateOutcome(GateDecision(True, live=live, live_refusal=live_refusal))
         if primary is None:
             return allowed

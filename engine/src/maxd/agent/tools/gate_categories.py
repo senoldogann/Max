@@ -223,6 +223,11 @@ def applicable_categories(
     if tool == "desktop_act":
         # Both controls of a two-control gesture apply (task 610).
         found |= set(desktop_risks(target))
+    if tool == "desktop_clipboard_write" and tainted:
+        # A tainted chat's clipboard replacement can send what an untrusted
+        # page wrote: it carries Send on top of Mac control (task 631).
+        risk = "send"
+        found.add("send")
     return tuple(category for category in CATEGORIES if category in found), risk or own
 
 
@@ -252,6 +257,10 @@ def always_asks(tool: str, target: ToolTarget) -> bool:
     if tool == "browser_create_login":
         # A made login writes the owner's vault and types a password into a
         # page: it asks in every mode, Full Auto included (task 634).
+        return True
+    if tool == "desktop_clipboard_read":
+        # The clipboard may hold anything the owner copied, a password
+        # included: every read asks, Full Auto included (task 631).
         return True
     if asks_until_taint(tool):
         return True

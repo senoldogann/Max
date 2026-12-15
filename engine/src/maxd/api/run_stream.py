@@ -28,6 +28,7 @@ from maxd.agent.tools.taint import mark_tainted
 from maxd.api.go_run import GoTools
 from maxd.api.run_silence import SilenceTimeout, watched_events
 from maxd.api.text_job import TextJobInvalid
+from maxd.desktop.clipboard_text import CLIPBOARD_FENCE_PREFIX
 from maxd.diagnostics.current import write_line
 from maxd.diagnostics.run_lines import elapsed_ms, provider_call
 from maxd.memory import DEFAULT_TEMPLATES_DIR, MemoryFiles
@@ -152,8 +153,12 @@ def owner_prompt(
 
 
 def keep_event(event: StreamEvent) -> StreamEvent | None:
-    """Keep tool identity without skill proposal text or supplied replay values."""
-    if isinstance(event, ToolCall) and event.name in {"browser_action_run", "skill_propose"}:
+    """Keep tool identity without skill proposal text or supplied replay or clipboard data."""
+    if isinstance(event, ToolCall) and event.name in {
+        "browser_action_run",
+        "skill_propose",
+        "desktop_clipboard_write",
+    }:
         return ToolCall(event.id, event.name, agent=event.agent, depth=event.depth)
     return event
 
@@ -219,7 +224,11 @@ class ToolLedger:
         if not self.keep:
             return
         call = self.calls.pop(event.id, None)
-        if call is not None and call.name == "skill_propose":
+        # Claude CLI echoes results by call ID. The fence is a second check
+        # if the provider sent a result before its associated call was recorded.
+        if (call is not None and call.name == "desktop_clipboard_read") or event.text.startswith(
+            CLIPBOARD_FENCE_PREFIX
+        ):
             return
         self.uses.append(
             ToolUse(
