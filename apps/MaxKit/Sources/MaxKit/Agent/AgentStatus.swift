@@ -21,11 +21,11 @@ public enum AgentStatus: String, Equatable, Sendable {
     public var label: String {
         switch self {
         case .enabled:
-            return String(localized: "Running in the background", bundle: .module)
+            return String(localized: "Running in the background", table: "Agent", bundle: .module)
         case .requiresApproval:
-            return String(localized: "Waiting for your approval", bundle: .module)
+            return String(localized: "Waiting for your approval", table: "Agent", bundle: .module)
         case .notRegistered, .notFound:
-            return String(localized: "Not started", bundle: .module)
+            return String(localized: "Not started", table: "Agent", bundle: .module)
         }
     }
 
@@ -34,17 +34,17 @@ public enum AgentStatus: String, Equatable, Sendable {
         switch self {
         case .enabled:
             return String(
-                localized: "Max starts at login and keeps working when the window is closed.",
+                localized: "Max starts at login and keeps working when the window is closed.", table: "Agent",
                 bundle: .module
             )
         case .requiresApproval:
             return String(
-                localized: "Allow Max in System Settings → General → Login Items.",
+                localized: "Allow Max in System Settings → General → Login Items.", table: "Agent",
                 bundle: .module
             )
         case .notRegistered, .notFound:
             return String(
-                localized: "Max only works while the app is open.",
+                localized: "Max only works while the app is open.", table: "Agent",
                 bundle: .module
             )
         }

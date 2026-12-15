@@ -33,7 +33,7 @@ extension PrivacyScreen {
                 icon: .alert, title: privacyResource("Couldn’t load privacy"),
                 failure: failure,
                 action: MaxStateAction(
-                    title: privacyResource("Try again"), isRunning: isLoading,
+                    title: localized("Try again", table: "Shared"), isRunning: isLoading,
                     perform: { Task { await load() } }
                 )
             )
