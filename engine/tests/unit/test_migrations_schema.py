@@ -97,7 +97,8 @@ def _tables(connection: sqlite3.Connection) -> set[str]:
 def test_the_video_migration_keeps_existing_attachment_rows() -> None:
     """Task 574: rebuilding attachments for the video kind loses no row."""
     shipped = migrations.KEYED
-    assert [migration.id for migration in shipped][-2:] == [MEDIA_ID, VIDEO_ID]
+    shipped_ids = [migration.id for migration in shipped]
+    assert shipped_ids.index(MEDIA_ID) + 1 == shipped_ids.index(VIDEO_ID)
     with sqlite3.connect(":memory:") as connection:
         with pytest.MonkeyPatch.context() as earlier:
             earlier.setattr(migrations, "KEYED", tuple(m for m in shipped if m.id != VIDEO_ID))
