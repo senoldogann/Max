@@ -37,7 +37,11 @@ MEMORY_TOOLS = frozenset({"memory_edit", "memory_append", "memory_write"})
 #: The tools that leave an instruction for later runs, which a sub-agent may not use
 #: (task 547, review 529 r3): a schedule's prompt runs later as the main agent, so a
 #: worker creating one would raise its own power.
-PERSIST_TOOLS = frozenset({"schedule_create", "goal_create"})
+#: A goal's progress note and a saved browser action are kept for later runs too
+#: (review 529 r4, L1).
+PERSIST_TOOLS = frozenset(
+    {"schedule_create", "goal_create", "goal_update_progress", "browser_action_save"}
+)
 #: The most a call waits for the stream to name the agent that made it (task 547).
 #: The CLI writes the call's line before calling, so a named call never waits, and
 #: an unnamed one only means the reader is behind: it commits every earlier event
@@ -52,7 +56,9 @@ SUB_AGENT_ITEM_REFUSAL = (
 #: A sub-agent's memory write: its report is the only way its finding reaches Max.
 SUB_AGENT_MEMORY_REFUSAL = "Only Max saves memory; put it in your report instead."
 #: A sub-agent's schedule or goal: only Max sets work for later runs.
-SUB_AGENT_PERSIST_REFUSAL = "Only Max creates schedules and goals; put it in your report instead."
+SUB_AGENT_PERSIST_REFUSAL = (
+    "Only Max saves schedules, goals and browser actions; put it in your report instead."
+)
 #: How dispatch's refusals record (task 387): the engine refuses the step outright.
 _DISPATCH_STEP_REFUSAL = StepRefusal("hard_denied")
 #: The CLI sent a call id and the stream still never named it, so Max cannot tell
@@ -187,7 +193,8 @@ async def _call(
     record = await _call_agent(run, call_id)
     if name in ITEM_TOOLS and alongside:
         return ToolResult("draw it from the results", True)
-    if call_id is not None and record is None:
+    # An id-less call in a run with sub-agents cannot be traced either (review 529 r4, M1).
+    if record is None and (call_id is not None or run.activity.sub_agents):
         return await _refused(run, registry, name, ToolResult(UNTRACED_AGENT_REFUSAL, True))
     if record is not None and record[0] > 0:
         refusal = _agent_refusal(record, name)

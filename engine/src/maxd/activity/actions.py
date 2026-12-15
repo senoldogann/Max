@@ -12,6 +12,8 @@ fails on the unmapped one, so a new tool has to choose its words.
 from collections.abc import Iterable
 from typing import Literal
 
+from maxd.store.runs import RunEvent
+
 #: What an activity row can say Max did. The apps localize each kind.
 ActivityActionKind = Literal[
     "browsed_web",
@@ -106,3 +108,23 @@ def action_kinds(tool_names: Iterable[str]) -> tuple[ActivityActionKind, ...]:
         if kind is not None and kind not in kinds:
             kinds.append(kind)
     return tuple(kinds) if kinds else ("replied",)
+
+
+def tool_names(events: Iterable[RunEvent]) -> list[str]:
+    """The distinct tools a run called, in first-call order."""
+    names: list[str] = []
+    for event in events:
+        if event.type != "tool_call":
+            continue
+        name = event.data.get("name")
+        # A sub-agent start is no tool of its own (task 547); its tools are.
+        if isinstance(name, str) and name and name not in names and name not in NON_ACTION_TOOLS:
+            names.append(name)
+    return names
+
+
+def subagent_count(events: Iterable[RunEvent]) -> int:
+    """How many sub-agents a run started (task 547): its ``subagent`` tool calls."""
+    return sum(
+        event.type == "tool_call" and event.data.get("name") == "subagent" for event in events
+    )

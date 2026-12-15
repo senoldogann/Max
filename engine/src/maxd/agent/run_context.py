@@ -50,6 +50,10 @@ class RunActivity:
         default=None, compare=False, repr=False
     )
     _refusal_keys: set[RefusalKey] = field(default_factory=set[RefusalKey], repr=False)
+    #: Whether the run may start the provider's sub-agents (task 547), set when its tool
+    #: lease is minted. Such a run refuses a call without a provider id, since only that
+    #: id tells a worker's call from the main agent's (found in review 529 r4, M1).
+    sub_agents: bool = False
     #: The agent (index, depth, subagent_type) that made each provider call,
     #: by the provider's call id (task 547). The run's stream fills it as
     #: tool calls arrive; a step a call records reads its agent from here,
@@ -100,19 +104,31 @@ class RunActivity:
             step = replace(step, agent=agent[0], depth=agent[1])
         self.step_sink(step)
 
-    def record_refusal(self, event: StepRefused) -> None:
-        """Persist one dispatch refusal, once per distinct refusal in the run, as the
-        registry wrapper does (task 387); a key whose write failed may record again."""
-        key = event.refusal.key
+    def claim_refusal_key(self, key: RefusalKey) -> bool:
+        """Whether ``key`` is the run's first refusal of its kind (task 387). Dispatch and
+        the registry wrapper share this one set, so a key records once per run whichever
+        of them refused (found in review 529 r4, L2)."""
         with self._lock:
-            if self.refusal_sink is None or key in self._refusal_keys:
-                return
+            if key in self._refusal_keys:
+                return False
             self._refusal_keys.add(key)
+            return True
+
+    def release_refusal_key(self, key: RefusalKey) -> None:
+        """Forget a key whose write failed, so a later refusal of it records again."""
+        with self._lock:
+            self._refusal_keys.discard(key)
+
+    def record_refusal(self, event: StepRefused) -> None:
+        """Persist one dispatch refusal through the run's sink, once per distinct refusal
+        in the run. A sink that raises releases the key for a later retry; the daemon's
+        sink logs its own write failures instead of raising, so it keeps the key."""
+        if self.refusal_sink is None or not self.claim_refusal_key(event.refusal.key):
+            return
         try:
             self.refusal_sink(event)
         except Exception:
-            with self._lock:
-                self._refusal_keys.discard(key)
+            self.release_refusal_key(event.refusal.key)
             raise
 
     def note_call_agent(
@@ -155,12 +171,13 @@ class RunActivity:
     def made_by_main_agent(self, call_id: str | None) -> bool:
         """Whether ``call_id`` is the main agent's call (review 529 r3, N2).
 
-        A call with no provider id is not a CLI call and stays the main
-        agent's; a call with one is the main agent's only once the stream
-        named it agent 0. An id the stream never named is not.
+        A call with no provider id is the main agent's only in a run that
+        starts no sub-agents (review 529 r4, M1); a call with one is the main
+        agent's only once the stream named it agent 0. An id the stream never
+        named is not.
         """
         if call_id is None:
-            return True
+            return not self.sub_agents
         record = self.agent_record(call_id)
         return record is not None and record[0] == 0
 

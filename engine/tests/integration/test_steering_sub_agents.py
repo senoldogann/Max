@@ -117,6 +117,9 @@ async def _refused_calls(tmp_path: Path) -> None:
     async with mcp.sessions.run(), asyncio.timeout(HANG_GUARD_SECONDS):
         assert await _call(mcp, token, "foreign-call") == ([FOREIGN_AGENT_REFUSAL], True)
         assert _queued(path, steered)
+        # Ended first, so the unnamed call is refused at once, not after the 30 s cap
+        # (found in review 529 r4, L4).
+        run.activity.close_stream()
         assert await _call(mcp, token, "never-named") == ([UNTRACED_AGENT_REFUSAL], True)
         assert _queued(path, steered)
 

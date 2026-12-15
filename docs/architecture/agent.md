@@ -80,17 +80,21 @@
   agent. A call whose provider id is not yet named waits for the stream reader, which commits every
   earlier event first and can lag seconds behind a busy database: it runs once named, and is refused
   when the stream ends without naming it or after a 30 s cap (found in review 529 r3). So is every Max
-  tool call from an agent whose type is not `max-worker`: only a call with no provider id (a non-CLI client) stays on the
-  main agent, whose calls the stream always names (found in review 529 r2). A sub-agent cannot show cards,
+  tool call from an agent whose type is not `max-worker`: a call with no provider id stays on the main agent only in a run
+  that starts no sub-agents; in one that does, it is refused like an unnamed one, so a CLI that stopped
+  sending the id fails closed (found in review 529 r4). The main agent's calls the stream always names
+  (found in review 529 r2). A sub-agent cannot show cards,
   ask the owner or request a secret: `present_items`, `present_page`, `ask_owner` and `request_secret`
   refuse a call the stream names as a sub-agent's, so nothing reaches the owner without the main agent's
   review. It cannot change memory either: `memory_edit`, `memory_append` and `memory_write` (the SOUL.md
   writer) are refused for every sub-agent, and its report is the only way a finding reaches Max (found in
   review 529 r2); so the rule on what memory may hold is in Max's prompt only. Nor can it set work for later
-  runs: `schedule_create` and `goal_create` are refused for every sub-agent, because a schedule's prompt
-  later runs as the main agent (lead decision, review 529 r3). Each of these refusals, and an untraced or
+  runs: `schedule_create`, `goal_create`, `goal_update_progress` and `browser_action_save` are refused for
+  every sub-agent, because a schedule's prompt later runs as the main agent and the others are stored for
+  later runs (lead decision, review 529 r3; the last two from review 529 r4). Each of these refusals, and an untraced or
   foreign-type call's, records as a refused step: a `denied`/`hard_denied` `tool_step` and one
-  `step_refused` event per distinct refusal in the run (task 387), as the gate's refusals do. Owner steering reaches only the main agent's calls: a sub-agent's call, or one with an
+  `step_refused` event per distinct refusal in the run (task 387), as the gate's refusals do; dispatch and
+  the registry wrapper share the run's key set, so a key records once whichever refused it. Owner steering reaches only the main agent's calls: a sub-agent's call, or one with an
   unnamed id, leaves it queued for the main agent's next call (found in review 529 r3). A
   denied approval ends that call only, as in the main agent. Usage counts every agent: each sub-agent
   reports one `usage` event with its `agent` when

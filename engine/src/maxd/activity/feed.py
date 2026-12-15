@@ -25,7 +25,7 @@ feed never shows the wait and the outcome at once.
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
 
-from maxd.activity.actions import NON_ACTION_TOOLS, ActivityActionKind, action_kinds
+from maxd.activity.actions import ActivityActionKind, action_kinds, subagent_count, tool_names
 from maxd.activity.item import (
     ICONS,
     ActivityItem,
@@ -89,18 +89,6 @@ def prompt_excerpt(prompt: str | None) -> str:
     if text[DETAIL_LIMIT - 1] != " " and " " in head:
         head = head.rsplit(" ", 1)[0]
     return head.rstrip() + "…"
-
-
-def _tool_names(events: Iterable[RunEvent]) -> list[str]:
-    names: list[str] = []
-    for event in events:
-        if event.type != "tool_call":
-            continue
-        name = event.data.get("name")
-        # A sub-agent start is no tool of its own (task 547); its tools are.
-        if isinstance(name, str) and name and name not in names and name not in NON_ACTION_TOOLS:
-            names.append(name)
-    return names
 
 
 def _error(events: Iterable[RunEvent]) -> tuple[str | None, str | None, int | None]:
@@ -211,10 +199,6 @@ def _waiting_item(
     )
 
 
-def _starts_subagent(event: RunEvent) -> bool:
-    return event.type == "tool_call" and event.data.get("name") == "subagent"
-
-
 def _running_item(
     run: Run,
     prompt: str | None,
@@ -228,7 +212,7 @@ def _running_item(
     instead of appearing only once it ends."""
     scheduled = run.schedule_id is not None
     title_kind, title = _title(prompt, scheduled)
-    names = _tool_names(events)
+    names = tool_names(events)
     kind: ActivityKind = "scheduled" if scheduled else "chat"
     return ActivityItem(
         id=run.id,
@@ -271,7 +255,7 @@ def _outcome(
     if kind in ("failed", "interrupted"):
         state: ActivityState = "interrupted" if kind == "interrupted" else "failed"
         return title_kind, title, error_message or "", state, ()
-    names = _tool_names(events)
+    names = tool_names(events)
     detail = ", ".join(names)
     actions = action_kinds(names)
     if title_kind == "memory_tidy":
@@ -388,7 +372,7 @@ def activity_items(
     for event in sorted(events, key=lambda event: event.id):
         events_by_run.setdefault(event.run_id, []).append(event)
     items = [
-        replace(item, subagents=sum(_starts_subagent(event) for event in run_events))
+        replace(item, subagents=subagent_count(run_events))
         for run in runs
         if (
             item := _item(

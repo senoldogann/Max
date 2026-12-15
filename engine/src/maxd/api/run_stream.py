@@ -77,6 +77,8 @@ class RunToolAccess:
 
     @contextmanager
     def lease(self, run: RunContext) -> Generator[McpConnection]:
+        # Before the token exists, so no call can reach the run without the flag set.
+        run.activity.sub_agents = self.sub_agents
         token = self.tokens.mint(run)
         try:
             yield McpConnection(
