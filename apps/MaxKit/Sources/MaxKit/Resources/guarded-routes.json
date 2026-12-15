@@ -60,6 +60,10 @@
     "capability": "library"
   },
   {
+    "route": "GET /v1/needs-you",
+    "capability": "needs_you"
+  },
+  {
     "route": "GET /v1/privacy/chrome-history",
     "capability": "chrome_history"
   },
