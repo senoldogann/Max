@@ -2,7 +2,7 @@ import MaxKit
 import SwiftUI
 
 /// The ideas column: Max's suggestions from the owner's goals, following
-/// `docs/design.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
+/// `docs/design/feed.md` "Ideas / Feed" at Mac size: a 40 pt tile, a two-line
 /// title and a subtitle, separated by dividers, in the readable column.
 ///
 /// The session and the row words come from the shared MaxKit layer

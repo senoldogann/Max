@@ -193,7 +193,7 @@ public struct Composer: View {
     }
 
     private var field: some View {
-        TextField(localized("Message"), text: $text,
+        TextField(localized("Message", table: "Shared"), text: $text,
             prompt: MaxTheme.text(placeholder, style: ComposerMetrics.fieldTextStyle, color: .textTertiary),
             axis: .vertical
         )
@@ -211,7 +211,7 @@ public struct Composer: View {
             // the keyboard of a disabled field, and a field that is only
             // hidden in the same update kept the keyboard up.
             .disabled(isRecording || coveredByDrawer)
-            .accessibilityLabel(Text(localized("Message")))
+            .accessibilityLabel(Text(localized("Message", table: "Shared")))
             .accessibilitySortPriority(1)
             // The field is hidden on its own, not only with the capsule around it:
             // a first-responder field kept its element under a hidden container.
@@ -239,20 +239,20 @@ public struct Composer: View {
     private func attachMenu(_ onAttach: @escaping (AttachAction) -> Void) -> some View {
         Menu {
             #if os(iOS)
-                attachItem(.takePhoto, icon: .camera, title: localized("Take a photo"), onAttach)
+                attachItem(.takePhoto, icon: .camera, title: localized("Take a photo", table: "Chat"), onAttach)
                 attachItem(
                     .choosePhotoOrVideo, icon: .image,
-                    title: localized("Choose a photo or video"), onAttach
+                    title: localized("Choose a photo or video", table: "Chat"), onAttach
                 )
             #endif
-            attachItem(.chooseFile, icon: .paperclip, title: localized("Choose a file"), onAttach)
+            attachItem(.chooseFile, icon: .paperclip, title: localized("Choose a file", table: "Chat"), onAttach)
         } label: {
             target(icon(.plus, color: MaxTheme.ColorToken.textSecondary.color))
         }
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .disabled(isRecording || coveredByDrawer)
-        .accessibilityLabel(Text(localized("Add an attachment"))).accessibilitySortPriority(3)
+        .accessibilityLabel(Text(localized("Add an attachment", table: "Chat"))).accessibilitySortPriority(3)
         .accessibilityIdentifier("chat-composer-attach")
     }
 
@@ -308,7 +308,7 @@ public struct Composer: View {
                 target(icon(.microphone, color: MaxTheme.ColorToken.destructive.color))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Stop dictation")))
+            .accessibilityLabel(Text(localized("Stop dictation", table: "Chat")))
             .accessibilityIdentifier("chat-composer-stop")
         case let .waiting(wait):
             waitingControl(wait)
@@ -321,14 +321,14 @@ public struct Composer: View {
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Send")))
+            .accessibilityLabel(Text(localized("Send", table: "Shared")))
             .accessibilityIdentifier("chat-composer-send")
         case .record:
             Button(action: onMic) {
                 target(icon(.microphone, color: MaxTheme.ColorToken.textSecondary.color))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(localized("Record a voice message")))
+            .accessibilityLabel(Text(localized("Record a voice message", table: "Chat")))
             .accessibilityIdentifier("chat-composer-record")
         case .stopReply:
             if let onStop {
@@ -361,7 +361,7 @@ public struct Composer: View {
             )
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(localized("Stop the reply")))
+        .accessibilityLabel(Text(localized("Stop the reply", table: "Chat")))
     }
 
     /// A control's 44 pt touch target around its smaller drawing.

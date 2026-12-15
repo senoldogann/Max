@@ -114,7 +114,7 @@ struct MessageAttachments: View {
                     (error as? CocoaError)?.code != .userCancelled
                 {
                     AccessibilityNotification.Announcement(
-                        String(localized: "Could not save the file. Try again.", bundle: .module)
+                        String(localized: "Could not save the file. Try again.", table: "Chat", bundle: .module)
                     ).post()
                 }
             }
@@ -273,7 +273,7 @@ private struct MessageImageAttachment: View {
     }
 
     private var spokenLabel: String {
-        let photo = String(localized: "Photo", bundle: .module)
+        let photo = String(localized: "Photo", table: "Chat", bundle: .module)
         return attachment.name.isEmpty ? photo : "\(photo), \(attachment.name)"
     }
 
@@ -351,7 +351,7 @@ private struct MessageFileAttachment: View {
     }
 
     private var spokenLabel: String {
-        let open = String(localized: "Open file", bundle: .module)
+        let open = String(localized: "Open file", table: "Chat", bundle: .module)
         return "\(attachment.name), \(attachmentSizeText(attachment.byteSize)), \(open)"
     }
 
@@ -380,7 +380,7 @@ private struct MessageFileAttachment: View {
 
     private func announceFailure() {
         guard !Task.isCancelled else { return }
-        let text = String(localized: "Could not open the file. Try again.", bundle: .module)
+        let text = String(localized: "Could not open the file. Try again.", table: "Chat", bundle: .module)
         AccessibilityNotification.Announcement(text).post()
     }
 }

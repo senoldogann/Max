@@ -39,14 +39,15 @@ enum AttachmentPreparationFailure: Error, Equatable, Sendable {
     var ownerText: String {
         switch self {
         case .unsupported:
-            String(localized: "This file type is not supported.", bundle: .module)
+            String(localized: "This file type is not supported.", table: "Chat", bundle: .module)
         case .tooLarge(let limitBytes):
             String(
                 localized: "This file is too large. The limit is \(byteSizeText(limitBytes)).",
+                table: "Chat",
                 bundle: .module
             )
         case .unreadable:
-            String(localized: "Could not attach the file. Try again.", bundle: .module)
+            String(localized: "Could not attach the file. Try again.", table: "Chat", bundle: .module)
         }
     }
 }

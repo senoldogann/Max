@@ -621,7 +621,7 @@ runs after its target is stored.
 5. **v1.4:** `reply_to`, the swipe, the chip and the quote in the bubble.
 
 Each phase ends with the owner using it in a real chat before the next starts, as the build order in
-`docs/architecture/engine-api.md` asks.
+`docs/architecture/engine-api/project.md` asks.
 
 ## Decisions
 

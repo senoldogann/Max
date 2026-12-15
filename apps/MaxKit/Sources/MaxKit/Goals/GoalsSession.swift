@@ -132,7 +132,7 @@ public final class GoalsSession {
             title: title, category: category, tracking: tracking,
             parentID: parentID, supportsHierarchy: supportsHierarchy
         ) else {
-            editorFailure = String(localized: "Max on the Mac does not support subgoals.", bundle: .module)
+            editorFailure = String(localized: "Max on the Mac does not support subgoals.", table: "Goals", bundle: .module)
             return false
         }
         do {
@@ -178,7 +178,7 @@ public final class GoalsSession {
             return true
         } catch MaxClientError.http(let statusCode, _) where statusCode == 409 {
             actionFailure = String(
-                localized: "Detach or remove any subgoals and unlink any schedules before deleting this goal.",
+                localized: "Detach or remove any subgoals and unlink any schedules before deleting this goal.", table: "Goals",
                 bundle: .module
             )
             return false

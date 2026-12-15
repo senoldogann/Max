@@ -85,7 +85,7 @@ struct VideoViewer: View {
         } else {
             ProgressView()
                 .tint(MaxTheme.ColorToken.cardText.color)
-                .accessibilityLabel(Text(localized("Video")))
+                .accessibilityLabel(Text(localized("Video", table: "Chat")))
         }
     }
 
@@ -94,7 +94,7 @@ struct VideoViewer: View {
             MaxIcon.video.view(size: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.cardText.color)
             MaxTheme.text(
-                localized("This video could not be loaded. Try again."),
+                localized("This video could not be loaded. Try again.", table: "Chat"),
                 style: .body, color: .cardText
             )
             .multilineTextAlignment(.center)
@@ -102,7 +102,7 @@ struct VideoViewer: View {
                 failed = false
                 loadAttempt += 1
             } label: {
-                Text(localized("Try again"))
+                Text(localized("Try again", table: "Shared"))
                     .font(MaxTheme.TextStyle.body.font.weight(.semibold))
                     .foregroundStyle(MaxTheme.ColorToken.cardText.color)
                     .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
@@ -166,7 +166,7 @@ struct VideoViewer: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(
-            Text(isPlaying ? localized("Pause video") : localized("Play video"))
+            Text(isPlaying ? localized("Pause video", table: "Chat") : localized("Play video", table: "Chat"))
         )
         .accessibilityIdentifier("chat-video-play-pause")
     }
@@ -191,7 +191,7 @@ struct VideoViewer: View {
             }
         }
         .tint(MaxTheme.ColorToken.cardText.color)
-        .accessibilityLabel(Text(localized("Video")))
+        .accessibilityLabel(Text(localized("Video", table: "Chat")))
         .accessibilityIdentifier("chat-video-scrubber")
     }
 
@@ -199,7 +199,7 @@ struct VideoViewer: View {
         ShareLink(item: url) {
             HStack(spacing: 6) {
                 MaxIcon.share.view(size: 20)
-                Text(localized("Share"))
+                Text(localized("Share", table: "Chat"))
                     .font(MaxTheme.TextStyle.body.font)
             }
             .foregroundStyle(MaxTheme.ColorToken.cardText.color)
@@ -225,10 +225,10 @@ struct VideoViewer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Close full screen")))
+        .accessibilityLabel(Text(localized("Close full screen", table: "Chat")))
         .accessibilityIdentifier("chat-video-close")
         #if os(macOS)
-            .help(Text(localized("Close full screen")))
+            .help(Text(localized("Close full screen", table: "Chat")))
         #endif
     }
 

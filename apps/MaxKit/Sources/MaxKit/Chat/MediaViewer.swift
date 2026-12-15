@@ -77,7 +77,7 @@ struct MediaViewer: View {
                     caption = nil
                 case .failure:
                     showCaption(
-                        String(localized: "Could not save the photo. Try again.", bundle: .module)
+                        String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module)
                     )
                 }
             }
@@ -90,7 +90,7 @@ struct MediaViewer: View {
             LiveViewerCanvas(
                 viewSize: viewSize,
                 frameSize: frameSize,
-                label: localized("Photo"),
+                label: localized("Photo", table: "Chat"),
                 zoom: $zoom
             ) {
                 Image(decorative: image, scale: 1)
@@ -102,7 +102,7 @@ struct MediaViewer: View {
         } else {
             ProgressView()
                 .tint(MaxTheme.ColorToken.cardText.color)
-                .accessibilityLabel(Text(localized("Photo")))
+                .accessibilityLabel(Text(localized("Photo", table: "Chat")))
         }
     }
 
@@ -123,7 +123,7 @@ struct MediaViewer: View {
             MaxIcon.image.view(size: MaxIcon.renderedSize)
                 .foregroundStyle(MaxTheme.ColorToken.cardText.color)
             MaxTheme.text(
-                localized("This photo could not be loaded. Try again."),
+                localized("This photo could not be loaded. Try again.", table: "Chat"),
                 style: .body, color: .cardText
             )
             .multilineTextAlignment(.center)
@@ -131,7 +131,7 @@ struct MediaViewer: View {
                 failed = false
                 loadAttempt += 1
             } label: {
-                Text(localized("Try again"))
+                Text(localized("Try again", table: "Shared"))
                     .font(MaxTheme.TextStyle.body.font.weight(.semibold))
                     .foregroundStyle(MaxTheme.ColorToken.cardText.color)
                     .frame(minHeight: MaxTheme.Spacing.minTouchTarget)
@@ -174,10 +174,10 @@ struct MediaViewer: View {
                 .contentShape(Circle())
         }
         .buttonStyle(MaxPressedOpacityStyle())
-        .accessibilityLabel(Text(localized("Close full screen")))
+        .accessibilityLabel(Text(localized("Close full screen", table: "Chat")))
         .accessibilityIdentifier("chat-media-close")
         #if os(macOS)
-            .help(Text(localized("Close full screen")))
+            .help(Text(localized("Close full screen", table: "Chat")))
         #endif
     }
 
@@ -216,9 +216,9 @@ struct MediaViewer: View {
 
     private var saveTitle: LocalizedStringResource {
         #if os(iOS)
-            localized("Save to Photos")
+            localized("Save to Photos", table: "Chat")
         #else
-            localized("Save")
+            localized("Save", table: "Shared")
         #endif
     }
 
@@ -226,7 +226,7 @@ struct MediaViewer: View {
     private var shareControl: some View {
         if let tempFileURL {
             ShareLink(item: tempFileURL) {
-                barLabel(icon: .share, title: localized("Share"))
+                barLabel(icon: .share, title: localized("Share", table: "Chat"))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("chat-media-share")
@@ -285,7 +285,7 @@ struct MediaViewer: View {
             // quietly dropping the control.
             tempFileURL = nil
             showCaption(
-                String(localized: "Could not share the photo. Try again.", bundle: .module)
+                String(localized: "Could not share the photo. Try again.", table: "Chat", bundle: .module)
             )
         }
     }
@@ -304,7 +304,7 @@ struct MediaViewer: View {
         private func saveToPhotos() async {
             guard let data, let photo = UIImage(data: data), !isSaving else {
                 showCaption(
-                    String(localized: "Could not save the photo. Try again.", bundle: .module)
+                    String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module)
                 )
                 return
             }
@@ -313,7 +313,7 @@ struct MediaViewer: View {
             let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
             guard status == .authorized || status == .limited else {
                 showCaption(
-                    String(localized: "Could not save the photo. Try again.", bundle: .module)
+                    String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module)
                 )
                 return
             }
@@ -321,10 +321,10 @@ struct MediaViewer: View {
                 try await PHPhotoLibrary.shared().performChanges {
                     PHAssetChangeRequest.creationRequestForAsset(from: photo)
                 }
-                showCaption(String(localized: "Saved to Photos", bundle: .module))
+                showCaption(String(localized: "Saved to Photos", table: "Chat", bundle: .module))
             } catch {
                 showCaption(
-                    String(localized: "Could not save the photo. Try again.", bundle: .module)
+                    String(localized: "Could not save the photo. Try again.", table: "Chat", bundle: .module)
                 )
             }
         }

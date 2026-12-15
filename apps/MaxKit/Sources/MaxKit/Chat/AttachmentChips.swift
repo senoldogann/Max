@@ -155,11 +155,11 @@ private struct AttachmentChip: View {
             HStack(spacing: 6) {
                 ProgressView()
                     .controlSize(.small)
-                caption(String(localized: "Attachment", bundle: .module))
+                caption(String(localized: "Attachment", table: "Chat", bundle: .module))
             }
         case .uploading(let progress):
             caption(
-                "\(String(localized: "Uploading", bundle: .module)) · \(percentText(progress))"
+                "\(String(localized: "Uploading", table: "Chat", bundle: .module)) · \(percentText(progress))"
             )
         case .ready:
             caption(attachmentSizeText(attachment.byteSize))
@@ -185,13 +185,13 @@ private struct AttachmentChip: View {
     private var spokenLabel: String {
         var parts = [attachment.name, attachmentSizeText(attachment.byteSize)]
         if attachment.kind == .video {
-            parts.insert(String(localized: "Video", bundle: .module), at: 1)
+            parts.insert(String(localized: "Video", table: "Chat", bundle: .module), at: 1)
         }
         switch attachment.state {
         case .preparing:
-            parts.append(String(localized: "Attachment", bundle: .module))
+            parts.append(String(localized: "Attachment", table: "Chat", bundle: .module))
         case .uploading:
-            parts.append(String(localized: "Uploading", bundle: .module))
+            parts.append(String(localized: "Uploading", table: "Chat", bundle: .module))
         case .ready:
             break
         case .failed(let message):
@@ -209,7 +209,7 @@ private struct AttachmentChip: View {
 
     private var retryButton: some View {
         Button(action: onRetry) {
-            Text(localized("Try again"))
+            Text(localized("Try again", table: "Shared"))
                 .font(MaxTheme.TextStyle.caption.font.weight(.semibold))
                 .foregroundStyle(MaxTheme.ColorToken.link.color)
                 .padding(.horizontal, 6)
@@ -228,7 +228,7 @@ private struct AttachmentChip: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(localized("Remove attachment")))
+        .accessibilityLabel(Text(localized("Remove attachment", table: "Chat")))
         .accessibilityIdentifier("chat-attachment-remove")
     }
 

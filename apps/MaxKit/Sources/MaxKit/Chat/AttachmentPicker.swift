@@ -87,15 +87,15 @@ struct AttachmentPickerHost<Content: View>: View {
                     .ignoresSafeArea()
                 }
                 .alert(
-                    Text(localized("Camera access is off. Turn it on in Settings.")),
+                    Text(localized("Camera access is off. Turn it on in Settings.", table: "Chat")),
                     isPresented: $isCameraDenied
                 ) {
-                    Button(String(localized: "Open Settings", bundle: .module)) {
+                    Button(String(localized: "Open Settings", table: "Chat", bundle: .module)) {
                         if let url = URL(string: UIApplication.openSettingsURLString) {
                             openURL(url)
                         }
                     }
-                    Button(String(localized: "Cancel", bundle: .module), role: .cancel) {}
+                    Button(String(localized: "Cancel", table: "Shared", bundle: .module), role: .cancel) {}
                 }
             #else
                 .dropDestination(

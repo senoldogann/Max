@@ -59,7 +59,7 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
 - Chips sit in one row above the field, with the same remove button and progress bar.
 - The bubble shows the image or video inline at up to 240 pt wide (the video expands to a sheet player
   with share), or a file row that a click opens in its default app through `NSWorkspace`. No 44 pt
-  circles on the Mac; chips use standard control sizes, per `docs/design.md`.
+  circles on the Mac; chips use standard control sizes, per `docs/design/macos.md`.
 
 ### Both
 

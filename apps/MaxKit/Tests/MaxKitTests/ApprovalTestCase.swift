@@ -24,7 +24,7 @@ class ApprovalTestCase: XCTestCase {
 
     /// The catalog's English value for a key, so a test can pin the key's
     /// English copy without depending on the machine's locale.
-    func englishString(_ key: String.LocalizationValue) -> String {
-        String(localized: LocalizedStringResource(key, locale: Locale(identifier: "en_US"), bundle: .module))
+    func englishString(_ key: String.LocalizationValue, table: String) -> String {
+        String(localized: LocalizedStringResource(key, table: table, locale: Locale(identifier: "en_US"), bundle: .module))
     }
 }

@@ -386,15 +386,15 @@ extension ChatSession {
 
 /// The chip's generic failure; the bytes stay for Try again.
 func attachmentFailureText() -> String {
-    String(localized: "Could not attach the file. Try again.", bundle: .module)
+    String(localized: "Could not attach the file. Try again.", table: "Chat", bundle: .module)
 }
 
 /// The failed chip over the count limit names the limit.
 func attachmentCountLimitText(_ limit: Int) -> String {
-    String(localized: "You can attach up to \(limit) files.", bundle: .module)
+    String(localized: "You can attach up to \(limit) files.", table: "Chat", bundle: .module)
 }
 
 /// Why a slash-leading draft with chips did not send.
 func attachmentsWithSkillText() -> String {
-    String(localized: "Attachments cannot be sent with a skill command.", bundle: .module)
+    String(localized: "Attachments cannot be sent with a skill command.", table: "Chat", bundle: .module)
 }

@@ -316,8 +316,8 @@ struct MessageVideoAttachment: View {
     private var spokenLabel: String {
         let action =
             isPlaying
-            ? String(localized: "Pause video", bundle: .module)
-            : String(localized: "Play video", bundle: .module)
+            ? String(localized: "Pause video", table: "Chat", bundle: .module)
+            : String(localized: "Play video", table: "Chat", bundle: .module)
         return attachment.name.isEmpty ? action : "\(action), \(attachment.name)"
     }
 

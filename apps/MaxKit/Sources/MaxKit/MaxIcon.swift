@@ -8,7 +8,7 @@ import AppKit
 /// The raw value is the imageset name in
 /// `Resources/Media.xcassets`. Every imageset is a template image, so the icon takes
 /// the color of the surrounding foreground style. Icons are added here together with
-/// the screen that uses them; `docs/design.md` lists the full plan.
+/// the screen that uses them; `docs/design/icons.md` lists the full plan.
 public enum MaxIcon: String, CaseIterable, Sendable {
     // Tab bar
     case chat = "message-circle"
