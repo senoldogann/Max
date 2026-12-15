@@ -129,9 +129,10 @@ mockup shows both platforms.
   After a Mac build, run `apps/scripts/install-smoke.sh /path/to/Max.app` to test the bundled uv and relocated
   engine without starting the owner's daemon or using a real provider. Before a release, also run
   `apps/scripts/upgrade-smoke.sh /path/to/OLD.app /path/to/OLD-checkout /path/to/NEW.app` from NEW's
-  checkout. OLD is built from a `stable-YYYYMMDD` tag's own checkout (normally the newest; a build installed on the
-  owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only `stable-20261211` and
-  later are supported as OLD. OLD is installed by its own installer code compiled from that checkout, seeded
+  checkout. OLD is built from a `stable-YYYYMMDD` tag's own checkout (normally the newest; a build
+  installed on the owner's Mac), OLD-checkout is that same checkout, clean and at the tag, and only
+  `stable-20261211` and later are supported as OLD.
+  OLD is installed by its own installer code compiled from that checkout, seeded
   with real-shaped data through its public API, upgraded by NEW's installer, and afterwards compared field by
   field: conversation and message rows, approvals, the permission policy, goals, ideas, schedules, devices,
   the values in `settings.json`, both memory files, and the problem report's stored row and screenshot file.
