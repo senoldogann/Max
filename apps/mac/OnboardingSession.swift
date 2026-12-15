@@ -70,15 +70,13 @@ final class OnboardingSession {
         asking = kind
         defer { asking = nil }
         do {
-            if client == nil { client = try MacConnection.localClient() }
-            guard let client else { return }
+            let client = try MacConnection.localClient()
             let engine = try await client.serverInfo()
             let report = try await client.requestPermission(kind, engine: engine)
             appNames = installedAppNames(bundleIDs: report.automation.map(\.bundleID))
-            permissions = report
-            errorText = nil
+            grants.accept(report)
         } catch {
-            errorText = localEngineErrorText(for: error)
+            grants.recordFailure(error)
         }
     }
 

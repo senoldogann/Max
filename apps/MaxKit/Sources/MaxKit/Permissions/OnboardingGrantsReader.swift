@@ -54,6 +54,18 @@ public final class OnboardingGrantsReader {
     /// True while a read runs, or while a request waits for one.
     public var isLoading: Bool { gate.isLoading }
 
+    /// Records a grant report from a permission request (task 440): it
+    /// replaces the rows and clears the last failure.
+    public func accept(_ report: Permissions) {
+        permissions = report
+        errorText = nil
+    }
+
+    /// Records why a permission request failed, keeping the last grants.
+    public func recordFailure(_ error: Error) {
+        errorText = failureText(error)
+    }
+
     /// Reads the grants. A refresh asked for while a read runs is not
     /// dropped: the running caller reads again when it ends. A caller whose
     /// task is cancelled stops after its own read and leaves a waiting
