@@ -11,8 +11,9 @@ import Foundation
 public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
     /// A 426 refused the answer: one side speaks another API version.
     /// The body is the same update-needed sentence the screens show,
-    /// naming the side to update, and tapping opens Approvals through
-    /// the version gate (`updateNoticeTapAction`).
+    /// naming the side to update. On the iPhone tapping opens Approvals
+    /// through the version gate (`updateNoticeTapAction`); on the Mac it
+    /// reconnects, and the queued answer goes out on the next poll.
     case updateNeeded(side: UpdateSide)
     /// The answer could not be sent for any other reason. Tapping opens
     /// Approvals, where the approval still waits for the owner.
@@ -22,7 +23,7 @@ public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
     public func title(locale: Locale) -> String {
         String(
             localized: LocalizedStringResource(
-                "Your answer didn’t reach Max", locale: locale, bundle: .module
+                "Your answer didn’t reach Max", table: "Push", locale: locale, bundle: .module
             )
         )
     }
@@ -35,7 +36,7 @@ public enum ApprovalDecisionFailureNotice: Equatable, Sendable {
         case .couldNotSend:
             return String(
                 localized: LocalizedStringResource(
-                    "Max couldn’t send your answer. Open Max to answer.",
+                    "Max couldn’t send your answer. Open Max to answer.", table: "Push",
                     locale: locale,
                     bundle: .module
                 )
@@ -130,6 +131,18 @@ public func staleApprovalDecisionNoticeIdentifiers(
     }
 }
 
+/// Of the approval ids the Mac notifier remembers (its banners, its
+/// failure notices, the ids it has seen), the ones no longer pending,
+/// which a poll takes down or forgets. The same rule as
+/// `staleApprovalDecisionNoticeIdentifiers`: a pending page as long as its
+/// limit may have left pending approvals out, so it names nothing.
+public func decidedApprovalIDs(
+    remembered: Set<String>, pendingApprovalIDs: [String], pendingLimit: Int
+) -> Set<String> {
+    guard pendingApprovalIDs.count < pendingLimit else { return [] }
+    return remembered.subtracting(pendingApprovalIDs)
+}
+
 /// Takes one approval's failed-answer notice down: the approval was
 /// decided successfully, from any path, so the notice saying the
 /// answer could not be sent is no longer true.
@@ -165,4 +178,60 @@ public func removeStaleApprovalDecisionFailureNotices(
             center.removePendingNotificationRequests(withIdentifiers: stale)
         }
     #endif
+}
+
+/// What a failed notification decision means for the Mac notifier, which
+/// can do more than post the notice: it queues a decision maxd never
+/// heard and opens the Approvals panel for a proof failure. The iPhone
+/// posts `approvalDecisionFailureNotice(for:)` instead, because a blind
+/// retry there could answer an approval that was already decided.
+public enum ApprovalDecisionFailureOutcome: Equatable, Sendable {
+    /// maxd could not be reached: queue the decision and send it after
+    /// the next successful poll. The answer is not lost; the open-Max
+    /// notice is posted once, when it queues, not on every retry.
+    case queueForReconnect
+    /// The device proof failed: the approval stays pending, and the
+    /// owner decides in the Approvals panel, which opens beside the
+    /// open-Max notice.
+    case openApprovalsPanel
+    /// The approval was already decided (409), on another device or by
+    /// expiring: nothing to tell the owner, and no notice.
+    case alreadyDecided
+    /// maxd refused the decision: post this notice.
+    case postNotice(ApprovalDecisionFailureNotice)
+}
+
+/// Sorts one failed notification decision into the Mac notifier's
+/// outcome: a connection error queues, a device proof failure (the
+/// flow's own error or an unconverted 403 proof refusal) opens the
+/// panel, a 409 is already decided, and every other refusal posts the
+/// notice `approvalDecisionFailureNotice(for:)` builds.
+public func approvalDecisionFailureOutcome(
+    for error: Error
+) -> ApprovalDecisionFailureOutcome {
+    if isConnectionError(error) {
+        return .queueForReconnect
+    }
+    if error is DeviceProofFailure {
+        return .openApprovalsPanel
+    }
+    if let clientError = error as? MaxClientError {
+        if case .http(409, _) = clientError {
+            return .alreadyDecided
+        }
+        // A proof refusal the flow did not convert, typed or as the
+        // approval route's raw 403: the approval stays pending and the
+        // panel is where it is answered.
+        if let reason = DeviceProofFlow.refusalReason(clientError),
+            reason == .needsDeviceProof || reason == .needsDeviceKey
+        {
+            return .openApprovalsPanel
+        }
+    }
+    // The notice builder answers nil only for a device proof failure
+    // and a 409, both sorted above.
+    guard let notice = approvalDecisionFailureNotice(for: error) else {
+        return .alreadyDecided
+    }
+    return .postNotice(notice)
 }

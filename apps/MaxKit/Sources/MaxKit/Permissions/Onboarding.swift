@@ -46,7 +46,9 @@ public enum DictationModelState: Equatable, Sendable {
 }
 
 /// The grant steps in order: Accessibility and Screen Recording, which
-/// Max needs, then one optional Automation row per app the engine reports.
+/// Max needs, then the optional Full Disk Access row (only reading
+/// Messages needs it) and one optional Automation row per app the engine
+/// reports.
 ///
 /// Pure: the app passes the engine's grants and the app names it resolved.
 public func onboardingSteps(
@@ -59,7 +61,8 @@ public func onboardingSteps(
             detail: permissionDetail(for: row.pane),
             status: row.status,
             pane: row.pane,
-            requirement: row.pane == .automation ? .optional : .required
+            requirement: row.pane == .automation || row.pane == .fullDiskAccess
+                ? .optional : .required
         )
     }
 }
@@ -73,12 +76,12 @@ public func onboardingIsComplete(_ steps: [OnboardingStep]) -> Bool {
 /// The status line for the dictation model row.
 public func dictationModelStatusText(_ state: DictationModelState) -> String {
     switch state {
-    case .unknown: return String(localized: "Checking…", bundle: .module)
-    case .installed: return String(localized: "Installed", bundle: .module)
-    case .missing: return String(localized: "Not installed", bundle: .module)
-    case .downloading: return String(localized: "Downloading…", bundle: .module)
+    case .unknown: return String(localized: "Checking…", table: "Shared", bundle: .module)
+    case .installed: return String(localized: "Installed", table: "Permissions", bundle: .module)
+    case .missing: return String(localized: "Not installed", table: "Permissions", bundle: .module)
+    case .downloading: return String(localized: "Downloading…", table: "Permissions", bundle: .module)
     case .failed(let cause):
-        return String(localized: "Could not download. \(cause)", bundle: .module)
+        return String(localized: "Could not download. \(cause)", table: "Permissions", bundle: .module)
     }
 }
 

@@ -40,11 +40,11 @@ async def gated_read(
     read runs only if the page is still the one the gate judged.
     """
     async with browser.actions(run.run_id):
-        view = browser.view(run.run_id)
+        view = browser.view(run.run_id, run.activity.redact)
         previous = view.token()
         try:
             url = await view.current_url()
-            served_locally = await view.served_locally()
+            served_locally = await view.served_locally(url)
         except BrowserDriverError:
             url = None  # The lazy browser has not started yet.
             served_locally = False

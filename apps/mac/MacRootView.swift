@@ -14,8 +14,10 @@ struct MacRootView: View {
     /// `MacRootView+Columns.swift`; the sessions below are too.
     @State var selection: Destination? = .chat
     @State var connection: MacConnection = .starting
-    @State private var isConnecting = false
-    @State private var reconnectWhenIdle = false
+    /// Internal for `MacRootView+Connection.swift`, as are `sideChatList`,
+    /// `reloadSideChats` and `dropSessions`.
+    @State var isConnecting = false
+    @State var reconnectWhenIdle = false
     @State var activitySession: ActivitySession?
     @State var feedSession: FeedSession?
     @State var ideasSession: IdeasSession?
@@ -23,6 +25,9 @@ struct MacRootView: View {
     @State var approvalsSession: ApprovalsSession?
     /// Scroll the approvals panel to this request, if any.
     @State var highlightedApprovalID: String?
+    /// The live models kept through an offline spell while the live panel
+    /// was open, so a short engine restart never closes it.
+    @State var heldLive: MacLiveModels?
     /// The app's shared approval notifier.
     let approvalNotifier: ApprovalNotifier
     /// The app's shared finished-run notifier; the root keeps its
@@ -36,11 +41,23 @@ struct MacRootView: View {
     /// The app's problem-report center: the root keeps its context
     /// current and flushes its outbox whenever Max is usable.
     let reportCenter: MacReportCenter
-    @State private var sideChatList: SideChatList?
+    /// Moves when the owner erases Max from Settings (`MacRootView+Erase.swift`).
+    let ownerErase: OwnerEraseSignal
+    /// Bumped as `afterOwnerErase()` starts; a connect that sees it move discards its chat.
+    @State var eraseGeneration = 0
+    @State var sideChatList: SideChatList?
     /// Whether New chat can start, for the rail in `MacRootView+Columns.swift`.
     var sideChatListAvailable: Bool { sideChatList != nil }
-    @State private var chatSearchText = ""
-    @State private var isChatsPanelShown = false
+    @State var chatSearchText = ""
+    /// Internal for `MacRootView+CommandPalette.swift`, as are the two
+    /// palette states below it.
+    @State var isChatsPanelShown = false
+    /// The command palette (`⌘K`, the rail's search icon) and its own
+    /// chat list, made fresh each time it opens so its query never
+    /// narrows the chat list panel's rows. Nil while maxd is not
+    /// running; the palette opens anyway and says so.
+    @State var isCommandPaletteShown = false
+    @State var commandPaletteList: SideChatList?
     @State private var isConfirmingStop = false
     /// Offers the open chat or the current page to the iPhone.
     @State private var handoff = MacHandoff()
@@ -51,6 +68,10 @@ struct MacRootView: View {
     /// Bumped by the menu bar's "Show live view": the segment choice
     /// is this window's own, so the menu bar asks instead of setting.
     let liveViewRequestCount: Int
+    /// Where the inspector's "Expand" hands the streams for the separate
+    /// live viewer window. Internal, not private, because the detail
+    /// columns pass it to the inspector.
+    let liveViewerState: LiveViewerWindowState
     @State private var seenLiveViewRequests = 0
     /// The inspector segment this window last showed, remembered per
     /// window (`docs/mac-design.md` step 4).
@@ -62,6 +83,10 @@ struct MacRootView: View {
         GeometryReader { geometry in
             windowFrame(width: geometry.size.width)
         }
+        .overlay { commandPaletteOverlay }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.15), value: isCommandPaletteShown
+        )
         .background(MaxTheme.ColorToken.background.color)
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -78,10 +103,14 @@ struct MacRootView: View {
             if isConnecting { reconnectWhenIdle = true } else { await connect() }
         }
         .onDisappear { reconnectWhenIdle = false }
+        .onChange(of: ownerErase.count) { _, _ in Task { await afterOwnerErase() } }
         .onAppear {
             Task { await reloadSideChats() }
             if approvalNotifier.consumeOpenRequest() {
                 openApprovalsPanel(approvalID: approvalNotifier.consumeOpenApprovalID())
+            }
+            if approvalNotifier.consumeReconnectRequest() {
+                Task { await connect() }
             }
             consumeLiveViewRequest()
             if let request = approvalNotifier.consumeRunOpenRequest() {
@@ -114,6 +143,13 @@ struct MacRootView: View {
         }
         .onChange(of: approvalNotifier.decisionCount) { _, _ in
             Task { await approvalsSession?.load() }
+        }
+        // A tap on the 426 failure notice: re-run the connect and its
+        // version check. What the check finds decides what shows; the
+        // update screen is never forced from the notice.
+        .onChange(of: approvalNotifier.reconnectRequestCount) { _, _ in
+            _ = approvalNotifier.consumeReconnectRequest()
+            Task { await connect() }
         }
         // A send finished (or its chat was left): titles and previews moved.
         .modifier(ChatRunFinishedHook(session: connection.session) {
@@ -173,13 +209,6 @@ struct MacRootView: View {
             }
     }
 
-    /// Search from the rail: the chat, with the panel open on its search
-    /// field, after the column has switched and the pill is on screen.
-    func openChatsPanel() {
-        selection = .chat
-        DispatchQueue.main.async { isChatsPanelShown = true }
-    }
-
     /// The connection state the rail dot and the status pill carry.
     var railConnectionState: MacConnectionState {
         switch connection {
@@ -207,7 +236,7 @@ struct MacRootView: View {
     }
 
     /// Reloads the side chats without changing the search.
-    private func reloadSideChats() async {
+    func reloadSideChats() async {
         await sideChatList?.load(openConversationID: nil, query: chatSearchText)
         await indexChatsForSpotlight()
     }
@@ -236,6 +265,14 @@ struct MacRootView: View {
     /// the owner to edit and send, from a clicked idea.
     func composeInChat(_ text: String) {
         selection = .chat
+        connection.session?.insertIntoComposer(text)
+    }
+
+    /// Starts a new chat for a fixed starter, leaving its prompt unsent in
+    /// the composer. The existing insertion path keeps any typed draft.
+    func composeInNewChat(_ text: String) {
+        selection = .chat
+        connection.session?.startNewConversation()
         connection.session?.insertIntoComposer(text)
     }
 
@@ -294,69 +331,6 @@ struct MacRootView: View {
         }
     }
 
-    // MARK: - Connection
-
-    /// Opens maxd and starts the chat; the chat's first round is the one
-    /// version check, and only an agreeing engine gets the other sessions.
-    /// A second call while one is in flight is a no-op. The replaced
-    /// chat's `ChatSession.handover()` is read before the connect to
-    /// prepare the new chat's start, and again after it to finish, so
-    /// text typed while maxd was coming back is kept too.
-    func connect() async {
-        guard !isConnecting else { return }
-        isConnecting = true
-        defer {
-            isConnecting = false
-            // An engine change can cancel this task before its replacement can connect.
-            if reconnectWhenIdle {
-                reconnectWhenIdle = false
-                Task { await connect() }
-            }
-        }
-        let next = await MacConnection.connect(handover: connection.session?.handover())
-        guard !Task.isCancelled else {
-            // The connect already started this chat; a discarded one must not keep polling.
-            next.session?.stopWatching()
-            return
-        }
-        switch next {
-        case .ready(_, _, _, _, let client):
-            activitySession = ActivitySession(client: client, limit: 50)
-            feedSession = FeedSession(client: client, limit: 50)
-            ideasSession = IdeasSession(client: client)
-            schedulesSession = SchedulesSession(client: client)
-            approvalsSession = ApprovalsSession(client: client)
-            sideChatList = SideChatList(client: client)
-        case .offline:
-            // maxd is only away: the list sessions are kept, so an open
-            // editor sheet keeps the draft the owner typed while it
-            // restarts (task 304). The next ready connect rebuilds them.
-            break
-        case .starting, .needsUpdate, .unavailable:
-            dropSessions()
-        }
-        let handover = connection.session?.handover()
-        connection.session?.stopWatching()
-        // The new chat started inside the connect, and its watch runs whether
-        // or not Max is frontmost: its poll is loopback, and the scene phase
-        // here reads background even with the window on screen.
-        connection = next
-        if let handover {
-            next.session?.finish(replacing: handover)
-        }
-        await reloadSideChats()
-    }
-
-    /// Runs the launch check again without overlapping a retry.
-    func retry() {
-        guard !isRetrying else { return }
-        isRetrying = true
-        Task {
-            await connect()
-            isRetrying = false
-        }
-    }
-
     /// Moves a live chat that lost maxd to the offline state: the other
     /// destinations show why they have nothing, and the chat keeps its
     /// session, so the draft and the transcript survive the move.
@@ -366,36 +340,27 @@ struct MacRootView: View {
     /// the sheet and lose the draft the owner typed while maxd restarted
     /// (task 304). They are rebuilt on the new client when it returns.
     func switchToOffline(session: ChatSession) {
+        heldLive = liveModelsToHold()
         feedSession = nil
         ideasSession = nil
         sideChatList = nil
+        closeCommandPalette()
         connection = .offline(session)
     }
 
-    private func dropSessions() {
+    func dropSessions() {
         activitySession = nil
         feedSession = nil
         ideasSession = nil
         schedulesSession = nil
         approvalsSession = nil
         sideChatList = nil
+        // The palette's rows are the old connection's chats; after an
+        // erase they are chats that no longer exist.
+        closeCommandPalette()
     }
 
     // MARK: - Inspector
-
-    /// A waiting-notification click: the chat, with the Approvals panel open.
-    /// With an approval id, from an activity row, the panel opens on that row.
-    func openApprovalsPanel(approvalID: String?) {
-        highlightedApprovalID = approvalID
-        selection = .chat
-        inspectorPanel = .approvals
-        showInspector = true
-    }
-
-    /// An activity row waiting on an approval: the Approvals panel, opened on it.
-    func openApprovalFromActivity(_ id: String) {
-        openApprovalsPanel(approvalID: id)
-    }
 
     /// The menu bar asked for the live view: the chat, with the Live
     /// segment showing. A request that arrived before this window
@@ -408,18 +373,6 @@ struct MacRootView: View {
         showInspector = true
     }
 
-    /// Shows or hides the inspector. Opening it while approvals wait shows
-    /// them, since the avatar's badge is what invited the click.
-    func toggleInspector() {
-        if showInspector {
-            showInspector = false
-            return
-        }
-        if approvalNotifier.pendingCount > 0 {
-            inspectorPanel = .approvals
-        }
-        showInspector = true
-    }
 }
 
 #Preview {
@@ -429,7 +382,9 @@ struct MacRootView: View {
         quickAsk: PendingQuickAskStore(),
         engineConnectionGeneration: 0,
         reportCenter: MacReportCenter(),
+        ownerErase: OwnerEraseSignal(),
         showInspector: .constant(false),
-        liveViewRequestCount: 0
+        liveViewRequestCount: 0,
+        liveViewerState: LiveViewerWindowState()
     )
 }

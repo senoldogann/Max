@@ -97,17 +97,17 @@ extension PairedKeychainError: LocalizedError {
         switch operation {
         case .read:
             return String(
-                localized: "The pairing could not be read from the Keychain (error \(code)).",
+                localized: "The pairing could not be read from the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         case .write:
             return String(
-                localized: "The pairing could not be saved to the Keychain (error \(code)).",
+                localized: "The pairing could not be saved to the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         case .delete:
             return String(
-                localized: "The pairing could not be removed from the Keychain (error \(code)).",
+                localized: "The pairing could not be removed from the Keychain (error \(code)).", table: "Pairing",
                 bundle: .module
             )
         }
@@ -144,7 +144,7 @@ public final class PairedCredentialsStore: @unchecked Sendable {
 
     /// The token is the commit marker. Invalidate the old tuple before
     /// writing any new fields, and publish the token after both succeeded.
-    public func save(_ credentials: PairedCredentials) throws {
+    func save(_ credentials: PairedCredentials) throws {
         try serially { try writeCredentials(credentials) }
     }
 
@@ -165,7 +165,7 @@ public final class PairedCredentialsStore: @unchecked Sendable {
         try adapter.write(item: .token, value: credentials.token)
     }
 
-    public func clear() throws {
+    func clear() throws {
         try serially { try removeCredentials(tokenRemoved: {}) }
     }
 

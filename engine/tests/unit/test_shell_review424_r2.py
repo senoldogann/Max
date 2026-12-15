@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from maxd.agent.prompt import base_system_prompt
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.shell import ShellTools
 from maxd.approvals.summary import visible_command
 from maxd.approvals.types import ApprovalDetail
@@ -26,9 +26,9 @@ from maxd.shell.classify import ShellKind, classify_shell
 from maxd.shell.runner import ShellRunner
 from support.gates import FullAutoGate
 
-_RUN = RunContext("r2-run-1", "full_auto", None, "fixture-chat")
-_LATER_RUN = RunContext("r2-run-2", "full_auto", None, "fixture-chat")
-_OTHER_CHAT = RunContext("r2-run-3", "full_auto", None, "other-chat")
+_RUN = RunContext("r2-run-1", "full_auto", None, "fixture-chat", ConversationTaint(False))
+_LATER_RUN = RunContext("r2-run-2", "full_auto", None, "fixture-chat", ConversationTaint(False))
+_OTHER_CHAT = RunContext("r2-run-3", "full_auto", None, "other-chat", ConversationTaint(False))
 
 _FAKE_HELPER = """#!/usr/bin/env python3
 import os
@@ -77,9 +77,19 @@ def test_a_command_row_push_has_no_allow_or_deny() -> None:
     )
     assert not has_command_row([ApprovalDetail("Site", "example.com")])
     assert not has_command_row([])
-    opened = approval_payload("a1", "summary", "run-1", "chat-1", actionable=False)
+    opened = approval_payload(
+        "a1",
+        "summary",
+        "browser_open_site",
+        "run-1",
+        "chat-1",
+        ("system_settings",),
+        actionable=False,
+    )
     assert opened["aps"]["category"] == "APPROVAL_OPEN"  # type: ignore[index]
-    actionable = approval_payload("a1", "summary", "run-1", "chat-1")
+    actionable = approval_payload(
+        "a1", "summary", "browser_open_site", "run-1", "chat-1", ("system_settings",)
+    )
     assert actionable["aps"]["category"] == "APPROVAL"  # type: ignore[index]
 
 

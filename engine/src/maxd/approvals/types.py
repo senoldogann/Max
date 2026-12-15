@@ -5,7 +5,7 @@ from typing import Literal, cast
 
 from maxd.json_types import JsonObject
 
-#: The seven permission categories (docs/permissions.md), in catalog order.
+#: The eight permission categories (docs/permissions.md), in catalog order.
 type ApprovalCategory = Literal[
     "web_browsing",
     "desktop_control",
@@ -14,6 +14,7 @@ type ApprovalCategory = Literal[
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 ]
 APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "web_browsing",
@@ -23,6 +24,21 @@ APPROVAL_CATEGORIES: tuple[ApprovalCategory, ...] = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
+)
+#: Which categories every supported app knows how to describe, and which
+#: it does not yet (task 528). The two partition ``APPROVAL_CATEGORIES``:
+#: adding a category without placing it in one of them fails the suite.
+#: A new category starts in the not-yet set, so its approval pushes
+#: offer Deny only; it moves into the known set when the API version
+#: that introduced it becomes the oldest supported, i.e. when every
+#: supported app knows it.
+#: Run Commands (task 319) is newer than every supported app.
+CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = frozenset(
+    {"run_commands"}
+)
+CATEGORIES_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = (
+    frozenset(APPROVAL_CATEGORIES) - CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
 )
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
@@ -183,6 +199,7 @@ def category_of(raw: object) -> ApprovalCategory:
             | "send"
             | "delete"
             | "system_settings"
+            | "run_commands"
         ):
             return cast(ApprovalCategory, raw)
         case _:

@@ -31,7 +31,7 @@ struct DictationSettingsView: View {
                             }
                         }
                     }
-                    SettingsFooter(localized("Max turns your speech into text on this device."))
+                    SettingsFooter(localized("Max turns your speech into text on this device.", table: "Shared"))
                 } else {
                     ProgressView()
                         .frame(maxWidth: .infinity)

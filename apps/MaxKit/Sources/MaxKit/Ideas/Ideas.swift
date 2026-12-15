@@ -1,7 +1,9 @@
 import Foundation
 
 /// What kind of work an idea suggests, as `GET /v1/ideas` names it: a
-/// chat, or a recurring schedule.
+/// chat or a recurring schedule, exactly the values of `IdeaOut.kind` in
+/// `engine/openapi.json`. A new kind lands in the engine contract first,
+/// then here with its glyph in `ideaIcon`.
 ///
 /// An unknown kind from a newer engine decodes as `.unknown` instead
 /// of failing the whole ideas list, so the row still shows its title.
@@ -43,7 +45,7 @@ extension IdeaMappingError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .invalidDate(let time):
-            return String(localized: "the ideas list returned an invalid time: \(time)", bundle: .module)
+            return String(localized: "the ideas list returned an invalid time: \(time)", table: "Ideas", bundle: .module)
         }
     }
 }
@@ -135,24 +137,33 @@ public struct IdeaRowModel: Identifiable, Equatable, Sendable {
 }
 
 /// Maps one idea to its row. Pure. The glyph and tint follow Activity, so
-/// one kind of work looks the same on every screen: a chat idea is the
-/// `message-circle` in `textSecondary`, a schedule idea the `clock-3` in
-/// `statusBlue`, and a kind this build does not know a neutral glyph.
+/// one kind of work looks the same on every screen, and every kind the app
+/// knows draws its own glyph (task 596): a chat idea is the `message-circle`
+/// in `textSecondary`, a schedule idea the `clock-3` in `statusBlue`, and a
+/// kind this build does not know the neutral `ellipsis`.
 public func ideaRowModel(_ idea: Idea) -> IdeaRowModel {
-    switch idea.kind {
-    case .chat:
-        return IdeaRowModel(
-            id: idea.id, title: idea.title, subtitle: idea.why, icon: .chat, tint: .textSecondary
-        )
-    case .schedule:
-        return IdeaRowModel(
-            id: idea.id, title: idea.title, subtitle: idea.why, icon: .clockThree,
-            tint: .statusBlue
-        )
-    case .unknown:
-        return IdeaRowModel(
-            id: idea.id, title: idea.title, subtitle: idea.why, icon: .more,
-            tint: .textSecondary
-        )
+    IdeaRowModel(
+        id: idea.id, title: idea.title, subtitle: idea.why,
+        icon: ideaIcon(idea.kind), tint: ideaTint(idea.kind)
+    )
+}
+
+/// The glyph of one idea kind, from the app's own mono Lucide set: one glyph
+/// per kind, so an idea reads at a glance without its words. A kind this
+/// build does not know keeps the neutral `ellipsis` it had.
+public func ideaIcon(_ kind: IdeaKind) -> MaxIcon {
+    switch kind {
+    case .chat: return .chat
+    case .schedule: return .clockThree
+    case .unknown: return .more
+    }
+}
+
+/// The tile tint beside the glyph: the schedule's `statusBlue`, as before,
+/// and the quiet `textSecondary` for every other kind.
+public func ideaTint(_ kind: IdeaKind) -> MaxTheme.ColorToken {
+    switch kind {
+    case .schedule: return .statusBlue
+    default: return .textSecondary
     }
 }

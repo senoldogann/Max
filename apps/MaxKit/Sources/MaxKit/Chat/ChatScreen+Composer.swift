@@ -14,6 +14,8 @@ extension ChatScreen {
                 ChatEditingRow(onCancel: { session.cancelEditingMessage() })
             } else if SkillSlashDraft(session.draft).isSlashLeading {
                 SkillComposerLane(session: session)
+            } else if let target = session.visibleReplyTarget {
+                ReplyChip(target: target) { session.clearReplyTarget() }
             }
             Composer(
                 text: draftBinding,
@@ -55,6 +57,8 @@ extension ChatScreen {
         // On the Mac, the composer's edges line up with the transcript column.
         .readableColumn()
         #if os(macOS)
+            // The open chat owns its browsing run's stream on the Mac,
+            // whether the card or the inspector draws the frame.
             .background {
                 if showsLiveBrowserCard(session.transcript), let model = session.liveBrowserModel {
                     ChatLiveBrowserOwner(model: model)
@@ -62,12 +66,20 @@ extension ChatScreen {
                 }
             }
         #endif
-        // The card needs its shared model before it can render a frame: create
-        // it when the card first shows, and keep it with the session after.
-        .task(id: showsLiveBrowserCard(session.transcript)) {
-            if showsLiveBrowserCard(session.transcript) {
+        // The card, the mini player and the viewer need their shared
+        // models before they can render a frame: create both when a live
+        // picture first shows, and keep them with the session after.
+        // Creating a model starts no stream; a view appearing does.
+        .task(id: liveWatchKind(for: session.transcript)) {
+            if liveWatchKind(for: session.transcript) != nil {
                 _ = await session.makeLiveBrowserModel()
+                _ = await session.makeLiveDesktopModel()
             }
+        }
+        // The mini player floats above the composer: report where the
+        // composer area starts, keyboard and all.
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { top in
+            if composerTopY != top { composerTopY = top }
         }
         // The live view's controls act on the run this chat follows;
         // keep the shared model naming it as runs start and end.
@@ -76,11 +88,28 @@ extension ChatScreen {
                 session.syncLiveControl(to: model)
             }
         }
-        .sheet(isPresented: $showingBrowserSheet) {
-            if let model = session.liveBrowserModel {
+        .sheet(isPresented: $showingLiveViewer) {
+            if let browser = session.liveBrowserModel,
+                let desktop = session.liveDesktopModel
+            {
                 // A secret card waiting on the owner banners over the
-                // full-screen viewer too, so opening the browser never
+                // full-screen viewer too, so opening the live view never
                 // hides the question the run is waiting on.
+                LiveViewerSheet(
+                    browser: browser,
+                    desktop: desktop,
+                    choice: liveViewerChoice,
+                    pendingSecret: session.transcript.pendingSecretRequest,
+                    onSaveSecret: { id, value in
+                        Task { await session.saveSecret(id: id, value: value) }
+                    },
+                    onCancelSecret: { id in
+                        Task { await session.cancelSecret(id: id) }
+                    }
+                )
+            } else if let model = session.liveBrowserModel {
+                // One model could not be made (no live URL for it): the
+                // browser sheet still opens on the one that exists.
                 ChatBrowserSheet(
                     model: model,
                     pendingSecret: session.transcript.pendingSecretRequest,
@@ -99,8 +128,8 @@ extension ChatScreen {
     /// says the message will wait while the chat is offline but can still
     /// take one, and says Max is offline where it cannot.
     var composerPlaceholder: LocalizedStringResource {
-        if !session.isReadOnly { return localized("Message") }
-        return session.canCompose ? localized("Offline. Sends when Max is back.") : localized("Max is offline")
+        if !session.isReadOnly { return localized("Message", table: "Shared") }
+        return session.canCompose ? localized("Offline. Sends when Max is back.", table: "Chat") : localized("Max is offline", table: "Chat")
     }
 
     /// The text field's binding: writes go through the session so an edit clears the
@@ -127,7 +156,7 @@ extension ChatScreen {
                     locale: locale
                 ),
                 isRetrying: session.isLoading,
-                onRetry: { Task { await session.start() } }
+                onRetry: { Task { _ = await session.start() } }
             )
         }
     }
@@ -144,7 +173,7 @@ extension ChatScreen {
     @ViewBuilder
     var dictationStatus: some View {
         if session.dictation.state == .downloading {
-            MaxTheme.text(localized("Downloading the dictation model…"), style: .caption, color: .textSecondary)
+            MaxTheme.text(localized("Downloading the dictation model…", table: "Chat"), style: .caption, color: .textSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, MaxTheme.Spacing.screenMargin)
         } else if let error = session.dictationError {

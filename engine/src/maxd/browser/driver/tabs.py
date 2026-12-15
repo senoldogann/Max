@@ -9,13 +9,22 @@ import asyncio
 
 from playwright.async_api import BrowserContext, CDPSession, Page
 
+from maxd.browser.driver.cursor import PageCursor
 from maxd.browser.driver.files import RunFiles
-from maxd.browser.driver.page_events import PageEvents, background_notice, fell_back_notice
+from maxd.browser.driver.page_events import (
+    PageEvents,
+    background_notice,
+    fell_back_notice,
+    too_many_tabs_notice,
+)
 from maxd.browser.driver.pages import RunPages
 from maxd.browser.driver.read import close_pages, open_background_page
 from maxd.browser.driver.tab_ledger import TabLedger
 from maxd.browser.driver.types import BrowserConfig, BrowserDriverError, ElementRef
 from maxd.browser.watch import TabWatch
+
+#: The most tabs one run keeps open at once, its first tab and popups included.
+MAX_RUN_TABS = 8
 
 
 class TabBookkeeping:
@@ -34,6 +43,7 @@ class TabBookkeeping:
     _events: PageEvents
     _records: TabWatch
     _files: RunFiles
+    _cursor: PageCursor
     _issued_refs: dict[str, dict[str, ElementRef]]
     _ledger: TabLedger
 
@@ -57,9 +67,18 @@ class TabBookkeeping:
         self._crashed.append(page)
 
     def _on_popup(self, run_id: str, opener: Page, popup: Page) -> None:
-        """A run's tab opened another: adopt it when the run's action did it."""
+        """A run's tab opened another: adopt it when the run's action did it.
+
+        A run that already holds ``MAX_RUN_TABS`` tabs gets no more: the new
+        one is closed and the run is told (review-523-r1).
+        """
         if not self._pages.owns(run_id, opener):
             self._events.close_unowned(popup)
+            return
+        if len(self._pages.tabs(run_id)) >= MAX_RUN_TABS:
+            self._events.close_unowned(popup)
+            self._events.claim_expected(run_id)
+            self._events.note(run_id, too_many_tabs_notice(popup.url, MAX_RUN_TABS))
             return
         popup.on("crash", self._mark_crashed)
         self._watch(run_id, popup)
@@ -84,6 +103,8 @@ class TabBookkeeping:
         self._events.forget(run_id, pages)
         self._records.forget(run_id)
         self._files.forget(run_id)
+        for page in pages:
+            await self._cursor.forget(page)
         await close_pages(pages)
         await self._ledger.sync(self._context, self._pages.all_pages(), self._startup_page)
 
@@ -103,6 +124,8 @@ class TabBookkeeping:
         self._events.watch(run_id, page)
         self._records.watch(run_id, page)
         self._files.watch(run_id, page)
+        # Max's pointer on this tab, from its first document (task 608).
+        self._cursor.track_later(page)
 
     async def _open_page(self) -> Page:
         startup, self._startup_page = self._startup_page, None

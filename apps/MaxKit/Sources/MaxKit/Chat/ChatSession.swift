@@ -25,6 +25,9 @@ public final class ChatSession {
     /// True after text was put in the composer for the owner to finish, until the
     /// composer takes focus. See `insertIntoComposer(_:)`.
     public internal(set) var isComposerFocusRequested = false
+    /// The card the next message replies to, drawn as the chip above the
+    /// composer; see `ChatSessionReply.swift`.
+    public internal(set) var replyTarget: ChatReplyTarget?
     /// Why the last dictation start failed, shown under the composer.
     public internal(set) var dictationError: DictationError?
     /// Push-to-talk dictation into the draft. It never sends.
@@ -76,6 +79,13 @@ public final class ChatSession {
     /// Taps on the waiting caption, counted so the chat screen scrolls
     /// to the pending card on every tap, even a repeat.
     public internal(set) var pendingCardScrollRequests = 0
+    /// Whether the in-chat live card is on screen right now, as the chat
+    /// screen reports it. The mini player floats only while the card is
+    /// scrolled out of view, so the same picture never shows twice.
+    public internal(set) var liveCardVisible = false
+    /// Taps on the chrome's watch button, counted so the chat screen opens
+    /// the full viewer on every tap, even a repeat.
+    public internal(set) var liveViewerRequests = 0
 
     let client: MaxClient
     /// How a Full Auto loosening signs its device proof. Live against
@@ -174,6 +184,8 @@ public final class ChatSession {
     var posts: [PendingChatSend] = []
     var pendingStore: PendingChatStore?
     var loadedPendingPosts = false
+    /// Queued notification replies shown in this chat (task 461).
+    @ObservationIgnored var shownNotificationReplyIDs: Set<UUID> = []
     var retryPost: PendingChatSend?
     var spokenRuns: [String: String] = [:]
     var engineHasQueue: Bool?
@@ -211,6 +223,19 @@ public final class ChatSession {
     /// The message whose cut-off run a resume call is in flight for, so
     /// a second tap sends no second one and its button spins.
     public internal(set) var resumingMessageID: UUID?
+    /// Whether the engine lists `attachments` in its version
+    /// features (task 623). Nil before a version check, and on an
+    /// engine that has no features list; either way a picture's
+    /// bytes are not requested and its placeholder stands.
+    var engineHasAttachments: Bool? {
+        engineInfo?.features.map { $0.contains(EngineFeature.attachments.rawValue) }
+    }
+    /// Picture bytes already fetched, by attachment id, so scrolling
+    /// a picture out of the lazy transcript and back, or opening it
+    /// large, does not fetch it again. Bounded by bytes.
+    @ObservationIgnored var pictureCache = ChatPictureCache()
+    /// Picture fetches in flight, by id, so concurrent asks share one.
+    @ObservationIgnored var pictureLoads: [String: Task<Data, any Error>] = [:]
     /// The message a feed row or a finished run's push asked the chat
     /// to scroll to, resolved when its conversation opened; nil when
     /// the open named no run or the transcript holds no such turn.
@@ -225,6 +250,8 @@ public final class ChatSession {
     /// the chat they belong to; nil after a successful load, and whenever
     /// the chat goes lost.
     var reloadFailures: ChatReloadFailures?
+    /// The compatible version from a watch poll that completed this recovery.
+    var authenticatedRecovery: VersionOut?
     /// Whether the app is in the foreground. The watch pauses while it is
     /// not, so a backgrounded app sends no polls.
     var isForegroundActive = true
@@ -333,6 +360,13 @@ public final class ChatSession {
     /// it is still on screen.
     public private(set) var liveBrowserModel: LiveViewModel?
 
+    /// The shared desktop stream for the chat's live card, the mini player
+    /// and the viewer, created when the desktop picture first shows. One
+    /// model for every view: they refcount its stream, so closing one never
+    /// stops another while it is still on screen.
+    // Internal set: `ChatSessionLiveWatch.swift` creates it.
+    public internal(set) var liveDesktopModel: DesktopLiveViewModel?
+
     /// The shared browser stream model, creating it on first use. Nil when the
     /// client has no live URL. The model lives with the session, so a new
     /// session after a reconnect never reuses a model bound to the old token.
@@ -366,6 +400,19 @@ public final class ChatSession {
     /// an older session keeps its history and shows the retry row instead.
     public var showsEmptyChat: Bool {
         showsChatEmptyState(transcript) && !isReadOnly
+    }
+
+    /// Takes over the shared browser stream of the session this one
+    /// replaces when maxd is back after a short restart, so an open
+    /// browser sheet keeps its stream; returns the model taken over, for
+    /// the caller to resume. Only on the same maxd and token; a session
+    /// that already has a model keeps its own.
+    public func adoptLiveBrowserModel(from previous: ChatSession) -> LiveViewModel? {
+        guard liveBrowserModel == nil, let model = previous.liveBrowserModel,
+            client.servesSameEndpoint(as: previous.client)
+        else { return nil }
+        liveBrowserModel = model
+        return model
     }
 
     /// Whether the ask-first switch can change the mode: in a known
@@ -483,10 +530,12 @@ public final class ChatSession {
     ///
     /// Nil when another chat was selected while the conversation was being
     /// created: it belongs to the new chat no longer open, so it is not
-    /// adopted, and a failure then is logged instead of shown. A session
-    /// the root discarded meanwhile still keeps the chat it created: maxd
-    /// has that chat, and the session replacing this one puts the carried
-    /// draft into it (task 379), so the discard alone never drops the id.
+    /// adopted, and a failure then is logged instead of shown. The created
+    /// conversation is deleted on maxd then, so no empty chat the owner
+    /// never sent in stays in the drawer (task 356). A session the root
+    /// discarded meanwhile still keeps the chat it created: maxd has that
+    /// chat, and the session replacing this one puts the carried draft
+    /// into it (task 379), so the discard alone never drops the id.
     func ensureConversationID() async throws -> String? {
         if let conversationID { return conversationID }
         let ticket = continuingTicket()
@@ -527,6 +576,7 @@ public final class ChatSession {
         // it takes the id instead of reading it as another chat opening.
         guard ticket.generation == selectionGeneration else {
             dropStaleLoad("conversation creation", failure: nil)
+            await deleteOrphanConversation(id: conversation.id)
             return nil
         }
         if let conversationID { return conversationID }

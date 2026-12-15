@@ -10,15 +10,8 @@ extension ChatSession {
     func writeCache() {
         guard !isShutDown, let cacheStore, let conversationID else { return }
         let unaccepted = Set(posts.map(\.id)).union(retryPost.map { [$0.id] } ?? [])
-        // The reply segment still being collected is hidden on screen, so
-        // the cache never holds it either: a stream that drops mid-reply
-        // must not leave the half-collected text behind as a finished
-        // message for the next unreachable start. The reload on reconnect
-        // puts the stored outcome in its place.
-        let collecting = transcript.collectingReplyID
-        let messages = transcript.messages.filter {
-            !unaccepted.contains($0.id) && $0.id != collecting
-        }
+            .union(shownNotificationReplyIDs)
+        let messages = messagesForCache(transcript, unaccepted: unaccepted)
         let savedAt = Date.now
         let scope = client.pendingChatScope()
         cacheWrite = cacheStore.enqueueMutation {
@@ -35,6 +28,7 @@ extension ChatSession {
     public func shutDown() async {
         lifecycle = .shutDown
         stopWatching()
+        clearPictureCache()
         postTask?.cancel()
         await postTask?.value
         await cacheWrite?.value
@@ -64,6 +58,32 @@ private func removeCachedConversation(id: String, from store: ChatCacheStore) {
             "Couldn't remove the deleted chat from the cache: \(ownerFacingErrorText(for: error), privacy: .public)"
         )
     }
+}
+
+/// The messages one cache write holds: the transcript without the sends
+/// maxd has not accepted yet, and without the reply of a run that has not
+/// finished. A half-streamed reply cached as it stands would paint as a
+/// finished one on a cold start with maxd unreachable (task 356); the
+/// owner's message stays, with its run, so the reload on reconnect puts
+/// the stored outcome in its place. The reply's segments are the
+/// assistant messages between the run's owner message and the next owner
+/// message: a queued send behind it keeps its place, and a reply that
+/// finished (its owner message no longer unfinished) caches whole.
+func messagesForCache(_ transcript: ChatTranscript, unaccepted: Set<UUID>) -> [ChatMessage] {
+    // The segment still being collected is hidden on screen, so it never
+    // caches, with or without a run owner named: a stream that drops
+    // mid-reply leaves it collecting after the run flag went down.
+    let collecting = transcript.collectingReplyID
+    let messages = transcript.messages.filter { !unaccepted.contains($0.id) && $0.id != collecting }
+    guard let ownerID = transcript.runOwnerMessageID,
+        let ownerIndex = messages.firstIndex(where: { $0.id == ownerID }),
+        transcript.isRunning || (messages[ownerIndex].runState?.isUnfinished ?? false)
+    else { return messages }
+    let replyEnd = messages[(ownerIndex + 1)...].firstIndex(where: { $0.role == .owner })
+        ?? messages.endIndex
+    return messages.enumerated().filter { index, message in
+        !(index > ownerIndex && index < replyEnd && message.role == .assistant)
+    }.map(\.element)
 }
 
 /// The cache for these messages of one conversation, written by the pairing `scope`.

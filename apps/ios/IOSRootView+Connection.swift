@@ -20,38 +20,37 @@ extension IOSRootView {
         chatSession?.setForegroundActive(scenePhase == .active)
         guard let session = chatSession, case .connected(let client, _) = connection else { return }
         let captured = try? PairedDeviceStore.load()
-        let server = await session.start()
+        let outcome = await session.start()
         guard chatSession === session, connection.client === client, !isLeavingPairing else { return }
-        switch server {
-        case .success(let info):
-            if let side = updateSide(compatibility(server: info, client: .current)) {
-                becomeUnavailable(
-                    reason: IOSConnection.updateReason(side: side),
-                    transition: .unavailableUpdateNeeded(side)
-                )
+        // A start a newer selection superseded routes only its update
+        // gate: its failure belongs to a check the owner already moved
+        // past, and the newer selection owns the connection. A chat it
+        // left lost still goes offline; anything else stays usable, and
+        // the session's watch drives the next move (task 356).
+        if case .superseded(.failure(_)) = outcome {
+            if session.connectionState == .lost {
+                switchToOffline(session: session, reason: session.lastConnectionError ?? "")
                 return
             }
-        case .failure(let error):
-            let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
-            switch transition {
-            case .openChat:
-                break
-            case .openOffline:
-                switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
-                return
-            case .waitingForPairing:
-                await resumePairingWait(captured, client: client)
-                return
-            case .unavailableTokenRejected:
-                if let captured, client.matchesPairing(captured) { recordRejectedPairing(captured) }
-                becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
-                return
-            case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
-                .unavailableTailnet:
-                becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
-                return
+        } else {
+            switch outcome.server {
+            case .success(let info):
+                if let side = updateSide(compatibility(server: info, client: .current)) {
+                    becomeUnavailable(
+                        reason: IOSConnection.updateReason(side: side),
+                        transition: .unavailableUpdateNeeded(side)
+                    )
+                    return
+                }
+            case .failure(let error):
+                guard await routeStartFailure(error, session: session, client: client, captured: captured)
+                else { return }
             }
         }
+        await restoreConnectedServices(client: client)
+    }
+
+    private func restoreConnectedServices(client: MaxClient) async {
         // The connection is usable: reports leave with this client from
         // now on, and the queued ones flush. This runs on launch and on
         // every reconnect that reaches a usable connection; going
@@ -65,6 +64,30 @@ extension IOSRootView {
         // Pushes start on every usable connection too, so a token issued
         // while maxd was away is sent on the next one.
         Task { await startPush(client: client) }
+    }
+
+    /// Routes a failed start's version check: true when the chat still
+    /// opens, false when the root moved offline, to unavailable or to
+    /// the pairing wait.
+    private func routeStartFailure(
+        _ error: any Error, session: ChatSession, client: MaxClient, captured: PairedCredentials?
+    ) async -> Bool {
+        let transition = resolveConnectionAttempt(outcome: connectionAttemptOutcome(for: error))
+        switch transition {
+        case .openChat:
+            return true
+        case .openOffline:
+            switchToOffline(session: session, reason: ownerFacingErrorText(for: error))
+        case .waitingForPairing:
+            await resumePairingWait(captured, client: client)
+        case .unavailableTokenRejected:
+            if let captured, client.matchesPairing(captured) { recordRejectedPairing(captured) }
+            becomeUnavailable(reason: IOSConnection.tokenRejectedReason, transition: transition)
+        case .unavailableHTTPError, .unavailableOtherError, .unavailableUpdateNeeded,
+            .unavailableTailnet:
+            becomeUnavailable(reason: ownerFacingErrorText(for: error), transition: transition)
+        }
+        return false
     }
 
     /// A pending credential must not remain attached to any app session.
@@ -140,49 +163,27 @@ extension IOSRootView {
         openApprovalsIfTapWaits()
     }
 
-    /// One reconnect attempt: a fresh client from the token maxd last
-    /// wrote, fresh sessions, the cold-start probe, and the draft the chat
-    /// it replaced was holding. After a rejection, a candidate token that
-    /// is the very token maxd just rejected stops as unavailable with no new
-    /// session, instead of looping through reconnects maxd keeps
-    /// rejecting. What the replaced chat hands over (its draft, its notice,
-    /// whether the owner was on a new chat) is `ChatSession.handover()`,
-    /// prepared before the new chat starts and finished after. Returns
-    /// whether the attempt ended unavailable, so a
-    /// queued request cannot resurrect the sessions it dropped.
+    /// Starts a fresh connection unless the old chat just recovered on the
+    /// same endpoint and token. Then only the other sessions are rebuilt.
+    /// A rejected token still stops the attempt instead of reconnecting
+    /// with the same credential. A changed client keeps the existing handover.
     private func performReconnect(trigger: ReconnectTrigger) async -> Bool {
+        // A manual retry can make the old watch go live, queuing the
+        // engine-back callback while this very attempt is in flight.
+        if trigger == .engineBack, let client = connection.client,
+            chatSession?.recoveredVersion(for: client, trigger: trigger) != nil
+        {
+            return false
+        }
         let previousPairing = try? PairedDeviceStore.load()
-        let handover = chatSession?.handover()
-        chatSession?.stopWatching()
         switch IOSConnection.connect() {
         case .connected(let client, let token):
-            guard resolveReconnectCandidate(
-                trigger: trigger, candidateToken: token
-            ) == .start else {
-                if let previousPairing, client.matchesPairing(previousPairing) {
-                    recordRejectedPairing(previousPairing)
-                }
-                becomeUnavailable(
-                    reason: IOSConnection.tokenRejectedReason,
-                    transition: .unavailableTokenRejected
-                )
-                return true
-            }
-            rejectedPairing = nil
-            currentToken = token
-            let sessions = IOSSessions.make(client: client)
-            if let handover {
-                sessions.chat?.prepare(replacing: handover)
-            }
-            chatSession = sessions.chat
-            sideChatList = sessions.sideChats
-            goalsSession = sessions.goals
-            feedSession = sessions.feed
-            ideasSession = sessions.ideas
-            connection = .connected(client, token)
+            return await connectCandidate(
+                client, token: token, trigger: trigger, previousPairing: previousPairing
+            )
         case .offline:
             // connect() never returns offline; the chat keeps its session.
-            break
+            return false
         case .unpaired:
             await leavePairing()
             return true
@@ -190,21 +191,106 @@ extension IOSRootView {
             becomeUnavailable(reason: reason, transition: transition)
             return true
         }
-        // The same probe as a cold start: a maxd that still fails leaves
-        // the app unavailable with its way back, instead of a chat that
-        // shows the error and never recovers.
-        await connectAndStart()
-        if case .unavailable = connection {
+    }
+
+    private func connectCandidate(
+        _ client: MaxClient, token: String, trigger: ReconnectTrigger,
+        previousPairing: PairedCredentials?
+    ) async -> Bool {
+        guard resolveReconnectCandidate(trigger: trigger, candidateToken: token) == .start else {
+            if let previousPairing, client.matchesPairing(previousPairing) {
+                recordRejectedPairing(previousPairing)
+            }
+            becomeUnavailable(
+                reason: IOSConnection.tokenRejectedReason, transition: .unavailableTokenRejected
+            )
             return true
         }
+        let previousChat = chatSession
+        let previousPhase = connection.livePhase
+        let (landing, current) = await retryCurrentOfflineChat(for: client, trigger: trigger)
+        let retained: ChatSession?
+        switch landing {
+        case .keepOffline:
+            return false
+        case .retain:
+            retained = current
+        case .replace:
+            retained = nil
+        case .endAttempt(let unavailable):
+            return unavailable
+        }
+        let handover = retained == nil ? chatSession?.handover() : nil
+        if retained == nil { chatSession?.stopWatching() }
+        let sessions = IOSSessions.make(client: client, retainingChat: retained)
+        if let handover {
+            sessions.chat?.prepare(replacing: handover)
+        }
+        if retained == nil {
+            keepChatLiveBrowser(from: previousChat, in: sessions.chat, phase: previousPhase)
+        }
+        install(sessions, client: client, token: token)
+        if retained != nil {
+            await restoreConnectedServices(client: client)
+        } else {
+            // The replacement still has to do the same probe as a cold start.
+            await connectAndStart()
+        }
+        if case .unavailable = connection { return true }
         if let handover {
             chatSession?.finish(replacing: handover)
         }
-        // The drawer may still be open across the reconnect, and it now
-        // reads a fresh, empty list: fill it instead of making the owner
-        // close and open the drawer.
+        // A drawer still open across this reconnect needs its fresh list.
         await reloadDrawerIfOpen()
         return false
+    }
+
+    /// Back after offline: the new chat takes over the open browser sheet's
+    /// stream from the chat it replaced, before it replaces it, so the
+    /// sheet never loses its model, and the stream resumes if it ended.
+    private func keepChatLiveBrowser(
+        from previous: ChatSession?, in next: ChatSession?, phase: LiveConnectionPhase
+    ) {
+        guard let previous, let next else { return }
+        let open: LiveOpenSurfaces = previous.liveBrowserModel == nil ? [] : .browser
+        guard LiveOfflineHold.resumes(from: phase, to: .connected, open: open),
+            let model = next.adoptLiveBrowserModel(from: previous)
+        else { return }
+        Task { await model.resumeAfterReconnect() }
+    }
+
+    /// Gives an offline chat one retry on its own watch, then sorts the
+    /// result against what changed meanwhile (`offlineRetryLanding`):
+    /// leaving pairing during the retry must not reinstall sessions.
+    private func retryCurrentOfflineChat(
+        for client: MaxClient, trigger: ReconnectTrigger
+    ) async -> (OfflineRetryLanding, ChatSession?) {
+        guard case .offline(let session, _) = connection, session === chatSession else {
+            return (.replace, nil)
+        }
+        let result = await session.retryOfflineChat(for: client, trigger: trigger)
+        var stillOffline = false
+        if case .offline = connection { stillOffline = true }
+        var isUnavailable = false
+        if case .unavailable = connection { isUnavailable = true }
+        let landing = offlineRetryLanding(
+            result, isCancelled: Task.isCancelled, isLeavingPairing: isLeavingPairing,
+            sameChat: session === chatSession, stillOffline: stillOffline, isUnavailable: isUnavailable
+        )
+        return (landing, session)
+    }
+
+    private func install(_ sessions: IOSSessions, client: MaxClient, token: String) {
+        rejectedPairing = nil
+        currentToken = token
+        if sessions.chat !== chatSession {
+            chatSession = sessions.chat
+        }
+        sideChatList = sessions.sideChats
+        goalsSession = sessions.goals
+        feedSession = sessions.feed
+        ideasSession = sessions.ideas
+        connection = .connected(client, token)
     }
 
     /// Moves a live chat that lost maxd to the offline state: the other tabs

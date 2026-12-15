@@ -166,3 +166,20 @@ public func updateNoticeVersionLanding(
         return .tokenRejected
     }
 }
+
+/// The destination a tapped push opens once the root knows whether the
+/// update screen is up (task 532). While the versions differ that screen
+/// is the truth: a tap that would open Approvals (an approval push, or
+/// the notice that an answer could not be sent) goes through the version
+/// gate the update notice's tap uses, whose `updateNoticeTapAction` does
+/// nothing on an unavailable screen and, when a reconnect is running,
+/// opens Approvals only if that reconnect leaves the update screen. Every
+/// other tap, and every tap off the update screen, opens as it asked.
+public func pushDestinationOnScreen(
+    _ destination: PushDestination, isUpdateScreenShowing: Bool
+) -> PushDestination {
+    guard isUpdateScreenShowing, destination == .approvals else {
+        return destination
+    }
+    return .approvalsAfterVersionGate
+}

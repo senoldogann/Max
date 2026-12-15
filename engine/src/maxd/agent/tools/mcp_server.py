@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import cast
 
@@ -20,22 +21,28 @@ from maxd.agent.run_context import RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.steering import owner_steering_block
 from maxd.agent.tools.dispatch import dispatch_tool
-from maxd.agent.tools.registry import JsonObject, ToolRegistry
+from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.schedule_actions import ScheduledActions
 from maxd.browser.service import BrowserService
-from maxd.store.chat_steering import claim_steered_messages
+from maxd.store.chat_steering import SteeredMessage, claim_steered_messages
+from maxd.store.reply_quotes import steered_prompt_texts
 
 logger = logging.getLogger(__name__)
 
 MCP_PATH = "/mcp"
 MEMORY_MCP_PATH = "/mcp/memory-tidy"
 _RUN_STATE = "max_run_context"
+#: The ``_meta`` key Claude Code puts the call's ``tool_use`` id under.
+PROVIDER_CALL_ID_META = "claudecode/toolUseId"
 #: Tools whose full definition loads into the prompt at run start (task 343):
 #: the browser and memory tools, asking and presenting to the owner, and
-#: looking at the Mac, and ``web_search`` (task 351), which replaced the CLI's own
-#: search that was always loaded. Every other served tool stays deferred behind the CLI's
-#: ``ToolSearch`` lookup, which returns its full schema before the first call;
-#: the handlers are unchanged, so a deferred tool is callable exactly as before.
+#: looking at, searching and acting on the Mac (task 354: a search behind
+#: ToolSearch would cost the extra model turn it exists to save; ``desktop_act``
+#: since task 628: deferring it cost every desktop run a ToolSearch turn), and
+#: ``web_search`` (task 351), which replaced the CLI's own search that was always
+#: loaded. Every other served tool stays deferred behind the CLI's ``ToolSearch``
+#: lookup, which returns its full schema before the first call; the handlers are
+#: unchanged, so a deferred tool is callable exactly as before.
 CORE_TOOLS = frozenset(
     {
         "ask_owner",
@@ -47,6 +54,8 @@ CORE_TOOLS = frozenset(
         "browser_upload",
         "browser_screenshot",
         "desktop_look",
+        "desktop_search",
+        "desktop_act",
         "memory_write",
         "memory_append",
         "memory_edit",
@@ -55,6 +64,97 @@ CORE_TOOLS = frozenset(
         "web_search",
     }
 )
+
+
+async def _steered_texts(database: Path, steered: list[SteeredMessage]) -> list[str]:
+    """The steered messages' words, a reply's with its quote (task 641).
+
+    Found by the recheck of PR #569. The messages are already claimed, so
+    a read that fails still delivers their raw words, logged.
+    """
+    ids = [message.message_id for message in steered]
+    try:
+        return await asyncio.to_thread(
+            steered_prompt_texts, database, steered[0].conversation_id, ids
+        )
+    except Exception:
+        logger.exception("owner_steering_quote_failed", extra={"run_id": steered[0].run_id})
+        return [message.text for message in steered]
+
+
+def _provider_call_id(server: Server) -> str | None:
+    """The CLI's id for this call, from the request's ``_meta`` (task 547).
+
+    Claude Code sends ``claudecode/toolUseId``: the ``tool_use`` id the
+    stream shows, which is how a sub-agent's call is told from the main
+    agent's. A call without one is the main agent's only in a run that
+    starts no sub-agents; dispatch refuses it in one that does (review 529
+    r4, M1).
+    """
+    meta = server.request_context.meta
+    extra = meta.model_extra if meta is not None else None
+    value = extra.get(PROVIDER_CALL_ID_META) if extra is not None else None
+    return value if isinstance(value, str) and 0 < len(value) <= 200 else None
+
+
+def _result_content(result: ToolResult) -> list[types.ContentBlock]:
+    """A call's result as MCP content: its text, then each image the model can see."""
+    content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
+    content.extend(
+        types.ImageContent(
+            type="image",
+            data=base64.b64encode(image.data).decode(),
+            mimeType=image.mime_type,
+        )
+        for image in result.images
+    )
+    return content
+
+
+def _tool_server(
+    registry: ToolRegistry,
+    steering_note: Callable[[RunContext], Awaitable[str | None]],
+) -> Server:
+    """The MCP server listing and calling the registry's tools."""
+    server: Server = Server("max")
+
+    @server.list_tools()
+    async def list_tools() -> list[types.Tool]:
+        return [
+            types.Tool(
+                name=spec.name,
+                description=spec.description,
+                inputSchema=spec.input_schema,
+                # Claude Code reads this _meta key: a core tool loads upfront,
+                # the rest stay deferred until ToolSearch loads them. A client
+                # that does not know the key simply ignores it.
+                _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
+            )
+            for spec in registry.specs
+        ]
+
+    @server.call_tool(validate_input=False)
+    async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
+        request = server.request_context.request
+        run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
+        if not isinstance(run, RunContext):
+            return types.CallToolResult(
+                content=[types.TextContent(type="text", text="Run authentication is required.")],
+                isError=True,
+            )
+        call_id = _provider_call_id(server)
+        result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments), call_id)
+        content = _result_content(result)
+        # Dispatch has waited for the stream to name the call's agent, so the
+        # ledger is settled: only the main agent's calls take owner steering
+        # (review 529 r3, N2); a sub-agent's leaves it queued for the main agent.
+        main = run.activity.made_by_main_agent(call_id)
+        note = await steering_note(run) if main else None
+        if note is not None:
+            content.append(types.TextContent(type="text", text=note))
+        return types.CallToolResult(content=content, isError=result.is_error)
+
+    return server
 
 
 class LocalMcp:
@@ -75,51 +175,8 @@ class LocalMcp:
         self.browser = browser
         self.tokens = tokens
         self.steering_database = steering_database
-        server: Server = Server("max")
-
-        @server.list_tools()
-        async def list_tools() -> list[types.Tool]:
-            return [
-                types.Tool(
-                    name=spec.name,
-                    description=spec.description,
-                    inputSchema=spec.input_schema,
-                    # Claude Code reads this _meta key: a core tool loads upfront,
-                    # the rest stay deferred until ToolSearch loads them. A client
-                    # that does not know the key simply ignores it.
-                    _meta=({"anthropic/alwaysLoad": True} if spec.name in CORE_TOOLS else None),
-                )
-                for spec in registry.specs
-            ]
-
-        @server.call_tool(validate_input=False)
-        async def call_tool(name: str, arguments: dict[str, object]) -> types.CallToolResult:
-            request = server.request_context.request
-            run = request.scope.get("state", {}).get(_RUN_STATE) if request is not None else None
-            if not isinstance(run, RunContext):
-                return types.CallToolResult(
-                    content=[
-                        types.TextContent(type="text", text="Run authentication is required.")
-                    ],
-                    isError=True,
-                )
-            result = await dispatch_tool(run, registry, name, cast(JsonObject, arguments))
-            content: list[types.ContentBlock] = [types.TextContent(type="text", text=result.text)]
-            content.extend(
-                types.ImageContent(
-                    type="image",
-                    data=base64.b64encode(image.data).decode(),
-                    mimeType=image.mime_type,
-                )
-                for image in result.images
-            )
-            note = await self._steering_note(run)
-            if note is not None:
-                content.append(types.TextContent(type="text", text=note))
-            return types.CallToolResult(content=content, isError=result.is_error)
-
         self.sessions = StreamableHTTPSessionManager(
-            app=server,
+            app=_tool_server(registry, self._steering_note),
             json_response=True,
             stateless=True,
             max_request_body_size=256 * 1024,
@@ -138,18 +195,17 @@ class LocalMcp:
         logged and skipped: the tool result stands, the messages stay
         queued, and their runs start next as they did before steering.
         """
-        if self.steering_database is None or run.schedule_id is not None:
+        database = self.steering_database
+        if database is None or run.schedule_id is not None:
             return None
         try:
-            steered = await asyncio.to_thread(
-                claim_steered_messages, self.steering_database, run.run_id
-            )
+            steered = await asyncio.to_thread(claim_steered_messages, database, run.run_id)
         except Exception:
             logger.exception("owner_steering_claim_failed", extra={"run_id": run.run_id})
             return None
         if not steered:
             return None
-        return owner_steering_block([message.text for message in steered])
+        return owner_steering_block(await _steered_texts(database, steered))
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         source = scope.get("client")

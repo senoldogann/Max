@@ -29,6 +29,9 @@ public enum DeviceProofTarget: Equatable, Sendable {
         timezone: String, approvalMode: String
     )
     case approval(id: String)
+    /// Erasing Max: the whole owner data set, named by the same target
+    /// (`docs/privacy.md`).
+    case erase
     /// A secret card being saved to the vault (task 576): the target
     /// binds the card, never the value, which no signature covers.
     case secretRequest(id: String)
@@ -51,6 +54,7 @@ public enum DeviceProofTarget: Equatable, Sendable {
                 timezone: timezone, approvalMode: approvalMode
             )
         case .approval(let id): return "approval:\(id)"
+        case .erase: return "erase"
         case .secretRequest(let id): return "secret_request:\(id)"
         }
     }
@@ -64,6 +68,8 @@ public enum DeviceProofPurpose: String, Equatable, Sendable {
     case scheduleCreate = "schedule_create"
     case scheduleEdit = "schedule_edit"
     case approvalDecision = "approval_decision"
+    /// A paired device erasing the owner's data (`docs/privacy.md`).
+    case erase
     case secretSave = "secret_save"
 }
 
@@ -320,7 +326,7 @@ public func deviceProofFailureText(
         key = "To approve from this device, remove it on your Mac and pair it again with Face ID or Touch ID on."
     }
     return String(
-        localized: LocalizedStringResource(key, locale: locale, bundle: .module)
+        localized: LocalizedStringResource(key, table: "Pairing", locale: locale, bundle: .module)
     )
 }
 
@@ -329,7 +335,7 @@ public func deviceProofFailureText(
 public func touchIDUnavailableText(locale: Locale) -> String {
     String(
         localized: LocalizedStringResource(
-            "Touch ID is not available on this Mac", locale: locale, bundle: .module
+            "Touch ID is not available on this Mac", table: "Pairing", locale: locale, bundle: .module
         )
     )
 }

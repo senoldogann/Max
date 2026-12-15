@@ -10,6 +10,9 @@ from maxd.activity import prompt_excerpt
 from maxd.approvals.types import Approval
 from maxd.json_types import JsonObject
 from maxd.notify.payloads import (
+    MESSAGES_CODE_BODY_KEY,
+    MESSAGES_READ_BODY_KEY,
+    NO_PROGRESS_BODY_KEY,
     approval_payload,
     blocked_payload,
     chat_failed_payload,
@@ -58,6 +61,15 @@ async def drain(tasks: set[asyncio.Task[None]]) -> None:
         await asyncio.gather(*pending, return_exceptions=True)
 
 
+def _messages_body_loc(approval: Approval) -> tuple[str, tuple[str, ...]] | None:
+    """The localized push body for a Messages read approval (task 611)."""
+    if approval.tool == "messages_read":
+        return (MESSAGES_READ_BODY_KEY, ())
+    if approval.tool == "one_time_code" and approval.title_args.site:
+        return (MESSAGES_CODE_BODY_KEY, (approval.title_args.site,))
+    return None
+
+
 class PushNotifier:
     """Send one push per event to every paired device that has a token."""
 
@@ -86,9 +98,12 @@ class PushNotifier:
             lambda: approval_payload(
                 approval.id,
                 approval.summary,
+                approval.title_key,
                 approval.run_id,
                 approval.conversation_id,
+                approval.categories,
                 actionable=not has_command_row(approval.details),
+                body_loc=_messages_body_loc(approval),
             ),
             PushOptions(expires, approval.id),
         )
@@ -153,7 +168,7 @@ class PushNotifier:
                     )
             elif record.schedule_id is None:
                 if event.code not in SILENT_CHAT_CODES:
-                    self._push_chat_failure(record, event.message)
+                    self._push_chat_failure(record, event.code, event.message)
             elif schedule_failures == 1:
                 title = self._title(record)
                 self._start(
@@ -207,11 +222,17 @@ class PushNotifier:
         await self.wait_idle()
         await self._sender.aclose()
 
-    def _push_chat_failure(self, record: Run, message: str) -> None:
-        """Tell the owner why a chat reply failed, unless a device read it."""
+    def _push_chat_failure(self, record: Run, code: str, message: str) -> None:
+        """Tell the owner why a chat reply failed, unless a device read it.
+
+        A ``no_progress`` stop pushes a fixed body: its reason names the
+        tool the run repeated, and tool names stay out of pushes.
+        """
+        body_key = NO_PROGRESS_BODY_KEY if code == "no_progress" else None
         if self._watchers.claim_unwatched(record.id):
             self._start(
-                lambda: chat_failed_payload(record.id, record.conversation_id, message), PLAIN
+                lambda: chat_failed_payload(record.id, record.conversation_id, message, body_key),
+                PLAIN,
             )
 
     def _push_chat_finish(self, record: Run, reply: str) -> None:

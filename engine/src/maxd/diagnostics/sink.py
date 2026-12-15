@@ -10,16 +10,24 @@ state change as ``diagnostics_sink_failed`` with its ``errno``; the manifest of
 a later change reports the count.
 """
 
+from __future__ import annotations
+
+import errno
 import json
 import logging
 import os
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from maxd.diagnostics.lines import LINES, DiagnosticsLine
+
+if TYPE_CHECKING:
+    from maxd.diagnostics.sources import SourceFile
 
 SINK_FILE_NAME = "diagnostics.jsonl"
 """The sink's file, inside the engine's log folder."""
@@ -55,7 +63,8 @@ class DiagnosticsSink:
         self._directory = directory
         self._path = directory / SINK_FILE_NAME
         self._clock = clock
-        self._failures = 0
+        self._failed_writes = 0
+        self._unbuilt_lines = 0
         self._failing = False
         # Lines arrive from the event loop and from worker threads (the store's
         # terminal writes run under ``asyncio.to_thread``), so one write at a
@@ -65,7 +74,32 @@ class DiagnosticsSink:
     @property
     def failures(self) -> int:
         """How many lines never reached the file: failed writes and lines never built."""
-        return self._failures
+        return self._failed_writes + self._unbuilt_lines
+
+    @property
+    def failed_writes(self) -> int:
+        """How many built lines the file refused."""
+        return self._failed_writes
+
+    @property
+    def unbuilt_lines(self) -> int:
+        """How many lines were never built, so there was nothing to write.
+
+        Kept apart from :attr:`failed_writes` so a manifest reader can
+        tell a broken file from a row whose line could not be built;
+        :attr:`failures` stays the sum both readers already use.
+        """
+        return self._unbuilt_lines
+
+    @contextmanager
+    def open_snapshot(self) -> Generator[tuple[SourceFile, ...]]:
+        """Pin the source prefix under the write lock; never hold it while reading."""
+        from maxd.diagnostics.sources import open_sources
+
+        with ExitStack() as stack:
+            with self._lock:
+                sources = stack.enter_context(open_sources(self._directory))
+            yield sources
 
     def write(self, line: DiagnosticsLine) -> None:
         """Append ``line`` with its ``at`` and ``kind``; a failure is counted, never raised."""
@@ -83,7 +117,7 @@ class DiagnosticsSink:
     def count_unwritten(self) -> None:
         """Count one line its caller could not build, so there is nothing to write."""
         with self._lock:
-            self._failures += 1
+            self._unbuilt_lines += 1
 
     def _render(self, line: DiagnosticsLine) -> bytes:
         """One line: ``at``, ``kind``, then the line's own fields."""
@@ -99,6 +133,9 @@ class DiagnosticsSink:
 
         A short write is finished with the rest of the line, so a line is
         written whole or the write raises (and is counted as a failure).
+        A write that returns 0 raises instead of spinning under the lock,
+        and a write that raises part-way truncates the file back to the
+        size it had before, so no torn line is left for the next one.
         """
         self._directory.mkdir(parents=True, exist_ok=True, mode=DIR_MODE)
         if self._path.exists() and self._path.stat().st_size + len(data) > MAX_BYTES:
@@ -109,9 +146,17 @@ class DiagnosticsSink:
         )
         try:
             os.fchmod(descriptor, FILE_MODE)
+            size_before = os.fstat(descriptor).st_size
             written = 0
-            while written < len(data):
-                written += os.write(descriptor, data[written:])
+            try:
+                while written < len(data):
+                    count = os.write(descriptor, data[written:])
+                    if count == 0:
+                        raise OSError(errno.EIO, "diagnostics sink write returned 0")
+                    written += count
+            except OSError:
+                os.ftruncate(descriptor, size_before)
+                raise
         finally:
             os.close(descriptor)
 
@@ -126,7 +171,7 @@ class DiagnosticsSink:
 
     def _count(self, error: OSError) -> None:
         """Count one failed write, and log the state change once."""
-        self._failures += 1
+        self._failed_writes += 1
         if not self._failing:
             self._failing = True
             _LOG.warning("diagnostics_sink_failed", extra={"errno": error.errno})
@@ -135,4 +180,4 @@ class DiagnosticsSink:
         """Log the state change once, when a write succeeds again."""
         if self._failing:
             self._failing = False
-            _LOG.info("diagnostics_sink_recovered", extra={"failures": self._failures})
+            _LOG.info("diagnostics_sink_recovered", extra={"failures": self.failures})

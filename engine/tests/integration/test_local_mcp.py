@@ -19,12 +19,12 @@ from fastapi.responses import HTMLResponse
 from mcp import ClientSession, types
 from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.run_tokens import RunTokens
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
-from maxd.agent.tools.mcp_server import MCP_PATH, LocalMcp
+from maxd.agent.tools.mcp_server import MCP_PATH, PROVIDER_CALL_ID_META, LocalMcp
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
 from maxd.api import create_app_with_mcp
 from maxd.browser.driver import BrowserConfig, parse_snapshot_refs
@@ -160,7 +160,9 @@ async def _integration(tmp_path: Path) -> None:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
         endpoint = site + MCP_PATH
-        token = mcp.tokens.mint(RunContext("fixture", "full_auto", None, "fixture-chat"))
+        token = mcp.tokens.mint(
+            RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         async with _serve(listener, _app(settings, mcp, provider)):
             async with httpx.AsyncClient(timeout=HANG_GUARD_SECONDS, trust_env=False) as client:
@@ -211,7 +213,9 @@ async def _live(tmp_path: Path, executable: Path) -> None:
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         site = f"http://127.0.0.1:{listener.getsockname()[1]}"
-        token = mcp.tokens.mint(RunContext("live-fixture", "full_auto", None, "fixture-chat"))
+        token = mcp.tokens.mint(
+            RunContext("live-fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
+        )
         connection = McpConnection(site + MCP_PATH, token)
         provider = ClaudeSubscriptionProvider(executable, tmp_path)
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
@@ -260,13 +264,18 @@ class _McpProvider:
         choice: ModelChoice,
     ) -> AsyncIterator[StreamEvent]:
         assert mcp is not None
+        # As the CLI does: name the call on the stream, then send its id (review 529 r4, M1).
+        call_id = f"call-{owner_text(messages[-1])}"
+        yield ToolCall(call_id, "echo_context", "{}")
         async with (
             mcp_http_client(mcp.token) as authorized,
             streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
             ClientSession(read, write) as session,
         ):
             await session.initialize()
-            result = await session.call_tool("echo_context", {"run_id": "untrusted"})
+            result = await session.call_tool(
+                "echo_context", {"run_id": "untrusted"}, meta={PROVIDER_CALL_ID_META: call_id}
+            )
         assert not result.isError
         await self.results.put((owner_text(messages[-1]), mcp, _text(result)))
         await self.finish.wait()
@@ -296,7 +305,7 @@ async def _assert_terminal_revocation(
         run_id, conversation_id = runs[prompt]
         assert json.loads(observed) == [run_id, "full_auto", None]
         assert mcp.tokens.resolve(credential.token) == RunContext(
-            run_id, "full_auto", None, conversation_id
+            run_id, "full_auto", None, conversation_id, ConversationTaint(False)
         )
         credentials.append(credential)
     assert len({credential.token for credential in credentials}) == 2
@@ -403,7 +412,11 @@ async def _long_transport_probe(tmp_path: Path, executable: Path) -> None:
         settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
         connection = McpConnection(
             f"http://127.0.0.1:{settings.port}{MCP_PATH}",
-            mcp.tokens.mint(RunContext("long-probe", "ask_risky", None, "fixture-chat")),
+            mcp.tokens.mint(
+                RunContext(
+                    "long-probe", "ask_risky", None, "fixture-chat", ConversationTaint(False)
+                )
+            ),
         )
         async with _serve(listener, _app(settings, mcp, provider)):
             try:

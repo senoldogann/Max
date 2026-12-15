@@ -15,7 +15,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import cast
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_files import BrowserFileTools
 from maxd.agent.tools.upload_read import UploadFiles
@@ -54,7 +54,7 @@ class _FailingView:
     async def current_url(self) -> str:
         raise BrowserDriverError("the tab is gone")
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         raise BrowserDriverError("the tab is gone")
 
 
@@ -67,7 +67,7 @@ class _FailingBrowser:
     async def actions(self, run_id: str):  # type: ignore[no-untyped-def] # test double: untyped context manager
         yield
 
-    def view(self, run_id: str) -> _FailingView:
+    def view(self, run_id: str, redact: object) -> _FailingView:
         return _FailingView()
 
     async def session(self) -> _FailingSession:
@@ -78,7 +78,9 @@ def test_a_screenshot_is_refused_when_the_mask_cannot_be_built(tmp_path: Path) -
     """No fresh snapshot, no mask, no screenshot: fail closed."""
 
     async def run() -> None:
-        run_context = RunContext("run-1", "full_auto", None, "fixture-chat")
+        run_context = RunContext(
+            "run-1", "full_auto", None, "fixture-chat", ConversationTaint(False)
+        )
         run_context.activity.add_secret(_SECRET)
         files = BrowserFileTools(
             cast(BrowserService, _FailingBrowser()),
@@ -125,7 +127,7 @@ class _FillView:
     async def current_url(self) -> str:
         return self.url
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         return False
 
     def issued_ref(self, ref: str) -> ElementRef | None:
@@ -149,7 +151,10 @@ class _FillSession:
         return self._view.url
 
     async def approved_snapshot(self, run_id: str, approved: object) -> SimpleNamespace:
-        return SimpleNamespace(url=self._view.url, served_from=None, secret_refs=frozenset({"e5"}))
+        # A public server, as ``served_locally`` says: an unknown one counts as local.
+        return SimpleNamespace(
+            url=self._view.url, served_from="93.184.216.34", secret_refs=frozenset({"e5"})
+        )
 
 
 class _FillBrowser:
@@ -174,7 +179,7 @@ class _FillBrowser:
     def actions(self, run_id: str) -> asyncio.Lock:
         return self._lock
 
-    def view(self, run_id: str) -> _FillView:
+    def view(self, run_id: str, redact: object) -> _FillView:
         return self._view
 
     async def session(self) -> _FillSession:
@@ -224,7 +229,9 @@ def test_a_screenshot_on_the_filled_host_is_refused_for_the_run(tmp_path: Path) 
         files = BrowserFileTools(
             browser, FullAutoGate(), UploadFiles.on_this_mac(tmp_path, tmp_path / "data")
         )
-        run_context = RunContext(run_id, "full_auto", None, "fixture-chat")
+        run_context = RunContext(
+            run_id, "full_auto", None, "fixture-chat", ConversationTaint(False)
+        )
         filled = await vault.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
         assert not filled.is_error, filled.text
 
@@ -273,7 +280,9 @@ def test_browser_check_crop_is_dropped_on_the_filled_host(tmp_path: Path) -> Non
         browser = cast(BrowserService, _FillBrowser(view))
         vault = VaultTools(store, browser, runs, FullAutoGate())
         tools = BrowserTools(browser, FullAutoGate())
-        run_context = RunContext(run_id, "full_auto", None, "fixture-chat")
+        run_context = RunContext(
+            run_id, "full_auto", None, "fixture-chat", ConversationTaint(False)
+        )
         filled = await vault.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
         assert not filled.is_error, filled.text
 
@@ -313,7 +322,7 @@ async def _fill_on(tmp_path: Path, url: str, host: str) -> tuple[RunContext, _Fi
     run_id = runs.create_run(ConversationStore(database_path).create_conversation(None).id).id
     browser = _FillBrowser(_FillView(url))
     vault = VaultTools(store, cast(BrowserService, browser), runs, FullAutoGate())
-    run_context = RunContext(run_id, "full_auto", None, "fixture-chat")
+    run_context = RunContext(run_id, "full_auto", None, "fixture-chat", ConversationTaint(False))
     filled = await vault.fill_secret(run_context, {"ref": entry.id, "field": "e5"})
     assert not filled.is_error, filled.text
     return run_context, browser

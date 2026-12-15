@@ -44,6 +44,14 @@ _SUMMARY_DIGEST_CHARS = 300
 _SUMMARY_HEADER = "[Summary of earlier turns in this conversation]"
 _DIGEST_HEADER = "[Tool record from that turn]"
 _OMITTED_SUMMARY_LINE = "[earlier summary lines omitted]"
+#: Tools whose record is a fixed line: their arguments and results hold
+#: the owner's mail (addresses, subjects, bodies), which history keeps
+#: none of, as a private run keeps no digest (review-522-r1).
+_FIXED_DIGESTS: dict[str, str] = {
+    "mail_search": "searched Mail",
+    "mail_read": "read one mail",
+    "mail_draft": "saved a draft in Mail",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,11 +97,16 @@ def _collapse(text: str, limit: int) -> str:
     return flat[: limit - 1].rstrip() + "…"
 
 
+#: Tools whose arguments and results are other people's words or a code.
+_PRIVATE_DIGEST_TOOLS = frozenset({"messages_read", "messages_send", "one_time_code"})
+
+
 def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
     """A short record of a run's tool calls, or ``None`` when it made none.
 
     One line per call: the name, its arguments when it had any, and the
-    start of its result, errors marked. Long results and long runs of
+    start of its result, errors marked; a Mail tool gets a fixed line
+    with no argument or result. Long results and long runs of
     calls are cut, with the cut named, so the record stays a digest and
     never a second copy of the tool output.
     """
@@ -101,6 +114,14 @@ def digest_tool_uses(uses: Sequence[ToolUse]) -> str | None:
         return None
     lines: list[str] = []
     for use in uses[:_DIGEST_MAX_ENTRIES]:
+        if (fixed := _FIXED_DIGESTS.get(use.name)) is not None:
+            lines.append(f"- {use.name} -> {'error' if use.is_error else fixed}")
+            continue
+        if use.name in _PRIVATE_DIGEST_TOOLS:
+            # Chat text, a recipient or a code never enters the stored and
+            # replayed record (review 528 r1, L2): the name and the outcome only.
+            lines.append(f"- {use.name} -> {'error' if use.is_error else 'done'} (withheld)")
+            continue
         arguments = _collapse(use.arguments_json or "", _DIGEST_ARGUMENTS_CHARS)
         call = f"{use.name}({arguments})" if arguments and arguments != "{}" else use.name
         result = _collapse(use.result, _DIGEST_RESULT_CHARS)

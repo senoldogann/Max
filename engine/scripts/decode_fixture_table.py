@@ -11,6 +11,8 @@ value cannot ship without a fixture that carries it.
 it is the type MaxClient's own call returns. ``void`` routes answer
 with no body to decode, so their fixture records the status only.
 The run-event stream is ``sse``: its fixture is the raw event stream.
+An attachment read is ``bytes``: its fixture is the stored file
+itself, a picture's PNG (task 623).
 
 Enum slots name a base fixture and the field inside it, in the same
 shape the open-response-fields list uses. Every value of every slot
@@ -68,6 +70,13 @@ ROUTES: tuple[Route, ...] = (
         "json",
     ),
     _route(
+        "attachment-read",
+        "GET",
+        "/v1/attachments/{attachment_id}",
+        "Data",
+        "bytes",
+    ),
+    _route(
         "message-send",
         "POST",
         "/v1/conversations/{conversation_id}/messages",
@@ -109,8 +118,13 @@ ROUTES: tuple[Route, ...] = (
     _route("schedule-delete", "DELETE", "/v1/schedules/{schedule_id}", "Void", "void"),
     _route("scheduler-hold", "GET", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
+    _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
+    _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
+    # A zip the app saves to a file and never decodes: only its status is recorded.
+    _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
     _route("feed", "GET", "/v1/feed", "[FeedItem]", "json"),
+    _route("library", "GET", "/v1/library", "[LibraryItem]", "json"),
     _route("ideas", "GET", "/v1/ideas", "[Idea]", "json"),
     _route("ideas-refresh", "POST", "/v1/ideas/refresh", "CreatedRun", "json"),
     _route("idea-dismiss", "POST", "/v1/ideas/{idea_id}/dismiss", "Void", "void"),
@@ -121,6 +135,7 @@ ROUTES: tuple[Route, ...] = (
     _route("run-resume", "POST", "/v1/runs/{run_id}/resume", "CreatedRun", "json"),
     _route("runs-stop", "POST", "/v1/runs/stop", "StoppedRuns", "json"),
     _route("run-events", "GET", "/v1/runs/{run_id}/events", "RunEvent", "sse"),
+    _route("run-steps", "GET", "/v1/runs/{run_id}/steps", "RunSteps", "json"),
     _route("policy", "GET", "/v1/policy", "PermissionPolicy", "json"),
     _route(
         "policy-category",
@@ -174,7 +189,6 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/schedules/{schedule_id}"): "the schedule list carries every schedule",
     ("POST", "/v1/ideas/{idea_id}/accept"): "no MaxKit call site accepts an idea yet",
     ("PUT", "/v1/attachments/{attachment_id}"): "no MaxKit call site uploads an attachment yet",
-    ("GET", "/v1/attachments/{attachment_id}"): "no MaxKit call site reads an attachment yet",
     ("DELETE", "/v1/attachments/{attachment_id}"): (
         "no MaxKit call site deletes an attachment yet"
     ),
@@ -182,6 +196,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("POST", "/v1/pairing/exchange"): "the pre-auth exchange is not a MaxClient call",
     ("PUT", "/v1/schedules/{schedule_id}/claude"): (
         "no MaxKit call site sets a schedule's model yet"
+    ),
+    ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
+        "no MaxKit call site downloads a run artifact yet"
     ),
     ("POST", "/hooks/{schedule_id}"): "signed hooks are called by outside callers, not MaxKit",
     ("POST", "/v1/schedules/{schedule_id}/hook-secret"): (
@@ -212,6 +229,7 @@ _CATEGORIES = (
     "send",
     "delete",
     "system_settings",
+    "run_commands",
 )
 _DETAIL_KINDS = (
     "owner_stopped",
@@ -226,6 +244,7 @@ _DETAIL_KINDS = (
     "timed_out_scheduled",
     "timed_out_tidy",
     "timed_out_text_job",
+    "timed_out_silent",
 )
 _ERROR_CODES = (
     "auth",
@@ -238,11 +257,28 @@ _ERROR_CODES = (
     "interrupted",
     "timed_out",
     "too_late",
+    "no_progress",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
 _TEXT_KINDS = ("ideas_prompt", "ideas_ready", "memory_tidy_prompt")
 _EFFORTS = ("default", "low", "medium", "high")
+
+#: A run step's kinds and reasons (task 539), as ``maxd.tool_steps``
+#: names them.
+_STEP_KINDS = (
+    *("page_open", "page_read", "page_act", "page_search", "web_search", "web_fetch"),
+    *("app_open", "app_read", "app_act", "calendar_read", "calendar_write"),
+    *("reminder_write", "memory_search", "memory_write", "soul_write", "identity_write"),
+    *("goal_read", "goal_write", "schedule_read", "schedule_write", "file_read"),
+    *("file_write", "file_move", "file_trash", "command_run", "approval_ask"),
+    "subagent_start",
+)
+_STEP_REASONS = (
+    *("owner_denied", "approval_expired", "already_asking", "policy_blocked"),
+    *("policy_unreadable", "hard_denied", "owner_control", "run_ended", "cancelled"),
+    "tool_error",
+)
 
 ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("activity", "[].kind", ("chat", "scheduled", "interrupted", "failed")),
@@ -260,6 +296,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "updated_goals",
             "read_memory",
             "updated_memory",
+            "started_subagent",
             "replied",
         ),
     ),
@@ -290,6 +327,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -326,6 +364,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
             "memory_edit",
             "goal_read",
             "goal_update",
+            "schedule_create",
             "generic",
         ),
     ),
@@ -339,10 +378,14 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("messages", "[].text_kind", _TEXT_KINDS),
     _slot("messages", "[].failure.code", _ERROR_CODES),
     _slot("messages", "[].failure.error_detail.kind", _DETAIL_KINDS),
+    _slot("messages", "[].reply_to.author", ("owner", "max", "schedule", "idea")),
+    _slot("messages", "[].reply_to.item.type", ("card", "question", "page")),
     _slot("devices", "[].kind", ("local", "paired")),
     _slot("feed", "[].status", ("done", "failed", "interrupted")),
     _slot("feed", "[].title_kind", ("prompt", "scheduled")),
     _slot("feed", "[].error_detail.kind", _DETAIL_KINDS),
+    _slot("library", "[].kind", ("file", "media")),
+    _slot("library", "[].source", ("you", "max", "web")),
     _slot("goals", "[].status", ("tracking", "active", "done")),
     _slot("goals", "[].previous_status", ("tracking", "active")),
     _slot("ideas", "[].kind", ("chat", "schedule")),
@@ -364,10 +407,18 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
         ),
     ),
     _slot("browser-teach", ".review[]", ("click", "type", "scroll")),
+    _slot("run-steps", ".groups[].steps[].kind", _STEP_KINDS),
+    _slot(
+        "run-steps",
+        ".groups[].steps[].outcome",
+        ("ok", "failed", "denied", "timed_out", "stopped", "unknown"),
+    ),
+    _slot("run-steps", ".groups[].steps[].reason", _STEP_REASONS),
     _slot("permissions", ".accessibility", ("granted", "denied")),
     _slot("permissions", ".screen_recording", ("granted", "denied")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
+    _slot("permissions", ".full_disk_access", ("granted", "denied")),
     _slot("permissions", ".automation[].status", ("granted", "denied", "not_asked")),
     _slot("policy", ".categories[].id", _CATEGORIES),
     _slot("policy", ".categories[].choice", ("inherit", "allow", "ask", "block")),
@@ -379,6 +430,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("schedules", "[].provider", _PROVIDERS),
     _slot("schedules", "[].blocked.provider", _PROVIDERS),
     _slot("schedules", "[].effort", _EFFORTS),
+    _slot("schedules", "[].created_by", ("owner", "agent")),
     _slot("secret-requests", "[].kind", ("password", "api_key", "code")),
     _slot("secret-requests", "[].status", ("pending", "saved", "cancelled", "expired")),
     _slot("secret-requests", "[].decided_credential_kind", ("bearer", "device_proof")),
@@ -423,6 +475,7 @@ RUN_ERROR_PAIRS: tuple[tuple[str, str], ...] = (
     ("timed_out", "timed_out_scheduled"),
     ("timed_out", "timed_out_tidy"),
     ("timed_out", "timed_out_text_job"),
+    ("timed_out", "timed_out_silent"),
     ("unavailable", "schedule_provider_mismatch"),
     ("unavailable", "desktop_locked"),
     ("unavailable", "display_asleep"),

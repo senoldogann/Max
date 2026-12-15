@@ -6,7 +6,7 @@ from typing import cast
 
 from playwright._impl._errors import TargetClosedError
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.agent.tools.memory import MemoryTools
@@ -16,7 +16,7 @@ from maxd.browser.view import BrowserView, ViewToken
 from maxd.memory import MemoryFiles
 from support.gates import FullAutoGate
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _CLOSED = "Target page, context or browser has been closed"
 
 
@@ -34,7 +34,7 @@ class _ClosedView:
     async def current_url(self) -> str:
         return self.url
 
-    async def served_locally(self) -> bool:
+    async def served_locally(self, url: str) -> bool:
         return self.served_from_lan
 
     async def navigate(self, url: str) -> str:
@@ -62,7 +62,7 @@ class _Service:
             self._locks[run_id] = lock
         return lock
 
-    def view(self, run_id: str) -> BrowserView:
+    def view(self, run_id: str, redact: object) -> BrowserView:
         return cast(BrowserView, self.fake_view)
 
     async def session(self) -> None:
@@ -165,7 +165,12 @@ def test_the_descriptions_say_how_to_work_the_run_tab() -> None:
     assert "9,000 characters" in specs["browser_look"]
     assert "# truncated" in specs["browser_look"]
     assert "absolute URLs" in specs["browser_find"]
-    assert "one at a time" in specs["browser_act"]
+    assert "one browser call at a time, never in parallel" in specs["browser_act"]
+    # Task 628: "one at a time" read as one step per call; the batching
+    # line and the new view in the result keep each call to many steps.
+    assert "not one call per step" in specs["browser_act"]
+    assert "one at a time" not in specs["browser_act"]
+    assert "then look" not in specs["browser_look"]
 
     memory = MemoryTools(
         cast(MemoryFiles, object()), FullAutoGate(), Path("unused"), Path("unused.sqlite3")

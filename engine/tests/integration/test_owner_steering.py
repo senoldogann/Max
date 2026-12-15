@@ -7,25 +7,14 @@ starts. With no tool boundary the queued run starts next, as before.
 """
 
 import asyncio
-import socket
 import threading
-from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import asynccontextmanager, closing
+from collections.abc import AsyncIterator
+from contextlib import closing
 from pathlib import Path
 
 import httpx
-import uvicorn
-from fastapi import FastAPI
-from mcp import ClientSession, types
-from mcp.client.streamable_http import streamable_http_client
 
-from maxd.agent.run_context import RunContext
-from maxd.agent.run_tokens import RunTokens
-from maxd.agent.tools.mcp_server import LocalMcp
-from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult, ToolSpec
-from maxd.api import create_app, create_app_with_mcp
-from maxd.browser.driver import BrowserConfig
-from maxd.browser.service import HANDOFF_KEEP_SECONDS, BrowserService
+from maxd.api import create_app
 from maxd.model_choice import ModelChoice
 from maxd.providers.base import ChatMessage, Done, McpConnection, StreamEvent, TextDelta
 from maxd.settings import Settings
@@ -33,7 +22,7 @@ from maxd.store import ConversationStore, DeviceTokenStore, RunStore, connect
 from maxd.store.activity import ActivityStore
 from maxd.store.chat_queue import accept_chat_message, claim_next_chat_message
 from maxd.store.chat_steering import claim_steered_messages
-from support.mcp_client import mcp_http_client
+from support.steering_server import OverlapEcho, SteeringProvider, echo, steering_client
 from support.turns import owner_text
 from support.waits import HANG_GUARD_SECONDS
 
@@ -158,129 +147,11 @@ def test_parallel_claims_deliver_exactly_once(tmp_path: Path) -> None:
     assert sorted(results) == [[], [second]]
 
 
-class _SteeringProvider:
-    """A busy run that waits, then makes two tool calls and replies.
-
-    With ``parallel`` the two calls run at once on two sessions, so both
-    tool boundaries race for the steering claim.
-    """
-
-    def __init__(self, parallel: bool = False) -> None:
-        self.parallel = parallel
-        self.started = asyncio.Event()
-        self.call_tool = asyncio.Event()
-        self.histories: list[list[str]] = []
-        self.tool_texts: list[list[str]] = []
-
-    async def _call(self, mcp: McpConnection) -> list[str]:
-        async with (
-            mcp_http_client(mcp.token) as authorized,
-            streamable_http_client(mcp.url, http_client=authorized) as (read, write, _),
-            ClientSession(read, write) as session,
-        ):
-            await session.initialize()
-            result = await session.call_tool("echo", {})
-        assert not result.isError
-        return [item.text for item in result.content if isinstance(item, types.TextContent)]
-
-    async def stream(
-        self,
-        messages: list[ChatMessage],
-        system_prompt: str,
-        mcp: McpConnection | None,
-        choice: ModelChoice,
-    ) -> AsyncIterator[StreamEvent]:
-        self.histories.append([owner_text(item) for item in messages])
-        self.started.set()
-        await self.call_tool.wait()
-        assert mcp is not None
-        if self.parallel:
-            self.tool_texts = list(await asyncio.gather(self._call(mcp), self._call(mcp)))
-        else:
-            self.tool_texts = [await self._call(mcp), await self._call(mcp)]
-        yield TextDelta("reply with X")
-        yield Done()
-
-
-class _OverlapEcho:
-    """An echo that returns only once both parallel calls are inside it,
-    so their steering claims really do race at the boundary."""
-
-    def __init__(self) -> None:
-        self.entered = 0
-        self.both = asyncio.Event()
-
-    async def __call__(self, run: RunContext, arguments: JsonObject) -> ToolResult:
-        self.entered += 1
-        if self.entered == 2:
-            self.both.set()
-        async with asyncio.timeout(HANG_GUARD_SECONDS):
-            await self.both.wait()
-        return ToolResult("tool result", False)
-
-
-async def _echo(run: RunContext, arguments: JsonObject) -> ToolResult:
-    return ToolResult("tool result", False)
-
-
-@asynccontextmanager
-async def _serve(listener: socket.socket, app: FastAPI) -> AsyncGenerator[None]:
-    server = uvicorn.Server(uvicorn.Config(app, log_config=None, access_log=False))
-    task = asyncio.create_task(server.serve(sockets=[listener]))
-    try:
-        async with asyncio.timeout(HANG_GUARD_SECONDS):
-            while not server.started:
-                if task.done():
-                    await task
-                    raise RuntimeError("The Max test server did not start")
-                await asyncio.sleep(0.01)
-        yield
-    finally:
-        server.should_exit = True
-        await task
-
-
 def test_owner_message_steers_the_busy_run_at_its_next_tool_call(tmp_path: Path) -> None:
     asyncio.run(_steers_at_tool_boundary(tmp_path))
 
 
-@asynccontextmanager
-async def _steering_client(
-    tmp_path: Path, provider: _SteeringProvider, handler: Handler
-) -> AsyncGenerator[httpx.AsyncClient]:
-    registry = ToolRegistry(((ToolSpec("echo", "Echo.", {"type": "object"}), handler),))
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        settings = Settings(data_dir=tmp_path, port=int(listener.getsockname()[1]))
-        mcp = LocalMcp(
-            BrowserService(
-                BrowserConfig(tmp_path / "profile", tmp_path / "runs"),
-                None,
-                HANDOFF_KEEP_SECONDS,
-            ),
-            registry,
-            RunTokens(),
-            steering_database=settings.database_path,
-        )
-        app = create_app_with_mcp(settings, provider, mcp)
-        token = DeviceTokenStore(settings.database_path).create_device_token("Mac")
-        headers = {"X-Max-API": "3", "Authorization": f"Bearer {token}"}
-        async with (
-            _serve(listener, app),
-            asyncio.timeout(HANG_GUARD_SECONDS),
-            httpx.AsyncClient(
-                base_url=f"http://127.0.0.1:{settings.port}",
-                headers=headers,
-                timeout=HANG_GUARD_SECONDS,
-                trust_env=False,
-            ) as client,
-        ):
-            yield client
-
-
-async def _busy_chat(
-    client: httpx.AsyncClient, provider: _SteeringProvider
-) -> tuple[str, str, str]:
+async def _busy_chat(client: httpx.AsyncClient, provider: SteeringProvider) -> tuple[str, str, str]:
     """A running first message and a queued steering message; ids returned."""
     created = await client.post("/v1/conversations", json={})
     path = f"/v1/conversations/{created.json()['id']}/messages"
@@ -293,8 +164,8 @@ async def _busy_chat(
 
 
 async def _steers_at_tool_boundary(tmp_path: Path) -> None:
-    provider = _SteeringProvider()
-    async with _steering_client(tmp_path, provider, _echo) as client:
+    provider = SteeringProvider()
+    async with steering_client(tmp_path, provider, echo) as client:
         path, first_id, steered_id = await _busy_chat(client, provider)
         provider.call_tool.set()
         events = await client.get(f"/v1/runs/{first_id}/events")
@@ -333,8 +204,8 @@ def test_parallel_tool_calls_deliver_the_owner_note_exactly_once(tmp_path: Path)
 
 
 async def _parallel_tool_calls(tmp_path: Path) -> None:
-    provider = _SteeringProvider(parallel=True)
-    async with _steering_client(tmp_path, provider, _OverlapEcho()) as client:
+    provider = SteeringProvider(parallel=True)
+    async with steering_client(tmp_path, provider, OverlapEcho()) as client:
         _, first_id, steered_id = await _busy_chat(client, provider)
         provider.call_tool.set()
         events = await client.get(f"/v1/runs/{first_id}/events")

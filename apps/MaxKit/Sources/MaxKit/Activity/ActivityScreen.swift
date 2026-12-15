@@ -4,8 +4,9 @@ import SwiftUI
 /// "Yesterday" and date headers, with a 44 pt tinted icon circle per row.
 ///
 /// Every row opens something: a row waiting on an approval opens that approval
-/// through `onOpenApproval`, and every other row opens its conversation through
-/// `onOpenConversation`. Pull to refresh asks the engine again; the screen has no
+/// through `onOpenApproval`, and every other row opens its run sheet (task
+/// 539), which links on to the conversation through `onOpenConversation`.
+/// Pull to refresh asks the engine again; the screen has no
 /// toolbar button because the iOS profile sheet has no navigation stack to show one.
 public struct ActivityScreen: View {
     /// Whether the screen names itself. A host that already names it
@@ -16,6 +17,7 @@ public struct ActivityScreen: View {
     }
 
     @Bindable private var session: ActivitySession
+    @State private var selectedRun: ActivityItem?
     private let title: Title
     /// False when a host scrolls for it (the Mac inspector's Activity
     /// segment, under its schedules summary): the timeline then draws
@@ -88,7 +90,7 @@ public struct ActivityScreen: View {
                     Task { await session.load() }
                 } label: {
                     Label {
-                        Text("Refresh", bundle: .module)
+                        Text("Refresh", tableName: "ActivityActions", bundle: .module)
                     } icon: {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -102,7 +104,7 @@ public struct ActivityScreen: View {
     private var stack: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             if title == .shown {
-                MaxTheme.text(localized("Activity"), style: .screenTitle)
+                MaxTheme.text(localized("Activity", table: "Shared"), style: .screenTitle)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, MaxTheme.Spacing.sectionGap)
             }
@@ -113,6 +115,9 @@ public struct ActivityScreen: View {
         .padding(.top, title == .shown ? MaxTheme.Spacing.screenMargin : 0)
         .padding(.bottom, scrolls ? MaxTheme.Spacing.screenMargin : 0)
         .readableColumn()
+        .sheet(item: $selectedRun) { item in
+            RunSheet(item: item, session: session, onOpenConversation: onOpenConversation)
+        }
     }
 
     @ViewBuilder
@@ -123,13 +128,13 @@ public struct ActivityScreen: View {
                 .frame(maxWidth: .infinity)
         } else if let errorText = session.errorText, session.items.isEmpty {
             MaxStateView(
-                icon: .alert, title: localized("Couldn’t load activity"),
+                icon: .alert, title: localized("Couldn’t load activity", table: "ActivityActions"),
                 failure: errorText, action: retry
             )
         } else if session.items.isEmpty && session.hasLoaded {
             MaxStateView(
-                icon: .list, title: localized("No activity yet"),
-                message: localized("What Max does shows up here."), action: nil
+                icon: .list, title: localized("No activity yet", table: "ActivityActions"),
+                message: localized("What Max does shows up here.", table: "ActivityActions"), action: nil
             )
             .accessibilityIdentifier("activity-empty")
         } else {
@@ -158,14 +163,14 @@ public struct ActivityScreen: View {
                 ActivityRow(
                     item: item,
                     onOpenApproval: onOpenApproval,
-                    onOpenConversation: onOpenConversation
+                    onOpenRun: { selectedRun = item }
                 )
             }
         }
     }
 
     private var retry: MaxStateAction {
-        MaxStateAction(title: localized("Try again"), isRunning: session.isLoading) {
+        MaxStateAction(title: localized("Try again", table: "Shared"), isRunning: session.isLoading) {
             Task { await session.load() }
         }
     }
@@ -179,7 +184,7 @@ public struct ActivityScreen: View {
 private struct ActivityRow: View {
     let item: ActivityItem
     let onOpenApproval: (String) -> Void
-    let onOpenConversation: (String) -> Void
+    let onOpenRun: () -> Void
 
     var body: some View {
         if let approvalID = item.approvalID {
@@ -189,24 +194,16 @@ private struct ActivityRow: View {
                 rowContent
             }
             .buttonStyle(.plain)
-            .accessibilityHint(Text(localized("Opens the approval")))
+            .accessibilityHint(Text(localized("Opens the approval", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row-approval")
         } else {
             Button {
-                onOpenConversation(item.conversationID)
+                onOpenRun()
             } label: {
                 rowContent
             }
             .buttonStyle(.plain)
-            .accessibilityHint(
-                Text(
-                    String(
-                        localized: LocalizedStringResource(
-                            "Opens the conversation", table: activityActionsTable, bundle: .module
-                        )
-                    )
-                )
-            )
+            .accessibilityHint(Text(localized("Opens the run", table: "ActivityActions")))
             .accessibilityIdentifier("activity-row")
         }
     }
@@ -278,7 +275,7 @@ private struct ActivityRow: View {
     }
 }
 
-/// The measures of one activity row, from `docs/design.md` "Profile sheet".
+/// The measures of one activity row, from `docs/design/profile.md` "Profile sheet".
 private enum ActivityRowMetrics {
     static let circle: CGFloat = 44
     static let glyph: CGFloat = 22

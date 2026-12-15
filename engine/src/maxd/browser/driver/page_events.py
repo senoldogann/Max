@@ -4,8 +4,9 @@ An adapter over Playwright page events (task 203). Dialogs are answered at
 once, because an open dialog blocks the page: dismissed, unless the run's
 current step is a commit the gate passed, which may accept a ``confirm()``.
 Every dialog, and every tab a page opened, becomes a notice the model reads
-in its next view. The address each tab's document was served from is kept,
-so a public name that resolved to a local address is still seen as local.
+in its next view. The address each tab's document was served from is kept
+(see ``served``), so a public name that resolved to a local address is still
+seen as local.
 
 Playwright reports a new tab only once it has committed its first page,
 which can be after the step that opened it has settled. Chrome's
@@ -17,35 +18,61 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import cast
 
 from playwright.async_api import Dialog, Page, Response
 from playwright.async_api import Error as PlaywrightError
 
 from maxd.browser.driver.pages import RunPages
+from maxd.browser.driver.served import ServedAddresses
 from maxd.browser.driver.types import BrowserDriverError
 from maxd.json_types import JsonObject
+from maxd.vault.redaction import clip, keep_head
 
 _LOG = logging.getLogger(__name__)
 
-#: A page's own text in a notice is cut to this many characters.
+#: A page's own text in a notice is cut to this many characters, once redacted.
 _NOTICE_TEXT_CHARS = 300
+#: How much of a dialog's message is kept raw until the run's next view.
+_KEPT_MESSAGE_CHARS = 8000
 #: Notices kept per run until its next view; older ones are dropped first.
 _MAX_NOTICES = 8
 #: How often an act checks whether the tab it opened has arrived.
 _ARRIVAL_POLL_S = 0.01
+#: How long a read waits for Chrome to say whether a move made a new document;
+#: past it the page's server counts as unknown (review 523 r2).
+_SETTLE_S = 2.0
 
 
-def _clip(text: str) -> str:
-    flat = " ".join(text.split())
-    return flat if len(flat) <= _NOTICE_TEXT_CHARS else flat[: _NOTICE_TEXT_CHARS - 1] + "…"
+@dataclass(frozen=True, slots=True)
+class DialogNotice:
+    """A dialog Max answered, its message kept raw until the run's next view.
+
+    The message is cut only when the line is rendered, after the run's
+    redaction, so a filled value in it is matched whole (task 639).
+    """
+
+    kind: str
+    message: str
+    accepted: bool
+
+    def line(self, redact: Callable[[str], str]) -> str:
+        """The line the model reads, with the message redacted before it is cut."""
+        said = (
+            f': "{clip(self.message, _NOTICE_TEXT_CHARS, redact)}"' if self.message.strip() else ""
+        )
+        answer = "accepted it" if self.accepted else "dismissed it"
+        return f"The page showed a {self.kind} dialog{said}. Max {answer}."
 
 
-def dialog_notice(kind: str, message: str, accepted: bool) -> str:
-    """The line the model reads about a dialog Max answered."""
-    said = f': "{_clip(message)}"' if message.strip() else ""
-    answer = "accepted it" if accepted else "dismissed it"
-    return f"The page showed a {kind} dialog{said}. Max {answer}."
+#: What a run's tabs did on their own: a line, or a dialog rendered at view time.
+Notice = str | DialogNotice
+
+
+def dialog_notice(kind: str, message: str, accepted: bool) -> DialogNotice:
+    """The notice of a dialog Max answered; its message is kept raw, bounded."""
+    return DialogNotice(kind, keep_head(message, _KEPT_MESSAGE_CHARS), accepted)
 
 
 def adopted_notice(url: str) -> str:
@@ -56,6 +83,13 @@ def background_notice(url: str) -> str:
     return (
         f"The page opened another tab by itself: {url}. Max stayed on this tab; "
         "use browser_navigate to open that address if you need it."
+    )
+
+
+def too_many_tabs_notice(url: str, limit: int) -> str:
+    return (
+        f"The page opened another tab: {url}. Max closed it, because this run already "
+        f"has {limit} tabs open; close one with browser_tabs if you need that address."
     )
 
 
@@ -83,17 +117,21 @@ class PageEvents:
     def __init__(self, on_popup: Callable[[str, Page, Page], None], pages: RunPages[Page]) -> None:
         self._on_popup = on_popup
         self._pages = pages
-        self._notices: dict[str, list[str]] = {}
+        self._notices: dict[str, list[Notice]] = {}
         self._adopted: dict[str, list[Page]] = {}
         self._loading: dict[str, list[Page]] = {}
         self._confirming: dict[str, Page] = {}
-        self._served: dict[Page, asyncio.Task[str | None]] = {}
+        self._served: ServedAddresses[Page, asyncio.Task[str | None]] = ServedAddresses()
         # Runs inside an act, and the windows their act opened that have not arrived.
         self._acting: dict[str, Page] = {}
         self._expected: dict[str, int] = {}
 
     def watch(self, run_id: str, page: Page) -> None:
-        """Answer dialogs, report new tabs and note served addresses on ``page``."""
+        """Answer dialogs, report new tabs and note served addresses on ``page``.
+
+        Registered before any other ``framenavigated`` listener, so a listener
+        that reads the served address after a move sees the tab unsettled.
+        """
         page.on("dialog", lambda dialog: self._answer(run_id, page, dialog))
         page.on("popup", lambda popup: self._on_popup(run_id, page, popup))
         page.on(
@@ -102,9 +140,16 @@ class PageEvents:
                 self._note_response(page, response) if self._pages.owns(run_id, page) else None
             ),
         )
+        page.on(
+            "framenavigated",
+            lambda frame: (
+                self._served.moved(page, frame.url) if frame.parent_frame is None else None
+            ),
+        )
 
     async def track_opens(self, run_id: str, page: Page) -> None:
-        """Hear a tab ask for a new window, before the new tab exists."""
+        """Hear a tab ask for a new window, before the new tab exists, and hear which
+        main-frame moves made a new document."""
         cdp = await page.context.new_cdp_session(page)
         # Playwright types CDP params and results as unknown; Page.enable takes none.
         send = cast(Callable[[str], Awaitable[JsonObject]], cdp.send)
@@ -113,7 +158,15 @@ class PageEvents:
         def opening(_event: JsonObject) -> None:
             self._window_opening(run_id, page)
 
+        def new_document(event: JsonObject) -> None:
+            self._new_document(page, event)
+
+        def within(event: JsonObject) -> None:
+            self._within(page, event)
+
         cdp.on("Page.windowOpen", opening)
+        cdp.on("Page.frameNavigated", new_document)
+        cdp.on("Page.navigatedWithinDocument", within)
 
     def track_opens_later(self, run_id: str, page: Page) -> None:
         """``track_opens`` from a synchronous event handler."""
@@ -168,7 +221,7 @@ class PageEvents:
         else:
             self._confirming.pop(run_id, None)
 
-    def note(self, run_id: str, text: str) -> None:
+    def note(self, run_id: str, text: Notice) -> None:
         notices = self._notices.setdefault(run_id, [])
         notices.append(text)
         del notices[:-_MAX_NOTICES]
@@ -182,15 +235,23 @@ class PageEvents:
         """Adopted tabs not yet waited on, for the caller to wait on once."""
         return tuple(self._loading.pop(run_id, ()))
 
-    def take(self, run_id: str) -> tuple[str, ...]:
+    def take(self, run_id: str) -> tuple[Notice, ...]:
         """The run's notices since its last view, oldest first, then forget them."""
-        adopted = [adopted_notice(page.url) for page in self._adopted.pop(run_id, [])]
+        adopted: list[Notice] = [adopted_notice(page.url) for page in self._adopted.pop(run_id, [])]
         notices = self._notices.pop(run_id, [])
         return (*adopted, *notices)[-_MAX_NOTICES:]
 
     async def served_from(self, page: Page) -> str | None:
-        """The IP address the page's current document was served from, if known."""
-        lookup = self._served.get(page)
+        """The IP address the page's current document was served from, if known.
+
+        Right after a main-frame move, waits (at most ``_SETTLE_S``) for Chrome to say
+        whether it made a new document; a caller reads ``page.url`` after this returns.
+        """
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + _SETTLE_S
+        while self._served.settling(page) and loop.time() < deadline:
+            await asyncio.sleep(_ARRIVAL_POLL_S)
+        lookup = self._served.lookup(page)
         if lookup is None:
             return None
         try:
@@ -207,7 +268,7 @@ class PageEvents:
         self._acting.pop(run_id, None)
         self._expected.pop(run_id, None)
         for page in pages:
-            self._served.pop(page, None)
+            self._served.forget(page)
 
     async def _answer(self, run_id: str, page: Page, dialog: Dialog) -> None:
         accept = dialog.type == "confirm" and self._confirming.get(run_id) is page
@@ -240,4 +301,18 @@ class PageEvents:
             return
         lookup = asyncio.ensure_future(_server_ip(response))
         lookup.add_done_callback(_report_failure)
-        self._served[page] = lookup
+        self._served.responded(page, response.url, lookup)
+
+    def _new_document(self, page: Page, event: JsonObject) -> None:
+        frame = event.get("frame")
+        # A child frame's document is not the tab's.
+        if not isinstance(frame, dict) or "parentId" in frame:
+            return
+        frame_id, url = frame.get("id"), frame.get("url")
+        if isinstance(frame_id, str) and isinstance(url, str):
+            self._served.committed(page, frame_id, url)
+
+    def _within(self, page: Page, event: JsonObject) -> None:
+        frame_id, url = event.get("frameId"), event.get("url")
+        if isinstance(frame_id, str) and isinstance(url, str):
+            self._served.within(page, frame_id, url)

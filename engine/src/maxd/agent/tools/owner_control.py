@@ -22,11 +22,14 @@ from maxd.agent.tools.browser import BrowserTools
 from maxd.agent.tools.browser_actions import BrowserActionTools
 from maxd.agent.tools.browser_extensions import BrowserExtensionTools
 from maxd.agent.tools.browser_files import BrowserFileTools
+from maxd.agent.tools.browser_nav import BrowserNavigationTools
 from maxd.agent.tools.browser_tab import BrowserTabTools
 from maxd.agent.tools.desktop import DesktopTools
+from maxd.agent.tools.desktop_apps import DesktopApps
 from maxd.agent.tools.gate import Gate, GateDecision, ToolTarget
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
 from maxd.agent.tools.replay_guard import REPLAY_BATCH
+from maxd.agent.tools.safari import SafariTools
 from maxd.browser.replay_store import RecipeStore
 from maxd.browser.replay_trail import ReplayTrail
 from maxd.browser.service import BrowserService
@@ -40,6 +43,7 @@ from maxd.live.handoff import (
     owner_refusal,
     stale_view_refusal,
 )
+from maxd.safari.desk import SafariDesk
 from maxd.step_refused import StepRefusal
 from maxd.tool_steps import note_step_refusal
 
@@ -50,10 +54,18 @@ INPUT_TOOLS = frozenset(
         "browser_act",
         "browser_check",
         "browser_upload",
+        "browser_create_login",
         "desktop_act",
         "fill_secret",
+        "safari_open",
+        "safari_act",
         "browser_extension_load",
         "browser_extension_remove",
+        # Going back or forward and opening a tab open a page; switching or
+        # closing a tab and resizing change what the owner's view shows.
+        "browser_history",
+        "browser_tabs",
+        "browser_viewport",
     }
 )
 
@@ -75,9 +87,19 @@ VIEWS: Mapping[str, Surface] = {
     "browser_find": Surface.BROWSER,
     "browser_act": Surface.BROWSER,
     "browser_screenshot": Surface.BROWSER,
+    "browser_history": Surface.BROWSER,
+    "browser_links": Surface.BROWSER,
+    "browser_viewport": Surface.BROWSER,
+    "browser_wait_text": Surface.BROWSER,
     "desktop_look": Surface.DESKTOP,
+    "desktop_search": Surface.DESKTOP,
     "desktop_act": Surface.DESKTOP,
 }
+
+#: Browser tools a saved action cannot replay: a sequence that used one is not saved.
+_BREAKS_REPLAY = frozenset(
+    {"browser_upload", "browser_check", "browser_history", "browser_tabs", "browser_viewport"}
+)
 
 _CHANGED_DURING = (
     "Note: the owner took control of this run's live view while this action ran. "
@@ -156,7 +178,7 @@ def _discard_trail(
     if not name.startswith("browser_") or REPLAY_BATCH.get() is not None:
         return
     if (
-        name in {"browser_upload", "browser_check"}
+        name in _BREAKS_REPLAY
         or (name == "browser_act" and result.is_error)
         or before.releases
         or after.releases
@@ -238,6 +260,7 @@ def controlled_tools(
     home: Path,
     data_dir: Path,
     replay_trail: ReplayTrail | None = None,
+    safari: SafariDesk | None = None,
 ) -> ToolRegistry:
     """The browser, browser file and desktop tools, refused while the owner holds a run's control.
 
@@ -256,7 +279,17 @@ def controlled_tools(
         BrowserFileTools.on_this_mac(browser, controlled, home, data_dir)
         .registry()
         .combined(BrowserTabTools(browser, controlled).registry())
+        .combined(BrowserNavigationTools(browser, controlled).registry())
         .combined(BrowserExtensionTools.on_this_mac(browser, controlled).registry())
         .combined(DesktopTools(desktop, controlled).registry())
+        # The owner's own Safari, one tab per run (task 634).
+        .combined(
+            SafariTools(
+                safari if safari is not None else browser.safari,
+                controlled,
+                browser.engine_ports,
+            ).registry()
+        )
+        .combined(DesktopApps(controlled).registry())
     )
     return web.combined(guard_tools(other, control, trail)).combined(replay.registry())

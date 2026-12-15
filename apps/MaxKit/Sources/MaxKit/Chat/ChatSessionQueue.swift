@@ -41,7 +41,7 @@ extension ChatSession {
             // The edit route exists on engines without the slash envelope.
             // Unlike Send as text, it cannot fail closed when maxd rolls back.
             guard !parsed.isSlashLeading else {
-                transcript.failure = String(localized: "Send slash-leading text as a new message.", bundle: .module)
+                transcript.failure = String(localized: "Send slash-leading text as a new message.", table: "Chat", bundle: .module)
                 return
             }
             await sendEdit(spoken: spoken, language: language)
@@ -89,12 +89,10 @@ extension ChatSession {
         let retry = retryPost.flatMap {
             $0.conversationID == conversationID && (replaceReviewed || $0.slash == nil) ? $0 : nil
         }
-        let post = PendingChatSend(
-            id: retry?.repeats(conversationID: conversationID, text: text, slash: slash) == true
-                ? (retry?.id ?? UUID()) : UUID(),
-            conversationID: conversationID, text: text,
-            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
-            spokenLanguage: spoken ? language : nil, dictated: draftIsDictated, slash: slash
+        let target = sendingReplyTarget(conversationID: conversationID, slash: slash)
+        let post = pendingPost(
+            conversationID: conversationID, text: text, slash: slash, target: target,
+            retry: retry, spokenLanguage: spoken ? language : nil
         )
         do {
             try pendingStore?.save(post)
@@ -111,9 +109,39 @@ extension ChatSession {
             retryPost = nil
         }
         restoreDraft("", dictated: false)
-        transcript = queuingOwnerMessage(id: post.id, text: text, at: post.date, in: transcript)
+        if target != nil, replyTarget == target { replyTarget = nil }
+        transcript = queuingOwnerMessage(
+            id: post.id, text: text, at: post.date, in: transcript, quote: target?.quote
+        )
         posts.append(post)
         flushPendingPosts()
+    }
+
+    /// The chip's card when this send carries it: a skill run replies to
+    /// nothing, and a target from another chat never rides along.
+    private func sendingReplyTarget(conversationID: String, slash: PendingSlashSend?) -> ChatReplyTarget? {
+        guard slash == nil, replyToField(target: replyTarget, conversationID: conversationID) != nil
+        else { return nil }
+        return replyTarget
+    }
+
+    /// The journal entry for a send. A resend of the reviewed entry with the
+    /// same text, skill and target keeps its id, so the engine's idempotent
+    /// route answers with the original run.
+    private func pendingPost(
+        conversationID: String, text: String, slash: PendingSlashSend?, target: ChatReplyTarget?,
+        retry: PendingChatSend?, spokenLanguage: String?
+    ) -> PendingChatSend {
+        let repeats = retry?.repeats(
+            conversationID: conversationID, text: text, slash: slash, replyTo: target?.reply
+        ) == true
+        return PendingChatSend(
+            id: repeats ? (retry?.id ?? UUID()) : UUID(),
+            conversationID: conversationID, text: text,
+            date: retry?.date ?? orderedJournalDate(now: .now, after: posts.map(\.date).max()),
+            spokenLanguage: spokenLanguage, dictated: draftIsDictated, slash: slash,
+            replyTarget: target
+        )
     }
 
     func restorePendingBubbles() {
@@ -123,13 +151,17 @@ extension ChatSession {
                 continue
             }
             if !transcript.messages.contains(where: { $0.id == post.id }) {
-                transcript = queuingOwnerMessage(id: post.id, text: post.text, at: post.date, in: transcript)
+                transcript = queuingOwnerMessage(
+                    id: post.id, text: post.text, at: post.date, in: transcript,
+                    quote: post.replyTarget?.quote
+                )
             }
             if post.phase == .review || (post.slash != nil ? engineHasSkills == false
                 : post.phase == .postedWithID && engineHasQueue == false) {
                 markPendingForReview(post)
             }
         }
+        restoreNotificationReplyBubbles()
     }
 
     /// Drops the deleted chat's unaccepted sends, journal included, so the
@@ -149,6 +181,8 @@ extension ChatSession {
               let post = posts.first(where: { $0.id == id && $0.conversationID == conversationID })
         else { return }
         restoreDraft(post.text, dictated: post.dictated)
+        // The same target goes back on the chip, so a resend keeps its id.
+        if let target = post.replyTarget { replyTarget = target }
         retryPost = post
         if let issue = post.skillIssue { skillIssue = issue }
         if post.slash != nil { invalidateSkillCatalog() }
@@ -188,7 +222,18 @@ extension ChatSession {
     }
 
     private func unfinishedLegacyRunsAllow(_ post: PendingChatSend) async -> Bool {
-        guard let unfinished = try? await client.listActiveRuns() else { return false }
+        let unfinished: [ActiveRun]
+        do {
+            unfinished = try await client.listActiveRuns()
+        } catch {
+            // A failed check blocks the post: without the active runs the
+            // send cannot know the legacy run is finished, so the message
+            // stays queued. The failure is logged, never swallowed.
+            chatCacheLogger.warning(
+                "Could not list active runs before a legacy post: \(String(describing: error), privacy: .public)"
+            )
+            return false
+        }
         return !unfinished.contains { $0.conversationID == post.conversationID }
     }
 
@@ -198,6 +243,7 @@ extension ChatSession {
     /// since the flush, is neither saved nor posted; the flush after this
     /// picks the next one.
     private func postMessage(_ picked: PendingChatSend) async {
+        let ticket = continuingTicket(for: picked.conversationID)
         guard acceptsPosts, isForegroundActive, !isReadOnly,
               let post = posts.first(where: { $0.id == picked.id }),
               let engineHasQueue,
@@ -225,8 +271,9 @@ extension ChatSession {
         }
         acknowledgePending(post.id)
         // A discarded session leaves the screen and the shared cache to
-        // the live one.
-        guard !isDiscarded, conversationID == post.conversationID else { return }
+        // the live one, and so does a newer selection: the ticket is the
+        // one staleness rule, here as for a load.
+        guard applies(ticket) else { return }
         spokenRuns[accepted.runID] = post.spokenLanguage
         if let index = transcript.messages.firstIndex(where: { $0.id == post.id }) {
             transcript.messages[index].runID = accepted.runID
@@ -236,7 +283,7 @@ extension ChatSession {
             // A different device may own the current reply, or this may be
             // an already-finished submission whose earlier ACK was lost.
             do {
-                try await reloadAcceptedQueue(in: post.conversationID)
+                try await reloadAcceptedQueue(in: post.conversationID, ticket: ticket)
             } catch {
                 if chatLoadFailure(for: error) == .gone {
                     await leaveDeletedChat(id: post.conversationID)
@@ -262,10 +309,14 @@ extension ChatSession {
             try await client.sendLiteralSkillText(conversationID: post.conversationID, messageID: post.id, text: post.text)
         case .queued:
             try await client.sendQueuedMessage(
-                conversationID: post.conversationID, text: post.text, messageID: post.id
+                conversationID: post.conversationID, text: post.text, messageID: post.id,
+                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
             )
         case .legacy:
-            try await client.sendMessage(conversationID: post.conversationID, text: post.text)
+            try await client.sendMessage(
+                conversationID: post.conversationID, text: post.text,
+                replyTo: replyToField(target: post.replyTarget, conversationID: post.conversationID)
+            )
         }
     }
 
@@ -297,7 +348,7 @@ extension ChatSession {
         else { return }
         transcript.messages[index].runState = nil
         transcript.messages[index].failure = post.skillIssue?.ownerText
-            ?? String(localized: "Check this message before resending.", bundle: .module)
+            ?? String(localized: "Check this message before resending.", table: "Chat", bundle: .module)
         transcript.messages[index].needsSendReview = true
     }
 
@@ -305,14 +356,14 @@ extension ChatSession {
         if let index = posts.firstIndex(where: { $0.id == post.id }) { posts[index] = post }
     }
 
-    private func reloadAcceptedQueue(in id: String) async throws {
+    private func reloadAcceptedQueue(in id: String, ticket: ChatLoadTicket) async throws {
         // The same in-flight race as the Done refetch: a message accepted
         // while this fetch runs is not in the stored list yet, and a card
         // anchored under a streamed segment must not lose its message.
         let shownBeforeFetch = Set(transcript.messages.map(\.id))
         let pendingBeforeFetch = Set(posts.map(\.id))
         let stored = try await client.messages(conversationID: id)
-        guard conversationID == id, replyTask == nil else { return }
+        guard applies(ticket), replyTask == nil else { return }
         transcript = mergingRefetchedMessages(
             try chatMessages(from: stored), into: transcript,
             shownBeforeFetch: shownBeforeFetch, pendingBeforeFetch: pendingBeforeFetch,
@@ -329,7 +380,7 @@ func mayPostNow(_ post: PendingChatSend, held: Set<UUID>, queueSupported: Bool) 
 }
 
 private func pendingSaveError() -> String {
-    String(localized: "Max couldn’t save this message. Your draft is still here.", bundle: .module)
+    String(localized: "Max couldn’t save this message. Your draft is still here.", table: "Chat", bundle: .module)
 }
 
 /// The transcript after the reply stream dropped with the engine: nothing
@@ -343,5 +394,7 @@ func losingRunStream(_ transcript: ChatTranscript) -> ChatTranscript {
     next.activeToolName = nil
     next.browserUsedInRun = false
     next.browserHost = nil
+    next.desktopUsedInRun = false
+    next.lastLiveKind = nil
     return next
 }

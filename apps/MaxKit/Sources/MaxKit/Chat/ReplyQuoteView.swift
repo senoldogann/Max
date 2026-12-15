@@ -1,0 +1,47 @@
+import SwiftUI
+
+/// The quote inside an owner bubble that replies to a card or a message
+/// (`docs/rich-replies.md`, "The gesture and the chip"): an inset with a
+/// bar, the sender, the card's thumbnail, its title and price or the
+/// quoted text, or "Original message was deleted". Part of the bubble, in
+/// the bubble's own text color; VoiceOver reads it with the bubble.
+struct ReplyQuoteView: View {
+    let quote: ChatReplyQuote
+    let foreground: Color
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(foreground.opacity(0.5))
+                .frame(width: 3)
+            if !quote.deleted, quote.itemTitle != nil {
+                ReplyThumbnail(quote: quote, size: 32)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(quote.isOwnerAuthor ? localized("You", table: "Chat") : localized("Max", table: "Shared"))
+                    .font(MaxTheme.TextStyle.caption.font.weight(.semibold))
+                Text(verbatim: quote.deleted ? deletedText : replyChipTitle(quote))
+                    .font(MaxTheme.TextStyle.caption.font)
+                    .lineLimit(2)
+            }
+            .foregroundStyle(foreground.opacity(0.85))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(8)
+        .background(foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityIdentifier("chat-reply-quote")
+    }
+
+    private var deletedText: String {
+        String(localized: "Original message was deleted", table: "Chat", bundle: .module)
+    }
+}
+
+/// What VoiceOver says the owner replied to, before the message's text.
+func replyQuoteSpokenTitle(_ quote: ChatReplyQuote) -> String {
+    if quote.deleted {
+        return String(localized: "Original message was deleted", table: "Chat", bundle: .module)
+    }
+    let title = replyChipTitle(quote)
+    return title.isEmpty ? String(localized: "Max", table: "Shared", bundle: .module) : title
+}

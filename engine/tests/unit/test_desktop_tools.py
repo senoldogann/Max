@@ -5,7 +5,7 @@ from time import monotonic
 import pytest
 
 from maxd.action_identity import ActionIdentity
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.desktop import DesktopTools
 from maxd.agent.tools.gate import GateDecision, ToolTarget
 from maxd.desktop.input import Step
@@ -20,7 +20,7 @@ from maxd.desktop.view import AxNode
 from support.gates import FullAutoGate
 from support.waits import HANG_GUARD_SECONDS
 
-_RUN = RunContext("fixture", "full_auto", None, "fixture-chat")
+_RUN = RunContext("fixture", "full_auto", None, "fixture-chat", ConversationTaint(False))
 
 
 class Driver:
@@ -35,6 +35,9 @@ class Driver:
         self.restore_to: str | None = None
         #: The bundle an open step resolves a name to.
         self.opens_as: dict[str, str] = {}
+        #: Path notes the prepared steps return, in order (task 609).
+        self.path_notes: list[str | None] = []
+        self.fail_after: int | None = None
         self.reads: list[str | None] = []
 
     def identify(self, app: str | None) -> str:
@@ -76,10 +79,13 @@ class Driver:
     def prepare(
         self, snapshot: Snapshot, key: int, step: Step, live: Callable[[], bool]
     ) -> PreparedControl:
-        return PreparedControl(
-            ActionIdentity(self.front, "AXButton", self.title, ()),
-            lambda: self.applied.append(step.action),
-        )
+        def act() -> str | None:
+            if self.fail_after is not None and len(self.applied) >= self.fail_after:
+                raise DesktopError("the step failed")
+            self.applied.append(step.action)
+            return self.path_notes.pop(0) if self.path_notes else None
+
+        return PreparedControl(ActionIdentity(self.front, "AXButton", self.title, ()), act)
 
 
 class DenySend:
@@ -362,3 +368,16 @@ def test_an_open_step_with_a_path_is_refused_before_the_gate() -> None:
             await service.close()
 
     asyncio.run(scenario())
+
+
+def test_the_act_description_says_its_result_is_a_fresh_look() -> None:
+    """Task 628 phase 0: the model looked again after desktop_act although its
+    result ends with a look; the description says so and asks for one batch."""
+    specs = {
+        spec.name: spec.description
+        for spec in DesktopTools(DesktopService(Driver(), monotonic), FullAutoGate())
+        .registry()
+        .specs
+    }
+    assert "The result ends with a fresh look at the app; act on its refs." in specs["desktop_act"]
+    assert "every step those refs already allow goes in one call" in specs["desktop_act"]

@@ -14,7 +14,7 @@ import MaxKit
 /// draws under a safe-area bar, never under a plain inset, which is why this is a bar. The
 /// circles and the name pill keep their opaque `surface` fills, so they stay legible over
 /// any content, in light and dark.
-/// See `docs/design.md`, "Main chrome".
+/// See `docs/design/chrome.md`, "Main chrome".
 struct MainScreenChrome: ViewModifier {
 
     /// The open chat, whose run the avatar and the name pill follow; nil
@@ -72,6 +72,13 @@ struct MainScreenChrome: ViewModifier {
                 .accessibilityHidden(isCovered)
                 .accessibilityIdentifier("chrome-open-menu")
                 Spacer(minLength: MaxTheme.Spacing.screenMargin)
+                if sharesChat, let chatSession {
+                    // The watch button, left of the context circle: it
+                    // appears while this chat's run uses the browser or
+                    // the Mac, and opens the full live viewer.
+                    WatchLiveButton(session: chatSession)
+                        .accessibilityHidden(isCovered)
+                }
                 if let onContext {
                     if sharesChat, let chatSession {
                         chatContextMenu(onOpenProfile: onContext)
@@ -322,6 +329,29 @@ struct TopBarIdentity: View {
                 .accessibilityIdentifier("chrome-waiting-caption")
         } else {
             text
+        }
+    }
+}
+
+/// The chrome's watch button: a `circle-play` circle that appears while
+/// the open chat's run uses the browser or the Mac, and opens the full
+/// live viewer. The transcript is read here, not in the chrome, so a run
+/// moving on redraws only this button. Hidden with the rest of the chrome
+/// while the drawer covers it, by the caller.
+struct WatchLiveButton: View {
+    let session: ChatSession
+
+    var body: some View {
+        if liveWatchKind(for: session.transcript) != nil {
+            CircleIconButton(
+                icon: .circlePlay,
+                label: String(localized: "Watch live"),
+                diameter: MaxTheme.Spacing.chromeButtonSize
+            ) {
+                session.requestLiveViewer()
+            }
+            .accessibilityIdentifier("chrome-watch-live")
+            .padding(.trailing, 8)
         }
     }
 }

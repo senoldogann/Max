@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from maxd.activity import activity_items
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.gate import GateDecision
 from maxd.agent.tools.refusal_recording import recording_refusals
 from maxd.agent.tools.registry import JsonObject, ToolRegistry, ToolResult, ToolSpec
@@ -29,7 +29,7 @@ from maxd.store.runs import Run, RunEvent
 
 
 def _run() -> RunContext:
-    return RunContext("run-1", "full_auto", None, "conv-1")
+    return RunContext("run-1", "full_auto", None, "conv-1", ConversationTaint(False))
 
 
 def _registry(result: ToolResult) -> ToolRegistry:
@@ -68,11 +68,14 @@ def test_wrapper_records_each_distinct_refusal_once_per_run() -> None:
     )
 
     async def scenario() -> None:
+        # One run's calls share its RunContext, which holds its recorded keys
+        # (review 529 r4, L2).
+        run = _run()
         for _ in range(50):
-            result = await registry.call(_run(), "memory_write", {})
+            result = await registry.call(run, "memory_write", {})
             assert result.is_error
         # Another run records its own event for the same refusal key.
-        other = RunContext("run-2", "full_auto", None, "conv-1")
+        other = RunContext("run-2", "full_auto", None, "conv-1", ConversationTaint(False))
         await registry.call(other, "memory_write", {})
 
     asyncio.run(scenario())

@@ -11,11 +11,11 @@ extension ActivityMappingError: LocalizedError {
         switch self {
         case .missingApprovalSummary(let id):
             return String(
-                localized: "the activity feed returned a waiting row without its approval summary: \(id)",
+                localized: "the activity feed returned a waiting row without its approval summary: \(id)", table: "ActivityActions",
                 bundle: .module
             )
         case .invalidDate(let time):
-            return String(localized: "the activity feed returned an invalid time: \(time)", bundle: .module)
+            return String(localized: "the activity feed returned an invalid time: \(time)", table: "ActivityActions", bundle: .module)
         }
     }
 }
@@ -66,6 +66,10 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
     /// The run was cut off and may be resumed (task 333); false from an
     /// older engine, which sends no such key.
     public var canResume: Bool = false
+    /// The stored outcome line and narrative (task 539); nil from an
+    /// older maxd and for a run still in flight.
+    public var outcome: String? = nil
+    public var narrative: String? = nil
 
     public init(
         id: String,
@@ -113,6 +117,8 @@ public struct ActivityItem: Identifiable, Equatable, Sendable {
         case isMainChat = "is_main_chat"
         case refusal
         case canResume = "can_resume"
+        case outcome
+        case narrative
     }
 }
 
@@ -158,6 +164,8 @@ extension ActivityItem: Decodable {
         isMainChat = try container.decodeIfPresent(Bool.self, forKey: .isMainChat) ?? false
         refusal = try container.decodeIfPresent(StepRefusal.self, forKey: .refusal)
         canResume = try container.decodeIfPresent(Bool.self, forKey: .canResume) ?? false
+        outcome = try container.decodeIfPresent(String.self, forKey: .outcome)
+        narrative = try container.decodeIfPresent(String.self, forKey: .narrative)
     }
 }
 
@@ -180,20 +188,20 @@ public func activityTitleText(for item: ActivityItem, locale: Locale) -> String 
         let asked = activityPromptTitle(item.title)
         if !asked.isEmpty { return asked }
         return sideChatTitle(for: item)
-            ?? String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
+            ?? String(localized: LocalizedStringResource("Chat", table: "Shared", locale: locale, bundle: .module))
     case .chat:
         if !item.isMainChat, let title = sideChatTitle(for: item) { return title }
-        return String(localized: LocalizedStringResource("Chat", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Chat", table: "Shared", locale: locale, bundle: .module))
     case .scheduled:
-        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module))
     case .restarted:
         return String(
             localized: LocalizedStringResource(
-                "Max restarted before this finished", locale: locale, bundle: .module
+                "Max restarted before this finished", table: "ActivityActions", locale: locale, bundle: .module
             )
         )
     case .memoryTidy:
-        return String(localized: LocalizedStringResource("Tidy up memory", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Tidy up memory", table: "Shared", locale: locale, bundle: .module))
     case .unknown:
         return item.title
     }
@@ -221,9 +229,9 @@ private func sideChatTitle(for item: ActivityItem) -> String? {
 
 /// One action kind in words, in the given locale, e.g. "Searched the web".
 public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> String {
-    func word(_ key: String.LocalizationValue) -> String {
+    func word(_ key: String.LocalizationValue, table: String = activityActionsTable) -> String {
         String(
-            localized: LocalizedStringResource(key, table: activityActionsTable, locale: locale, bundle: .module)
+            localized: LocalizedStringResource(key, table: table, locale: locale, bundle: .module)
         )
     }
     switch kind {
@@ -233,8 +241,9 @@ public func activityActionText(for kind: ActivityActionKind, locale: Locale) -> 
     case .updatedGoals: return word("Updated your goals")
     case .readMemory: return word("Looked at past chats")
     case .updatedMemory: return word("Updated its memory")
+    case .startedSubagent: return word("Started a helper")
     case .replied: return word("Replied")
-    case .unknown: return word("Unknown")
+    case .unknown: return word("Unknown", table: "Shared")
     }
 }
 
@@ -255,10 +264,15 @@ public func activityActionsText(for item: ActivityItem, locale: Locale) -> Strin
 /// beside another action. A main-chat run that only replied has an empty
 /// second line, never the engine's raw tool list.
 public func activitySecondaryText(for item: ActivityItem, locale: Locale) -> String? {
+    // The stored outcome line is the row's second line (task 539);
+    // the action kinds are the fallback for older runs.
+    if let outcome = item.outcome, !outcome.isEmpty, item.state == .finished {
+        return outcome
+    }
     var parts: [String] = []
     if item.state == .running {
         parts.append(
-            String(localized: LocalizedStringResource("Running", locale: locale, bundle: .module))
+            String(localized: LocalizedStringResource("Running", table: "ActivityActions", locale: locale, bundle: .module))
         )
     }
     guard !item.actions.isEmpty || item.state == .running else { return nil }
@@ -277,7 +291,7 @@ private func activityOriginText(for item: ActivityItem, locale: Locale) -> Strin
     switch item.kind {
     case .scheduled:
         guard item.titleKind == .prompt else { return nil }
-        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module))
     case .chat, .failed, .interrupted:
         guard !item.isMainChat, item.titleKind == .prompt, let title = sideChatTitle(for: item) else {
             return nil
@@ -299,12 +313,12 @@ public func activityDetailText(for item: ActivityItem, locale: Locale) -> String
     if item.state == .waiting, let summary = item.approvalSummary {
         return String(
             localized: LocalizedStringResource(
-                "Waiting for your approval: \(summary)", locale: locale, bundle: .module
+                "Waiting for your approval: \(summary)", table: "ActivityActions", locale: locale, bundle: .module
             )
         )
     }
     if item.state == .running {
-        return String(localized: LocalizedStringResource("Running", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Running", table: "ActivityActions", locale: locale, bundle: .module))
     }
     if item.titleKind == .restarted {
         if let kind = item.engineTitleKind,

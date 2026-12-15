@@ -5,12 +5,14 @@ daemon's tools: every refused tool result passes here carrying its typed
 refusal, and the wrapper writes the event in its own transaction before
 the result returns to the model. Each distinct refusal key (reason,
 categories, title key, title arguments) records at most once per run,
-so fifty retries of one blocked action leave one event, not fifty.
+so fifty retries of one blocked action leave one event, not fifty. The
+keys live on the run (``RunActivity``), shared with the refusals dispatch
+makes before a handler runs (review 529 r4, L2).
 
 A failed write never changes the answer: the tool result is still the
 refusal, and the failure is logged at error level with the run, the
-reason and the store error. The key is only remembered once the write
-lands, so a later retry of the same refusal tries to record it again.
+reason and the store error. A key whose write failed is released, so a
+later retry of the same refusal tries to record it again.
 """
 
 import asyncio
@@ -19,7 +21,7 @@ from collections.abc import Callable
 
 from maxd.agent.run_context import RunContext
 from maxd.agent.tools.registry import Handler, JsonObject, ToolRegistry, ToolResult
-from maxd.step_refused import RefusalKey, StepRefused
+from maxd.step_refused import StepRefused
 
 logger = logging.getLogger(__name__)
 
@@ -28,17 +30,9 @@ logger = logging.getLogger(__name__)
 #: raises the store's error when the write fails.
 type RefusalSink = Callable[[str, StepRefused], None]
 
-#: How many runs' recorded keys the wrapper remembers. A run's keys only
-#: matter while it can still retry a refusal; past this many runs the
-#: oldest run's keys are forgotten rather than held for the daemon's
-#: life, at the price of one duplicate event if that run is somehow
-#: still going.
-_RUNS_REMEMBERED = 512
-
 
 def recording_refusals(registry: ToolRegistry, sink: RefusalSink) -> ToolRegistry:
     """``registry`` with each refused result recorded before it returns."""
-    seen: dict[str, set[RefusalKey]] = {}
     lock = asyncio.Lock()
 
     def wrap(name: str, handler: Handler) -> Handler:
@@ -48,12 +42,9 @@ def recording_refusals(registry: ToolRegistry, sink: RefusalSink) -> ToolRegistr
             if refusal is None:
                 return result
             async with lock:
-                keys = seen.get(run.run_id)
-                if keys is None:
-                    if len(seen) >= _RUNS_REMEMBERED:
-                        seen.pop(next(iter(seen)))
-                    keys = seen[run.run_id] = set()
-                if refusal.key in keys:
+                # The run's own key set, shared with dispatch's refusals, so one key
+                # records once per run whichever refused it (review 529 r4, L2).
+                if not run.activity.claim_refusal_key(refusal.key):
                     return result
                 try:
                     # Shielded: a stop cancelling this call must not leave
@@ -62,6 +53,7 @@ def recording_refusals(registry: ToolRegistry, sink: RefusalSink) -> ToolRegistr
                         asyncio.to_thread(sink, run.run_id, StepRefused(name, refusal))
                     )
                 except Exception as error:
+                    run.activity.release_refusal_key(refusal.key)
                     logger.error(
                         "step_refused_write_failed",
                         extra={
@@ -71,7 +63,6 @@ def recording_refusals(registry: ToolRegistry, sink: RefusalSink) -> ToolRegistr
                         },
                     )
                     return result
-                keys.add(refusal.key)
             return result
 
         return recorded
