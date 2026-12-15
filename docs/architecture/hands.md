@@ -55,6 +55,157 @@ A conversation is **tainted** once untrusted text has entered it.
     "Always asks" covers Apple Mail (`com.apple.mail`) and Messages (`com.apple.mobilesms`) only:
     other mail apps, such as Outlook, do not ask under Full Auto (review-522-r3).
 
+## `desktop_act` in a tainted chat (task 371, design)
+
+Design only; no code until the lead and one independent reviewer accept this section. It answers the open
+question from the review of PR #312: #312 makes the writes that can launder untrusted content ask the owner
+even under Full Auto (memory, goals, schedules, SOUL.md, and every shell command), but `desktop_act` is not
+on that list. In a tainted chat under Full Auto the agent can still type into any app, press keys and click,
+reaching a terminal, a mail compose window, a chat app and System Settings. Typing page text into another
+app is the same laundering path as a memory write, with wider reach, and today it needs no card.
+
+**First, a trap in #312 as written.** `desktop_look`, `desktop_search` and `desktop_act` are untrusted in
+`TOOL_TRUST`, and the wrapper marks the conversation before the handler runs. So a rule that simply asks
+while tainted asks for every act after the first look, in every chat, because refs only come from a look, a
+search or an act's own result view. That is not a taint rule; it abolishes Full Auto desktop work, including
+the owner's own task in their own apps. The build therefore splits the mark by source. Taint records whether
+untrusted content arrived through the desktop screen only (`desktop_look`, `desktop_search`, `desktop_act`,
+`desktop_apps`) or through anything else (browser and Safari tools, web search and fetch, mail, messages, a
+file outside the workspace, shell output, a hook payload, calendar and reminders). The memory, goal,
+schedule and shell asks keep reading taint as #312 defines it, screen included: words on a screen can carry
+an instruction into a memory write. Only the desktop rule below reads the narrower mark, call it outside
+taint. Two screen cases count as outside taint, because the screen is showing someone else's words exactly
+as the gated tools would: Mail and Messages, which already ask on screen in every mode
+(`_SCREEN_MAIL_BUNDLES`), and a browser window, which is a web page read through the screen. The browser
+bundles live beside `_SCREEN_MAIL_BUNDLES` as a screen-browser set (Safari, Chrome, Chromium, Arc, Firefox,
+Edge, Brave); a look, search or act aimed at one marks outside taint, and a mutating act step aimed at one
+asks in every chat, as Mail does, because typing into a browser's address bar through the desktop must not
+be the way around the browser gate. The wrapper still marks before the handler runs, as desktop-source; the
+handler upgrades the mark to outside taint once it has resolved the app bundle and before any screen text
+returns, so no text enters unmarked and no step runs on a mark that should have been wider. The accepted
+residual: instructions on screen in another app (a chat app, a shared document) can steer a click without a
+card. That is the same trust Full Auto already places in the owner's apps, and an owner who does not want it
+sets Mac control to Ask or Block, which applies in every chat.
+
+**Recommendation: every mutating `desktop_act` step asks while the conversation holds outside taint, in
+every mode, Full Auto and an Allow included.** A step is mutating when it changes state outside Max:
+`click`, `double_click`, `right_click`, `drag`, `select`, `menu`, `type`, `set_value`, `press`, `key_combo`
+and `open`. The observe steps do not ask for taint: `scroll`, `hover`, `wait`, `expect_text` and `focus`.
+They are not state-free (a scroll can mark chat content read, a hover can open a preview, focus can trigger
+on-focus behaviour); they are accepted because none of them commits anything, and in Mail, Messages or a
+browser they ask anyway under the screen rules, which are tool-and-app rules and cover observe steps too.
+The narrower alternatives were considered and rejected:
+
+- *Only text and key steps ask.* A click is the commit in most apps: Send, Delete, Allow, a checkbox that
+  turns a setting on, a dialog's OK. The classifier already names some of those (send, delete, payment,
+  system settings, unknown), but a harmless label is a guess about one control, and under Full Auto with
+  Inherit even a classified risk runs without a card. A page that can choose the click does not need the
+  keyboard.
+- *Only steps aimed at named apps ask* (terminals, mail, messengers, System Settings). The list is brittle:
+  any app with a text field and a commit button is a laundering path (a notes app that syncs, a chat app
+  nobody listed). The step kind is the stable boundary, the same reason every shell command asks while
+  tainted, safe ones included, instead of a list of dangerous programs. The screen-browser set above is not
+  this list: it names where outside words enter, not where steps may land.
+
+**The card.** One card per step, as today: `risky_batch` already forces a step the owner would be asked
+about to be sent alone, so the owner approves exactly that step and no batch card is needed; the build makes
+`risky_batch` consult the same taint floor, or a tainted mutating step could stay batched. Today's card is
+not enough to judge the step, so these are required additions, not descriptions of it: the app's name beside
+its bundle ID (today only open and focus show a name), the action, the control's role and label, a drag's
+source and destination and a right click's menu item, the full menu path, the selected option, and the key,
+none of them truncated; a label, path or option that cannot be shown whole refuses the step before the gate
+rather than asking on a cut text. The card also states the reason, in the owner's language: this chat has
+read outside content, so Mac control asks. For `type` and `set_value` it shows the full text to be entered,
+unmasked, with newlines and tabs as visible markers, chunked and scrollable like the shell card's command.
+Today typed text is masked to a character count (`approvals/presentation.py`, `_typed_text`), which is right
+when the owner asked for the typing; it is wrong here, because the text itself is what may have come from
+the page, and the owner cannot judge a count. The exception is narrow: the text shows only when outside
+taint is why the step asks, it lives on the card only (the stored presentation, Activity and the audit row
+keep the length, never the text, including after the decision), secure fields are still never typed into,
+and if redaction would hide part of the text the step is refused, because the owner cannot approve a text
+they cannot read whole. One gap stays and is accepted plainly: a commit step acts on state that was already
+there (the draft a Send click sends, the command Return runs in a terminal, a checkbox's current state).
+Where the snapshot holds that state (a field's value, a checkbox's state) the card shows it; where it does
+not, the card approves the step in that app on that control, not the unseen draft, and the reason line is
+what tells the owner to look before approving.
+
+**Meeting the existing gate.** The rule is a floor, like `asks_when_tainted` for the memory, goal and
+schedule writes: it only adds asks, so nothing asks less than on main. An explicit Ask on Mac control or on
+the step's risk category already asks, and then there is still one card, carrying the union of the
+applicable categories (`desktop_control` plus send, delete, payment or system settings where the classifier
+finds one), with the most specific as primary; today the card carries the primary only, so carrying the
+union is part of the build. An Allow, Inherit and Full Auto cannot relax the taint ask below Ask. A Block on
+Mac control, or on an applicable risk category, refuses without a card, as today. The refused apps are
+unchanged and still refuse before the gate: Max itself, the password managers and the system agents. The
+Mail and Messages screen rule is unchanged and still asks in a clean chat; outside taint adds the other
+apps, it does not narrow that rule. Implementation is one predicate beside `always_asks` (the tool is
+`desktop_act`, the step is mutating, the conversation holds outside taint), read in the same policy snapshot
+as every other gate input, plus the source split in the taint mark and the card additions above. The
+predicate matches on the target's action names, where a `key_combo` already arrives as `press`
+(`gate_target`). The gate checks each step of a batch in order before any step runs; if outside taint
+arrives from another run of the same conversation while a card is pending, the step is rechecked before it
+is dispatched and asks again if the floor now applies. A look taints, as #312 decided: reading another app's
+window is untrusted content entering the chat, and an act's result view does the same. The look itself does
+not ask for taint (the screen rules excepted): reading is the taint event, and asking before every look
+would tax the read that tells the owner what is on the screen. The residual is accepted: a page can steer a
+look at a sensitive app and the text enters the chat, and from there it could still leave through the
+browser tools under their own gate, which is a browser-egress question this section does not settle. What
+the page cannot do is carry that text into another app, or act on one, without a card.
+
+**The cases.**
+
+- *A browser-only chat.* Reading a page is outside taint, so a desktop step later in that chat asks even
+  though the owner never asked for desktop work there. That is the point: the page is the one actor who
+  might want the step. The card's reason line says why, and a new chat is clean.
+- *A mail-read chat.* `mail_read` is outside taint, and Mail and Messages on screen already ask in every
+  mode. What the rule adds is every other app: the mail's text cannot be typed into a chat app, a terminal
+  or a settings pane without the owner seeing the step and the text.
+- *The owner gave a desktop task before the taint.* Steps that ran while the chat held no outside taint are
+  not revisited, and there is no grandfathering after it: taint lives on the conversation because the
+  history replays every turn, so the page text is still in the prompt beside the owner's instruction. From
+  the outside taint on, mutating steps ask, including in later runs of the same chat. The owner's way back
+  to Full Auto desktop work is a new chat, which is also the honest signal that the page is out of the
+  prompt. A chat that only ever looked at the owner's apps never crosses this line: screen taint alone keeps
+  Full Auto desktop work card-free, while still making memory and shell writes ask.
+
+**Cost.** Cards equal mutating steps, and batching is lost for those steps while outside-tainted, because
+each must be sent alone. Worked examples, Full Auto throughout:
+
+- Fill a form in an app from a web page: open the app, type four fields, select one option, click Submit:
+  seven cards. Scrolling to each field and hovering ask nothing. The same form filled from the owner's own
+  instruction in a chat that has only looked at the screen is zero cards, so the outside taint costs seven.
+- Copy a number from a PDF into a spreadsheet: focus the spreadsheet (no card), click the cell, type the
+  number, press Return: three cards; with `set_value` instead of type and Return, two. Reading the PDF with
+  `web_fetch` or `file_read` outside the workspace is what makes it ask.
+- Rename a file in Finder after reading mail: click the file, press Return, type the name, press Return:
+  four cards.
+
+That is a real tax, the same one the shell already pays (every command asks), accepted for the first build
+because the alternatives are worse: a per-app list leaks, and a batch card approves steps whose refs and
+labels the owner cannot check one by one. If Activity shows the card count hurting, the follow-up is a batch
+card listing every mutating step with its full text, bound to those resolved targets, decided on that data.
+
+**Tests the build must add.**
+
+- The source split: a clean look, search, act and `desktop_apps` mark screen taint only, and a mutating step
+  after them does not ask; a browser, mail, messages, web, shell or outside-file read marks outside taint,
+  and the next mutating step asks, in the same run and in a later run of the conversation; a new
+  conversation does not ask.
+- A look, search or mutating act aimed at Mail, Messages or a screen-browser bundle marks outside taint and
+  asks in a clean chat; the upgrade happens before screen text returns.
+- The pure predicate over every action: mutating actions ask under outside taint, observe actions do not,
+  and nothing changes without it. Full Auto with Inherit, and an Allow on Mac control, still ask; a Block on
+  Mac control and a Block on the step's risk category refuse with no card; a refused app still refuses.
+- One card when outside taint and an explicit Ask both apply, carrying both categories.
+- The card shows the app name and bundle ID, the action, the control's role and label, the full menu path or
+  option, and the full typed text with visible newlines; a clean chat's card keeps typed text masked; the
+  stored presentation, Activity and the audit row hold the length, never the text; a label, path, option or
+  text that cannot be shown whole, or that redaction would partly hide, is refused before the gate with
+  nothing typed.
+- A multi-step batch holding a mutating step under outside taint is refused as a risky batch, and an
+  observe-only batch runs whole; outside taint arriving while a card is pending makes the step ask again
+  before dispatch.
+
 ## The `run_commands` permission category (task 320)
 
 The policy table gains a `run_commands` category, with the default "inherit".
