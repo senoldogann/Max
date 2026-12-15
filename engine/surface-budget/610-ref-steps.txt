@@ -1,0 +1,1 @@
++1909 task 610: ref-bound desktop gesture schemas and running app discovery
