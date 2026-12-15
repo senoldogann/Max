@@ -112,7 +112,10 @@ class RunStopper:
             self._advance(run.conversation_id)
         if not ended:
             return "finished"
-        if event.code in ("timed_out", "no_progress") and run.schedule_id is not None:
+        if (
+            event.code in ("timed_out", "no_progress", "owner_hold_expired")
+            and run.schedule_id is not None
+        ):
             await self._watchdog_ended_schedule(run, event)
         return "stopped"
 

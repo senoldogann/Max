@@ -3,11 +3,15 @@ import SwiftUI
 /// The quote inside an owner bubble that replies to a card or a message
 /// (`docs/rich-replies.md`, "The gesture and the chip"): an inset with a
 /// bar, the sender, the card's thumbnail, its title and price or the
-/// quoted text, or "Original message was deleted". Part of the bubble, in
-/// the bubble's own text color; VoiceOver reads it with the bubble.
+/// quoted text, or "Original message was deleted" alone, naming no
+/// sender for a message that is gone. Part of the bubble, in its own
+/// text color; VoiceOver reads it with the bubble, and its "Go to
+/// original" custom action does what a tap does here.
 struct ReplyQuoteView: View {
     let quote: ChatReplyQuote
     let foreground: Color
+    /// Scrolls to the original; nil when it is deleted or unknown.
+    var onTap: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -18,8 +22,10 @@ struct ReplyQuoteView: View {
                 ReplyThumbnail(quote: quote, size: 32)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(quote.isOwnerAuthor ? localized("You", table: "Chat") : localized("Max", table: "Shared"))
-                    .font(MaxTheme.TextStyle.caption.font.weight(.semibold))
+                if !quote.deleted {
+                    Text(quote.isOwnerAuthor ? localized("You", table: "Chat") : localized("Max", table: "Shared"))
+                        .font(MaxTheme.TextStyle.caption.font.weight(.semibold))
+                }
                 Text(verbatim: quote.deleted ? deletedText : replyChipTitle(quote))
                     .font(MaxTheme.TextStyle.caption.font)
                     .lineLimit(2)
@@ -29,6 +35,8 @@ struct ReplyQuoteView: View {
         .fixedSize(horizontal: false, vertical: true)
         .padding(8)
         .background(foreground.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { onTap?() }
         .accessibilityIdentifier("chat-reply-quote")
     }
 

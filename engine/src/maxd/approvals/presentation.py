@@ -264,7 +264,7 @@ def approval_presentation(
             return _browser(category, target, key)
         case "fill_secret":
             return fill_secret_card(category, target)
-        case "desktop_look" | "desktop_search":
+        case "desktop_look" | "desktop_search" | "desktop_point":
             return _desktop(category, target, look=True)
         case "desktop_act":
             return _desktop(category, target, look=False)
@@ -325,6 +325,7 @@ def presentation_from_stored(
         fill_field_ref=str(target["fill_field_ref"])
         if isinstance(target.get("fill_field_ref"), str)
         else None,
+        fill_kind=str(target["fill_kind"]) if isinstance(target.get("fill_kind"), str) else None,
         command=str(target["command"]) if isinstance(target.get("command"), str) else None,
         cwd=str(target["cwd"]) if isinstance(target.get("cwd"), str) else None,
     )

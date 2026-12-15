@@ -58,6 +58,7 @@ CORE_TOOLS = frozenset(
         "browser_screenshot",
         "desktop_look",
         "desktop_search",
+        "desktop_point",
         "desktop_act",
         "memory_write",
         "memory_append",
@@ -126,7 +127,7 @@ def _result_content(result: ToolResult) -> list[types.ContentBlock]:
 def _tool_server(
     registry: ToolRegistry,
     steering_note: Callable[[RunContext], Awaitable[str | None]],
-    owner_control: OwnerControl,
+    control: OwnerControl,
 ) -> Server:
     """The MCP server listing and calling the registry's tools."""
 
@@ -162,7 +163,7 @@ def _tool_server(
             )
         call_id = _provider_call_id(ctx)
         arguments = cast(JsonObject, params.arguments or {})
-        result = await dispatch_tool(run, registry, params.name, arguments, call_id, owner_control)
+        result = await dispatch_tool(run, registry, params.name, arguments, control, call_id)
         content = _result_content(result)
         # Dispatch has waited for the stream to name the call's agent, so the
         # ledger is settled: only the main agent's calls take owner steering

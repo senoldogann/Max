@@ -68,6 +68,15 @@ def presentation_for(tool: str, category: ApprovalCategory, target_json: str):
     return presentation_from_stored(tool, category, stored)
 
 
+def stored_scope_offered(target_json: str) -> bool:
+    """Whether the card offered a run grant (task 392), from its target."""
+    try:
+        target: object = json.loads(target_json)
+    except ValueError:
+        return False
+    return isinstance(target, dict) and cast(JsonObject, target).get("scope_offered") is True
+
+
 def stored_categories(
     category: ApprovalCategory, categories_json: str
 ) -> tuple[ApprovalCategory, ...]:
@@ -132,4 +141,5 @@ def listed_approval(row: ListRow) -> Approval:
         icon=presentation.icon,
         details=presentation.details,
         full_text=presentation.full_text,
+        scope_offered=stored_scope_offered(target_json),
     )

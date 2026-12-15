@@ -108,7 +108,9 @@ struct MaxMacApp: App {
                     liveViewerState: liveViewerState
                 )
             }
-                .modifier(OnboardingLauncher(session: onboardingSession))
+                .modifier(
+                    OnboardingLauncher(session: onboardingSession, engineInstall: engineInstall)
+                )
                 // No window-wide tint: the chat reads the theme accent itself,
                 // and the light ink accent of dark mode would turn the system's
                 // white-on-tint controls unreadable.
@@ -188,6 +190,10 @@ struct MaxMacApp: App {
                 .macAppearance(appearance.settings.mode)
         }
         .defaultSize(width: 960, height: 640)
+        // No system title duplicating the viewer's own "Live view" title;
+        // the traffic lights float over the background as in the main
+        // window (`docs/mac-design.md`).
+        .windowStyle(.hiddenTitleBar)
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
         .windowResizability(.contentMinSize)

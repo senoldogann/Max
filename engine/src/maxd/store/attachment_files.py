@@ -12,6 +12,7 @@ memory is written to a second temporary file and renamed the same way.
 import hashlib
 import os
 import tempfile
+import threading
 from pathlib import Path
 from uuid import UUID
 
@@ -34,6 +35,85 @@ def _new_temp(root: Path) -> tuple[int, Path]:
     handle, name = tempfile.mkstemp(prefix=".attachment-", suffix=".tmp", dir=root)
     os.fchmod(handle, 0o600)
     return handle, Path(name)
+
+
+class UploadGate:
+    """The uploads in flight: a per-device count and their staged bytes.
+
+    Admission alone cannot bound the disk: every parallel upload
+    passes the stored-bytes quota before any of them creates a row,
+    so each stages up to a whole video first (task 646). The gate is
+    the in-flight half of the quota — a device may hold only so many
+    uploads at once, and the bytes they have staged count toward the
+    quota beside the stored ones. In memory on purpose: an upload
+    lives for one request in this process, so a crash ends both the
+    uploads and their accounting, and the sweep takes the files.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._counts: dict[int, int] = {}
+        self._staged_bytes = 0
+
+    @property
+    def staged_bytes(self) -> int:
+        """Bytes every in-flight upload has staged so far."""
+        with self._lock:
+            return self._staged_bytes
+
+    def acquire(self, device_id: int, bound: int) -> "UploadSlot | None":
+        """One upload's place, or None when the device is at ``bound``."""
+        with self._lock:
+            if self._counts.get(device_id, 0) >= bound:
+                return None
+            self._counts[device_id] = self._counts.get(device_id, 0) + 1
+        return UploadSlot(self, device_id)
+
+    def add(self, slot: "UploadSlot", count: int) -> None:
+        with self._lock:
+            slot.bytes += count
+            self._staged_bytes += count
+
+    def release(self, slot: "UploadSlot") -> None:
+        with self._lock:
+            self._staged_bytes -= slot.bytes
+            remaining = self._counts.get(slot.device_id, 1) - 1
+            if remaining > 0:
+                self._counts[slot.device_id] = remaining
+            else:
+                self._counts.pop(slot.device_id, None)
+
+
+class UploadSlot:
+    """One admitted upload's place in the gate, held until it settles.
+
+    ``replay`` marks an id already stored: its staged copy is a
+    duplicate the create step may not even keep, so it holds a
+    concurrency place but is not refused by the quota it already
+    passed once. ``close`` is idempotent; closing returns the place
+    and takes the upload's bytes out of the staged total.
+    """
+
+    def __init__(self, gate: UploadGate, device_id: int) -> None:
+        self._gate = gate
+        self.device_id = device_id
+        self.bytes = 0
+        self.replay = False
+        self._closed = False
+
+    @property
+    def staged_bytes(self) -> int:
+        """Bytes every in-flight upload has staged, this one included."""
+        return self._gate.staged_bytes
+
+    def add(self, count: int) -> None:
+        """Count ``count`` more staged bytes against the quota."""
+        self._gate.add(self, count)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._gate.release(self)
 
 
 class UploadTooLarge(Exception):

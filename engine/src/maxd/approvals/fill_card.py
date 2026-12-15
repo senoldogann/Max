@@ -35,7 +35,12 @@ def fill_secret_card(category: ApprovalCategory, target: ToolTarget) -> Approval
         site_icon(host),
         rows(
             row("Site", host),
-            row("Saved login", entry),
+            row(
+                {"address": "Saved address", "personal_info": "Saved personal info"}.get(
+                    target.fill_kind or "", "Saved login"
+                ),
+                entry,
+            ),
             row("Username", username),
             row("Field", field),
             category_row(category),

@@ -41,6 +41,14 @@ CATEGORIES_KNOWN_TO_SUPPORTED_APPS: frozenset[ApprovalCategory] = (
     frozenset(APPROVAL_CATEGORIES) - CATEGORIES_NOT_YET_KNOWN_TO_SUPPORTED_APPS
 )
 type ApprovalResolution = Literal["allowed", "denied", "expired"]
+#: How far an allow reaches (task 392), when the engine offered it.
+type ApprovalScope = Literal["once", "run"]
+
+
+class ScopeNotOfferedError(RuntimeError):
+    """A ``scope="run"`` decision on a card that did not offer it."""
+
+
 type ApprovalStatus = Literal["pending", "allowed", "denied", "expired"]
 #: Why no card opened for a request, so the gate can answer truthfully
 #: instead of reporting an owner decision on a card never shown (task 424):
@@ -151,6 +159,8 @@ class ApprovalRequested:
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
     full_text: tuple[ApprovalFullTextRow, ...] = ()
+    #: "Allow for this run" offered (task 392); False on older events.
+    scope_offered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -172,6 +182,7 @@ class ApprovalRequest:
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
     full_text: tuple[ApprovalFullTextRow, ...] = ()
+    scope_offered: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,6 +212,7 @@ class Approval:
     icon: ApprovalIcon = "generic"
     details: tuple[ApprovalDetail, ...] = ()
     full_text: tuple[ApprovalFullTextRow, ...] = ()
+    scope_offered: bool = False
 
 
 def category_of(raw: object) -> ApprovalCategory:

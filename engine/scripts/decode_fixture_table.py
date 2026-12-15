@@ -121,6 +121,21 @@ ROUTES: tuple[Route, ...] = (
     _route("scheduler-hold-set", "PUT", "/v1/schedules/hold", "SchedulerHold", "json"),
     _route("privacy", "GET", "/v1/privacy", "PrivacySummary", "json"),
     _route("privacy-erase", "POST", "/v1/privacy/erase", "EraseReport", "json"),
+    _route("chrome-history", "GET", "/v1/privacy/chrome-history", "ChromeHistoryStatus", "json"),
+    _route(
+        "chrome-history-consent",
+        "PUT",
+        "/v1/privacy/chrome-history/consent",
+        "ChromeHistoryStatus",
+        "json",
+    ),
+    _route(
+        "chrome-history-import",
+        "POST",
+        "/v1/privacy/chrome-history/import",
+        "ChromeHistoryImport",
+        "json",
+    ),
     # A zip the app saves to a file and never decodes: only its status is recorded.
     _route("privacy-export", "GET", "/v1/privacy/export", "Void", "void"),
     _route("activity", "GET", "/v1/activity", "[ActivityItem]", "json"),
@@ -205,6 +220,9 @@ NOT_CALLED: dict[tuple[str, str], str] = {
     ("GET", "/v1/runs/{run_id}/artifacts/{artifact_id}"): (
         "no MaxKit call site downloads a run artifact yet"
     ),
+    ("GET", "/v1/providers/{provider_id}/models"): (
+        "the apps slice adds the MaxKit client behind the provider_models capability"
+    ),
     ("GET", "/v1/needs-you"): (
         "the Needs you screen lands in a later task; no MaxKit call site lists it"
     ),
@@ -269,6 +287,7 @@ _ERROR_CODES = (
     "timed_out",
     "too_late",
     "no_progress",
+    "owner_hold_expired",
 )
 _PROVIDERS = ("claude-subscription", "claude-api", "opencode-go")
 _RUN_STATES = ("queued", "running", "done", "error")
@@ -428,6 +447,7 @@ ENUM_SLOTS: tuple[EnumSlot, ...] = (
     _slot("run-steps", ".groups[].steps[].reason", _STEP_REASONS),
     _slot("permissions", ".accessibility", ("granted", "denied")),
     _slot("permissions", ".screen_recording", ("granted", "denied")),
+    _slot("permissions", ".contacts", ("granted", "denied", "not_asked", "limited")),
     _slot("permissions", ".calendar", ("granted", "denied", "not_asked")),
     _slot("permissions", ".reminders", ("granted", "denied", "not_asked")),
     _slot("permissions", ".full_disk_access", ("granted", "denied")),
