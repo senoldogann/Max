@@ -175,6 +175,22 @@
         }
       }
     },
+    "An approval is waiting, so this push stays on." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An approval is waiting, so this push stays on."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir onay bekliyor, bu yüzden bu bildirim açık kalır."
+          }
+        }
+      }
+    },
     "Appearance" : {
       "localizations" : {
         "tr" : {
@@ -275,6 +291,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Geri"
+          }
+        }
+      }
+    },
+    "Blocked runs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocked runs"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engellenen çalışmalar"
           }
         }
       }
@@ -513,6 +545,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ adresine bağlanılsın mı?"
+          }
+        }
+      }
+    },
+    "Connect to your Mac to change these switches." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connect to your Mac to change these switches."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu anahtarları değiştirmek için Mac'ine bağlan."
           }
         }
       }
@@ -777,6 +825,22 @@
         }
       }
     },
+    "Finished runs" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished runs"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Biten çalışmalar"
+          }
+        }
+      }
+    },
     "Finished." : {
       "localizations" : {
         "en" : {
@@ -969,6 +1033,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Diller yükleniyor"
+          }
+        }
+      }
+    },
+    "Loading notifications settings" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading notifications settings"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirim ayarları yükleniyor"
           }
         }
       }
@@ -1343,6 +1423,22 @@
         }
       }
     },
+    "Notifications" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimler"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "en" : {
@@ -1479,6 +1575,22 @@
         }
       }
     },
+    "Other pushes" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other pushes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diğer bildirimler"
+          }
+        }
+      }
+    },
     "Pair again" : {
       "localizations" : {
         "en" : {
@@ -1575,6 +1687,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Gizlilik"
+          }
+        }
+      }
+    },
+    "Questions" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questions"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sorular"
           }
         }
       }
@@ -2105,6 +2233,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Eşleme değişti. Max’i yeniden aç."
+          }
+        }
+      }
+    },
+    "This Mac's Max is older than these switches. Update Max on the Mac." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Mac's Max is older than these switches. Update Max on the Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'teki Max bu anahtarlardan eski. Mac'te Max'i güncelle."
           }
         }
       }
