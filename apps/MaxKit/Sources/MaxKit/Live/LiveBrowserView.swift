@@ -233,7 +233,7 @@ public final class LiveViewModel: Identifiable {
     /// a later frame that decodes clears exactly this error and never a
     /// stream error that landed meanwhile.
     private var frameDecodeError: String {
-        String(localized: "The live view frame could not be shown.", bundle: .module)
+        String(localized: "The live view frame could not be shown.", table: "Live", bundle: .module)
     }
 
     private func decode(_ frame: LiveFrame, generation: Int) {
