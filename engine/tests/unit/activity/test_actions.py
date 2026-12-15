@@ -66,6 +66,7 @@ EXPECTED_TOOLS = {
     "one_time_code",
     "web_fetch",
     "flight_search",
+    "find_help",
     "shell_run",
     "shell_poll",
     "shell_kill",
@@ -106,6 +107,11 @@ def test_the_map_names_only_registered_and_provider_tools() -> None:
 
 def test_a_web_search_reads_as_searching_the_web() -> None:
     assert action_kinds(["web_search", "browser_navigate"]) == ("browsed_web",)
+
+
+def test_tool_help_does_not_claim_max_used_an_app_or_browsed() -> None:
+    assert action_kinds(["find_help", "desktop_look"]) == ("used_mac",)
+    assert action_kinds(["find_help"]) == ("replied",)
 
 
 def test_a_tool_without_a_kind_raises() -> None:

@@ -34,6 +34,8 @@ ActivityActionKind = Literal[
 #: search reads "Searched the web" in a row, like browsing, so it needs no new kind.
 TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
     "web_search": "browsed_web",
+    # Looking up a tool description is not an owner-visible action.
+    "find_help": "replied",
     # Kiwi.com's flight search reads the web like a search (task 616).
     "flight_search": "browsed_web",
     "browser_navigate": "browsed_web",
@@ -105,7 +107,7 @@ TOOL_ACTION_KINDS: dict[str, ActivityActionKind] = {
 
 #: Tools that are no action of their own: a sub-agent start (task 547), whose
 #: work the row already shows through the tools the sub-agent used.
-NON_ACTION_TOOLS = frozenset({"subagent"})
+NON_ACTION_TOOLS = frozenset({"subagent", "find_help"})
 
 
 def action_kind(tool_name: str) -> ActivityActionKind:

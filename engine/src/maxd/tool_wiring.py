@@ -10,6 +10,7 @@ from pathlib import Path
 from maxd.agent.local_time import system_zone
 from maxd.agent.tools.ask import AskOwner
 from maxd.agent.tools.calendar import CalendarTools
+from maxd.agent.tools.find_help import with_find_help
 from maxd.agent.tools.flight_search import FlightSearchTools
 from maxd.agent.tools.gate import Gate
 from maxd.agent.tools.generate_image import GenerateImage
@@ -76,7 +77,7 @@ def tool_registry(
     def record_refusal(run_id: str, event: StepRefused) -> None:
         runs.append_event(run_id, event)
 
-    return recording_refusals(
+    registry = (
         controlled_tools(
             browser,
             desktop,
@@ -114,9 +115,9 @@ def tool_registry(
         .combined(guarded_vault_registry(settings.database_path, browser, gate))
         .combined(PresentPage(settings.workspace_dir).registry())
         .combined(AskOwner().registry())
-        .combined(RequestSecret(secrets).registry()),
-        record_refusal,
+        .combined(RequestSecret(secrets).registry())
     )
+    return recording_refusals(with_find_help(registry), record_refusal)
 
 
 def shell_tools_on_this_mac(settings: Settings, gate: Gate) -> ShellTools:

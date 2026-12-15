@@ -81,6 +81,7 @@ EXPECTED_TOOLS = {
     "one_time_code",
     "web_fetch",
     "flight_search",
+    "find_help",
     "watch_video",
     "generate_image",
     "request_secret",

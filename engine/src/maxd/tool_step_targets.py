@@ -121,6 +121,7 @@ TOOL_STEP_TOOLS: dict[str, ToolStepKind | None] = {
     # no step, like the activity feed reads them as a reply. The secret
     # card is one of those cards, and its label, reason and site never
     # enter a step.
+    "find_help": None,
     "present_items": None,
     "present_page": None,
     "ask_owner": None,
