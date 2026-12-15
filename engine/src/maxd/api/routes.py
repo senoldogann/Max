@@ -33,6 +33,7 @@ from maxd.api.message_attachments import (
     attachment_limits,
 )
 from maxd.api.message_routes import register_literal_message_route, register_message_route
+from maxd.api.needs_you import register_needs_you
 from maxd.api.pairing import register_devices, register_exchange, register_local_pairing
 from maxd.api.parts import EngineParts
 from maxd.api.permissions import register_permission_request, register_permissions
@@ -304,6 +305,7 @@ ROUTE_GROUPS: tuple[RouteGroup, ...] = (
     _activity,
     lambda w: register_feed(w.protected, w.parts.launcher),
     lambda w: register_library(w.protected, w.settings.database_path),
+    lambda w: register_needs_you(w.protected, w.settings.database_path),
     lambda w: register_ideas(
         w.protected, w.parts.ideas, w.parts.schedules, w.parts.schedules_changed
     ),

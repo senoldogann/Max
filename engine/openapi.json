@@ -2166,6 +2166,24 @@
         "x-max-requires-capability": "library"
       }
     },
+    "/v1/needs-you": {
+      "get": {
+        "summary": "Needs You",
+        "operationId": "needs_you_v1_needs_you_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NeedsYouOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/ideas": {
       "get": {
         "summary": "List Ideas",
@@ -6116,6 +6134,74 @@
         ],
         "title": "MessageText",
         "description": "Body of the idempotent message PUT.\n\nUnknown fields are refused here too: this route carries no attachments, so\na client asking to send one must fail loudly rather than have the engine\nanswer without the file (docs/composer-attachments.md, \"Data\")."
+      },
+      "NeedsYouItemOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NeedsYouKind"
+          },
+          "run_id": {
+            "type": "string",
+            "title": "Run Id"
+          },
+          "conversation_id": {
+            "type": "string",
+            "title": "Conversation Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "since": {
+            "type": "string",
+            "title": "Since"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "kind",
+          "run_id",
+          "conversation_id",
+          "title",
+          "since"
+        ],
+        "title": "NeedsYouItemOut",
+        "description": "One row of the list; ``title`` is shown under the kind's own sentence."
+      },
+      "NeedsYouKind": {
+        "type": "string",
+        "enum": [
+          "approval",
+          "question",
+          "blocked"
+        ]
+      },
+      "NeedsYouOut": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NeedsYouItemOut"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "items"
+        ],
+        "title": "NeedsYouOut",
+        "description": "The list and its length, which is also the app badge."
       },
       "PageItem": {
         "properties": {
