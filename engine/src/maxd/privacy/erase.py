@@ -41,7 +41,8 @@ logger = logging.getLogger(__name__)
 #: attachments at its message and its chat), a skill's revisions go before the
 #: skill, and a sub-goal goes before its parent, because goals.parent_id is ON
 #: DELETE RESTRICT. The keyed memory history goes with MEMORY.md, because its
-#: rows hold the entries' text.
+#: rows hold the entries' text. A fetched card picture's row (``media``, task
+#: 626) points at nothing and holds the address's hash, so it goes too.
 ERASE_TABLES: tuple[str, ...] = (
     "secret_requests",
     "run_resumes",
@@ -58,6 +59,7 @@ ERASE_TABLES: tuple[str, ...] = (
     "run_events",
     "run_artifacts",
     "attachments",
+    "media",
     "messages",
     "runs",
     "conversations",
