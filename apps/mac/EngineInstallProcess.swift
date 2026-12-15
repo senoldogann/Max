@@ -61,7 +61,7 @@ extension EngineInstallFailure {
     }
 }
 
-func openEngineInstallLog(near logURL: URL) throws -> FileHandle {
+nonisolated func openEngineInstallLog(near logURL: URL) throws -> FileHandle {
     let directory = logURL.deletingLastPathComponent()
     try FileManager.default.createDirectory(
         at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700]
