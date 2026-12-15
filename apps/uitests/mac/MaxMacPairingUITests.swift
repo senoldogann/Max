@@ -215,7 +215,7 @@ final class MaxMacPairingUITests: XCTestCase {
         return try PairingAPI()
     }
 
-    /// Opens the Settings window from the icon at the foot of the rail and
+    /// Opens the settings card from the icon at the foot of the rail and
     /// selects the Appearance section. The window remembers the last section,
     /// so an earlier test that left it on Devices must not decide where this
     /// one starts.
@@ -229,7 +229,7 @@ final class MaxMacPairingUITests: XCTestCase {
         )
     }
 
-    /// Clicks the Settings sidebar row for `section` (its raw value).
+    /// Clicks the settings section row for `section` (its raw value).
     @MainActor
     private func selectSettingsSection(_ section: String, in app: XCUIApplication) {
         let row = app.descendants(matching: .any)["settings-section-\(section)"].firstMatch
@@ -240,10 +240,10 @@ final class MaxMacPairingUITests: XCTestCase {
         E2EHarness.activate(row)
     }
 
-    /// Closes the Settings window with its standard shortcut.
+    /// Closes the settings card with Esc, as the card asks.
     @MainActor
     private func closeSettings(in app: XCUIApplication) {
-        app.typeKey("w", modifierFlags: .command)
+        app.typeKey(.escape, modifierFlags: [])
     }
 
     /// Opens the pairing sheet from Settings → Devices.

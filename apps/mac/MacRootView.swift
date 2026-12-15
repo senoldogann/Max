@@ -54,6 +54,11 @@ struct MacRootView: View {
     @State private var spotlightIndex = SpotlightChatIndex(sink: CoreSpotlightChatIndex())
     @State var isRetrying = false
     @Binding var showInspector: Bool
+    /// Whether the settings card floats over this window; the app owns
+    /// it so the app menu's `⌘,` and the rail icon agree.
+    @Binding var showSettings: Bool
+    /// The settings panes' dependencies, for the card.
+    let settingsDependencies: MacSettingsDependencies
     /// Bumped by the menu bar's "Show live view": the segment choice
     /// is this window's own, so the menu bar asks instead of setting.
     let liveViewRequestCount: Int
@@ -363,6 +368,16 @@ struct MacRootView: View {
         reportCenter: MacReportCenter(),
         ownerErase: OwnerEraseSignal(),
         showInspector: .constant(false),
+        showSettings: .constant(false),
+        settingsDependencies: MacSettingsDependencies(
+            onboarding: OnboardingSession(), agent: AgentRegistration(defaults: .standard),
+            loginItem: LoginItemRegistration(defaults: .standard),
+            engineInstall: EngineInstallSession(), reportCenter: MacReportCenter(),
+            quickAsk: QuickAskController(
+                store: QuickAskShortcutStore(), pending: PendingQuickAskStore()
+            ),
+            ownerErase: OwnerEraseSignal()
+        ),
         liveViewRequestCount: 0,
         liveViewerState: LiveViewerWindowState()
     )

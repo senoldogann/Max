@@ -44,8 +44,15 @@ extension AppearanceSettingsScreen {
         }
     }
 
+    /// The card order of `docs/mac-design.md` step 7: mode, chat theme,
+    /// then the avatar's size and background as value rows.
     @ViewBuilder
     private var macSections: some View {
+        Section {
+            modeSegmented
+        } header: {
+            Text(localized("Mode"))
+        }
         Section {
             chatThemeSwatches
         } header: {
@@ -70,11 +77,44 @@ extension AppearanceSettingsScreen {
         } header: {
             Text(localized("Avatar appearance"))
         }
-        Section {
-            modeRows
-        } header: {
-            Text(localized("Mode"))
+    }
+
+    /// The mode as a 3-way icon segmented control: sun, moon, monitor.
+    /// Each segment keeps the `appearance-mode-<raw>` identifier the
+    /// check rows carried, so tests pick a mode the same way.
+    private var modeSegmented: some View {
+        HStack(spacing: 2) {
+            ForEach([AppearanceChoice.light, .dark, .system], id: \.self) { choice in
+                Button {
+                    store.settings.mode = choice
+                } label: {
+                    HStack(spacing: 6) {
+                        choice.modeIcon.view(size: 16)
+                            .accessibilityHidden(true)
+                        MaxTheme.verbatim(choice.title, style: .body)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .background {
+                        if store.settings.mode == choice {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(MaxTheme.ColorToken.surface.color)
+                                .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
+                        }
+                    }
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(store.settings.mode == choice ? .isSelected : [])
+                .accessibilityIdentifier("appearance-mode-\(choice.rawValue)")
+            }
         }
+        .padding(2)
+        .background(
+            MaxTheme.ColorToken.surfaceMuted.color,
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
     }
     #endif
 
@@ -158,3 +198,16 @@ extension AppearanceSettingsScreen {
     }
     #endif
 }
+
+#if os(macOS)
+/// The segmented control's glyph for a mode: sun, moon, monitor.
+private extension AppearanceChoice {
+    var modeIcon: MaxIcon {
+        switch self {
+        case .light: return .sun
+        case .dark: return .moon
+        case .system: return .monitor
+        }
+    }
+}
+#endif
