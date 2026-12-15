@@ -87,9 +87,9 @@ public func drawerSideChat(
 private func fallbackTitle(for origin: ConversationOrigin, locale: Locale) -> String {
     switch origin {
     case .scheduled:
-        return String(localized: LocalizedStringResource("Scheduled work", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("Scheduled work", table: "Shared", locale: locale, bundle: .module))
     case .chat, .unknown:
-        return String(localized: LocalizedStringResource("New chat", locale: locale, bundle: .module))
+        return String(localized: LocalizedStringResource("New chat", table: "Shared", locale: locale, bundle: .module))
     }
 }
 

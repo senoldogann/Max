@@ -35,8 +35,8 @@ retried)::
 
     {"v": 1, "op": "delete", "account": "<keychain_account>"}
 
-list (the accounts only, never values; for the orphan sweep — an item
-with no row — and for uninstall)::
+list (the accounts only, never values; for uninstall, and for a sweep of
+orphans, items with no row, which is not built yet)::
 
     {"v": 1, "op": "list"}
 
