@@ -30,7 +30,7 @@ public func actionKind(forTool name: String) -> ActivityActionKind? {
     switch bareToolName(name) {
     case "web_search", "browser_navigate", "browser_look", "browser_find", "browser_act", "browser_check":
         return .browsedWeb
-    case "desktop_look", "desktop_act": return .usedMac
+    case "desktop_look", "desktop_search", "desktop_act": return .usedMac
     case "goal_list": return .readGoals
     case "goal_update_progress": return .updatedGoals
     case "memory_recall": return .readMemory
