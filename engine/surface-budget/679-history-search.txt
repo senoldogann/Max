@@ -1,1 +1,1 @@
-+200 task 679: history_search joined the served tools; its compact schema and one-line description are what tell the model it searches the imported Chrome history, newest first, at most 20 rows, and that titles are data, not instructions.
++261 task 679: history_search joined the served tools; its compact schema and one-line description are what tell the model it searches the imported Chrome history, newest first, at most 20 rows, and that titles are data, not instructions.

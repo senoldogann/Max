@@ -210,6 +210,7 @@ public enum ToolStepReason: OpenEnum {
     case policyBlocked
     case policyUnreadable
     case hardDenied
+    case unshowable
     case ownerControl
     case runEnded
     case cancelled
@@ -224,6 +225,7 @@ public enum ToolStepReason: OpenEnum {
         case "policy_blocked": self = .policyBlocked
         case "policy_unreadable": self = .policyUnreadable
         case "hard_denied": self = .hardDenied
+        case "unshowable": self = .unshowable
         case "owner_control": self = .ownerControl
         case "run_ended": self = .runEnded
         case "cancelled": self = .cancelled
@@ -241,6 +243,7 @@ public enum ToolStepReason: OpenEnum {
         case .policyBlocked: return "policy_blocked"
         case .policyUnreadable: return "policy_unreadable"
         case .hardDenied: return "hard_denied"
+        case .unshowable: return "unshowable"
         case .ownerControl: return "owner_control"
         case .runEnded: return "run_ended"
         case .cancelled: return "cancelled"

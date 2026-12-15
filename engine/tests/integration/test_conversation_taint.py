@@ -88,7 +88,11 @@ class _Fixture:
         self.previous = record
         tainted = self.taint.is_tainted(self.conversation.id)
         run = RunContext(
-            record.id, "full_auto", None, record.conversation_id, ConversationTaint(tainted)
+            record.id,
+            "full_auto",
+            None,
+            record.require_conversation_id(),
+            ConversationTaint(tainted),
         )
         _ = self.tokens.mint(run)
         return run

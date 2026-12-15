@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 
+from maxd.browser.cdp import cdp_on
 from maxd.browser.driver import BrowserConfig, ChromeSession, Step
 from maxd.browser.driver.cursor import CURSOR_WORLD
 from maxd.browser.driver.read import ApprovedRead
@@ -92,7 +93,7 @@ async def _contexts(session: ChromeSession, run_id: str) -> list[int]:
         def collect(event: JsonObject) -> None:
             _collect(event, seen)
 
-        cdp.on("Runtime.executionContextCreated", collect)
+        cdp_on(cdp, "Runtime.executionContextCreated", collect)
         await cast(Send, cdp.send)("Runtime.enable", {})
         for _ in range(100):
             if seen:

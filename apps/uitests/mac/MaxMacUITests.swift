@@ -237,10 +237,10 @@ final class MaxMacUITests: XCTestCase {
 
     /// A waiting scheduled run's activity row opens the Onaylar panel.
     ///
-    /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: seeding a scheduled run
-    /// that is waiting on an approval needs engine support that does not
-    /// exist yet, so the runner sets the flag only when it has arranged
-    /// that state itself. Without the flag this test skips.
+    /// Guarded by `MAX_E2E_WAITING_APPROVAL=1`: the waiting-approval
+    /// phase seeds a one-off ask_risky schedule on the scripted provider
+    /// and waits for its run to pend on an approval before setting the
+    /// flag. Without the flag this test skips.
     @MainActor
     func testWaitingScheduledRunRowOpensApprovals() throws {
         let flag = ProcessInfo.processInfo.environment["MAX_E2E_WAITING_APPROVAL"] ?? ""

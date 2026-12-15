@@ -23,6 +23,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from maxd.attachments.records import PromptAttachment
+from maxd.attachments.render import EARLIER, stub_section
 from maxd.providers.base import ChatMessage
 
 #: Characters of history one run receives, summary and digests included.
@@ -41,6 +42,7 @@ _DIGEST_RESULT_CHARS = 240
 _DIGEST_ARGUMENTS_CHARS = 100
 _SUMMARY_TURN_CHARS = 200
 _SUMMARY_DIGEST_CHARS = 300
+_SUMMARY_STUB_CHARS = 320
 _SUMMARY_HEADER = "[Summary of earlier turns in this conversation]"
 _DIGEST_HEADER = "[Tool record from that turn]"
 _OMITTED_SUMMARY_LINE = "[earlier summary lines omitted]"
@@ -144,8 +146,20 @@ def render_turn(turn: HistoryTurn) -> ChatMessage:
 
 
 def _summary_line(turn: HistoryTurn) -> str:
-    """One folded turn as a summary line, its tool record kept short."""
+    """One folded turn as a summary line, its tool record kept short.
+
+    Its attachments fold as their stubs: while the turn travelled
+    verbatim each file was named by a stub (a video's on every turn,
+    since its bytes reach no provider), and folding must not silently
+    drop that a file — above all a video Max cannot watch — was sent.
+    """
     line = f"- {turn.role}: {_collapse(turn.text, _SUMMARY_TURN_CHARS)}"
+    if turn.attachments:
+        stubs = " | ".join(
+            _collapse(stub_section(attachment, EARLIER), _SUMMARY_STUB_CHARS)
+            for attachment in turn.attachments
+        )
+        line += f" [attachments: {stubs}]"
     if turn.digest:
         line += f" [tools: {_collapse(turn.digest, _SUMMARY_DIGEST_CHARS)}]"
     return line
@@ -154,19 +168,21 @@ def _summary_line(turn: HistoryTurn) -> str:
 def _cap_summary(summary: str) -> str:
     """``summary`` within its cap, oldest lines dropped behind a marker.
 
-    Lines carrying a tool record are kept ahead of plain turns: a fact a
-    tool found is the part of an old turn a later run most needs, and it
-    is usually shorter than the prose around it.
+    Lines carrying a tool record or an attachment stub are kept ahead of
+    plain turns: a fact a tool found, and that a file was sent at all,
+    are the parts of an old turn a later run most needs, and they are
+    usually shorter than the prose around them.
     """
     if len(summary) <= SUMMARY_MAX_CHARS:
         return summary
     lines = summary.split("\n")
     kept: set[int] = set()
     size = len(_OMITTED_SUMMARY_LINE) + 1
-    for wanted, limit in (("[tools:", SUMMARY_MAX_CHARS // 2), ("", SUMMARY_MAX_CHARS)):
+    passes = ((("[tools:", "[attachments:"), SUMMARY_MAX_CHARS // 2), (("",), SUMMARY_MAX_CHARS))
+    for wanted, limit in passes:
         for index in range(len(lines) - 1, -1, -1):
             line = lines[index]
-            if index in kept or wanted not in line:
+            if index in kept or not any(mark in line for mark in wanted):
                 continue
             if kept and size + len(line) + 1 > limit:
                 continue
