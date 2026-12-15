@@ -1,0 +1,38 @@
+{
+  "name": "mail_draft",
+  "description": "Save a draft in the owner's Mail Drafts, shown as a card. Never sends.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "to": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "cc": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "subject": {
+        "type": "string"
+      },
+      "body": {
+        "type": "string"
+      },
+      "reply_to": {
+        "type": "string",
+        "description": "A ref; Mail fills to and subject."
+      },
+      "reply_all": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "body"
+    ],
+    "additionalProperties": false
+  }
+}

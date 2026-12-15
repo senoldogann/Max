@@ -21,9 +21,8 @@ enum MacConnectionState {
 /// and New chat, and Settings and the menu at the foot. It replaces the
 /// sidebar; the destinations switch the column beside it.
 ///
-/// Search opens the chat list panel on its search field until the command
-/// palette lands (step 8 of the redesign); the panel is where searching
-/// chats already works, so the icon is never a dead end.
+/// Search opens the command palette (step 8 of the redesign), over
+/// whichever destination shows; `⌘K` is its shortcut.
 struct MacRail: View {
     let selection: Destination?
     let session: ChatSession?

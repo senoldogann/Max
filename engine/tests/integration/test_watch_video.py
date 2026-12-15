@@ -14,7 +14,7 @@ from typing import ClassVar, cast
 
 import pytest
 
-from maxd.agent.run_context import RunContext
+from maxd.agent.run_context import ConversationTaint, RunContext
 from maxd.agent.tools.registry import JsonObject, ToolResult
 from maxd.agent.tools.watch_video import NO_CAPTIONS, WatchVideoTools
 from maxd.net.fetch import (
@@ -28,7 +28,7 @@ from maxd.net.fetch import (
 )
 from support.gates import FullAutoGate
 
-_RUN = RunContext("current-run", "full_auto", None, "fixture-chat")
+_RUN = RunContext("current-run", "full_auto", None, "fixture-chat", ConversationTaint(False))
 _LIMITS = FetchLimits(
     timeout_seconds=TIMEOUT_SECONDS,
     total_timeout_seconds=TOTAL_TIMEOUT_SECONDS,

@@ -10,7 +10,7 @@ import XCTest
 /// MaxKit's; `LocalizationTests` only checks keys a catalog already has,
 /// so nothing failed. This reads the lookups out of the source and checks
 /// each against the catalog it names: the app's own, the table it names,
-/// or MaxKit's for `bundle: .module`.
+/// or MaxKit's table for `bundle: .module`.
 final class NotificationLocalizationTests: XCTestCase {
     private struct Source {
         let path: String
@@ -54,11 +54,13 @@ final class NotificationLocalizationTests: XCTestCase {
 
     func testTheReplyActionsWordsAreTranslatedWhereTheActionReadsThem() {
         let turkish = Locale(identifier: "tr")
-        for key in notificationReplyActionKeys {
+        for (key, table) in notificationReplyActionKeys {
             let resolved = String(
-                localized: LocalizedStringResource(String.LocalizationValue(key), locale: turkish, bundle: .module)
+                localized: LocalizedStringResource(
+                    String.LocalizationValue(key), table: table, locale: turkish, bundle: .module
+                )
             )
-            XCTAssertNotEqual(resolved, key, "“\(key)” has no Turkish in MaxKit's catalog")
+            XCTAssertNotEqual(resolved, key, "“\(key)” has no Turkish in MaxKit's \(table) table")
         }
     }
 
@@ -81,7 +83,7 @@ final class NotificationLocalizationTests: XCTestCase {
     }
 
     private func catalog(for lookup: Lookup, in source: Source) throws -> String {
-        if lookup.arguments.contains("bundle: .module") { return Self.kitCatalog }
+        if lookup.arguments.contains("bundle: .module") { return Self.kitTable(in: lookup.arguments) }
         guard let range = lookup.arguments.range(of: "table:") else { return source.catalog }
         let identifier = lookup.arguments[range.upperBound...]
             .trimmingCharacters(in: .whitespaces)
@@ -89,6 +91,14 @@ final class NotificationLocalizationTests: XCTestCase {
         return try XCTUnwrap(
             source.tables[String(identifier)], "\(source.path) names an unknown table \(identifier)"
         )
+    }
+
+    /// The MaxKit table a `bundle: .module` lookup names with a literal
+    /// `table: "…"`, or `Localizable` when it names none.
+    private static func kitTable(in arguments: String) -> String {
+        guard let range = arguments.range(of: "table: \"") else { return kitCatalog }
+        let name = arguments[range.upperBound...].prefix { $0 != "\"" }
+        return "Sources/MaxKit/Resources/\(name).xcstrings"
     }
 
     /// Every `String(localized: "…")` and `LocalizedStringResource("…")`

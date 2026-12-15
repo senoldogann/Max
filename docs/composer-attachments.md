@@ -51,7 +51,7 @@ nothing. An unknown, claimed or other-conversation id fails with `422` and start
   Drag from Finder and a pasted file URL or image data take the same path.
 - Chips sit in one row above the field, with the same remove button and progress bar.
 - The bubble shows the image inline at up to 240 pt wide, or a file row that `NSWorkspace` opens on
-  double-click. No 44 pt circles on the Mac; chips use standard control sizes, per `docs/design.md`.
+  double-click. No 44 pt circles on the Mac; chips use standard control sizes, per `docs/design/macos.md`.
 
 ### Both
 

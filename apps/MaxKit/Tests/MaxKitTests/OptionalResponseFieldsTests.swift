@@ -135,6 +135,59 @@ final class OptionalResponseFieldsTests: XCTestCase {
                 let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
                 return row.id == "schedule-1" && row.kind == .cron && row.enabled
             }
+        case "GET /v1/conversations response 200[].tainted",
+            "POST /v1/conversations response 201.tainted",
+            "GET /v1/conversations/{conversation_id} response 200.tainted",
+            "PATCH /v1/conversations/{conversation_id} response 200.tainted":
+            // All four routes answer a ConversationOut, which MaxKit decodes
+            // without a tainted property (task 319): the app never reads it,
+            // so its absence cannot break the row.
+            return {
+                let json =
+                    #"{"id":"c1","title":null,"created_at":"2026-12-11T13:00:00Z","#
+                    + #""display_title":"Chat","last_message_at":"2026-12-11T13:00:00Z","#
+                    + #""preview":null,"approval_mode":"full_auto","origin":"chat","#
+                    + #""title_kind":"literal"}"#
+                let row = try JSONDecoder().decode(ConversationOut.self, from: Data(json.utf8))
+                return row.id == "c1" && row.origin == .chat && row.titleKind == .literal
+            }
+        case "GET /v1/conversations/{conversation_id}/messages response 200[].items[]<cards>.cards[].original_price":
+            // CardOut decodes original_price as optional (task 641), so a
+            // card from an engine that predates it reads as having none.
+            return {
+                let json =
+                    #"{"title":"Sony XM5","subtitle":"Sony","price":"$299","#
+                    + #""url":"https://shop.example/1"}"#
+                let row = try JSONDecoder().decode(CardOut.self, from: Data(json.utf8))
+                return row.originalPrice == nil && row == CardOut(
+                    title: "Sony XM5", subtitle: "Sony", price: "$299", url: "https://shop.example/1"
+                )
+            }
+        case "GET /v1/version response 200.reply_to":
+            // VersionOut has no reply_to property (task 641): the app does
+            // not read the flag, so an engine without it decodes as before.
+            return {
+                let json = #"{"api_version":3,"engine_version":"0.1.0","chat_queue":true}"#
+                let row = try JSONDecoder().decode(VersionOut.self, from: Data(json.utf8))
+                return row.apiVersion == 3 && row.engineVersion == "0.1.0" && row.chatQueue == true
+            }
+        case "GET /v1/schedules response 200[].created_by",
+            "GET /v1/schedules/{schedule_id} response 200.created_by",
+            "PATCH /v1/schedules/{schedule_id} response 200.created_by",
+            "POST /v1/schedules response 201.created_by",
+            "PUT /v1/schedules/{schedule_id}/claude response 200.created_by":
+            // All five routes answer a ScheduleOut, which MaxKit decodes as
+            // Schedule; created_by (task 326) decodes as nil from an engine
+            // that predates it, and the row reads as the owner's.
+            return {
+                let json =
+                    #"{"approval_mode":"ask_risky","created_at":"2026-12-10T03:30:15Z","#
+                    + #""cron":"0 9 * * 1-5","enabled":true,"goal_id":null,"id":"schedule-1","#
+                    + #""kind":"cron","last_slot":null,"needs_desktop":false,"prompt":"Check","#
+                    + #""provider":"claude-subscription","run_at":null,"timezone":"UTC"}"#
+                let row = try JSONDecoder().decode(Schedule.self, from: Data(json.utf8))
+                return row.id == "schedule-1" && row.createdBy == nil && !row.createdByMax
+            }
         default:
             return nil
         }
