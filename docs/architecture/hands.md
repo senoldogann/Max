@@ -183,7 +183,8 @@ data and masked against known secrets.
 
 **Sandbox profile.** Its builder is pure. It denies:
 - the Max data dir (by realpath), `/Applications/Max.app`, `~/Library/LaunchAgents` and `~/Library/Keychains`;
-- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
+- the private key files in `~/.ssh`, its subdirectories and through symlinks (the agent socket stays open), plus `~/.aws`, `~/.netrc`, `~/.npmrc`, `~/.config/gh`, `~/.gnupg`, `~/.docker`, `~/.kube`, `~/.git-credentials`, `~/.config/op`, `~/.config/gcloud`, `~/.pypirc` and `~/.cargo/credentials.toml` (and the older `~/.cargo/credentials`, task 589), plus `~/.codex/auth.json`, `~/.vault-token`, `~/.pgpass`, `~/.config/github-copilot`, `~/.terraform.d/credentials.tfrc.json`, `~/.azure`, `~/.gem/credentials`, `~/.config/hub`, `~/.yarnrc.yml` and `~/.m2/settings.xml` (review-531-r1); sealed paths resolve symlinks before the check. Configstore, OpenCode auth, rclone, s3cmd and Wrangler are
+  likewise sealed, including `~/Library/Preferences/.wrangler`. `docker` and `kubectl` therefore cannot read their configs from the shell. The sealed list is best-effort: shell histories and per-project `.env` files cannot be sealed outright;
 - browser profiles and the Mail and Messages stores;
 - Launch Services at the mach level (`launchservicesd`, `lsd.mapdb`), the pasteboard and launchd jobs;
 - exec of `/usr/bin/security`.
@@ -195,11 +196,16 @@ data and masked against known secrets.
   command whose extra positional writes (`uniq`, `xxd`, `base64`) is safe with at most one, and `uniq`/`xxd` stop
   reading options at their first positional, so every later word — a dash word included — is the output file
   (`uniq in -x.zsh` writes `-x.zsh`, `xxd in -c` writes `-c`); `xxd` is read by each word's first letter as it
-  parses them (`xxd -ps in out` writes `out`); and `mdls -plist`/`-p` writes a file, so any `mdls -p…` word asks
-  (task 589, review-531-r1). `awk`, `less`, `more`
+  parses them (`xxd -ps in out` writes `out`); and Spotlight's `mdls -plist` output option asks, including the
+  long option and its prefixes before an optional `=FILE` (confirmed to write on macOS 26, task 630).
+  `awk`, `less`, `more`
   and `printenv` are not on the list. The approval card shows the command exactly as written, newlines and tabs
   as visible markers, scrollable and never truncated, and the audit row stores it whole.
 - Everything else is `run_commands`. A line carries the union of its segments' kinds, so `rm x; python3 evil.py` is `delete` and `run_commands` at once: one kind's Allow cannot wave another through, and a Block on any kind in the union blocks the line.
+- The classifier keeps both raw and comment-stripped interpretations and retains labels from both ways of
+  splitting adjacent group operators. Known zsh evaluation flags and executable glob qualifier forms need
+  Delete and Send review in addition to command review. Unknown compound syntax still asks, but this
+  classifier does not fully evaluate shell grammar (task 630).
 - Delete patterns map to `delete` (destructive writes included: `truncate`, `sed -i`, `git reset --hard`, a redirect into a file), and network senders map to `send`.
 - `osascript` always asks. `sudo` is refused by a raw word sweep over the whole line, so quoting cannot hide it and a line merely mentioning it is refused too; the owner runs it. An embedded line (`sh -c`, `env -S`, `script -c`, `eval`, `find -exec`, a git `!` alias with its trailing arguments, and every `$(...)` or backtick substitution, double-quoted ones included) is classified as a full line and unioned in; `safe` is whole-line only, so an aliased or nested `ls` still asks.
 
