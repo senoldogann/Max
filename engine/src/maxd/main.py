@@ -300,6 +300,12 @@ def main(argv: Sequence[str] | None = None) -> None:
         if status:
             raise SystemExit(status)
         return
+    if arguments[:1] == ["--health-report"]:
+        argparse.ArgumentParser(prog="maxd --health-report").parse_args(arguments[1:])
+        status = print_health_report(Settings.from_env(os.environ).database_path)
+        if status:
+            raise SystemExit(status)
+        return
     settings = Settings.load(os.environ)
     configure_logging(logging.INFO, settings.log_dir)
     if debug_enables_password_logging():
