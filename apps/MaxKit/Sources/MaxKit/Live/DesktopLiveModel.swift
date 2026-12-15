@@ -197,7 +197,7 @@ public final class DesktopLiveViewModel: Identifiable {
                         flush(removeImage: false)
                     case .frame(let frame):
                         isReconnecting = false
-                        await handle(frame)
+                        await handle(frame, generation: generation)
                     case .browserIdle, .ended, .control, .inputRefused:
                         continue
                     }
@@ -239,38 +239,43 @@ public final class DesktopLiveViewModel: Identifiable {
         startedAt = nil
     }
 
-    private func handle(_ frame: LiveFrame) async {
+    /// Handles one frame of `generation`. The awaits inside (a key-frame
+    /// request, an ACK) let a stop and a restart interleave on the main
+    /// actor, so after each one the generation is checked again: the old
+    /// stream's frame must not flush, enqueue into, or ACK against the
+    /// stream that replaced it.
+    private func handle(_ frame: LiveFrame, generation: Int) async {
         let desktop: DesktopFrame
         do {
             desktop = try DesktopFrame(frame: frame)
         } catch {
             flush(removeImage: false)
-            await requestKeyFrame()
+            await requestKeyFrame(generation: generation)
             return
         }
         if displayLayer.sampleBufferRenderer.status == .failed
             || displayLayer.sampleBufferRenderer.requiresFlushToResumeDecoding
         {
             flush(removeImage: false)
-            await requestKeyFrame()
-            if !desktop.isKeyFrame { return }
+            await requestKeyFrame(generation: generation)
+            guard streamGeneration == generation, desktop.isKeyFrame else { return }
         }
         switch playback.receive(desktop) {
         case .enqueue:
-            if enqueue(desktop) {
-                await acknowledge(desktop.sequence)
+            if enqueue(desktop, generation: generation) {
+                await acknowledge(desktop.sequence, generation: generation)
             }
         case .dropAndRequestKeyFrame:
-            await requestKeyFrame()
+            await requestKeyFrame(generation: generation)
         case .flushDropAndRequestKeyFrame:
             flush(removeImage: false)
-            await requestKeyFrame()
+            await requestKeyFrame(generation: generation)
         }
     }
 
     /// Hands the frame to the display layer; true when it was enqueued,
     /// which is the moment its sequence may be ACKed to the host.
-    private func enqueue(_ frame: DesktopFrame) -> Bool {
+    private func enqueue(_ frame: DesktopFrame, generation: Int) -> Bool {
         do {
             if let configuration = frame.configuration,
                 configuration != formatConfiguration
@@ -295,7 +300,7 @@ public final class DesktopLiveViewModel: Identifiable {
             return true
         } catch {
             flush(removeImage: false)
-            Task { await requestKeyFrame() }
+            Task { await requestKeyFrame(generation: generation) }
             return false
         }
     }
@@ -327,7 +332,8 @@ public final class DesktopLiveViewModel: Identifiable {
     /// the receive loop so ACKs reach the host in sequence order. A
     /// dropped delta is never ACKed on its own; the fresh key frame that
     /// resumes playback ACKs past it.
-    private func acknowledge(_ sequence: UInt64) async {
+    private func acknowledge(_ sequence: UInt64, generation: Int) async {
+        guard streamGeneration == generation else { return }
         if let lastAckedSequence, sequence <= lastAckedSequence { return }
         lastAckedSequence = sequence
         do {
@@ -339,7 +345,12 @@ public final class DesktopLiveViewModel: Identifiable {
         }
     }
 
-    private func requestKeyFrame() async {
+    /// Asks for a key frame. A `generation` from a frame handler is
+    /// checked first, so a replaced stream never spends the new
+    /// stream's one request a second; the background-return path passes
+    /// none and always asks.
+    private func requestKeyFrame(generation: Int? = nil) async {
+        if let generation, streamGeneration != generation { return }
         // At most one request a second: each one resets the engine-side
         // queue, so asking on every dropped delta could clear the very
         // key frame it asked for before it is sent.
