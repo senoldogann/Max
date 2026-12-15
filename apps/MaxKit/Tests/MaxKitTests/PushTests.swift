@@ -19,11 +19,90 @@ final class PushTests: XCTestCase {
 
     // MARK: - Environment
 
-    func testEnvironmentMapping() {
-        XCTAssertEqual(pushEnvironment(isDebugBuild: true), .sandbox)
-        XCTAssertEqual(pushEnvironment(isDebugBuild: false), .production)
+    /// A sample `embedded.mobileprovision` as the signed build embeds it:
+    /// a binary signature around the XML plist naming `aps-environment`.
+    private func provisioningProfile(environment: String) -> Data {
+        let plist = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+                <key>Entitlements</key>
+                <dict>
+                    <key>aps-environment</key>
+                    <string>\(environment)</string>
+                </dict>
+            </dict>
+            </plist>
+            """
+        return Data([0x30, 0x82, 0x01, 0x00, 0xbe, 0xef])
+            + Data(plist.utf8)
+            + Data([0x00, 0x01, 0xff])
+    }
+
+    func testDevelopmentProfileReadsSandbox() throws {
+        let environment = try pushEnvironment(
+            provisioningProfile: provisioningProfile(environment: "development")
+        )
+        XCTAssertEqual(environment, .sandbox)
         XCTAssertEqual(PushEnvironment.sandbox.rawValue, "sandbox")
+    }
+
+    func testDistributionProfileReadsProduction() throws {
+        let environment = try pushEnvironment(
+            provisioningProfile: provisioningProfile(environment: "production")
+        )
+        XCTAssertEqual(environment, .production)
         XCTAssertEqual(PushEnvironment.production.rawValue, "production")
+    }
+
+    /// App Store and TestFlight builds ship with no embedded profile;
+    /// their tokens belong to production, not a guess.
+    func testNoProfileReadsProduction() throws {
+        XCTAssertEqual(try pushEnvironment(provisioningProfile: nil), .production)
+    }
+
+    func testUnreadableProfileThrows() {
+        XCTAssertThrowsError(
+            try pushEnvironment(
+                provisioningProfile: Data("<?xml><not-a-plist></not-a-plist>".utf8)
+            )
+        ) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .unreadableProfile)
+        }
+    }
+
+    func testProfileWithoutPlistThrows() {
+        XCTAssertThrowsError(
+            try pushEnvironment(
+                provisioningProfile: Data([0x30, 0x82, 0x01, 0x00])
+            )
+        ) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .missingPlist)
+        }
+    }
+
+    func testProfileWithoutEnvironmentThrows() {
+        let profile = Data("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <plist version="1.0">
+            <dict>
+                <key>Entitlements</key>
+                <dict/>
+            </dict>
+            </plist>
+            """.utf8)
+        XCTAssertThrowsError(try pushEnvironment(provisioningProfile: profile)) { error in
+            XCTAssertEqual(error as? PushProvisioningError, .missingEnvironment)
+        }
+    }
+
+    func testProfileWithUnknownEnvironmentThrows() {
+        let profile = provisioningProfile(environment: "staging")
+        XCTAssertThrowsError(try pushEnvironment(provisioningProfile: profile)) { error in
+            XCTAssertEqual(
+                error as? PushProvisioningError, .unknownEnvironment("staging")
+            )
+        }
     }
 }
 
